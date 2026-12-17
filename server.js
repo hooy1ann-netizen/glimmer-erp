@@ -67,15 +67,22 @@ function pickEndpoint(override,host){const d="https://"+host+"/sql";const o=Stri
   try{const u=new URL(o);const lo=["127.0.0.1","localhost","[::1]"].includes(u.hostname);if((u.protocol==="https:"||(u.protocol==="http:"&&lo))&&!u.username&&!u.password&&!u.search&&!u.hash)return o}catch(_e){}
   console.error("[glimmer-db] invalid NEON_HTTP_ENDPOINT ignored (need https URL)");return d}
 const safeCode=v=>{const s=safe(String(v||""),64);return/^[A-Za-z0-9_.-]{1,32}$/.test(s)?s:""};
-class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const u=new URL(url);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
-    const host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);this.conn=url;}
-    catch(_e){this.endpoint="";this.conn="";this.lastError={code:"invalid_db_url"};console.error("[glimmer-db] invalid DATABASE_URL format")}}
-  async sql(query,params){if(!this.endpoint){this.lastError={code:"invalid_db_url"};throw new Error("db_invalid_url")}
+function cleanConn(raw){let s=String(raw||"").trim().replace(/^psql\s+/i,"").trim();
+  if((s.startsWith("'")&&s.endsWith("'"))||(s.startsWith('"')&&s.endsWith('"')))s=s.slice(1,-1).trim();
+  try{const u=new URL(s);if(u.searchParams.has("channel_binding")){u.searchParams.delete("channel_binding");return u.href}}catch(_e){}
+  return s}
+class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
+    const host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);
+    this.altEndpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,u.hostname+(u.port?":"+u.port:""));this.conn=cleaned;}
+    catch(_e){this.endpoint="";this.altEndpoint="";this.conn="";this.lastError={code:"invalid_db_url"};console.error("[glimmer-db] invalid DATABASE_URL format")}}
+  async sql(query,params,_retried){if(!this.endpoint){this.lastError={code:"invalid_db_url"};throw new Error("db_invalid_url")}
     let r;try{r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
       body:JSON.stringify({query,params:params||[]})});}catch(err){let ec=safeCode(err&&err.code);if(ec&&stripSecret(ec,this.conn)!==ec)ec="";ec=ec||"network_error";this.lastError={status:"network_error",code:ec};
       console.error(`[glimmer-db] status=network_error code=${ec} message=${stripSecret(err&&err.message||"fetch_failed",this.conn)}`);throw new Error("db_network_error")}
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret(j.message||j.error||r.statusText||"http_error",this.conn);
+    if(!r.ok){if(r.status===400&&!_retried&&this.altEndpoint&&this.altEndpoint!==this.endpoint){const t=this.endpoint;this.endpoint=this.altEndpoint;this.altEndpoint=t;
+        console.error("[glimmer-db] status=400 retry alternate endpoint");return this.sql(query,params,true)}
+      let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret(j.message||j.error||r.statusText||"http_error",this.conn);
       console.error(`[glimmer-db] status=${r.status} code=${code||"-"} message=${msg}`);throw new Error("db_error_"+r.status)}
     this.lastError=null;return j.rows||[]}
   init(){if(!this.ready){const p=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
