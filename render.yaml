@@ -11,3 +11,5 @@ services:
         value: "22"
       - key: DATABASE_URL
         sync: false
+      - key: GLIMMER_REGISTRATION_CODE
+        sync: false

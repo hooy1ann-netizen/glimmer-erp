@@ -14,7 +14,12 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 70px}
 .tokenbar{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 input,select,textarea{font:inherit;font-size:14px;color:#1d1d1f;background:#fff;border:1px solid #d2d2d7;border-radius:12px;padding:10px 14px;outline:none;transition:border-color .2s,box-shadow .2s}
 input:focus,select:focus,textarea:focus{border-color:#b45f06;box-shadow:0 0 0 4px rgba(180,95,6,.14)}
-.authbar input{width:170px;border-radius:10px;padding:9px 14px}.authbar #authForm{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}.authbar .who{font-size:14px;font-weight:600;color:#1d1d1f}
+.authbar input{width:190px;border-radius:10px;padding:9px 14px}.authbar #authForm{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}.authbar .who{font-size:14px;font-weight:600;color:#1d1d1f}
+.admin{padding:18px;margin-bottom:14px}.admin h2{font-size:18px;margin:0 0 4px;letter-spacing:-.01em}.admin p{color:#6e6e73;font-size:13px;margin:0 0 14px;line-height:1.5}
+.admin .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.admin select{padding:9px 12px;border-radius:10px}
+.admin .codeout{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;font-weight:700;letter-spacing:.04em;background:#fdf6ec;border:1px solid #f0ddba;color:#7c3f02;border-radius:12px;padding:12px 16px;margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:52px;transition:background-color 150ms ease,border-color 150ms ease}
+.admin .codeout .placeholder{color:#aeaeb2;font-family:inherit;font-size:13px;font-weight:400;letter-spacing:0}.admin #copyInviteBtn{min-width:104px}.admin .meta button.link{color:#86868b}.admin .meta button.link:hover{color:#d70015;background:rgba(215,0,21,.06)}.admin .meta{margin-top:14px;color:#6e6e73;font-size:13px;line-height:1.9}
+.admin .meta b{color:#1d1d1f}.admin .tag{display:inline-block;background:#f5f5f7;border-radius:980px;padding:1px 9px;margin-right:6px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 button{font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;border-radius:980px;padding:9px 18px;cursor:pointer;background:#b45f06;color:#fff;transition:transform 150ms cubic-bezier(.2,0,0,1),background-color 150ms ease,opacity 150ms ease;white-space:nowrap}
 button:hover{background:#9a5005}button:active{transform:scale(.97);filter:brightness(.94)}button:disabled{opacity:.38;cursor:not-allowed;transform:none}
@@ -160,12 +165,22 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
 <div class="tokenbar authbar" id="authbar">
-<span id="authForm"><input id="username" aria-label="账号" placeholder="账号" autocomplete="username">
+<span id="authForm"><input id="username" type="email" aria-label="邮箱账号" placeholder="邮箱账号" autocomplete="username">
 <input id="password" type="password" aria-label="密码" placeholder="密码（至少8位）" autocomplete="current-password">
-<button id="loginBtn">登录</button><button id="registerBtn" class="ghost">注册唯一账号</button></span>
+<input id="regCode" type="password" aria-label="注册验证码" placeholder="注册验证码（注册时填）" autocomplete="one-time-code">
+<button id="loginBtn">登录</button><button id="registerBtn" class="ghost">凭验证码注册</button></span>
 <span id="authWho" style="display:none"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
-<div id="msg">用你的 ERP 账号登录；首次使用先注册唯一账号，注册后账号固定不变</div>
+<div id="msg">邮箱账号登录；普通账号凭超管生成的验证码注册</div>
+
+<div class="panel admin" id="adminPanel" style="display:none">
+<h2>超管后台 · 注册验证码</h2>
+<p>生成一次性验证码发给要注册的人，对方在上方填邮箱、密码和验证码注册。验证码只显示一次，过期或用过即失效。</p>
+<div class="row"><select id="inviteDays" aria-label="验证码有效期"><option value="1">有效期 1 天</option><option value="7" selected>有效期 7 天</option><option value="30">有效期 30 天</option></select>
+<button id="genInviteBtn">生成注册验证码</button><button id="refreshAdminBtn" class="ghost">刷新列表</button></div>
+<div class="codeout" id="inviteOut"><span id="inviteCodeText" class="placeholder">生成后验证码显示在这里，只显示一次</span><button id="copyInviteBtn" class="ghost" disabled>复制验证码</button></div>
+<div class="meta" id="adminMeta">加载中…</div>
+</div>
 
 <div class="panel filters">
 <input id="search" type="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
@@ -192,7 +207,7 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 </div></div>
 
 <script>
-var currentUser=null;
+var currentUser=null,currentRole=null;
 var allItems=[],selected={},loaded=false;
 function $(id){return document.getElementById(id)}
 function msg(t){$("msg").textContent=t}
@@ -200,13 +215,42 @@ function conn(ok){$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=o
 function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
  return fetch(path,opt).then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})})}
 function showAuth(){var f=$("authForm"),w=$("authWho");if(f)f.style.display=currentUser?"none":"";if(w)w.style.display=currentUser?"":"none";
- if(currentUser)$("whoName").textContent=currentUser;conn(Boolean(currentUser))}
-function doAuth(kind){var u=$("username").value.trim(),pw=$("password").value;
- if(!u||!pw){msg("请输入账号和密码");return}
+ if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
+ var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
+ if(currentRole==="superadmin")loadAdmin()}
+function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
+ function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
+function loadAdmin(){if(currentRole!=="superadmin")return;
+ api("/api/v1/admin/invite-codes").then(function(r){if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
+  var st={active:"可用",used:"已使用",expired:"已过期",revoked:"已作废"};
+  var codes=(r.j.inviteCodes||[]).map(function(c){
+   return '<div><span class="tag">'+esc(st[c.status]||c.status)+'</span>生成 '+esc(fmtDay(c.createdAt))+' · 到期 '+esc(fmtDay(c.expiresAt))+
+   (c.usedBy?' · 注册邮箱 <b>'+esc(c.usedBy)+'</b>':'')+
+   (c.status==="active"?' <button class="link" data-revoke="'+esc(c.id)+'">作废</button>':'')+'</div>'}).join("");
+  var accts=(r.j.accounts||[]).map(function(a){
+   return '<div><span class="tag">'+(a.role==="superadmin"?"超管":"普通账号")+'</span><b>'+esc(a.email)+'</b> · 注册 '+esc(fmtDay(a.createdAt))+'</div>'}).join("");
+  $("adminMeta").innerHTML="<b>账号</b>"+(accts||"<div>暂无</div>")+"<br><b>验证码记录</b>"+(codes||"<div>暂无，先生成一个</div>");
+  $("adminMeta").querySelectorAll("button[data-revoke]").forEach(function(b){b.onclick=function(){
+   if(!confirm("作废这个验证码？"))return;
+   api("/api/v1/admin/invite-codes/"+encodeURIComponent(b.getAttribute("data-revoke")),{method:"DELETE"})
+    .then(function(rr){msg(rr.j.message||"");loadAdmin()})}})})
+ .catch(function(){$("adminMeta").textContent="连不上服务，稍后刷新"})}
+function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
+ api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
+ .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
+  $("inviteCodeText").textContent=r.j.inviteCode;$("inviteCodeText").className="";$("copyInviteBtn").disabled=false;
+  msg("验证码已生成，只显示这一次，请复制发给注册的人");loadAdmin()})
+ .catch(function(){btn.disabled=false;msg("连不上服务，稍后再试")})}
+function doAuth(kind){var u=$("username").value.trim().toLowerCase(),pw=$("password").value,codeEl=$("regCode"),code=codeEl?codeEl.value:"";
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)){msg("请输入有效邮箱账号");return}
+ if(!pw){msg("请输入密码");return}
+ if(kind==="register"&&!code){msg("注册须填超管给的验证码");return}
  msg(kind==="register"?"注册中…":"登录中…");
- api("/api/v1/auth/"+kind,{method:"POST",body:JSON.stringify({username:u,password:pw})}).then(function(r){
+ var payload={email:u,username:u,password:pw};if(kind==="register")payload.inviteCode=code;
+ api("/api/v1/auth/"+kind,{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  if(codeEl)codeEl.value="";
   if(!r.j.ok){msg(r.j.message||"失败");return}
-  currentUser=r.j.username;$("password").value="";showAuth();msg(r.j.message+" · "+currentUser);load()})
+  currentUser=r.j.email||r.j.username;currentRole=r.j.role||null;$("password").value="";showAuth();msg(r.j.message+" · "+currentUser);load()})
  .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，再试）")})}
 function safeUrl(u){u=String(u||"").trim();return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:"#"}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -313,7 +357,7 @@ function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return fals
 $("refresh").onclick=load;
 $("loginBtn").onclick=function(){doAuth("login")};
 $("registerBtn").onclick=function(){doAuth("register")};
-$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){currentUser=null;loaded=false;allItems=[];selected={};showAuth();msg("已退出登录");$("list").innerHTML='<div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div>'})};
+$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){currentUser=null;currentRole=null;loaded=false;allItems=[];selected={};showAuth();msg("已退出登录");$("list").innerHTML='<div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div>'})};
 $("password").addEventListener("keydown",function(e){if(e.key==="Enter")doAuth("login")});
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
@@ -339,7 +383,12 @@ if($("manualSave"))$("manualSave").onclick=function(){
  api("/api/v1/collect",{method:"POST",body:JSON.stringify(body)}).then(function(r){
   $("manualSave").disabled=false;msg(r.j.message||"");if(r.j.ok){closeManual();load()}else if(r.status===409)load()})
  .catch(function(){$("manualSave").disabled=false;msg("连不上服务，稍后再试")})};
-api("/api/v1/auth/me").then(function(r){currentUser=r.j.username||null;showAuth();
- if(currentUser)load();else msg(r.j.registered?"用你的 ERP 账号登录":"首次使用：注册唯一账号（注册后固定不变）")})
+if($("genInviteBtn"))$("genInviteBtn").onclick=genInvite;
+if($("refreshAdminBtn"))$("refreshAdminBtn").onclick=loadAdmin;
+if($("copyInviteBtn"))$("copyInviteBtn").onclick=function(){var t=$("inviteCodeText").textContent;
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){msg("验证码已复制")},function(){msg("复制失败，请手动选中复制")});
+ else msg("请手动选中验证码复制")};
+api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||r.j.username||null;currentRole=r.j.role||null;showAuth();
+ if(currentUser)load();else msg(r.j.superAdminRegistered?"邮箱账号登录；普通账号凭超管验证码注册":"首次使用：填邮箱、密码和预设唯一验证码注册超管账号")})
  .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，刷新再试）")});
 </script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();</script></body></html>
