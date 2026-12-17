@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微光 ERP · 采集箱</title><style>
+*{box-sizing:border-box}html{-webkit-font-smoothing:antialiased}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;margin:0;color:#1d1d1f;
+background:linear-gradient(180deg,#fbfbfd 0%,#f5f5f7 340px,#f5f5f7 100%);min-height:100vh}
+nav{position:sticky;top:0;z-index:10;background:rgba(251,251,253,.72);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.08)}
+nav .in{max-width:1024px;margin:0 auto;padding:0 22px;height:52px;display:flex;align-items:center;gap:28px;font-size:13px;color:#1d1d1f}
+nav .logo{font-size:17px;font-weight:600;letter-spacing:-.02em}nav .logo span{color:#b45f06}
+nav a{color:#424245;text-decoration:none}nav a.on{color:#1d1d1f;font-weight:600}nav .sp{flex:1}
+nav .dot{width:8px;height:8px;border-radius:50%;background:#d2d2d7;display:inline-block;margin-right:6px;vertical-align:1px}
+nav .dot.ok{background:#30d158}
+header{max-width:1024px;margin:0 auto;padding:64px 22px 8px;text-align:center}
+header .eyebrow{font-size:15px;font-weight:600;color:#b45f06;letter-spacing:.01em}
+header h1{font-size:56px;line-height:1.05;font-weight:700;letter-spacing:-.025em;margin:10px 0 14px}
+header p{font-size:21px;line-height:1.4;color:#6e6e73;margin:0 auto;max-width:640px;font-weight:400}
+main{max-width:1024px;margin:0 auto;padding:36px 22px 90px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:14px}
+input{font:inherit;font-size:15px;padding:12px 18px;border:1px solid #d2d2d7;border-radius:980px;background:#fff;color:#1d1d1f;outline:none;transition:border-color .2s,box-shadow .2s}
+input:focus{border-color:#b45f06;box-shadow:0 0 0 4px rgba(180,95,6,.15)}
+#token{flex:0 1 380px}
+button{font:inherit;font-size:15px;font-weight:500;border:0;border-radius:980px;padding:12px 24px;cursor:pointer;background:#b45f06;color:#fff;transition:background .2s,transform .1s}
+button:hover{background:#9a5005}button:active{transform:scale(.98)}
+button.ghost{background:transparent;color:#b45f06;padding:12px 14px}button.ghost:hover{background:rgba(180,95,6,.08)}
+#msg{text-align:center;font-size:13px;color:#86868b;min-height:18px;margin:4px 0 30px}
+.count{text-align:center;font-size:13px;color:#86868b;letter-spacing:.06em;text-transform:uppercase;margin-bottom:18px}
+.card{display:flex;gap:26px;background:#fff;border-radius:22px;padding:26px;margin:0 auto 16px;max-width:880px;
+box-shadow:0 4px 24px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.04);transition:box-shadow .25s}
+.card:hover{box-shadow:0 10px 36px rgba(0,0,0,.09),0 2px 6px rgba(0,0,0,.05)}
+.card img{width:132px;height:132px;object-fit:cover;border-radius:16px;background:#f5f5f7;flex:none}
+.card .noimg{width:132px;height:132px;border-radius:16px;background:#f5f5f7;flex:none;display:flex;align-items:center;justify-content:center;color:#d2d2d7;font-size:34px}
+.grow{flex:1;min-width:0;display:flex;flex-direction:column}
+.title{font-size:19px;font-weight:600;line-height:1.35;letter-spacing:-.01em}
+.meta{color:#86868b;font-size:14px;margin-top:7px;line-height:1.5}
+.meta b{color:#1d1d1f;font-weight:600}
+.ops{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:18px}
+.ops input{width:118px;padding:9px 16px;font-size:14px}
+.ops button{padding:9px 20px;font-size:14px}
+.ops a{text-decoration:none}
+.empty{text-align:center;color:#86868b;padding:80px 20px;font-size:17px;line-height:1.6}
+.empty .big{font-size:44px;color:#d2d2d7;display:block;margin-bottom:14px}
+footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 40px;line-height:1.7}
+@media(max-width:640px){header{padding-top:44px}header h1{font-size:38px}header p{font-size:17px}
+.card{flex-direction:column;gap:18px;padding:20px}.card img,.card .noimg{width:100%;height:200px}
+nav .hide{display:none}#token{flex:1 1 100%}.ops input{flex:1 1 100%;width:auto}.ops button{flex:1}.ops a{flex:1}.ops a button{width:100%}}
+</style></head><body>
+<nav><div class="in"><div class="logo">微光 <span>Glimmer</span></div>
+<a class="on" href="/">采集箱</a><a class="hide" href="#" onclick="return false">编辑</a><a class="hide" href="#" onclick="return false">定价</a><a class="hide" href="#" onclick="return false">上架</a>
+<div class="sp"></div><span style="color:#6e6e73"><span class="dot" id="dot"></span><span id="conn">未连接</span></span></div></nav>
+<header><div class="eyebrow">微光 ERP</div><h1>采集箱</h1>
+<p>在 1688 点一下「采集到微光」，商品直达这里。<br>简简单单，没有多余一步。</p></header>
+<main>
+<div class="bar"><input id="token" type="password" aria-label="访问令牌" placeholder="粘贴插件生成的令牌" autocomplete="off">
+<button id="connect">连接</button><button id="refresh" class="ghost">↻ 刷新同步</button></div>
+<div id="msg">令牌只存在本浏览器会话</div>
+<div id="list"><div class="empty"><span class="big">✦</span>输入令牌，加载你的采集箱</div></div>
+</main>
+<footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，不再走空间与本机服务</footer>
+<script>
+var token=sessionStorage.getItem("glimmerToken")||"";document.getElementById("token").value=token;
+function msg(t){document.getElementById("msg").textContent=t}
+function conn(ok){document.getElementById("dot").className="dot"+(ok?" ok":"");document.getElementById("conn").textContent=ok?"已连接":"未连接"}
+function api(path,opt){opt=opt||{};opt.headers=Object.assign({"Authorization":"Bearer "+token,"Content-Type":"application/json"},opt.headers||{});
+ return fetch(path,opt).then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})})}
+function safeUrl(u){u=String(u||"");return /^https?:\/\//i.test(u)?u:"#"}function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function load(){token=document.getElementById("token").value.trim();if(!token){msg("先粘贴令牌");return}
+ sessionStorage.setItem("glimmerToken",token);msg("同步中…");
+ api("/api/v1/inbox").then(function(r){if(!r.j.ok){conn(false);msg(r.j.message||"加载失败");return}
+  conn(true);msg("已连接 · 共 "+r.j.total+" 件 · "+new Date().toLocaleTimeString());render(r.j.items||[])})
+ .catch(function(){conn(false);msg("连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
+function render(items){var box=document.getElementById("list");
+ if(!items.length){box.innerHTML='<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
+ box.innerHTML='<div class="count">'+items.length+' 件商品</div>'+items.map(function(it){
+  var imgUrl=it.images&&it.images[0]?safeUrl(it.images[0]):"#";
+  var img=imgUrl!=="#"?'<img src="'+esc(imgUrl)+'" referrerpolicy="no-referrer" alt="">':'<div class="noimg">✦</div>';
+  var priceNum=typeof it.price==="number"&&isFinite(it.price)?it.price:null;
+  return '<div class="card">'+img+'<div class="grow"><div class="title">'+esc(it.title)+'</div>'+
+  '<div class="meta">'+esc(it.platform||"")+(it.shop?" · "+esc(it.shop):"")+'<br>采购价 <b>'+(priceNum!=null?"¥"+esc(priceNum):"—")+'</b></div>'+
+  '<div class="ops"><input aria-label="采购价" id="p-'+esc(it.id)+'" type="number" step="0.01" value="'+(priceNum!=null?esc(priceNum):"")+'" placeholder="采购价">'+
+  '<button data-act="save" data-id="'+esc(it.id)+'">保存价格</button>'+
+  '<a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer"><button class="ghost" type="button">货源页 ↗</button></a>'+
+  '<button class="ghost" data-act="del" data-id="'+esc(it.id)+'">删除</button></div></div></div>'}).join("");
+ box.querySelectorAll("button[data-act]").forEach(function(b){b.onclick=function(){var id=b.getAttribute("data-id");
+  if(b.getAttribute("data-act")==="del"){if(!confirm("删除这件？"))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(load)}
+  else{var v=Number(document.getElementById("p-"+id).value);if(!isFinite(v)||v<=0){msg("采购价须为大于 0 的数字");return}b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({price:v})}).then(function(r){msg(r.j.message||"");load()})}}})}
+document.getElementById("connect").onclick=load;document.getElementById("refresh").onclick=load;
+document.getElementById("token").addEventListener("keydown",function(e){if(e.key==="Enter")load()});
+if(token)load();
+</script></body></html>

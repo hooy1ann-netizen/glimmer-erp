@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+"use strict";
+/* 微光 ERP 云端版：Render 免费层先跑通，后续同一代码 Docker 迁 VPS。
+   存储：DATABASE_URL(Neon Postgres, HTTP SQL) 优先；无则 DATA_DIR/state.json（本地/VPS）。
+   令牌：插件弹窗生成 -> POST /api/v1/pair；服务端只存 sha256 哈希。 */
+const http=require("http"),fs=require("fs"),path=require("path"),crypto=require("crypto");
+const PORT=Number(process.env.PORT||10000), HOST=process.env.HOST||"0.0.0.0";
+const DATA_DIR=process.env.DATA_DIR||path.join(__dirname,"data");
+const DB_URL=(process.env.DATABASE_URL||"").trim();
+const MAX_BODY=512*1024;
+const sha=s=>crypto.createHash("sha256").update(String(s),"utf8").digest("hex");
+const safe=(v,n)=>{if(typeof v!=="string")return"";let s=v.replace(/\u0000/g,"").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,"�").trim().slice(0,n||300);
+  if(/[\ud800-\udbff]$/.test(s))s=s.slice(0,-1);return s};
+const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v.trim()))return Number(v.trim());return NaN};
+const editedFieldsOf=it=>Array.isArray(it.editedFields)?it.editedFields:(it.userEdited?["title","price"]:[]);
+function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let updated=false;
+  for(const f of["title","price","shop","images","specs","url"])if(!locked.has(f)&&JSON.stringify(cur[f])!==JSON.stringify(item[f])){cur[f]=item[f];updated=true}
+  return updated}
+function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const host=u.hostname.toLowerCase();
+  const m=u.pathname.match(/\/offer\/(\d+)\.html/i);
+  if((host==="1688.com"||host.endsWith(".1688.com"))&&m)return"https://detail.1688.com/offer/"+m[1]+".html";
+  const g=u.searchParams.get("goods_id");if(host.endsWith("yangkeduo.com")&&g&&/^\d+$/.test(g))return"https://mobile.yangkeduo.com/goods.html?goods_id="+g;
+  const id=u.searchParams.get("id");if((host==="item.taobao.com"||host==="detail.tmall.com")&&id&&/^\d+$/.test(id))return"https://"+host+"/item.htm?id="+id;
+  u.hash="";const keep=[];u.searchParams.forEach((v,k)=>{if(!/^(utm_|spm|scm|pvid|tracelog|bxsign|ali_trackid|clickid|_t|timestamp|skuId)/i.test(k))keep.push([k,v])});
+  keep.sort();const q=keep.map(x=>encodeURIComponent(x[0])+"="+encodeURIComponent(x[1])).join("&");
+  return u.protocol+"//"+host+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
+function dedupeKey(url){const c=normalizeUrl(url);try{const u=new URL(c),h=u.hostname.toLowerCase(),m=u.pathname.match(/\/offer\/(\d+)\.html/i);
+  if(h.endsWith("1688.com")&&m)return"1688:"+m[1];const g=u.searchParams.get("goods_id");if(h.endsWith("yangkeduo.com")&&g)return"pdd:"+g;
+  const id=u.searchParams.get("id");if(h==="item.taobao.com"&&id)return"taobao:"+id;if(h==="detail.tmall.com"&&id)return"tmall:"+id;}catch(_e){}
+  return"url:"+c}
+function sanitize(raw){if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"请求体必须为 JSON 对象"};
+  const url=safe(raw.url,2048),title=safe(raw.title,300);
+  if(!/^https?:\/\//i.test(url))return{error:"缺少有效的商品链接 url"};if(!title)return{error:"缺少商品标题 title"};
+  let price=null;if(raw.price!==null&&raw.price!==undefined&&raw.price!==""){const n=parsePrice(raw.price);
+    if(!Number.isFinite(n)||n>=1e9)return{error:"价格字段 price 无效"};price=n>0?Math.round(n*100)/100:null;if(price!==null&&price<=0)price=null;}
+  const images=[],seen=new Set();if(Array.isArray(raw.images))for(const e of raw.images){if(images.length>=30)break;const i=safe(e,2048);if(/^https?:\/\//i.test(i)&&!seen.has(i)){seen.add(i);images.push(i)}}
+  const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
+  return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
+    platform:canonicalUrl.includes("1688.com")?"1688":canonicalUrl.includes("yangkeduo")?"pdd":canonicalUrl.includes("tmall")?"tmall":canonicalUrl.includes("taobao")?"taobao":"other",
+    title,url,canonicalUrl,price,shop:safe(raw.shop,120),images,specs:safe(raw.specs,1500),
+    collectedAt:safe(raw.collectedAt,64)||now,receivedAt:now,status:"inbox"}}}
+
+/* ---------- 存储层 ---------- */
+class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state={tokenHash:"",items:[],deletedKeys:[]};
+    try{const s=JSON.parse(fs.readFileSync(this.file,"utf8"));if(s&&Array.isArray(s.items))this.state=s;}catch(_e){}}
+  save(){fs.mkdirSync(DATA_DIR,{recursive:true});const t=this.file+".tmp";fs.writeFileSync(t,JSON.stringify(this.state,null,2),{mode:0o600});fs.renameSync(t,this.file);}
+  async getTokenHash(){return this.state.tokenHash||""}
+  async claimTokenHash(h){if(this.state.tokenHash)return false;this.state.tokenHash=h;this.save();return true}
+  async rotateTokenHash(h,old){if(!old||this.state.tokenHash!==old)return false;this.state.tokenHash=h;this.save();return true}
+  async list(){return this.state.items.slice()}
+  async listDeleted(){return (this.state.deletedKeys||[]).slice()}
+  async add(item){const ex=this.state.items.find(i=>i.dedupeKey===item.dedupeKey);
+    if(ex){const updated=mergeDuplicate(ex,item);if(updated)this.save();
+      return{duplicate:true,updated,item:ex,total:this.state.items.length}}
+    this.state.deletedKeys=(this.state.deletedKeys||[]).filter(k=>k!==item.dedupeKey);
+    this.state.items.unshift(item);this.save();return{duplicate:false,item,total:this.state.items.length}}
+  async patch(id,p){const it=this.state.items.find(i=>i.id===id);if(!it)return null;
+    it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(p)])];
+    Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});this.save();return it}
+  async remove(id){const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
+    this.state.deletedKeys=[...(this.state.deletedKeys||[]),it.dedupeKey];this.save();return it}}
+class NeonStore{constructor(url){const u=new URL(url);this.endpoint=(process.env.NEON_HTTP_ENDPOINT||"").trim()||"https://"+u.host+"/sql";this.conn=url;this.ready=null;}
+  async sql(query,params){const r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
+      body:JSON.stringify({query,params:params||[]})});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error("db_error_"+r.status);return j.rows||[]}
+  init(){if(!this.ready)this.ready=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
+      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())");
+      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();
+    return this.ready}
+  async getTokenHash(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='token_hash'");return r[0]?r[0].v:""}
+  async claimTokenHash(h){await this.init();const r=await this.sql("INSERT INTO glimmer_state(k,v) VALUES('token_hash',$1) ON CONFLICT(k) DO NOTHING RETURNING v",[h]);return Boolean(r[0])}
+  async rotateTokenHash(h,old){await this.init();const r=await this.sql("UPDATE glimmer_state SET v=$1 WHERE k='token_hash' AND v=$2 RETURNING v",[h,old]);return Boolean(r[0])}
+  async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");return r.map(x=>x.data)}
+  async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");return r.map(x=>x.dedupe_key)}
+  async add(item){await this.init();const ex=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+    if(ex[0]){const cur=ex[0].data;const updated=mergeDuplicate(cur,item);
+      if(updated)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur)]);
+      const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated,item:cur,total:c[0].n}}
+    const ins=await this.sql("INSERT INTO glimmer_items(id,dedupe_key,data) VALUES($1,$2,$3) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id",[item.id,item.dedupeKey,JSON.stringify(item)]);
+    const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
+    if(!ins[0]){const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+      return{duplicate:true,updated:false,item:again[0]?again[0].data:item,total:c[0].n}}
+    await this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]);
+    return{duplicate:false,item,total:c[0].n}}
+  async patch(id,p){await this.init();const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);if(!r[0])return null;
+    const it=r[0].data;it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(p)])];
+    Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});
+    await this.sql("UPDATE glimmer_items SET data=$2 WHERE id=$1",[id,JSON.stringify(it)]);return it}
+  async remove(id){await this.init();const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data",[id]);if(!r[0])return null;
+    await this.sql("INSERT INTO glimmer_deleted(dedupe_key) VALUES($1) ON CONFLICT(dedupe_key) DO NOTHING",[r[0].data.dedupeKey]);return r[0].data}}
+if(!DB_URL&&(process.env.RENDER||process.env.RENDER_SERVICE_ID||process.env.RENDER_EXTERNAL_URL||process.env.REQUIRE_DB==="1"||process.env.REQUIRE_DB==="true")){console.error("[glimmer-erp] 云端必须配置 DATABASE_URL，拒绝以临时文件存储启动（防休眠丢数据）");process.exit(1)}
+const store=DB_URL?new NeonStore(DB_URL):new FileStore();
+const storageMode=DB_URL?"neon-postgres":"file";
+
+/* ---------- HTTP ---------- */
+const fails=new Map();
+function rateLimited(ip){const now=Date.now(),a=(fails.get(ip)||[]).filter(t=>now-t<600000);fails.set(ip,a);return a.length>=30}
+function noteFail(ip){const a=fails.get(ip)||[];a.push(Date.now());fails.set(ip,a)}
+function send(res,code,obj){const b=JSON.stringify(obj);res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(b)}
+function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];req.on("data",d=>{n+=d.length;if(n>MAX_BODY){const e=new Error("载荷超过 512KB");e.code=413;reject(e);req.resume();}else c.push(d)});
+  req.on("end",()=>{try{resolve(JSON.parse(Buffer.concat(c).toString("utf8")||"{}"))}catch(_e){const e=new Error("请求体不是合法 JSON");e.code=400;reject(e)}});req.on("error",reject)})}
+function bearer(req){const a=req.headers.authorization||"";const m=String(a).match(/^Bearer\s+(.+)$/i);return m?m[1].trim():(req.headers["x-glimmer-token"]||"").trim()}
+async function authed(req){const h=await store.getTokenHash();const t=bearer(req);if(!h||!t)return false;
+  return crypto.timingSafeEqual(Buffer.from(sha(t)),Buffer.from(h))}
+const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
+const server=http.createServer(async(req,res)=>{try{
+  const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
+  const trustProxy=process.env.TRUST_PROXY==="1"||process.env.TRUST_PROXY==="true";
+  const ip=trustProxy?String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim():String(req.socket.remoteAddress||"");
+  res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
+  if(req.method==="GET"&&(p==="/"||p==="/index.html")){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer",
+    "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'"});return res.end(HTML)}
+  if(req.method==="GET"&&p==="/health")return send(res,200,{ok:true,service:"glimmer-erp",version:"1.0.0",storage:storageMode,paired:Boolean(await store.getTokenHash().catch(()=> ""))});
+  if(!p.startsWith("/api/v1/"))return send(res,404,{ok:false,status:"not_found",message:"接口不存在"});
+  if(rateLimited(ip))return send(res,429,{ok:false,status:"rate_limited",message:"失败次数过多，稍后再试"});
+  if(req.method==="POST"&&p==="/api/v1/pair"){
+    const origin=String(req.headers.origin||"");
+    if(origin&&!/^(chrome-extension|moz-extension|safari-web-extension):\/\//i.test(origin)){noteFail(ip);return send(res,403,{ok:false,status:"pair_forbidden",message:"配对请求来源不允许"})}
+    if(req.headers["x-glimmer-pair"]!=="1")return send(res,403,{ok:false,status:"pair_forbidden",message:"配对请求来源不允许"});
+    const body=await readBody(req);const next=body&&typeof body==="object"?safe(body.token,128):"";
+    if(!/^[A-Za-z0-9_-]{32,128}$/.test(next))return send(res,400,{ok:false,status:"bad_token",message:"令牌格式无效（32-128位）"});
+    const existing=await store.getTokenHash();
+    const setupCode=(process.env.SETUP_CODE||"").trim();
+    if(!existing){
+      if(setupCode&&req.headers["x-glimmer-setup"]!==setupCode){noteFail(ip);return send(res,403,{ok:false,status:"setup_required",message:"首次配对需部署时设置的一次性配对码"})}
+      if(!(await store.claimTokenHash(sha(next)))){noteFail(ip);return send(res,409,{ok:false,status:"already_paired",message:"已配对，轮换令牌须带当前令牌"})}
+      return send(res,200,{ok:true,status:"paired",message:"配对成功"});}
+    if(!(await authed(req))){noteFail(ip);return send(res,401,{ok:false,status:"auth_error",message:"已配对，轮换令牌须带当前令牌"})}
+    if(!(await store.rotateTokenHash(sha(next),existing))){noteFail(ip);return send(res,409,{ok:false,status:"pair_conflict",message:"令牌已被并发轮换，请重试"})}
+    return send(res,200,{ok:true,status:"paired",message:"配对成功"});}
+  if(!(await authed(req))){noteFail(ip);return send(res,401,{ok:false,status:"auth_error",message:"访问令牌无效或缺失（先在插件弹窗生成令牌并保存配对）"})}
+  if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,service:"glimmer-erp",version:"1.0.0",count:items.length,storage:storageMode})}
+  if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
+  if(req.method==="GET"&&p==="/api/v1/export"){const items=await store.list();return send(res,200,{ok:true,exportedAt:new Date().toISOString(),total:items.length,items,deletedKeys:await store.listDeleted()})}
+  if(req.method==="POST"&&p==="/api/v1/collect"){const body=await readBody(req);const s=sanitize(body);
+    if(s.error)return send(res,400,{ok:false,status:"bad_request",message:s.error});
+    const r=await store.add(s.item);
+    if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,itemId:r.item.id,total:r.total,message:"该商品已在采集箱中（已自动去重）"});
+    return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:r.total,message:"已直达微光 ERP 采集箱"})}
+  const m=p.match(/^\/api\/v1\/inbox\/([^/]+)$/);
+  if(m&&(req.method==="PATCH"||req.method==="DELETE")){let id;try{id=decodeURIComponent(m[1])}catch(_e){return send(res,400,{ok:false,status:"bad_request",message:"商品 ID 编码无效"})}
+    if(req.method==="DELETE"){const it=await store.remove(id);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const items=await store.list();return send(res,200,{ok:true,status:"deleted",itemId:id,total:items.length,message:"已删除"})}
+    const body=await readBody(req),patch={};
+    if(!body||typeof body!=="object"||Array.isArray(body))return send(res,400,{ok:false,message:"请求体必须为 JSON 对象"});
+    if(Object.prototype.hasOwnProperty.call(body,"title")){const t=safe(body.title,300);if(!t)return send(res,400,{ok:false,message:"标题不能为空"});patch.title=t}
+    if(Object.prototype.hasOwnProperty.call(body,"price")){const n=parsePrice(body.price);if(!Number.isFinite(n)||n<=0||n>=1e9)return send(res,400,{ok:false,message:"价格必须为大于 0 的数字"});patch.price=Math.round(n*100)/100}
+    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题或价格"});
+    const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,message:"已保存"})}
+  return send(res,405,{ok:false,status:"method_not_allowed",message:"不支持的请求方式或接口路径"});
+}catch(e){if(!res.headersSent)send(res,e.code||500,{ok:false,status:"server_error",message:e.code?e.message:"服务内部错误"});else res.end()}});
+if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
+module.exports={server,store,sanitize,dedupeKey,normalizeUrl};
