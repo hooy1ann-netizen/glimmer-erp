@@ -59,13 +59,24 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});this.save();return it}
   async remove(id){const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
     this.state.deletedKeys=[...(this.state.deletedKeys||[]),it.dedupeKey];this.save();return it}}
-class NeonStore{constructor(url){const u=new URL(url);this.endpoint=(process.env.NEON_HTTP_ENDPOINT||"").trim()||"https://"+u.host+"/sql";this.conn=url;this.ready=null;}
-  async sql(query,params){const r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
-      body:JSON.stringify({query,params:params||[]})});const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error("db_error_"+r.status);return j.rows||[]}
-  init(){if(!this.ready)this.ready=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
+function stripSecret(s,conn){let m=String(s||"");if(conn){m=m.split(conn).join("[redacted]");
+  try{const u=new URL(conn);for(const raw of [u.password,u.username]){if(!raw)continue;const vs=new Set([raw]);try{vs.add(decodeURIComponent(raw))}catch(_e){}
+    for(const v of [...vs])vs.add(encodeURIComponent(v));for(const v of [...vs].sort((x,y)=>y.length-x.length))if(v)m=m.split(v).join("[redacted]")}}catch(_e){}}
+  return m.replace(/postgres(?:ql)?:\/\/\S+/gi,"[redacted]").slice(0,240)}
+function pickEndpoint(override,host){const d="https://"+host+"/sql";const o=String(override||"").trim();if(!o)return d;
+  try{const u=new URL(o);const lo=["127.0.0.1","localhost","[::1]"].includes(u.hostname);if((u.protocol==="https:"||(u.protocol==="http:"&&lo))&&!u.username&&!u.password&&!u.search&&!u.hash)return o}catch(_e){}
+  console.error("[glimmer-db] invalid NEON_HTTP_ENDPOINT ignored (need https URL)");return d}
+class NeonStore{constructor(url){const u=new URL(url),host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");
+    this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);this.conn=url;this.ready=null;}
+  async sql(query,params){let r;try{r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
+      body:JSON.stringify({query,params:params||[]})});}catch(err){console.error(`[glimmer-db] status=network_error code=${safe(String(err&&err.code||""),64)} message=${stripSecret(err&&err.message||"fetch_failed",this.conn)}`);throw new Error("db_network_error")}
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){const code=safe(String(j.code||""),64),msg=stripSecret(j.message||j.error||r.statusText||"http_error",this.conn);
+      console.error(`[glimmer-db] status=${r.status} code=${code||"-"} message=${msg}`);throw new Error("db_error_"+r.status)}
+    return j.rows||[]}
+  init(){if(!this.ready){const p=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
       await this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())");
-      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();
+      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
     return this.ready}
   async getTokenHash(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='token_hash'");return r[0]?r[0].v:""}
   async claimTokenHash(h){await this.init();const r=await this.sql("INSERT INTO glimmer_state(k,v) VALUES('token_hash',$1) ON CONFLICT(k) DO NOTHING RETURNING v",[h]);return Boolean(r[0])}
@@ -110,7 +121,8 @@ const server=http.createServer(async(req,res)=>{try{
   res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
   if(req.method==="GET"&&(p==="/"||p==="/index.html")){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer",
     "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'"});return res.end(HTML)}
-  if(req.method==="GET"&&p==="/health")return send(res,200,{ok:true,service:"glimmer-erp",version:"1.0.0",storage:storageMode,paired:Boolean(await store.getTokenHash().catch(()=> ""))});
+  if(req.method==="GET"&&p==="/health"){let paired=null,db="ok";try{paired=Boolean(await store.getTokenHash())}catch(_e){db="error"}
+    return send(res,200,{ok:true,service:"glimmer-erp",version:"1.0.0",storage:storageMode,db,paired})}
   if(!p.startsWith("/api/v1/"))return send(res,404,{ok:false,status:"not_found",message:"接口不存在"});
   if(rateLimited(ip))return send(res,429,{ok:false,status:"rate_limited",message:"失败次数过多，稍后再试"});
   if(req.method==="POST"&&p==="/api/v1/pair"){
@@ -151,4 +163,4 @@ const server=http.createServer(async(req,res)=>{try{
   return send(res,405,{ok:false,status:"method_not_allowed",message:"不支持的请求方式或接口路径"});
 }catch(e){if(!res.headersSent)send(res,e.code||500,{ok:false,status:"server_error",message:e.code?e.message:"服务内部错误"});else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,sanitize,dedupeKey,normalizeUrl};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl};
