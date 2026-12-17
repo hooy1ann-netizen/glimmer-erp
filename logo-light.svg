@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
+  <g transform="translate(4, 6) scale(1.625)">
+    <defs>
+    <linearGradient id="cl-s-ic-light1" x1="4" y1="6" x2="18" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#92400E"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="cl-g-ic-light1" x1="12" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FBBF24" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <path d="M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z" fill="url(#cl-s-ic-light1)"/>
+  <path d="M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z" fill="url(#cl-g-ic-light1)"/>
+  <path d="M14.5 6L19.5 26" stroke="#FFFFFF" stroke-width="1.2" stroke-opacity="0.75"/>
+  </g>
+  <g transform="translate(68, 6)">
+    <defs>
+    <linearGradient id="wm-b-wm-light1" x1="76" y1="20" x2="126" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#292524"/>
+      <stop offset="65%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <polygon points="16.5,6 19.5,6 11.5,15.5 8.5,15.5" fill="#292524"/>
+  <polygon points="18,14.5 21,14.5 10.5,26.5 7.5,26.5" fill="#292524"/>
+  <polygon points="13.5,21.5 16.5,21.5 16.5,35.5 13.5,37.5" fill="#292524"/>
+  <polygon points="32.5,5.5 35.5,5.5 35.5,14.5 32.5,14.5" fill="#292524"/>
+  <path d="M25.5 9V14.5H42.5V9" stroke="#292524" stroke-width="2.7" stroke-linecap="square"/>
+  <polygon points="24.5,18.2 43.5,18.2 42.2,20.6 24.5,20.6" fill="#292524"/>
+  <path d="M27.5 23.8V31.5C27.5 34.2 26.2 36.2 23.5 37.5" stroke="#292524" stroke-width="2.7" stroke-linecap="square"/>
+  <path d="M27.5 23.8H37.5V34.2C37.5 35.8 38.3 36.5 39.8 36.5H42.2L43.2 33.5" stroke="#292524" stroke-width="2.7" stroke-linecap="square"/>
+  <polygon points="50.5,6 53.5,6 48.2,18.5 45.4,18.5" fill="#292524"/>
+  <polygon points="48.5,13.5 62.5,13.5 61.2,16.1 48.5,16.1" fill="#292524"/>
+  <path d="M58.8 15.5C57.6 24.5 53.2 32.2 45.5 37.2" stroke="#292524" stroke-width="2.7" stroke-linecap="square"/>
+  <polygon points="48.2,21.5 51.4,21.5 63.5,37 60.1,37" fill="#292524"/>
+  <polygon points="99.3,5.5 102.7,5.5 102.7,19.5 99.3,19.5" fill="#292524"/>
+  <polygon points="84.5,9.5 87.8,9.5 92.2,16.5 88.9,16.5" fill="#292524"/>
+  <path d="M114.5 7.5L115.6 11.4L119.5 12.5L115.6 13.6L114.5 17.5L113.4 13.6L109.5 12.5L113.4 11.4L114.5 7.5Z" fill="#D97706"/>
+  <polygon points="77,19.2 125,19.2 123.4,22.2 77,22.2" fill="url(#wm-b-wm-light1)"/>
+  <path d="M93.5 21.8C92.5 29.5 87.2 34.8 78.5 37.5" stroke="#292524" stroke-width="2.9" stroke-linecap="square"/>
+  <path d="M106.5 21.8V33.2C106.5 35.6 107.8 36.8 110.2 36.8H120.5C122.4 36.8 123.5 35.8 123.8 33.8L124.3 31.2" stroke="#292524" stroke-width="2.9" stroke-linecap="square"/>
+  
+  <text x="6" y="49" fill="#78716C" font-family="'Plus Jakarta Sans', 'Inter', sans-serif" font-size="9.5" font-weight="600" letter-spacing="4.6">GLIMMER</text>
+  <circle cx="122" cy="45.8" r="1.6" fill="#D97706"/>
+  </g>
+</svg>

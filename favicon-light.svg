@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="7" fill="#FAF6EF"/><g transform="translate(-4,-4) scale(1.25)"><defs>
+    <linearGradient id="cl-s-ic-light1" x1="4" y1="6" x2="18" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#92400E"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="cl-g-ic-light1" x1="12" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FBBF24" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <path d="M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z" fill="url(#cl-s-ic-light1)"/>
+  <path d="M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z" fill="url(#cl-g-ic-light1)"/>
+  <path d="M14.5 6L19.5 26" stroke="#FFFFFF" stroke-width="1.2" stroke-opacity="0.75"/></g></svg>
