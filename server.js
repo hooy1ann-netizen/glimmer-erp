@@ -39,21 +39,39 @@ function cleanAttributes(raw){const out=[],seen=new Set();
 /* 规格筛选：颜色/尺码等轴可勾选保存；聊天指令（如“只上架藏青色和灰色的110、120、150尺码”）
    由助手解析后经 PATCH specInstruction/specSelection 落库，上架阶段只取 selectedSkus 命中的组合。 */
 const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
-function specAxesOf(item){const axes={},order=[];
-  const add=(axis,value)=>{axis=safe(axis,40)||"规格";value=safe(value,80);if(!value)return;
-    if(!axes[axis]){axes[axis]=[];order.push(axis)}if(!axes[axis].includes(value))axes[axis].push(value)};
+/* 原商品排列：颜色一行、尺码一行。价格/库存/展开售罄等页面杂项不是规格值，一律过滤；
+   轴名归一（颜色分类→颜色，适合身高/尺寸→尺码），尺码按数值升序，颜色保持原顺序。 */
+const SPEC_JUNK=/^(?:[¥￥]\s*[\d.]+|[\d.]+\s*元|库存\s*\d+\s*件?|\d+\s*件|已售罄|售罄|展开.*|收起.*|颜色分类|颜色|尺码|尺寸|适合身高|身高|规格组合|规格|请选择.*|价格|库存|\.\.\.|…)$/;
+const isSizeVal=v=>/^\d{2,3}(?:\.\d+)?\s*(?:cm|码)$/i.test(v)||/^\d{2,3}(?:\.\d+)?$/.test(v)||/^(?:XS|S|M|L|XL|XXL|XXXL|\d+XL)$/i.test(v);
+const canonAxis=a=>{a=safe(a,40);if(/颜色/.test(a))return"颜色";if(/适合身高|身高|尺码|尺寸/.test(a))return"尺码";return a||"规格"};
+function skuAxisValues(sku){const names=splitSpecParts(sku&&sku.specName).map(canonAxis),values=splitSpecParts(sku&&sku.specValue),out={};
+  const put=(axis,v)=>{v=safe(v,80);if(!v||SPEC_JUNK.test(v))return;
+    if(axis==="颜色"&&isSizeVal(v))axis="尺码";
+    else if(axis==="尺码"&&!isSizeVal(v)&&/色$/.test(v))axis="颜色";
+    if(!(axis in out))out[axis]=v};
+  if(values.length===1&&/\s/.test(values[0])&&names.length<=1){
+    values[0].split(/\s+/).forEach(t=>put(isSizeVal(t)?"尺码":(names[0]||"颜色"),t));
+  }else values.forEach((v,i)=>put(names[i]||names[0]||(isSizeVal(v)?"尺码":"规格"),v));
+  return out}
+function specAxesOf(item){const axes={};
+  const add=(axis,value)=>{if(!axes[axis])axes[axis]=[];if(!axes[axis].includes(value))axes[axis].push(value)};
   if(item&&Array.isArray(item.skus))for(const s of item.skus){
-    const names=splitSpecParts(s&&s.specName),values=splitSpecParts(s&&s.specValue);
-    if(values.length)values.forEach((v,i)=>add(names[i]||names[0]||"规格",v))}
-  if(!order.length&&item&&item.specs){const text=String(item.specs);
-    const colorM=text.match(/颜色[:：]?\s*([^|；;]+?)(?=\s*(?:尺码|尺寸)[:：]?|\s*\||$)/);
-    if(colorM)colorM[1].split(/[\s,，、]+/).map(s=>s.replace(/\.\.\.$|…$/,"")).filter(s=>s&&s!=="...").forEach(v=>add("颜色",v));
-    const sizeM=text.match(/(?:尺码|尺寸)[:：]?\s*([^|；;]+?)(?=\s*\||$)/);
-    if(sizeM)sizeM[1].split(/[\s,，、]+/).filter(s=>/^[A-Za-z0-9.]+$/.test(s)).forEach(v=>add("尺码",v));
-    if(!order.length)text.split(/\s*\|\s*/).forEach(seg=>{const p=splitSpecParts(seg);p.forEach(v=>add("规格",v))})}
+    const vals=skuAxisValues(s);Object.keys(vals).forEach(a=>add(a,vals[a]))}
+  if(!Object.keys(axes).length&&item&&item.specs){
+    const text=String(item.specs).replace(/(颜色分类|适合身高|颜色|尺码|尺寸|身高)[:：]/g," $1 ");
+    let cur=null;
+    text.split(/[\s|；;,，、]+/).forEach(tok=>{tok=tok.replace(/\.\.\.$|…$/,"");if(!tok)return;
+      if(/^(颜色分类|颜色)$/.test(tok)){cur="颜色";return}
+      if(/^(适合身高|尺码|尺寸|身高)$/.test(tok)){cur="尺码";return}
+      if(SPEC_JUNK.test(tok))return;
+      if(isSizeVal(tok)){add("尺码",tok);return}
+      if(cur)add(cur,tok);else if(/色$/.test(tok))add("颜色",tok)});
+    if(!Object.keys(axes).length)text.split(/\s*\|\s*/).forEach(seg=>
+      splitSpecParts(seg).forEach(v=>{if(!SPEC_JUNK.test(v))add(isSizeVal(v)?"尺码":"规格",v)}))}
+  if(axes["尺码"])axes["尺码"].sort((a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0)||a.localeCompare(b));
+  const order=Object.keys(axes).sort((a,b)=>{
+    const rank=x=>x==="颜色"?0:x==="尺码"?1:2;return rank(a)-rank(b)});
   return{axes,order}}
-function skuAxisValues(sku,order){const names=splitSpecParts(sku&&sku.specName),values=splitSpecParts(sku&&sku.specValue),out={};
-  values.forEach((v,i)=>{out[names[i]||order[i]||names[0]||"规格"]=v});return out}
 function selectedSkus(item,selection){const sel=selection||(item&&item.specSelection);
   if(!item||!Array.isArray(item.skus)||!item.skus.length)return[];
   if(!sel||!sel.axes)return item.skus.slice();
@@ -84,7 +102,8 @@ function parseSpecInstruction(text,item){const raw=safe(text,300);
   const{axes:avail,order}=specAxesOf(item);if(!order.length)return{error:"该商品暂无可筛选规格"};
   const input={};let hit=false;
   for(const axis of order){const vals=avail[axis].filter(v=>{
-      if(/^\d+(?:\.\d+)?$/.test(v))return new RegExp("(^|[^0-9])"+v.replace(".","\\.")+"(?![0-9])").test(raw);
+      const num=v.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);
+      if(num)return new RegExp("(^|[^0-9])"+num[1].replace(".","\\.")+"(?![0-9])").test(raw);
       if(raw.includes(v))return true;
       const short=v.replace(/色$/,"");return short.length>=2&&raw.includes(short)});
     if(vals.length){input[axis]=vals;hit=true}}
@@ -261,56 +280,501 @@ function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
-const LOGIN_HTML=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>微光Glimmer-ERP</title><link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23FAF6EF%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sL%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2392400E%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gL%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23F59E0B%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sL%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gL%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFFFF%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"><link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2316130F%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sD%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F59E0B%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gD%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FDE68A%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sD%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gD%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFBEB%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"><style>
-*{box-sizing:border-box}html{-webkit-font-smoothing:antialiased}
-:root{--bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--accent:#b45f06;--accent-h:#9a5005;--shadow:0 18px 50px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.04)}
-html[data-theme=dark]{--bg:#16130f;--card:#221e19;--text:#f5f1eb;--muted:#a89f93;--line:#3a342c;--accent:#d97706;--accent-h:#f59e0b;--shadow:0 18px 50px rgba(0,0,0,.45)}
-body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);padding:24px 16px}
-.card{width:100%;max-width:380px;background:var(--card);border-radius:22px;box-shadow:var(--shadow);padding:38px 34px 30px}
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:8px}
-.brand svg{width:40px;height:40px;flex:none}
-.brand b{font-size:20px;letter-spacing:-.01em}
-h1{font-size:26px;letter-spacing:-.02em;margin:18px 0 6px}
-p.sub{color:var(--muted);font-size:14px;margin:0 0 24px}
-label{display:block;font-size:13px;font-weight:600;margin:16px 0 6px}
-input{width:100%;font:inherit;font-size:15px;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:12px;padding:12px 14px;outline:none;}
-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(180,95,6,.16)}
-.row{display:flex;gap:10px;margin-top:26px}
-button{flex:1;font:inherit;font-size:15px;font-weight:600;border:1px solid transparent;border-radius:980px;padding:12px 18px;cursor:pointer;background:var(--accent);color:#fff;transition:transform 150ms cubic-bezier(.2,0,0,1),opacity 150ms ease}
-button:active{transform:scale(.97)}
-button:disabled{opacity:.38;cursor:not-allowed;transform:none}
-button.ghost{background:transparent;color:var(--text);border-color:var(--line)}
-@media(hover:hover){button:hover{background:var(--accent-h)}button.ghost:hover{background:var(--bg)}}
-#msg{min-height:20px;font-size:13px;color:#d70015;margin-top:16px;text-align:center}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body><main class="card">
-<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z" fill="#D97706"/><path d="M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z" fill="#F59E0B" fill-opacity=".75"/><path d="M14.5 6L19.5 26" stroke="#FFFBEB" stroke-width="1.2" stroke-opacity=".8"/></svg><b>微光Glimmer</b></div>
-<h1>登录</h1><p class="sub">使用你的邮箱账号继续</p>
-<label for="email">邮箱账号</label><input id="email" type="email" autocomplete="username" placeholder="邮箱账号">
-<label for="password">密码</label><input id="password" type="password" autocomplete="current-password" placeholder="密码">
-<label for="code">注册验证码</label><input id="code" type="password" autocomplete="one-time-code" placeholder="注册时填写">
-<div class="row"><button id="loginBtn">登录</button><button id="registerBtn" class="ghost">凭验证码注册</button></div>
-<div id="msg" role="status"></div></main>
-<script>
-function theme(){var dark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute("data-theme",dark?"dark":"light");var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");if(fl&&fd){fl.media=dark?"not all":"(prefers-color-scheme: light)";fd.media=dark?"all":"(prefers-color-scheme: dark)"}}
-theme();if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",theme);setInterval(theme,60000);
-function $(id){return document.getElementById(id)}
-function go(kind){var email=$("email").value.trim().toLowerCase(),pw=$("password").value,code=$("code").value;
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$("msg").textContent="请输入有效邮箱账号";return}
- if(!pw){$("msg").textContent="请输入密码";return}
- if(kind==="register"&&!code){$("msg").textContent="注册须填写验证码";return}
- $("loginBtn").disabled=true;$("registerBtn").disabled=true;$("msg").textContent="";
- var body={email:email,password:pw};if(kind==="register")body.code=code;
- fetch("/api/v1/auth/"+kind,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
- .then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok&&j.ok}})})
- .then(function(r){if(r.ok){location.reload();return}$("loginBtn").disabled=false;$("registerBtn").disabled=false;
-  $("msg").textContent=kind==="register"?"注册失败，请核对邮箱、密码与验证码":"邮箱或密码不正确"})
- .catch(function(){$("loginBtn").disabled=false;$("registerBtn").disabled=false;$("msg").textContent="连不上服务，稍后再试"})}
-$("loginBtn").onclick=function(){go("login")};
-$("registerBtn").onclick=function(){go("register")};
-$("password").addEventListener("keydown",function(e){if(e.key==="Enter")go("login")});
-</script></body></html>`;
+const LOGIN_HTML=`<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex,nofollow" />
+    <link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23FAF6EF%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sL%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2392400E%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gL%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23F59E0B%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sL%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gL%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFFFF%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+    <link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2316130F%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sD%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F59E0B%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gD%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FDE68A%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sD%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gD%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFBEB%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+    <title>微光Glimmer-ERP</title>
+    <script>
+      // 夜版规则：系统深色，或本地时间 19:00–次日 07:00。首帧前定版，避免闪白。
+      (function () {
+        var h = new Date().getHours();
+        var night = h >= 19 || h < 7;
+        var sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = sysDark || night ? "dark" : "light";
+      })();
+    </script>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --bg: #fbfbfd;
+        --ink: #1d1d1f;
+        --ink-2: #6e6e73;
+        --ink-3: #86868b;
+        --field-bg: #ffffff;
+        --hairline: #d2d2d7;
+        --hairline-strong: #b9b9bf;
+        --btn-bg: #1d1d1f;
+        --btn-ink: #ffffff;
+        --badge-bg: #101012;
+        --badge-border: transparent;
+        --amber: #d97706;
+        --amber-ring: rgba(217, 119, 6, 0.22);
+        /* 动态背景色场（Gemini 桌面端式流光）：昼版柔和粉彩 */
+        --a-blue: rgba(66, 133, 244, 0.50);
+        --a-violet: rgba(155, 114, 203, 0.48);
+        --a-rose: rgba(236, 106, 154, 0.42);
+        --a-amber: rgba(245, 158, 11, 0.40);
+        --a-teal: rgba(52, 199, 186, 0.34);
+        --aurora-opacity: 0.85;
+        --veil: rgba(251, 251, 253, 0.58);
+        --error: #d70015;
+        color-scheme: light;
+      }
+      html[data-theme="dark"] {
+        --bg: #000000;
+        --ink: #f5f5f7;
+        --ink-2: #a1a1a6;
+        --ink-3: #86868b;
+        --field-bg: #1c1c1e;
+        --hairline: #38383a;
+        --hairline-strong: #48484a;
+        --btn-bg: #f5f5f7;
+        --btn-ink: #000000;
+        --badge-bg: #1c1c1e;
+        --badge-border: rgba(255, 255, 255, 0.14);
+        --amber: #f59e0b;
+        --amber-ring: rgba(245, 158, 11, 0.28);
+        /* 夜版：深空底上的流光，饱和更高、透明度更低 */
+        --a-blue: rgba(59, 110, 246, 0.42);
+        --a-violet: rgba(139, 92, 246, 0.40);
+        --a-rose: rgba(219, 39, 119, 0.30);
+        --a-amber: rgba(245, 158, 11, 0.28);
+        --a-teal: rgba(20, 184, 166, 0.24);
+        --aurora-opacity: 0.9;
+        --veil: rgba(0, 0, 0, 0.52);
+        --error: #ff6961;
+        color-scheme: dark;
+      }
+
+      html, body { height: 100%; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        transition: background-color 600ms var(--ease-out), color 600ms var(--ease-out);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+
+      /* 动态背景：Gemini 桌面端式流光。几团大色场缓慢漂移、交叠，
+         底层一层锥形渐变极慢旋转让色彩持续流动；只动 transform，走 GPU。
+         中心覆一层同底色的柔雾，边缘流光、中央安静，表单始终可读。 */
+      .aurora {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        opacity: var(--aurora-opacity);
+        transition: opacity 600ms var(--ease-out);
+      }
+      .aurora-inner {
+        position: absolute;
+        inset: -6%;
+        transform: translate3d(var(--px, 0px), var(--py, 0px), 0);
+        will-change: transform;
+      }
+      .aurora-inner::before {
+        content: "";
+        position: absolute;
+        inset: -30%;
+        background: conic-gradient(from 210deg at 50% 42%,
+          var(--a-blue), var(--a-violet), var(--a-rose),
+          var(--a-amber), var(--a-teal), var(--a-blue));
+        filter: blur(90px) saturate(1.15);
+        opacity: 0.55;
+        animation: aurora-spin 70s linear infinite;
+        will-change: transform;
+      }
+      .blob {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(64px) saturate(1.2);
+        transition: background-color 600ms var(--ease-out);
+        will-change: transform;
+      }
+      .b1 {
+        width: 58vmax; height: 58vmax; left: -14vmax; top: -22vmax;
+        background: radial-gradient(circle at 38% 38%, var(--a-blue), transparent 68%);
+        animation: drift-a 24s ease-in-out infinite alternate;
+      }
+      .b2 {
+        width: 52vmax; height: 52vmax; right: -16vmax; top: -14vmax;
+        background: radial-gradient(circle at 62% 40%, var(--a-violet), transparent 68%);
+        animation: drift-b 28s ease-in-out infinite alternate;
+      }
+      .b3 {
+        width: 48vmax; height: 48vmax; right: -8vmax; bottom: -24vmax;
+        background: radial-gradient(circle at 55% 55%, var(--a-rose), transparent 68%);
+        animation: drift-c 26s ease-in-out infinite alternate;
+      }
+      .b4 {
+        width: 44vmax; height: 44vmax; left: -10vmax; bottom: -20vmax;
+        background: radial-gradient(circle at 45% 55%, var(--a-amber), transparent 68%);
+        animation: drift-d 30s ease-in-out infinite alternate;
+      }
+      .b5 {
+        width: 36vmax; height: 36vmax; left: 34%; top: 52%;
+        background: radial-gradient(circle at 50% 50%, var(--a-teal), transparent 68%);
+        opacity: 0.8;
+        animation: drift-e 22s ease-in-out infinite alternate;
+      }
+      @keyframes aurora-spin { to { transform: rotate(360deg); } }
+      @keyframes drift-a {
+        from { transform: translate3d(0, 0, 0) scale(1); }
+        to   { transform: translate3d(11vmax, 7vmax, 0) scale(1.14); }
+      }
+      @keyframes drift-b {
+        from { transform: translate3d(0, 0, 0) scale(1.1); }
+        to   { transform: translate3d(-10vmax, 9vmax, 0) scale(0.94); }
+      }
+      @keyframes drift-c {
+        from { transform: translate3d(0, 0, 0) scale(0.95); }
+        to   { transform: translate3d(-9vmax, -8vmax, 0) scale(1.16); }
+      }
+      @keyframes drift-d {
+        from { transform: translate3d(0, 0, 0) scale(1.12); }
+        to   { transform: translate3d(10vmax, -7vmax, 0) scale(0.96); }
+      }
+      @keyframes drift-e {
+        from { transform: translate3d(-4vmax, 2vmax, 0) scale(1); }
+        to   { transform: translate3d(5vmax, -5vmax, 0) scale(1.22); }
+      }
+      /* 中央柔雾：压住流光保可读，四周放开 */
+      .veil {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse 62% 58% at 50% 46%,
+          var(--veil) 0%, transparent 72%);
+        transition: background-color 600ms var(--ease-out);
+      }
+
+      main {
+        position: relative;
+        z-index: 1;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 48px 24px;
+      }
+
+      .panel { width: 100%; max-width: 360px; }
+
+      /* 入场：只动 transform / opacity，强 ease-out，逐项错开 */
+      .rise { opacity: 0; transform: translateY(10px); animation: rise 560ms var(--ease-out) forwards; }
+      .d1 { animation-delay: 50ms; }
+      .d2 { animation-delay: 100ms; }
+      .d3 { animation-delay: 150ms; }
+      .d4 { animation-delay: 200ms; }
+      .d5 { animation-delay: 250ms; }
+      @keyframes rise { to { opacity: 1; transform: translateY(0); } }
+
+      .head { text-align: center; margin-bottom: 36px; }
+      .badge {
+        width: 56px; height: 56px;
+        margin: 0 auto 20px;
+        border-radius: 15px;
+        background: var(--badge-bg);
+        border: 1px solid var(--badge-border);
+        display: grid; place-items: center;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+      }
+      .badge svg { width: 38px; height: 38px; display: block; }
+      h1 {
+        font-size: 28px; line-height: 1.2; font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .sub { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+
+      form { display: flex; flex-direction: column; gap: 16px; }
+      .field label {
+        display: block; font-size: 13px; font-weight: 500;
+        color: var(--ink-2); margin-bottom: 7px;
+      }
+      .control { position: relative; }
+      input {
+        width: 100%; height: 50px;
+        padding: 0 16px;
+        font: inherit; font-size: 16px; color: var(--ink);
+        background: var(--field-bg);
+        border: 1px solid var(--hairline);
+        border-radius: 12px;
+        outline: none;
+        appearance: none;
+        -webkit-appearance: none;
+      }
+      input::placeholder { color: var(--ink-3); }
+      input:focus {
+        border-color: var(--amber);
+        box-shadow: 0 0 0 4px var(--amber-ring);
+      }
+      input[aria-invalid="true"] { border-color: var(--error); }
+      input[aria-invalid="true"]:focus { border-color: var(--error); box-shadow: 0 0 0 4px var(--amber-ring); }
+      #password { padding-right: 52px; }
+
+      .eye {
+        position: absolute; right: 6px; top: 50%;
+        transform: translateY(-50%);
+        width: 40px; height: 40px;
+        display: grid; place-items: center;
+        background: none; border: none; border-radius: 10px;
+        color: var(--ink-3); cursor: pointer;
+        transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+      }
+      .eye:active { transform: translateY(-50%) scale(0.97); }
+      .eye svg { width: 20px; height: 20px; display: block; }
+      .eye .icon-off { display: none; }
+      .eye[aria-pressed="true"] .icon-on { display: none; }
+      .eye[aria-pressed="true"] .icon-off { display: block; }
+
+      .hint { margin-top: 7px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+
+      .error {
+        min-height: 20px;
+        margin: -6px 0;
+        font-size: 13px; line-height: 1.5; color: var(--error);
+        opacity: 0; transform: translateY(-2px);
+        transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+      }
+      .error.show { opacity: 1; transform: translateY(0); }
+      
+      .actions { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+      .btn {
+        height: 50px; width: 100%;
+        font: inherit; font-size: 16px; font-weight: 600;
+        border-radius: 12px; cursor: pointer;
+        transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+      }
+      .btn:active { transform: scale(0.97); }
+      .btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+      .btn-primary { background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg); }
+      .btn-outline { background: transparent; color: var(--ink); border: 1px solid var(--hairline-strong); font-weight: 500; }
+
+      @media (hover: hover) and (pointer: fine) {
+        .btn-primary:hover { opacity: 0.88; }
+        .btn-outline:hover { opacity: 0.72; }
+        .eye:hover { opacity: 0.72; }
+        
+        
+      }
+
+      .foot {
+        margin-top: 32px; text-align: center;
+        font-size: 12.5px; color: var(--ink-3);
+      }
+
+      .shake { animation: shake 360ms var(--ease-out); }
+      @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-6px); }
+        55% { transform: translateX(5px); }
+        80% { transform: translateX(-3px); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .aurora-inner, .aurora-inner::before, .blob { animation: none; }
+        .aurora-inner { transform: none; }
+        .rise { animation: none; opacity: 1; transform: none; }
+        .shake { animation: none; }
+        .btn, .eye, .error { transition: opacity 120ms linear; }
+        .btn:active { transform: none; }
+        .eye:active { transform: translateY(-50%); }
+        .error { transform: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="aurora" aria-hidden="true">
+      <div class="aurora-inner" id="aurora-inner">
+        <span class="blob b1"></span>
+        <span class="blob b2"></span>
+        <span class="blob b3"></span>
+        <span class="blob b4"></span>
+        <span class="blob b5"></span>
+      </div>
+    </div>
+    <div class="veil" aria-hidden="true"></div>
+
+    <main>
+      <div class="panel">
+        <div class="head rise">
+          <div class="badge" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="g1" x1="4" y1="6" x2="18" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#D97706"/>
+                  <stop offset="100%" stop-color="#F59E0B"/>
+                </linearGradient>
+                <linearGradient id="g2" x1="12" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.85"/>
+                  <stop offset="100%" stop-color="#FDE68A" stop-opacity="0.35"/>
+                </linearGradient>
+              </defs>
+              <path d="M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z" fill="url(#g1)"/>
+              <path d="M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z" fill="url(#g2)"/>
+              <path d="M14.5 6L19.5 26" stroke="#FFFBEB" stroke-width="1.2" stroke-opacity="0.75"/>
+            </svg>
+          </div>
+          <h1>微光Glimmer-ERP</h1>
+          <p class="sub">使用邮箱登录，或凭验证码注册新账号。</p>
+        </div>
+
+        <form id="form" novalidate>
+          <div class="field rise d1">
+            <label for="email">邮箱</label>
+            <div class="control">
+              <input id="email" name="email" type="email" autocomplete="email"
+                     inputmode="email" placeholder="name@example.com" />
+            </div>
+          </div>
+
+          <div class="field rise d2">
+            <label for="password">密码</label>
+            <div class="control">
+              <input id="password" name="password" type="password"
+                     autocomplete="current-password" placeholder="输入密码" />
+              <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码">
+                <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
+                  <circle cx="12" cy="12" r="3.2"/>
+                </svg>
+                <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 4l16 16"/>
+                  <path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-2.7 3.3M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.6"/>
+                  <path d="M9.9 9.9a3.2 3.2 0 0 0 4.2 4.2"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field rise d3">
+            <label for="code">注册验证码</label>
+            <div class="control">
+              <input id="code" name="code" type="text" autocomplete="off"
+                     autocapitalize="off" spellcheck="false"
+                     placeholder="注册时填写" aria-describedby="code-hint" />
+            </div>
+            <p class="hint" id="code-hint">仅注册新账号时需要。</p>
+          </div>
+
+          <p class="error" id="error" role="alert" aria-live="polite"></p>
+
+          <div class="actions rise d4">
+            <button class="btn btn-primary" id="login" type="submit">登录</button>
+            <button class="btn btn-outline" id="register" type="button">凭验证码注册</button>
+          </div>
+        </form>
+
+        <p class="foot rise d5">仅限受邀账号使用</p>
+      </div>
+    </main>
+
+    
+
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var mq = window.matchMedia("(prefers-color-scheme: dark)");
+        function apply() {
+          var h = new Date().getHours();
+          var dark = mq.matches || h >= 19 || h < 7;
+          root.dataset.theme = dark ? "dark" : "light";
+          var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");
+          if(fl&&fd){fl.media=dark?"not all":"(prefers-color-scheme: light)";fd.media=dark?"all":"(prefers-color-scheme: dark)";}
+        }
+        apply();
+        if (mq.addEventListener) mq.addEventListener("change", apply);
+        setInterval(apply, 60000);
+        var form = document.getElementById("form");
+        var email = document.getElementById("email");
+        var password = document.getElementById("password");
+        var code = document.getElementById("code");
+        var error = document.getElementById("error");
+        var panel = document.querySelector(".panel");
+        var loginBtn = document.getElementById("login");
+        var registerBtn = document.getElementById("register");
+        function fail(input, msg) {
+          [email, password, code].forEach(function (i) { i.removeAttribute("aria-invalid"); });
+          if (input) input.setAttribute("aria-invalid", "true");
+          error.textContent = msg; error.classList.add("show");
+          panel.classList.remove("shake"); void panel.offsetWidth; panel.classList.add("shake");
+          if (input) input.focus();
+        }
+        [email, password, code].forEach(function (i) {
+          i.addEventListener("input", function () {
+            i.removeAttribute("aria-invalid"); error.classList.remove("show"); error.textContent = "";
+          });
+        });
+        function checkBase() {
+          if (!email.value.trim()) { fail(email, "请填写邮箱。"); return false; }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { fail(email, "邮箱格式不正确。"); return false; }
+          if (!password.value) { fail(password, "请填写密码。"); return false; }
+          return true;
+        }
+        function go(kind) {
+          if (!checkBase()) return;
+          if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
+          loginBtn.disabled = true; registerBtn.disabled = true;
+          error.classList.remove("show"); error.textContent = "";
+          var body = { email: email.value.trim().toLowerCase(), password: password.value };
+          if (kind === "register") body.code = code.value;
+          fetch("/api/v1/auth/" + kind, { method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+            .then(function (r) { return r.json().catch(function(){return{}}).then(function(j){return r.ok && j.ok;}); })
+            .then(function (ok) {
+              if (ok) { location.reload(); return; }
+              loginBtn.disabled = false; registerBtn.disabled = false;
+              fail(null, kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
+            })
+            .catch(function () {
+              loginBtn.disabled = false; registerBtn.disabled = false;
+              fail(null, "连不上服务，稍后再试");
+            });
+        }
+        form.addEventListener("submit", function (e) { e.preventDefault(); go("login"); });
+        registerBtn.addEventListener("click", function () { go("register"); });
+        var eye = document.getElementById("eye");
+        eye.addEventListener("click", function () {
+          var show = password.type === "password";
+          password.type = show ? "text" : "password";
+          eye.setAttribute("aria-pressed", String(show));
+          eye.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+          password.focus();
+        });
+        var auroraInner = document.getElementById("aurora-inner");
+        var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+        var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+        if (auroraInner && finePointer.matches && !reduceMotion.matches) {
+          var tx = 0, ty = 0, cx = 0, cy = 0, raf = null;
+          function tick() {
+            cx += (tx - cx) * 0.045; cy += (ty - cy) * 0.045;
+            auroraInner.style.setProperty("--px", cx.toFixed(2) + "px");
+            auroraInner.style.setProperty("--py", cy.toFixed(2) + "px");
+            raf = (Math.abs(tx - cx) > 0.05 || Math.abs(ty - cy) > 0.05) ? requestAnimationFrame(tick) : null;
+          }
+          window.addEventListener("pointermove", function (e) {
+            tx = (e.clientX / window.innerWidth - 0.5) * -22;
+            ty = (e.clientY / window.innerHeight - 0.5) * -16;
+            if (!raf) raf = requestAnimationFrame(tick);
+          }, { passive: true });
+        }
+      })();
+    </script>
+  </body>
+</html>
+`;
 
 const server=http.createServer(async(req,res)=>{try{
   const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
