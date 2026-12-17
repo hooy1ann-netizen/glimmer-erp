@@ -14,9 +14,10 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 70px}
 .tokenbar{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 input,select,textarea{font:inherit;font-size:14px;color:#1d1d1f;background:#fff;border:1px solid #d2d2d7;border-radius:12px;padding:10px 14px;outline:none;transition:border-color .2s,box-shadow .2s}
 input:focus,select:focus,textarea:focus{border-color:#b45f06;box-shadow:0 0 0 4px rgba(180,95,6,.14)}
-#token{width:250px;border-radius:980px;padding:9px 16px}
-button{font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;border-radius:980px;padding:9px 18px;cursor:pointer;background:#b45f06;color:#fff;transition:background .2s,transform .1s,opacity .2s;white-space:nowrap}
-button:hover{background:#9a5005}button:active{transform:scale(.98)}button:disabled{opacity:.38;cursor:not-allowed;transform:none}
+.authbar input{width:170px;border-radius:10px;padding:9px 14px}.authbar #authForm{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}.authbar .who{font-size:14px;font-weight:600;color:#1d1d1f}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+button{font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;border-radius:980px;padding:9px 18px;cursor:pointer;background:#b45f06;color:#fff;transition:transform 150ms cubic-bezier(.2,0,0,1),background-color 150ms ease,opacity 150ms ease;white-space:nowrap}
+button:hover{background:#9a5005}button:active{transform:scale(.97);filter:brightness(.94)}button:disabled{opacity:.38;cursor:not-allowed;transform:none}
 button.dark{background:#1d1d1f}button.dark:hover{background:#333336}
 button.ghost{background:#fff;color:#1d1d1f;border-color:#d2d2d7}button.ghost:hover{background:#f5f5f7}
 button.link{background:transparent;color:#b45f06;padding:4px 6px;border-radius:8px}button.link:hover{background:rgba(180,95,6,.08)}
@@ -59,7 +60,7 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 .sheet h2{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}.sheet p{color:#6e6e73;font-size:14px;margin:0 0 20px;line-height:1.5}
 .sheet label{display:block;font-size:13px;font-weight:600;color:#424245;margin:14px 0 6px}
 .sheet input,.sheet textarea{width:100%}.sheet .row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
-@media(max-width:760px){main{padding:20px 14px 50px}nav .hide{display:none}.tokenbar{margin-left:0;width:100%}#token{flex:1}.filters #search,.filters select{max-width:none;flex:1 1 100%}.vsep{display:none}}
+@media(max-width:760px){main{padding:20px 14px 50px}nav .hide{display:none}.tokenbar{margin-left:0;width:100%}.authbar #authForm{display:grid;grid-template-columns:1fr 1fr;width:100%}.authbar input{width:100%;min-width:0}.filters #search,.filters select{max-width:none;flex:1 1 100%}.vsep{display:none}}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
   <g transform="translate(4, 6) scale(1.625)">
@@ -158,9 +159,13 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 <div class="sp"></div><span style="color:#6e6e73"><span class="dot" id="dot"></span><span id="conn">未连接</span></span></div></nav>
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
-<div class="tokenbar"><input id="token" type="password" aria-label="访问令牌" placeholder="粘贴插件生成的令牌" autocomplete="off">
-<button id="connect">连接</button></div></div>
-<div id="msg">先在插件点「生成令牌」自动配对，再复制粘贴到这里连接</div>
+<div class="tokenbar authbar" id="authbar">
+<span id="authForm"><input id="username" aria-label="账号" placeholder="账号" autocomplete="username">
+<input id="password" type="password" aria-label="密码" placeholder="密码（至少8位）" autocomplete="current-password">
+<button id="loginBtn">登录</button><button id="registerBtn" class="ghost">注册唯一账号</button></span>
+<span id="authWho" style="display:none"><span class="who" id="whoName"></span>
+<button id="logoutBtn" class="ghost">退出</button></span></div></div>
+<div id="msg">用你的 ERP 账号登录；首次使用先注册唯一账号，注册后账号固定不变</div>
 
 <div class="panel filters">
 <input id="search" type="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
@@ -172,7 +177,7 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 <button id="tableList" class="ghost">表格上架</button><button id="manualNew" class="ghost">手动新建</button><button id="refresh" class="ghost">刷新同步</button>
 </div>
 
-<div class="panel tablewrap"><div id="list"><div class="empty"><span class="big">✦</span>输入令牌，加载你的采集箱</div></div></div>
+<div class="panel tablewrap"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
 </main>
 <footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，不再走空间与本机服务</footer>
 
@@ -187,13 +192,22 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 </div></div>
 
 <script>
-var token=sessionStorage.getItem("glimmerToken")||"";document.getElementById("token").value=token;
+var currentUser=null;
 var allItems=[],selected={},loaded=false;
 function $(id){return document.getElementById(id)}
 function msg(t){$("msg").textContent=t}
 function conn(ok){$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
-function api(path,opt){opt=opt||{};opt.headers=Object.assign({"Authorization":"Bearer "+token,"Content-Type":"application/json"},opt.headers||{});
+function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
  return fetch(path,opt).then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})})}
+function showAuth(){var f=$("authForm"),w=$("authWho");if(f)f.style.display=currentUser?"none":"";if(w)w.style.display=currentUser?"":"none";
+ if(currentUser)$("whoName").textContent=currentUser;conn(Boolean(currentUser))}
+function doAuth(kind){var u=$("username").value.trim(),pw=$("password").value;
+ if(!u||!pw){msg("请输入账号和密码");return}
+ msg(kind==="register"?"注册中…":"登录中…");
+ api("/api/v1/auth/"+kind,{method:"POST",body:JSON.stringify({username:u,password:pw})}).then(function(r){
+  if(!r.j.ok){msg(r.j.message||"失败");return}
+  currentUser=r.j.username;$("password").value="";showAuth();msg(r.j.message+" · "+currentUser);load()})
+ .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，再试）")})}
 function safeUrl(u){u=String(u||"").trim();return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:"#"}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function platformLabel(p){return{"1688":"1688","pdd":"拼多多","taobao":"淘宝","tmall":"天猫","other":"其他"}[p]||String(p||"其他")}
@@ -243,9 +257,9 @@ function filteredItems(){
 function selectedIds(){return Object.keys(selected).filter(function(id){return selected[id]})}
 function syncBatch(){var b=$("batchDel");if(b)b.disabled=!selectedIds().length;
  var c=$("selCount");if(c)c.textContent="已选 "+selectedIds().length+" 件"}
-function load(){token=$("token").value.trim();if(!token){msg("先粘贴令牌");return}
- sessionStorage.setItem("glimmerToken",token);msg("同步中…");
- api("/api/v1/inbox").then(function(r){if(!r.j.ok){conn(false);msg(r.j.message||"加载失败");return}
+function load(){if(!currentUser){msg("先登录");return}
+ msg("同步中…");
+ api("/api/v1/inbox").then(function(r){if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
   conn(true);loaded=true;allItems=r.j.items||[];
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   Object.keys(selected).forEach(function(id){if(!alive[id])delete selected[id]});
@@ -295,9 +309,12 @@ function render(items){
   else{var inp=$("p-"+id),v=Number(inp&&inp.value);if(!isFinite(v)||v<=0){msg("采集价须为大于 0 的数字");return}
    b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({price:v})}).then(function(r){msg(r.j.message||"");load()})}}});
  syncBatch()}
-function requireLoaded(){if(!loaded){msg("先连接加载采集箱");return false}return true}
-$("connect").onclick=load;$("refresh").onclick=load;
-$("token").addEventListener("keydown",function(e){if(e.key==="Enter")load()});
+function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
+$("refresh").onclick=load;
+$("loginBtn").onclick=function(){doAuth("login")};
+$("registerBtn").onclick=function(){doAuth("register")};
+$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){currentUser=null;loaded=false;allItems=[];selected={};showAuth();msg("已退出登录");$("list").innerHTML='<div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div>'})};
+$("password").addEventListener("keydown",function(e){if(e.key==="Enter")doAuth("login")});
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
@@ -322,5 +339,7 @@ if($("manualSave"))$("manualSave").onclick=function(){
  api("/api/v1/collect",{method:"POST",body:JSON.stringify(body)}).then(function(r){
   $("manualSave").disabled=false;msg(r.j.message||"");if(r.j.ok){closeManual();load()}else if(r.status===409)load()})
  .catch(function(){$("manualSave").disabled=false;msg("连不上服务，稍后再试")})};
-if(token)load();
+api("/api/v1/auth/me").then(function(r){currentUser=r.j.username||null;showAuth();
+ if(currentUser)load();else msg(r.j.registered?"用你的 ERP 账号登录":"首次使用：注册唯一账号（注册后固定不变）")})
+ .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，刷新再试）")});
 </script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();</script></body></html>
