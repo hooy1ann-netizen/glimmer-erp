@@ -17,7 +17,10 @@ const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parseP
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
   if(!Number.isFinite(n)||n<0)return null;return Math.min(Math.floor(n),cap||999999999)};
 function cleanUrlList(arr,max){const out=[],seen=new Set();if(!Array.isArray(arr))return out;
-  for(const e of arr){if(out.length>=max)break;const u=safe(e,2048);if(/^https?:\/\//i.test(u)&&!seen.has(u)){seen.add(u);out.push(u)}}return out}
+  for(const e of arr){if(out.length>=max)break;let u=safe(e,2048);if(!/^https?:\/\//i.test(u))continue;
+    if(/avatar|shop[-_]?logo|company[-_]?logo|wangwang|qrcode|sprite|placeholder|favicon|spacer|blank\.gif|\/(?:icon|icons|logo|banner|avatar)s?\//i.test(u))continue;
+    u=u.replace(/(\.(?:jpg|jpeg|png|webp))_\d+x\d+(?:q\d+)?\.(?:jpg|jpeg|png|webp)(?=\?|$)/i,"$1");
+    if(!seen.has(u)){seen.add(u);out.push(u)}}return out}
 function cleanSkus(raw){const out=[],seen=new Set();if(!Array.isArray(raw))return out;
   for(const e of raw){if(out.length>=200)break;if(!e||typeof e!=="object"||Array.isArray(e))continue;
     const skuId=safe(typeof e.skuId==="number"?String(e.skuId):e.skuId,80),specName=safe(e.specName,120),
