@@ -36,6 +36,62 @@ function cleanAttributes(raw){const out=[],seen=new Set();
   if(Array.isArray(raw)){for(const it of raw){if(out.length>=80)break;if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}}
   else if(raw&&typeof raw==="object"){for(const k of Object.keys(raw)){if(out.length>=80)break;push(k,raw[k])}}
   return out}
+/* 规格筛选：颜色/尺码等轴可勾选保存；聊天指令（如“只上架藏青色和灰色的110、120、150尺码”）
+   由助手解析后经 PATCH specInstruction/specSelection 落库，上架阶段只取 selectedSkus 命中的组合。 */
+const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
+function specAxesOf(item){const axes={},order=[];
+  const add=(axis,value)=>{axis=safe(axis,40)||"规格";value=safe(value,80);if(!value)return;
+    if(!axes[axis]){axes[axis]=[];order.push(axis)}if(!axes[axis].includes(value))axes[axis].push(value)};
+  if(item&&Array.isArray(item.skus))for(const s of item.skus){
+    const names=splitSpecParts(s&&s.specName),values=splitSpecParts(s&&s.specValue);
+    if(values.length)values.forEach((v,i)=>add(names[i]||names[0]||"规格",v))}
+  if(!order.length&&item&&item.specs){const text=String(item.specs);
+    const colorM=text.match(/颜色[:：]?\s*([^|；;]+?)(?=\s*(?:尺码|尺寸)[:：]?|\s*\||$)/);
+    if(colorM)colorM[1].split(/[\s,，、]+/).map(s=>s.replace(/\.\.\.$|…$/,"")).filter(s=>s&&s!=="...").forEach(v=>add("颜色",v));
+    const sizeM=text.match(/(?:尺码|尺寸)[:：]?\s*([^|；;]+?)(?=\s*\||$)/);
+    if(sizeM)sizeM[1].split(/[\s,，、]+/).filter(s=>/^[A-Za-z0-9.]+$/.test(s)).forEach(v=>add("尺码",v));
+    if(!order.length)text.split(/\s*\|\s*/).forEach(seg=>{const p=splitSpecParts(seg);p.forEach(v=>add("规格",v))})}
+  return{axes,order}}
+function skuAxisValues(sku,order){const names=splitSpecParts(sku&&sku.specName),values=splitSpecParts(sku&&sku.specValue),out={};
+  values.forEach((v,i)=>{out[names[i]||order[i]||names[0]||"规格"]=v});return out}
+function selectedSkus(item,selection){const sel=selection||(item&&item.specSelection);
+  if(!item||!Array.isArray(item.skus)||!item.skus.length)return[];
+  if(!sel||!sel.axes)return item.skus.slice();
+  const{order}=specAxesOf(item);
+  return item.skus.filter(sku=>{const vals=skuAxisValues(sku,order);
+    return Object.keys(sel.axes).every(axis=>!vals[axis]||sel.axes[axis].includes(vals[axis]))})}
+function cleanSpecSelection(raw,item,source,instruction){
+  const{axes:avail,order}=specAxesOf(item);
+  if(!order.length)return{error:"该商品暂无可筛选规格，请重新采集多规格商品"};
+  const input=raw&&typeof raw==="object"&&!Array.isArray(raw)?(raw.axes&&typeof raw.axes==="object"?raw.axes:raw):null;
+  if(!input)return{error:"规格筛选格式无效"};
+  const axes={};
+  for(const axis of order){const wanted=input[axis];
+    if(wanted===undefined){axes[axis]=avail[axis].slice();continue}
+    if(!Array.isArray(wanted))return{error:"规格筛选格式无效"};
+    const vals=[...new Set(wanted.map(v=>safe(typeof v==="number"?String(v):v,80)).filter(v=>avail[axis].includes(v)))];
+    if(!vals.length)return{error:"「"+axis+"」至少勾选一项"};
+    axes[axis]=avail[axis].filter(v=>vals.includes(v))}
+  const matched=item&&Array.isArray(item.skus)&&item.skus.length?selectedSkus(item,{axes}).length
+    :order.reduce((n,a)=>n*axes[a].length,1);
+  if(!matched)return{error:"所选规格没有对应 SKU，请重新勾选"};
+  const total=item&&Array.isArray(item.skus)&&item.skus.length?item.skus.length:order.reduce((n,a)=>n*avail[a].length,1);
+  const sel={axes,matchedSkuCount:matched,totalSkuCount:total,source:source==="chat"?"chat":"manual",updatedAt:new Date().toISOString()};
+  if(instruction)sel.instruction=safe(instruction,300);
+  return{selection:sel}}
+function parseSpecInstruction(text,item){const raw=safe(text,300);
+  if(!raw)return{error:"请提供规格指令"};
+  const{axes:avail,order}=specAxesOf(item);if(!order.length)return{error:"该商品暂无可筛选规格"};
+  const input={};let hit=false;
+  for(const axis of order){const vals=avail[axis].filter(v=>{
+      if(/^\d+(?:\.\d+)?$/.test(v))return new RegExp("(^|[^0-9])"+v.replace(".","\\.")+"(?![0-9])").test(raw);
+      if(raw.includes(v))return true;
+      const short=v.replace(/色$/,"");return short.length>=2&&raw.includes(short)});
+    if(vals.length){input[axis]=vals;hit=true}}
+  if(!hit)return{error:"指令里没找到该商品的颜色或尺码，请核对规格名称"};
+  return cleanSpecSelection(input,item,"chat",raw)}
+function specSelectionSummary(sel){if(!sel||!sel.axes)return"全部规格";
+  return Object.keys(sel.axes).map(a=>sel.axes[a].join("、")).join(" × ")+"（"+sel.matchedSkuCount+" 个 SKU）"}
 const editedFieldsOf=it=>Array.isArray(it.editedFields)?it.editedFields:(it.userEdited?["title","price"]:[]);
 const hasStructuredVal=v=>Array.isArray(v)?v.length>0:(v!==null&&v!==undefined&&v!=="");
 function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let updated=false;
@@ -358,10 +414,19 @@ const server=http.createServer(async(req,res)=>{try{
     if(Object.prototype.hasOwnProperty.call(body,"title")){const t=safe(body.title,300);if(!t)return send(res,400,{ok:false,message:"标题不能为空"});patch.title=t}
     if(Object.prototype.hasOwnProperty.call(body,"price")){const n=parsePrice(body.price);if(!Number.isFinite(n)||n<=0||n>=1e9)return send(res,400,{ok:false,message:"价格必须为大于 0 的数字"});patch.price=Math.round(n*100)/100}
     if(Object.prototype.hasOwnProperty.call(body,"note"))patch.note=safe(body.note,500);
-    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格或备注"});
+    let specMsg="";
+    if(Object.prototype.hasOwnProperty.call(body,"specSelection")||Object.prototype.hasOwnProperty.call(body,"specInstruction")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const r=Object.prototype.hasOwnProperty.call(body,"specInstruction")
+        ?parseSpecInstruction(body.specInstruction,cur)
+        :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
+    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注或规格筛选"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,message:"已保存"})}
+    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,message:specMsg||"已保存"})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary};
