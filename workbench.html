@@ -79,6 +79,20 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 .sheet h2{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}.sheet p{color:#6e6e73;font-size:14px;margin:0 0 20px;line-height:1.5}
 .sheet label{display:block;font-size:13px;font-weight:600;color:#424245;margin:14px 0 6px}
 .sheet input,.sheet textarea{width:100%}.sheet .row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
+.sheet.wide{max-width:620px;max-height:92vh;overflow-y:auto}
+.pgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 14px}
+.pgrid .full{grid-column:1/-1}
+.seg{display:flex;background:#f5f5f7;border-radius:10px;padding:3px;gap:3px;margin-top:6px}
+.seg button{flex:1;background:transparent;color:#6e6e73;border-radius:8px;padding:7px 10px;font-size:13px}
+.seg button.on{background:#fff;color:#1d1d1f;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+@media(hover:hover) and (pointer:fine){.seg button:not(.on):hover{background:rgba(255,255,255,.55)}}
+.presult{margin-top:18px;background:#fbfbfd;border:1px solid #e8e8ed;border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.9;color:#424245}
+.presult .big3{display:flex;gap:22px;flex-wrap:wrap;font-size:14px}
+.presult .big3 b{font-size:19px;color:#1d1d1f;letter-spacing:-.01em}
+.presult .warn{color:#d70015;font-weight:600}.presult .ok{color:#248a3d;font-weight:600}
+.presult .basis{color:#636366;font-size:12px;line-height:1.6;margin-top:8px}
+.pricebadge{display:inline-block;margin-top:7px;font-size:12px;color:#7c3f02;background:#fdf6ec;border:1px solid #f0ddba;border-radius:980px;padding:3px 9px}
+@media(max-width:760px){.pgrid{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){main{padding:20px 14px 50px}nav .hide{display:none}.tokenbar{margin-left:0;width:100%}.authbar #authForm{display:grid;grid-template-columns:1fr 1fr;width:100%}.authbar input{width:100%;min-width:0}.filters #search,.filters select{max-width:none;flex:1 1 100%}.vsep{display:none}}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
@@ -216,6 +230,25 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 <div class="row"><button id="manualCancel" class="ghost">取消</button><button id="manualSave">加入采集箱</button></div>
 </div></div>
 
+<div class="modal" id="priceModal" role="dialog" aria-modal="true" aria-labelledby="priceTitle">
+<div class="sheet wide"><h2 id="priceTitle">定价测算</h2><p id="priceSub">按 2026-12-17 定版口径：分档基数最高价折卢布（¥1≈₽10.4，1500/7000₽），电子服务费 2% clamp 15–200₽，收单 1.9%×卡价，佣金下限公式。</p>
+<div class="pgrid">
+<div><label for="prPurchase">采购价（元）</label><input id="prPurchase" type="number" step="0.01" min="0" placeholder="如 34.90"></div>
+<div><label for="prWeight">毛重（g）</label><input id="prWeight" type="number" step="1" min="1" placeholder="如 300"></div>
+<div><label for="prCommission">佣金率 %（直读占位，上架后回填）</label><input id="prCommission" type="number" step="0.1" min="0" max="90" placeholder="如 20.5"></div>
+<div><label for="prLen">包装长（cm）</label><input id="prLen" type="number" step="0.1" min="0" placeholder="30"></div>
+<div><label for="prWid">包装宽（cm）</label><input id="prWid" type="number" step="0.1" min="0" placeholder="25"></div>
+<div><label for="prHei">包装高（cm）</label><input id="prHei" type="number" step="0.1" min="0" placeholder="4"></div>
+<div class="full"><label>测算方式</label><div class="seg" role="group" aria-label="测算方式">
+<button type="button" id="prModeCard" class="on" aria-pressed="true">按目标卡价</button><button type="button" id="prModeRate" aria-pressed="false">按目标纯利润率</button></div></div>
+<div id="prCardWrap"><label for="prTargetCard">目标卡价（元，买家实付）</label><input id="prTargetCard" type="number" step="0.01" min="0" placeholder="如 248"></div>
+<div id="prRateWrap" style="display:none"><label for="prTargetRate">目标纯利润率 %（÷卡价）</label><input id="prTargetRate" type="number" step="0.5" min="0" max="95" value="25"></div>
+<div><label for="prRatio">卡价比 %（卡价÷最高价）</label><input id="prRatio" type="number" step="0.5" min="10" max="100" value="88"></div>
+</div>
+<div class="presult" id="prResult" aria-live="polite">填采购价、毛重、佣金率与目标后自动测算</div>
+<div class="row"><button id="priceCancel" class="ghost">取消</button><button id="priceSave">保存测算</button></div>
+</div></div>
+
 <script>
 var currentUser=null,currentRole=null;
 var allItems=[],selected={},loaded=false;
@@ -327,6 +360,68 @@ function specSelector(it){var ax=specAxes(it);
  html+='<div class="spec-actions"><button data-act="specsave" data-id="'+esc(it.id)+'">保存筛选</button>'+
   '<span class="spec-saved">'+esc(specSummary(it))+'</span></div></div>';
  return html}
+/* 阶段3 定价测算：与 server.js calcPricing 同口径(2026-12-17定版)，保存时服务端复算为准 */
+var FX_RUB=10.4,priceItemId=null,priceMode="card";
+function freightTier(maxPrice,weightG,l,w,h){var v=maxPrice*FX_RUB,band=v<=1500?0:v<=7000?1:2;
+ var heavy=weightG>(band===0?500:band===1?2000:5000);
+ var T=[["Extra Small",2.9,24.7],["Budget",22.25,16.4],["Small",15.48,24.2],["Big",34.82,16.4],["Premium Small",21.28,24.2],["Premium Big",59.97,22.2]][band*2+(heavy?1:0)];
+ var bill=weightG,vol=null;
+ if(heavy&&band>0&&l>0&&w>0&&h>0){vol=l*w*h/12;bill=Math.max(weightG,vol)}
+ return{tier:T[0],valueRub:v,billWeightG:Math.round(bill),volWeightG:vol===null?null:Math.round(vol),freight:T[1]+T[2]*bill/1000}}
+function calcAtMax(p,maxPrice){var card=maxPrice*p.cardRatio,fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
+ var eRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02)),eSvc=eRub/FX_RUB,acq=card*0.019;
+ var comm=Math.max(maxPrice*p.commissionRate-(maxPrice-card),maxPrice*p.commissionRate*0.01,1/FX_RUB);
+ var profit=card-p.purchasePrice-fr.freight-eSvc-acq-comm;
+ return{maxPrice:maxPrice,cardPrice:card,listPrice:maxPrice*2,tier:fr.tier,valueRub:fr.valueRub,
+  billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,freight:fr.freight,eService:eSvc,eServiceRub:eRub,
+  acquiring:acq,commission:comm,profit:profit,profitRate:card>0?profit/card:null}}
+function calcPricing(p){if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
+ var lo=0.01,hi=1e6;if(calcAtMax(p,hi).profitRate<p.targetRate)return null;
+ for(var i=0;i<80;i++){var mid=(lo+hi)/2;if(calcAtMax(p,mid).profitRate>=p.targetRate)hi=mid;else lo=mid}
+ return calcAtMax(p,Math.ceil(hi*100)/100)}
+function readPricingForm(){function n(id){var v=$(id).value.trim();return v===""?null:Number(v)}
+ var p={purchasePrice:n("prPurchase"),weightG:n("prWeight"),lenCm:n("prLen"),widCm:n("prWid"),heiCm:n("prHei"),
+  commissionRate:n("prCommission")===null?null:n("prCommission")/100,
+  cardRatio:n("prRatio")===null?0.88:n("prRatio")/100,mode:priceMode,
+  targetCard:n("prTargetCard"),targetRate:n("prTargetRate")===null?null:n("prTargetRate")/100};
+ if(!(p.purchasePrice>0))return{err:"先填采购价"};
+ if(!(p.weightG>=1))return{err:"先填毛重（g）"};
+ if(p.commissionRate===null||p.commissionRate<0||p.commissionRate>0.9)return{err:"先填佣金率 %（直读占位，如 20.5，上架后按后台直读回填）"};
+ if(p.cardRatio<0.1||p.cardRatio>1)return{err:"卡价比须为 10%–100%"};
+ if(p.mode==="card"&&!(p.targetCard>0))return{err:"先填目标卡价"};
+ if(p.mode==="rate"&&(p.targetRate===null||p.targetRate<0||p.targetRate>0.95))return{err:"目标纯利润率须为 0–95%"};
+ return{p:p}}
+function money(v){return"¥"+v.toFixed(2)}
+function renderPricing(){var r=readPricingForm(),box=$("prResult");
+ if(r.err){box.textContent=r.err;return null}
+ var c=calcPricing(r.p);if(!c){box.textContent="目标利润率过高，达不到，请降低目标或核对采购价/佣金率";return null}
+ var rate=c.profitRate*100,cls=rate>=25?"ok":"warn";
+ box.innerHTML='<div class="big3"><span>最高价 <b>'+money(c.maxPrice)+'</b></span><span>卡价 <b>'+money(c.cardPrice)+'</b></span>'+
+ '<span>划线价 <b>'+money(c.listPrice)+'</b></span></div>'+
+ '运费 '+money(c.freight)+'（'+esc(c.tier)+' · 计费重 '+c.billWeightG+'g'+(c.volWeightG?' · 体积重 '+c.volWeightG+'g':'')+' · 货值 ₽'+c.valueRub.toFixed(0)+'）'+
+ ' · 电子服务费 '+money(c.eService)+'（₽'+c.eServiceRub.toFixed(2)+'）'+
+ ' · 收单 '+money(c.acquiring)+' · 佣金 '+money(c.commission)+'<br>'+
+ '纯利润 <b>'+money(c.profit)+'</b> · 纯利润率 <span class="'+cls+'">'+rate.toFixed(1)+'%</span>'+(rate<25?'（低于 25% 底线）':'')+
+ '<div class="basis">口径：纯利润=卡价−采购价−运费−电子服务费−收单−佣金，利润率÷卡价；不含 2027 增值税、广告、type122 中介费（基数未明）。卡价=最高价×'+(r.p.cardRatio*100).toFixed(0)+'% 为促销/助推假设，上架后以直读卡价与佣金率回填复核。</div>';
+ return{p:r.p,c:c}}
+function pricingBadge(it){var p=it.pricing;if(!p)return"";
+ var c=calcPricing(p);if(!c)return"";
+ return '<span class="pricebadge">定价 最高价 '+money(c.maxPrice)+' · 卡价 '+money(c.cardPrice)+' · 纯利润率 '+(c.profitRate*100).toFixed(1)+'%</span>'}
+function openPricing(it){priceItemId=it.id;var p=it.pricing||{};
+ $("priceSub").textContent=String(it.title||"").slice(0,60)+" · 按 2026-12-17 定版口径测算";
+ function set(id,v){$(id).value=v===null||v===undefined?"":v}
+ set("prPurchase",p.purchasePrice!==undefined?p.purchasePrice:(typeof it.price==="number"?it.price:""));
+ set("prWeight",p.weightG);set("prLen",p.lenCm);set("prWid",p.widCm);set("prHei",p.heiCm);
+ set("prCommission",p.commissionRate!==undefined&&p.commissionRate!==null?Math.round(p.commissionRate*1000)/10:"");
+ set("prTargetCard",p.targetCard);set("prTargetRate",p.targetRate!==undefined&&p.targetRate!==null?p.targetRate*100:25);
+ set("prRatio",p.cardRatio?p.cardRatio*100:88);
+ setPriceMode(p.mode==="rate"?"rate":"card");
+ $("priceModal").classList.add("open");renderPricing();
+ var f=$("prWeight").value?$("prTargetCard"):$("prWeight");if(f)f.focus()}
+function setPriceMode(m){priceMode=m;
+ $("prModeCard").className=m==="card"?"on":"";$("prModeRate").className=m==="rate"?"on":"";$("prModeCard").setAttribute("aria-pressed",m==="card");$("prModeRate").setAttribute("aria-pressed",m==="rate");
+ $("prCardWrap").style.display=m==="card"?"":"none";$("prRateWrap").style.display=m==="rate"?"":"none";renderPricing()}
+function closePricing(){$("priceModal").classList.remove("open");priceItemId=null}
 function priceLabel(it){
  var minP=typeof it.minPrice==="number"&&isFinite(it.minPrice)?it.minPrice:null;
  var maxP=typeof it.maxPrice==="number"&&isFinite(it.maxPrice)?it.maxPrice:null;
@@ -389,7 +484,7 @@ function render(items){
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
   '<div class="priceedit">¥<input aria-label="采集价" id="p-'+esc(it.id)+'" type="number" step="0.01" value="'+(priceNum!=null?esc(priceNum):"")+'" placeholder="改价">'+
   '<button class="link" data-act="save" data-id="'+esc(it.id)+'">保存</button></div>'+
-  specSelector(it)+'</td>'+
+  specSelector(it)+(pricingBadge(it)?'<div>'+pricingBadge(it)+'</div>':'')+'</td>'+
   '<td class="src"><div><span class="lab">货源</span><b>'+esc(platformLabel(it.platform))+'</b>'+
   (sid?' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">#'+esc(sid)+' ↗</a>':' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">货源页 ↗</a>')+'</div>'+
   (it.shop?'<div><span class="lab">店铺</span>'+esc(it.shop)+'</div>':'')+
@@ -397,7 +492,8 @@ function render(items){
   '<div><span class="lab">备注</span>'+(note?'<span class="note">'+esc(note)+'</span>':'<span class="note empty-note">添加备注</span>')+
   '<button class="link" data-act="note" data-id="'+esc(it.id)+'" aria-label="编辑备注">✎</button></div></td>'+
   '<td class="time">'+esc(t.date)+(t.time?'<br>'+esc(t.time):'')+'</td>'+
-  '<td class="ops"><button class="dark" data-act="list" data-id="'+esc(it.id)+'">精铺上架</button> '+
+  '<td class="ops"><button class="ghost" data-act="pricing" data-id="'+esc(it.id)+'">定价测算</button> '+
+  '<button class="dark" data-act="list" data-id="'+esc(it.id)+'">精铺上架</button> '+
   '<button class="ghost" data-act="del" data-id="'+esc(it.id)+'">删除</button></td></tr>'}).join("")+
  '</tbody></table><div class="footbar"><span>共 '+allItems.length+' 件</span><span>当前显示 '+rows.length+' 件</span><span id="selCount">已选 '+selectedIds().length+' 件</span></div>';
  box.querySelectorAll("img[data-fb]").forEach(function(im){im.onerror=function(){var fb=(im.getAttribute("data-fb")||"").split("|").filter(Boolean);
@@ -415,7 +511,8 @@ function render(items){
  box.querySelectorAll("button[data-act]").forEach(function(b){b.onclick=function(){var id=b.getAttribute("data-id"),act=b.getAttribute("data-act");
   var it=allItems.filter(function(x){return x.id===id})[0]||{};
   if(act==="del"){if(!confirm("删除这件？"))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){delete selected[id];load()})}
-  else if(act==="list"){msg("精铺上架在下一阶段接入（定价 / 上架），将按已保存筛选上架："+specSummary(it))}
+  else if(act==="pricing"){openPricing(it)}
+  else if(act==="list"){msg("精铺上架在下一阶段接入（上架），将按已保存筛选上架："+specSummary(it)+(it.pricing?"；定价测算已保存":"；尚未做定价测算"))}
   else if(act==="specsave"){var sel={};
    box.querySelectorAll('input[data-spec-item="'+id+'"]:checked').forEach(function(x){
     var a=x.getAttribute("data-spec-axis");if(!sel[a])sel[a]=[];sel[a].push(x.value)});
@@ -460,6 +557,18 @@ if($("refreshAdminBtn"))$("refreshAdminBtn").onclick=loadAdmin;
 if($("copyInviteBtn"))$("copyInviteBtn").onclick=function(){var t=$("inviteCodeText").textContent;
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){msg("验证码已复制")},function(){msg("复制失败，请手动选中复制")});
  else msg("请手动选中验证码复制")};
+["prPurchase","prWeight","prLen","prWid","prHei","prCommission","prTargetCard","prTargetRate","prRatio"].forEach(function(id){
+ $(id).addEventListener("input",renderPricing)});
+$("prModeCard").onclick=function(){setPriceMode("card")};
+$("prModeRate").onclick=function(){setPriceMode("rate")};
+$("priceCancel").onclick=closePricing;
+$("priceModal").addEventListener("click",function(e){if(e.target===$("priceModal"))closePricing()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"){closePricing();closeManual()}});
+$("priceSave").onclick=function(){var r=renderPricing();if(!r||!priceItemId){msg("测算未完成，先补齐输入");return}
+ $("priceSave").disabled=true;
+ api("/api/v1/inbox/"+encodeURIComponent(priceItemId),{method:"PATCH",body:JSON.stringify({pricing:r.p})})
+ .then(function(rr){$("priceSave").disabled=false;msg(rr.j.message||"");if(rr.j.ok){closePricing();load()}})
+ .catch(function(){$("priceSave").disabled=false;msg("连不上服务，稍后再试")})};
 api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=r.j.role||null;showAuth();
  if(currentUser)load();else location.reload()})
  .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，刷新再试）")});

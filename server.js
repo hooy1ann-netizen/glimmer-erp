@@ -156,6 +156,71 @@ function sanitize(raw){if(!raw||typeof raw!=="object"||Array.isArray(raw))return
     images,detailImages,skus,skuCount,attributes,specs:safe(raw.specs,1500),
     collectedAt:safe(raw.collectedAt,64)||now,receivedAt:now,status:"inbox"}}}
 
+/* ---------- 阶段3 定价测算（2026-12-17 三方求证定版） ----------
+   分档基数=最高价折卢布(¥1≈₽10.4)对 1500/7000₽；电子服务费=clamp(货值最高价×2%,15₽,200₽)；
+   收单=1.9%×买家实付(卡价)；佣金=max(最高价×佣金率−折扣额,最高价×佣金率×1%,₽1)，折扣额=最高价−卡价。
+   纯利润=卡价−采购价−运费−电子服务费−收单−佣金；纯利润率=纯利润÷卡价；不含2027增值税/广告/type122中介费(基数未明)。
+   卡价默认=最高价×88%(参加促销/助推假设，cardRatio 可调)；划线价=2×最高价。 */
+const FX_RUB=10.4;
+const FREIGHT_TIERS=[ // [档位,P,Q,货值上限₽,重量上限g]，货值=最高价×FX
+  ["Extra Small",2.9,24.7,1500,500],["Budget",22.25,16.4,1500,Infinity],
+  ["Small",15.48,24.2,7000,2000],["Big",34.82,16.4,7000,Infinity],
+  ["Premium Small",21.28,24.2,Infinity,5000],["Premium Big",59.97,22.2,Infinity,Infinity]];
+const r2=n=>Math.round(n*100)/100;
+function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
+  const valueRub=maxPrice*FX_RUB;
+  const band=valueRub<=1500?0:valueRub<=7000?1:2;
+  const heavy=weightG>(band===0?500:band===1?2000:5000);
+  const t=FREIGHT_TIERS[band*2+(heavy?1:0)];
+  // 体积重只在 Big/Premium Big 算(÷12 cm→g)，计费重取大
+  let billG=weightG,volG=null;
+  if(heavy&&band>0&&lenCm>0&&widCm>0&&heiCm>0){volG=lenCm*widCm*heiCm/12;billG=Math.max(weightG,volG)}
+  return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
+    freight:r2(t[1]+t[2]*billG/1000)}}
+function calcAtMax(p,maxPrice){
+  const cardPrice=maxPrice*p.cardRatio,discount=maxPrice-cardPrice;
+  const fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
+  const eServiceRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02));
+  const eService=eServiceRub/FX_RUB,acquiring=cardPrice*0.019;
+  const commission=Math.max(maxPrice*p.commissionRate-discount,maxPrice*p.commissionRate*0.01,1/FX_RUB);
+  const profit=cardPrice-p.purchasePrice-fr.freight-eService-acquiring-commission;
+  return{maxPrice:r2(maxPrice),cardPrice:r2(cardPrice),listPrice:r2(maxPrice*2),
+    tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
+    freight:fr.freight,eService:r2(eService),eServiceRub:r2(eServiceRub),
+    acquiring:r2(acquiring),commission:r2(commission),
+    profit:r2(profit),profitRate:cardPrice>0?Math.round(profit/cardPrice*10000)/10000:null,
+    fxRub:FX_RUB,basis:"纯利润=卡价−采购价−运费−电子服务费−收单−佣金，利润率÷卡价；不含2027增值税、广告、type122中介费"}}
+function calcPricing(p){ // p 已清洗；mode=card 按目标卡价，mode=rate 按目标纯利润率反推最高价(二分，含分档跳变取满足目标的最小价)
+  if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
+  let lo=0.01,hi=1e6;
+  if(calcAtMax(p,hi).profitRate<p.targetRate)return{error:"目标利润率过高，最高价 ¥1,000,000 内达不到，请降低目标或核对采购价/佣金率"};
+  for(let i=0;i<80;i++){const mid=(lo+hi)/2;
+    if(calcAtMax(p,mid).profitRate>=p.targetRate)hi=mid;else lo=mid}
+  return calcAtMax(p,Math.ceil(hi*100)/100)}
+function cleanPricing(raw){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定价测算 pricing 必须为对象"};
+  const num=(v,min,max)=>{const n=parsePrice(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null};
+  const purchasePrice=num(raw.purchasePrice,0.01,1e7),weightG=num(raw.weightG,1,200000);
+  if(purchasePrice===null)return{error:"采购价须为大于 0 的数字"};
+  if(weightG===null)return{error:"毛重(g)须为 1–200000 的数字"};
+  const dim=v=>(v===null||v===undefined||v==="")?null:num(v,0.1,1000);
+  const lenCm=dim(raw.lenCm),widCm=dim(raw.widCm),heiCm=dim(raw.heiCm);
+  if((raw.lenCm&&lenCm===null)||(raw.widCm&&widCm===null)||(raw.heiCm&&heiCm===null))return{error:"包装长宽高(cm)须为大于 0 的数字"};
+  const commissionRate=num(raw.commissionRate,0,0.9);
+  if(commissionRate===null)return{error:"佣金率须填 0–90%（小数，如 0.205），上架后按直读回填"};
+  const cardRatio=raw.cardRatio===undefined||raw.cardRatio===""?0.88:num(raw.cardRatio,0.1,1);
+  if(cardRatio===null)return{error:"卡价比须为 10%–100%（默认 88%）"};
+  const mode=raw.mode==="rate"?"rate":"card";
+  const targetCard=mode==="card"?num(raw.targetCard,0.01,1e7):(raw.targetCard?num(raw.targetCard,0.01,1e7):null);
+  const targetRate=mode==="rate"?num(raw.targetRate,0,0.95):(raw.targetRate!==undefined&&raw.targetRate!==""?num(raw.targetRate,0,0.95):null);
+  if(mode==="card"&&targetCard===null)return{error:"目标卡价须为大于 0 的数字"};
+  if(mode==="rate"&&targetRate===null)return{error:"目标纯利润率须填 0–95%（小数，如 0.25）"};
+  const pricing={purchasePrice:r2(purchasePrice),weightG:Math.round(weightG),lenCm,widCm,heiCm,
+    commissionRate,cardRatio,mode,targetCard,targetRate};
+  const calc=calcPricing(pricing);
+  if(calc.error)return{error:calc.error};
+  return{pricing,calc}}
+
 /* ---------- 存储层 ---------- */
 class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state={account:null,sessions:{},items:[],deletedKeys:[]};
     try{const s=JSON.parse(fs.readFileSync(this.file,"utf8"));if(s&&Array.isArray(s.items))this.state=s;}catch(_e){}}
@@ -887,10 +952,17 @@ const server=http.createServer(async(req,res)=>{try{
         :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
-    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注或规格筛选"});
+    let pricingCalc=null;
+    if(Object.prototype.hasOwnProperty.call(body,"pricing")){
+      const r=cleanPricing(body.pricing);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      patch.pricing=r.pricing;pricingCalc=r.calc}
+    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选或定价测算"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,message:specMsg||"已保存"})}
+    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
+      ...(pricingCalc?{pricingCalc}:{}),
+      message:specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier};
