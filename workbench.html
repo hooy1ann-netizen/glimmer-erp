@@ -165,13 +165,9 @@ footer{text-align:center;color:#86868b;font-size:12px;padding:0 22px 36px;line-h
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
 <div class="tokenbar authbar" id="authbar">
-<span id="authForm"><input id="username" type="email" aria-label="邮箱账号" placeholder="邮箱账号" autocomplete="username">
-<input id="password" type="password" aria-label="密码" placeholder="密码（至少8位）" autocomplete="current-password">
-<input id="regCode" type="password" aria-label="注册验证码" placeholder="注册验证码（注册时填）" autocomplete="one-time-code">
-<button id="loginBtn">登录</button><button id="registerBtn" class="ghost">凭验证码注册</button></span>
-<span id="authWho" style="display:none"><span class="who" id="whoName"></span>
+<span id="authWho"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
-<div id="msg">邮箱账号登录；普通账号凭超管生成的验证码注册</div>
+<div id="msg"></div>
 
 <div class="panel admin" id="adminPanel" style="display:none">
 <h2>超管后台 · 注册验证码</h2>
@@ -213,8 +209,8 @@ function $(id){return document.getElementById(id)}
 function msg(t){$("msg").textContent=t}
 function conn(ok){$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
 function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
- return fetch(path,opt).then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})})}
-function showAuth(){var f=$("authForm"),w=$("authWho");if(f)f.style.display=currentUser?"none":"";if(w)w.style.display=currentUser?"":"none";
+ return fetch(path,opt).then(function(r){if(r.status===401){location.reload()}return r.json().then(function(j){return{status:r.status,j:j}})})}
+function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
  if(currentRole==="superadmin")loadAdmin()}
@@ -241,17 +237,6 @@ function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
   $("inviteCodeText").textContent=r.j.inviteCode;$("inviteCodeText").className="";$("copyInviteBtn").disabled=false;
   msg("验证码已生成，只显示这一次，请复制发给注册的人");loadAdmin()})
  .catch(function(){btn.disabled=false;msg("连不上服务，稍后再试")})}
-function doAuth(kind){var u=$("username").value.trim().toLowerCase(),pw=$("password").value,codeEl=$("regCode"),code=codeEl?codeEl.value:"";
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)){msg("请输入有效邮箱账号");return}
- if(!pw){msg("请输入密码");return}
- if(kind==="register"&&!code){msg("注册须填超管给的验证码");return}
- msg(kind==="register"?"注册中…":"登录中…");
- var payload={email:u,username:u,password:pw};if(kind==="register")payload.inviteCode=code;
- api("/api/v1/auth/"+kind,{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  if(codeEl)codeEl.value="";
-  if(!r.j.ok){msg(r.j.message||"失败");return}
-  currentUser=r.j.email||r.j.username;currentRole=r.j.role||null;$("password").value="";showAuth();msg(r.j.message+" · "+currentUser);load()})
- .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，再试）")})}
 function safeUrl(u){u=String(u||"").trim();return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:"#"}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function platformLabel(p){return{"1688":"1688","pdd":"拼多多","taobao":"淘宝","tmall":"天猫","other":"其他"}[p]||String(p||"其他")}
@@ -355,10 +340,7 @@ function render(items){
  syncBatch()}
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
 $("refresh").onclick=load;
-$("loginBtn").onclick=function(){doAuth("login")};
-$("registerBtn").onclick=function(){doAuth("register")};
-$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){currentUser=null;currentRole=null;loaded=false;allItems=[];selected={};showAuth();msg("已退出登录");$("list").innerHTML='<div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div>'})};
-$("password").addEventListener("keydown",function(e){if(e.key==="Enter")doAuth("login")});
+$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){location.reload()})};
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
@@ -388,7 +370,7 @@ if($("refreshAdminBtn"))$("refreshAdminBtn").onclick=loadAdmin;
 if($("copyInviteBtn"))$("copyInviteBtn").onclick=function(){var t=$("inviteCodeText").textContent;
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){msg("验证码已复制")},function(){msg("复制失败，请手动选中复制")});
  else msg("请手动选中验证码复制")};
-api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||r.j.username||null;currentRole=r.j.role||null;showAuth();
- if(currentUser)load();else msg(r.j.superAdminRegistered?"邮箱账号登录；普通账号凭超管验证码注册":"首次使用：填邮箱、密码和预设唯一验证码注册超管账号")})
+api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=r.j.role||null;showAuth();
+ if(currentUser)load();else location.reload()})
  .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，刷新再试）")});
 </script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();</script></body></html>

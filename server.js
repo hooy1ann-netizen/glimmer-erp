@@ -165,9 +165,11 @@ const storageMode=DB_URL?"neon-postgres":"file";
 const fails=new Map();
 function rateLimited(ip){const now=Date.now(),a=(fails.get(ip)||[]).filter(t=>now-t<600000);fails.set(ip,a);return a.length>=30}
 function noteFail(ip){const a=fails.get(ip)||[];a.push(Date.now());fails.set(ip,a)}
-function send(res,code,obj){const b=JSON.stringify(obj);res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(b)}
-function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];req.on("data",d=>{n+=d.length;if(n>MAX_BODY){const e=new Error("载荷超过 512KB");e.code=413;reject(e);req.resume();}else c.push(d)});
-  req.on("end",()=>{try{resolve(JSON.parse(Buffer.concat(c).toString("utf8")||"{}"))}catch(_e){const e=new Error("请求体不是合法 JSON");e.code=400;reject(e)}});req.on("error",reject)})}
+function send(res,code,obj){const b=JSON.stringify(obj);res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});res.end(b)}
+/* 黑盒：未登录/未知路径统一无结构响应，不暴露接口存在与否、字段与数据 */
+function deny(res,code){return send(res,code||404,{ok:false})}
+function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];req.on("data",d=>{n+=d.length;if(n>MAX_BODY){const e=new Error("bad");e.code=400;reject(e);req.resume();}else c.push(d)});
+  req.on("end",()=>{try{resolve(JSON.parse(Buffer.concat(c).toString("utf8")||"{}"))}catch(_e){const e=new Error("bad");e.code=400;reject(e)}});req.on("error",reject)})}
 function bearer(req){const a=req.headers.authorization||"";const m=String(a).match(/^Bearer\s+(.+)$/i);return m?m[1].trim():""}
 function cookieVal(req,name){const c=String(req.headers.cookie||"");for(const part of c.split(";")){const i=part.indexOf("=");if(i>0&&part.slice(0,i).trim()===name){try{return decodeURIComponent(part.slice(i+1).trim())}catch(_e){return part.slice(i+1).trim()}}}return""}
 const SESSION_MS=180*24*3600*1000;
@@ -200,22 +202,75 @@ function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
+const LOGIN_HTML=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>微光Glimmer-ERP</title><link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23FAF6EF%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sL%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2392400E%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gL%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23F59E0B%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sL%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gL%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFFFF%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"><link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2316130F%22%2F%3E%3Cg%20transform%3D%22translate%28-11.2%2C-11.2%29%20scale%282.7%29%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sD%22%20x1%3D%224%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23D97706%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F59E0B%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22gD%22%20x1%3D%2212%22%20y1%3D%226%22%20x2%3D%2228%22%20y2%3D%2226%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23FBBF24%22%20stop-opacity%3D%220.9%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23FDE68A%22%20stop-opacity%3D%220.45%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M5%208.5C5%207.1%206.1%206%207.5%206H14.5L19.5%2026H11.5C10.3%2026%209.3%2025.2%209.1%2024L5%208.5Z%22%20fill%3D%22url%28%23sD%29%22%2F%3E%3Cpath%20d%3D%22M13.5%2010.5C13.8%209.1%2015%208%2016.4%208H24.5C25.9%208%2027%209.1%2027%2010.5L22.5%2024C22.2%2025.2%2021.1%2026%2019.9%2026H11.5L13.5%2010.5Z%22%20fill%3D%22url%28%23gD%29%22%2F%3E%3Cpath%20d%3D%22M14.5%206L19.5%2026%22%20stroke%3D%22%23FFFBEB%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"><style>
+*{box-sizing:border-box}html{-webkit-font-smoothing:antialiased}
+:root{--bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--accent:#b45f06;--accent-h:#9a5005;--shadow:0 18px 50px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.04)}
+html[data-theme=dark]{--bg:#16130f;--card:#221e19;--text:#f5f1eb;--muted:#a89f93;--line:#3a342c;--accent:#d97706;--accent-h:#f59e0b;--shadow:0 18px 50px rgba(0,0,0,.45)}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);padding:24px 16px}
+.card{width:100%;max-width:380px;background:var(--card);border-radius:22px;box-shadow:var(--shadow);padding:38px 34px 30px}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.brand svg{width:40px;height:40px;flex:none}
+.brand b{font-size:20px;letter-spacing:-.01em}
+h1{font-size:26px;letter-spacing:-.02em;margin:18px 0 6px}
+p.sub{color:var(--muted);font-size:14px;margin:0 0 24px}
+label{display:block;font-size:13px;font-weight:600;margin:16px 0 6px}
+input{width:100%;font:inherit;font-size:15px;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:12px;padding:12px 14px;outline:none;}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(180,95,6,.16)}
+.row{display:flex;gap:10px;margin-top:26px}
+button{flex:1;font:inherit;font-size:15px;font-weight:600;border:1px solid transparent;border-radius:980px;padding:12px 18px;cursor:pointer;background:var(--accent);color:#fff;transition:transform 150ms cubic-bezier(.2,0,0,1),opacity 150ms ease}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.38;cursor:not-allowed;transform:none}
+button.ghost{background:transparent;color:var(--text);border-color:var(--line)}
+@media(hover:hover){button:hover{background:var(--accent-h)}button.ghost:hover{background:var(--bg)}}
+#msg{min-height:20px;font-size:13px;color:#d70015;margin-top:16px;text-align:center}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main class="card">
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z" fill="#D97706"/><path d="M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z" fill="#F59E0B" fill-opacity=".75"/><path d="M14.5 6L19.5 26" stroke="#FFFBEB" stroke-width="1.2" stroke-opacity=".8"/></svg><b>微光Glimmer</b></div>
+<h1>登录</h1><p class="sub">使用你的邮箱账号继续</p>
+<label for="email">邮箱账号</label><input id="email" type="email" autocomplete="username" placeholder="邮箱账号">
+<label for="password">密码</label><input id="password" type="password" autocomplete="current-password" placeholder="密码">
+<label for="code">注册验证码</label><input id="code" type="password" autocomplete="one-time-code" placeholder="注册时填写">
+<div class="row"><button id="loginBtn">登录</button><button id="registerBtn" class="ghost">凭验证码注册</button></div>
+<div id="msg" role="status"></div></main>
+<script>
+function theme(){var dark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute("data-theme",dark?"dark":"light");var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");if(fl&&fd){fl.media=dark?"not all":"(prefers-color-scheme: light)";fd.media=dark?"all":"(prefers-color-scheme: dark)"}}
+theme();if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",theme);setInterval(theme,60000);
+function $(id){return document.getElementById(id)}
+function go(kind){var email=$("email").value.trim().toLowerCase(),pw=$("password").value,code=$("code").value;
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$("msg").textContent="请输入有效邮箱账号";return}
+ if(!pw){$("msg").textContent="请输入密码";return}
+ if(kind==="register"&&!code){$("msg").textContent="注册须填写验证码";return}
+ $("loginBtn").disabled=true;$("registerBtn").disabled=true;$("msg").textContent="";
+ var body={email:email,password:pw};if(kind==="register")body.code=code;
+ fetch("/api/v1/auth/"+kind,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+ .then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok&&j.ok}})})
+ .then(function(r){if(r.ok){location.reload();return}$("loginBtn").disabled=false;$("registerBtn").disabled=false;
+  $("msg").textContent=kind==="register"?"注册失败，请核对邮箱、密码与验证码":"邮箱或密码不正确"})
+ .catch(function(){$("loginBtn").disabled=false;$("registerBtn").disabled=false;$("msg").textContent="连不上服务，稍后再试"})}
+$("loginBtn").onclick=function(){go("login")};
+$("registerBtn").onclick=function(){go("register")};
+$("password").addEventListener("keydown",function(e){if(e.key==="Enter")go("login")});
+</script></body></html>`;
+
 const server=http.createServer(async(req,res)=>{try{
   const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
   const trustProxy=process.env.TRUST_PROXY==="1"||process.env.TRUST_PROXY==="true";
   const ip=trustProxy?String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim():String(req.socket.remoteAddress||"");
   res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
-  if(req.method==="GET"&&(p==="/"||p==="/index.html")){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer",
-    "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'"});return res.end(HTML)}
-  if(req.method==="GET"&&p==="/health"){let registered=null,db="ok";try{const auth=await store.getAuth();registered=Object.values(auth.accounts).some(a=>a.role==="superadmin")}catch(_e){db="error"}
-    const out={ok:true,service:"glimmer-erp",version:"1.3.0",storage:storageMode,db,registered,superAdminRegistered:registered,paired:registered,registrationCodeConfigured:Boolean(REG_CODE)};if(db==="error"&&store.lastError)out.dbError=store.lastError;return send(res,200,out)}
-  if(!p.startsWith("/api/v1/"))return send(res,404,{ok:false,status:"not_found",message:"接口不存在"});
-  if(rateLimited(ip))return send(res,429,{ok:false,status:"rate_limited",message:"失败次数过多，稍后再试"});
+  const pageHeaders={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow",
+    "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
+  if(req.method==="GET"&&(p==="/"||p==="/index.html")){const info=await authInfo(req);
+    res.writeHead(200,pageHeaders);return res.end(info?HTML:LOGIN_HTML)}
+  if(req.method==="GET"&&p==="/health"){try{await store.getAuth()}catch(_e){return send(res,503,{ok:false})}return send(res,200,{ok:true})}
+  if(!p.startsWith("/api/v1/"))return deny(res);
+  if(rateLimited(ip))return send(res,429,{ok:false,message:"稍后再试"});
   if(req.method==="POST"&&(p==="/api/v1/auth/register"||p==="/api/v1/auth/login")){
     const body=await readBody(req);
     const username=safe(body&&(body.email||body.username),254).toLowerCase(),password=typeof(body&&body.password)==="string"?body.password:"";
-    if(username.length>254||!EMAIL_RE.test(username))return send(res,400,{ok:false,status:"bad_email",message:"账号须为有效邮箱地址"});
-    if(password.length<8||password.length>128)return send(res,400,{ok:false,status:"bad_password",message:"密码须为 8-128 位"});
+    const isLogin=p.endsWith("/login");
+    if(username.length>254||!EMAIL_RE.test(username)||password.length<8||password.length>128){noteFail(ip);
+      return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"}):send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     const outcome=await withAuthLock(async()=>{
       const auth=await store.getAuth();const existing=auth.accounts[username]||null;
       const hasSuper=Object.values(auth.accounts).some(a=>a.role==="superadmin");
@@ -224,7 +279,7 @@ const server=http.createServer(async(req,res)=>{try{
         return{status:200,acct:existing};
       }
       if(existing)return{status:409,body:{ok:false,status:"already_registered",message:"该邮箱已注册，请直接登录"}};
-      const regCode=body&&(body.inviteCode||body.registrationCode||body.verificationCode);
+      const regCode=body&&(body.code||body.inviteCode||body.registrationCode||body.verificationCode);
       let role="user",invite=null;
       if(!hasSuper){
         if(!REG_CODE)return{status:503,body:{ok:false,status:"registration_code_not_configured",message:"超管注册验证码未设置，暂不能注册（请先在服务器环境变量中设置）"}};
@@ -243,25 +298,23 @@ const server=http.createServer(async(req,res)=>{try{
       await store.putAuth(auth);
       return{status:200,acct,created:true};
     });
-    if(!outcome.acct){noteFail(ip);return send(res,outcome.status,outcome.body)}
+    if(!outcome.acct){noteFail(ip);return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"})
+      :send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     const acct=outcome.acct,sess=await issueSession(acct.username,acct.role);
     res.setHeader("Set-Cookie",sessionCookie(req,sess.token,SESSION_MS/1000));
-    return send(res,200,{ok:true,status:outcome.created?"registered":"logged_in",username:acct.username,email:acct.email,role:acct.role,sessionToken:sess.token,expiresAt:sess.expiresAt,
-      message:outcome.created?(acct.role==="superadmin"?"超管注册成功，已登录":"注册成功，已登录"):"登录成功"});}
-  if(req.method==="GET"&&p==="/api/v1/auth/me"){const auth=await store.getAuth();const info=await authInfo(req);
-    const hasSuper=Object.values(auth.accounts).some(a=>a.role==="superadmin");
-    return send(res,200,{ok:true,registered:hasSuper,superAdminRegistered:hasSuper,registrationCodeConfigured:Boolean(REG_CODE),
-      username:info?info.username:null,email:info?info.email:null,role:info?info.role:null})}
+    return send(res,200,{ok:true,email:acct.email,role:acct.role,sessionToken:sess.token});}
+  if(req.method==="GET"&&p==="/api/v1/auth/me"){const info=await authInfo(req);
+    if(!info)return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404);
+    return send(res,200,{ok:true,email:info.email,role:info.role})}
   if(req.method==="POST"&&p==="/api/v1/auth/logout"){const info=await authInfo(req);
     if(info){const sessions=await store.getSessions();delete sessions[sha(info.token)];await store.putSessions(sessions)}
-    res.setHeader("Set-Cookie",sessionCookie(req,"",0));return send(res,200,{ok:true,status:"logged_out",message:"已退出登录"})}
-  if(p==="/api/v1/pair")return send(res,410,{ok:false,status:"gone",message:"令牌配对已取消，请用 ERP 邮箱账号登录"});
+    res.setHeader("Set-Cookie",sessionCookie(req,"",0));return send(res,200,{ok:true})}
   const info=await authInfo(req);
-  if(info&&info.via==="cookie"&&req.method!=="GET"){const origin=String(req.headers.origin||"");
-    if(origin){try{if(new URL(origin).host!==String(req.headers.host||"")){noteFail(ip);return send(res,403,{ok:false,status:"csrf",message:"请求来源不允许"})}}catch(_e){noteFail(ip);return send(res,403,{ok:false,status:"csrf",message:"请求来源不允许"})}}}
-  if(!info){noteFail(ip);return send(res,401,{ok:false,status:"auth_error",message:"未登录或登录已过期，请用 ERP 邮箱账号登录"})}
+  if(!info){noteFail(ip);return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404)}
+  if(info.via==="cookie"&&req.method!=="GET"){const origin=String(req.headers.origin||"");
+    if(origin){try{if(new URL(origin).host!==String(req.headers.host||"")){noteFail(ip);return deny(res,403)}}catch(_e){noteFail(ip);return deny(res,403)}}}
   if(p.startsWith("/api/v1/admin/")){
-    if(info.role!=="superadmin")return send(res,403,{ok:false,status:"forbidden",message:"只有超管可以生成注册验证码"});
+    if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/admin/invite-codes"){
       const auth=await store.getAuth();
       return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(publicInvite),
@@ -284,8 +337,8 @@ const server=http.createServer(async(req,res)=>{try{
         if(!rec)return null;if(!rec.usedBy&&!rec.revokedAt){rec.revokedAt=new Date().toISOString();await store.putAuth(auth)}return rec});
       if(!result)return send(res,404,{ok:false,status:"not_found",message:"未找到该验证码"});
       return send(res,200,{ok:true,status:"revoked",invite:publicInvite(result),message:"验证码已作废"})}
-    return send(res,405,{ok:false,status:"method_not_allowed",message:"不支持的请求方式或接口路径"})}
-  if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,service:"glimmer-erp",version:"1.0.0",count:items.length,storage:storageMode})}
+    return deny(res)}
+  if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
   if(req.method==="GET"&&p==="/api/v1/export"){const items=await store.list();return send(res,200,{ok:true,exportedAt:new Date().toISOString(),total:items.length,items,deletedKeys:await store.listDeleted()})}
   if(req.method==="POST"&&p==="/api/v1/collect"){const body=await readBody(req);const s=sanitize(body);
@@ -305,7 +358,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格或备注"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,message:"已保存"})}
-  return send(res,405,{ok:false,status:"method_not_allowed",message:"不支持的请求方式或接口路径"});
-}catch(e){if(!res.headersSent)send(res,e.code||500,{ok:false,status:"server_error",message:e.code?e.message:"服务内部错误"});else res.end()}});
+  return deny(res);
+}catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
 module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl};
