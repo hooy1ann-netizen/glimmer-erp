@@ -515,7 +515,7 @@ async function fetchMarket(storeName,days,opts){
       message:"市场数据上游限流，约 "+retryAfterSeconds+" 秒后可重试"}};
   if(useCache&&marketInflight[key])return marketInflight[key];
   const run=(async()=>{
-    const toYmd=zonedYmd(new Date(now),"Asia/Shanghai");
+    const toYmd=zonedYmd(new Date(now),"Europe/Moscow");
     const fromYmd=shiftYmd(toYmd,-(d-1));
     const r=await lotmiRequest(name,"/v1/analytics/data",
       {date_from:fromYmd,date_to:toYmd,metrics:["ordered_units","revenue","delivered_units"],
@@ -2027,8 +2027,11 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
     try{const h=r.headers&&r.headers.get?r.headers.get("retry-after"):null;
       if(h){const n=Number(h);retryAfterSeconds=Number.isFinite(n)?Math.max(0,Math.ceil(n))
         :Math.max(0,Math.ceil((Date.parse(h)-Date.now())/1000))}}catch(_e){}
+    const upstreamMessage=safe(data&&(data.message||data.error||data.details),300);
     return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",
-      message:"Lotmi API 返回 "+r.status,...(retryAfterSeconds?{retryAfterSeconds}:{})};}
+      message:"Lotmi API 返回 "+r.status+(upstreamMessage?"："+upstreamMessage:""),
+      ...(data&&data.code!=null?{upstreamCode:safe(String(data.code),80)}:{}),
+      ...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }
 const server=http.createServer(async(req,res)=>{try{

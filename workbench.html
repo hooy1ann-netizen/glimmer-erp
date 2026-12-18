@@ -561,11 +561,11 @@ function loadMarket(storeName){
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var rows=r.j.rows||[],totals=r.j.totals||[];
   box.innerHTML="<b>"+storeNameZh(storeName)+"市场数据</b> 近7天（只读"+(r.j.stale?"，限流退避·旧缓存":r.j.cached?"，缓存":"")+"）"+
-   (totals.length?'<div>合计：订购 '+esc(totals[0])+' 件 · 金额 '+esc(totals[1])+' · 签收 '+esc(totals[2])+' 件+'</div>':"")+
+   (totals.length?'<div>合计：订购 '+esc(totals[0])+' 件 · 金额 '+esc(totals[1])+' · 签收 '+esc(totals[2])+' 件</div>':"")+
    (rows.length?rows.map(function(x){
     var day=(x.dimensions&&x.dimensions[0]&&(x.dimensions[0].name||x.dimensions[0].id))||"—";
     var m=x.metrics||[];
-    return '<div><span class="tag">'+esc(day)+'</span>订购 '+esc(m[0])+' 件 · 金额 '+esc(m[1])+' · 签收 '+esc(m[2])+' 件+'</div>'}).join("")
+    return '<div><span class="tag">'+esc(day)+'</span>订购 '+esc(m[0])+' 件 · 金额 '+esc(m[1])+' · 签收 '+esc(m[2])+' 件</div>'}).join("")
     :"<div>近7天暂无数据</div>");
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-market-store]").forEach(function(b){
