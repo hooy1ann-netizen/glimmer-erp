@@ -487,7 +487,7 @@ function shiftYmd(ymd,deltaDays){
   const t=Date.parse(ymd+"T00:00:00Z")+deltaDays*86400000;
   return new Date(t).toISOString().slice(0,10);}
 function validTimeZone(tz){try{new Intl.DateTimeFormat("en",{timeZone:tz});return true}catch(_e){return false}}
-/* 市场数据入口：/v1/analytics/data（展示/订购/金额按天）。上游限流凶（60 秒内重复 429），
+/* 市场数据入口：/v1/analytics/data（订购/金额/签收按天；hits_view 已弃用会 400）。上游限流凶（60 秒内重复 429），
    服务端按店缓存 60 秒，缓存命中不打上游。 */
 const marketCache={},marketInflight={};
 function normalizeMarket(data){
@@ -518,7 +518,7 @@ async function fetchMarket(storeName,days,opts){
     const toYmd=zonedYmd(new Date(now),"Asia/Shanghai");
     const fromYmd=shiftYmd(toYmd,-(d-1));
     const r=await lotmiRequest(name,"/v1/analytics/data",
-      {date_from:fromYmd,date_to:toYmd,metrics:["hits_view","ordered_units","revenue"],
+      {date_from:fromYmd,date_to:toYmd,metrics:["ordered_units","revenue","delivered_units"],
        dimension:["day"],limit:100,offset:0},opts.fetchFn,opts.configOverride);
     if(!r.ok){
       if(useCache&&(r.status===429||r.status>=500)){
@@ -536,7 +536,7 @@ async function fetchMarket(storeName,days,opts){
     const value=normalizeMarket(r.data);
     if(useCache)marketCache[key]={at:now,value,failures:0,nextRetryAt:0};
     return{ok:true,store:name,days:d,cached:false,stale:false,
-      metrics:["hits_view","ordered_units","revenue"],...value};})();
+      metrics:["ordered_units","revenue","delivered_units"],...value};})();
   if(useCache){marketInflight[key]=run;
     run.finally(()=>{if(marketInflight[key]===run)delete marketInflight[key]});}
   return run;}
@@ -560,7 +560,7 @@ async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
       return{ok:true,...countCategoryTree(r.data)}})]);
   const totals=market.ok&&Array.isArray(market.totals)?market.totals:[];
-  const views=Number(totals[0])||0,ordered=Number(totals[1])||0,revenue=Number(totals[2])||0;
+  const ordered=Number(totals[0])||0,revenue=Number(totals[1])||0,delivered=Number(totals[2])||0;
   return{ok:true,store:name,days:d,readOnly:true,generatedAt:new Date().toISOString(),
     hotProducts:{available:false,source:null,code:"no_data_source",
       message:"无数据源：Lotmi Seller API 无全站热销榜，企鹅选品数据源未接入微光，不显示销量/排名"},
@@ -572,11 +572,11 @@ async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
       message:"无数据源：未接关键词搜索量/竞争数据"+(kw?"，不编「"+kw+"」的搜索量":"")},
     dataAnalysis:market.ok?{available:true,scope:"own_store_only",
       source:"lotmi_analytics_data",cached:Boolean(market.cached),stale:Boolean(market.stale),
-      totals:{views,orderedUnits:ordered,revenue},
-      orderedPerView:views>0?Math.round(ordered/views*10000)/10000:null,
+      totals:{views:null,orderedUnits:ordered,revenue,deliveredUnits:delivered},
+      orderedPerView:null,
       revenuePerOrderedUnit:ordered>0?Math.round(revenue/ordered*100)/100:null,
       rows:market.rows||[],
-      message:"仅本店展示/订购/金额，不是全站市场数据"}
+      message:"仅本店订购/金额/签收（展示指标已弃用），不是全站市场数据"}
       :{available:false,scope:"own_store_only",source:"lotmi_analytics_data",
         code:market.code,message:market.message||"本店数据分析加载失败"}}}
 function creditRecords(auth){
@@ -937,7 +937,7 @@ async function fetchOverview(storeName,days,opts){opts=opts||{};
   return{ok:true,store:name,days:d,readOnly:true,generatedAt:new Date().toISOString(),
     products,orders,returns,
     market:market.ok?{ok:true,cached:Boolean(market.cached),totals:market.totals,
-      metrics:market.metrics||["hits_view","ordered_units","revenue"]}
+      metrics:market.metrics||["ordered_units","revenue","delivered_units"]}
       :{ok:false,code:market.code,message:market.message}}}
 /* 店铺健康：微光自算分（非平台官方），扣分项逐条列明，可复核。
    查授权/仓库/商品/逾期发货/退货/未读客服，单项失败扣分并标注。 */

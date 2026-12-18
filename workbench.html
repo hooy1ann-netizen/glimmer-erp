@@ -256,12 +256,12 @@ nav a:active{opacity:.55}
 <div class="meta" id="priceResult"></div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>市场数据 · 只读入口</h2>
-<p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
+<p>近 7 天订购件数 / 订购金额 / 签收件数（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
 <div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
 <div class="meta" id="marketResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>选品数据 · 只读入口</h2>
-<p>热销产品 / 类目分析 / 关键词目前无数据源，如实标注、不编销量与搜索量；数据分析只算本店展示、订购与转化。</p>
+<p>热销产品 / 类目分析 / 关键词目前无数据源，如实标注、不编销量与搜索量；数据分析只算本店订购、金额与签收。</p>
 <div class="row"><input id="selectionKeyword" placeholder="关键词（可选，无搜索量数据源）" aria-label="选品关键词" style="flex:1 1 220px;min-width:0">
 <button class="ghost" data-selection-store="old">老店选品数据</button><button class="ghost" data-selection-store="new">新店选品数据</button></div>
 <div class="meta" id="selectionResult">点上方按钮加载</div>
@@ -554,11 +554,11 @@ function loadMarket(storeName){
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var rows=r.j.rows||[],totals=r.j.totals||[];
   box.innerHTML="<b>"+storeNameZh(storeName)+"市场数据</b> 近7天（只读"+(r.j.stale?"，限流退避·旧缓存":r.j.cached?"，缓存":"")+"）"+
-   (totals.length?'<div>合计：展示 '+esc(totals[0])+' · 订购 '+esc(totals[1])+' 件 · 金额 '+esc(totals[2])+'</div>':"")+
+   (totals.length?'<div>合计：订购 '+esc(totals[0])+' 件 · 金额 '+esc(totals[1])+' · 签收 '+esc(totals[2])+' 件+'</div>':"")+
    (rows.length?rows.map(function(x){
     var day=(x.dimensions&&x.dimensions[0]&&(x.dimensions[0].name||x.dimensions[0].id))||"—";
     var m=x.metrics||[];
-    return '<div><span class="tag">'+esc(day)+'</span>展示 '+esc(m[0])+' · 订购 '+esc(m[1])+' 件 · 金额 '+esc(m[2])+'</div>'}).join("")
+    return '<div><span class="tag">'+esc(day)+'</span>订购 '+esc(m[0])+' 件 · 金额 '+esc(m[1])+' · 签收 '+esc(m[2])+' 件+'</div>'}).join("")
     :"<div>近7天暂无数据</div>");
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-market-store]").forEach(function(b){
@@ -576,7 +576,7 @@ function loadSelection(storeName){
     (tax.ok?"（类目树一级 "+esc(tax.topLevel)+" · 节点 "+esc(tax.nodes)+"）":"")+"</div>"+
    '<div><span class="tag">关键词</span>'+esc(kws.message||"无数据源")+"</div>"+
    '<div><span class="tag">数据分析</span>'+(da.available?
-    "本店展示 "+esc(tot.views)+" · 订购 "+esc(tot.orderedUnits)+" 件 · 金额 "+esc(tot.revenue)+
+    "本店订购 "+esc(tot.orderedUnits)+" 件 · 金额 "+esc(tot.revenue)+" · 签收 "+esc(tot.deliveredUnits)+" 件"+
     (da.orderedPerView!=null?" · 订购/展示 "+esc((da.orderedPerView*100).toFixed(2))+"%":"")+
     "（"+esc(da.message||"仅本店")+"）":esc(da.message||"加载失败"))+"</div>"})
  .catch(function(){box.textContent="连不上服务，稍后刷新"})}
@@ -624,8 +624,8 @@ function loadOverview(storeName){
    line("订单",j.orders.ok?(esc(j.orders.total)+" 单"+(amounts?" · 金额 "+amounts:"")+
     " · "+esc(JSON.stringify(j.orders.byStatus||{}))):"失败："+esc(j.orders.message||""))+
    line("退货",j.returns.ok?(esc(j.returns.total)+" 条"):"失败："+esc(j.returns.message||""))+
-   line("市场",j.market.ok?("展示 "+esc((j.market.totals||[])[0])+" · 订购 "+esc((j.market.totals||[])[1])+
-    " 件 · 金额 "+esc((j.market.totals||[])[2])):"失败："+esc(j.market.message||""));
+   line("市场",j.market.ok?("订购 "+esc((j.market.totals||[])[0])+" 件 · 金额 "+esc((j.market.totals||[])[1])+
+    " · 签收 "+esc((j.market.totals||[])[2])+" 件"):"失败："+esc(j.market.message||""));
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-overview-store]").forEach(function(b){
  b.onclick=function(){loadOverview(b.getAttribute("data-overview-store"))}});
