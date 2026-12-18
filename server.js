@@ -394,6 +394,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     if(this.state.account&&this.state.account.username)auth.accounts[this.state.account.username]={...this.state.account,email:this.state.account.email||this.state.account.username,role:"superadmin"};
     return auth}
   async putAuth(auth){this.state.auth=auth;delete this.state.account;this.save()}
+  async getLotmiStores(){return this.state.lotmiStores||{}}
+  async putLotmiStores(v){this.state.lotmiStores=v;this.save()}
   async getSessions(){return this.state.sessions||{}}
   async putSessions(v){this.state.sessions=v;this.save()}
   async list(){return this.state.items.slice()}
@@ -444,6 +446,8 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
     if(old[0]){try{const a=JSON.parse(old[0].v);if(a&&a.username)auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"}}catch(_e){}}
     return auth}
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(auth)])}
+  async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
+  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(v)])}
   async getSessions(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
   async putSessions(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('sessions',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(v)])}
   async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");return r.map(x=>x.data)}
@@ -1005,17 +1009,42 @@ const LOGIN_HTML=`<!doctype html>
 </html>
 `;
 
-/* Lotmi API：凭证只从服务端环境变量读（Render/VPS 设置），不进代码/聊天/日志/前端。
-   LOTMI_OLD_CLIENT_ID/LOTMI_OLD_API_KEY、LOTMI_NEW_CLIENT_ID/LOTMI_NEW_API_KEY */
+/* Lotmi API 店铺授权：超管在 ERP 网页填写，服务端 AES-256-GCM 加密落库；
+   前端只显已授权状态，永不回显 Api-Key。加密主密钥取既有服务端秘密派生
+   (GLIMMER_ENCRYPTION_KEY 优先，其次 DATABASE_URL/注册码)，不新增 Lotmi 环境变量。 */
 const LOTMI_BASE="https://api-seller.ozon.ru";
-function lotmiConfig(storeName,env){
-  const e=env||process.env,prefix=storeName==="new"?"LOTMI_NEW_":"LOTMI_OLD_";
-  const clientId=safe(String(e[prefix+"CLIENT_ID"]||""),32),apiKey=String(e[prefix+"API_KEY"]||"").trim();
-  return{store:storeName==="new"?"new":"old",clientId,apiKey,configured:/^\d+$/.test(clientId)&&apiKey.length>=16};
-}
-async function lotmiRequest(storeName,apiPath,body,fetchFn,env){
-  const cfg=lotmiConfig(storeName,env);
-  if(!cfg.configured)return{ok:false,status:503,code:"lotmi_not_configured",message:"Lotmi 凭证未在服务端环境变量配置"};
+function lotmiMasterKey(){const material=String(process.env.GLIMMER_ENCRYPTION_KEY||DB_URL||REG_CODE||"glimmer-local-dev-only");
+  return crypto.createHash("sha256").update("glimmer-lotmi-v1:"+material,"utf8").digest()}
+function encryptSecret(plain){const iv=crypto.randomBytes(12);
+  const c=crypto.createCipheriv("aes-256-gcm",lotmiMasterKey(),iv);
+  const enc=Buffer.concat([c.update(String(plain),"utf8"),c.final()]);
+  return{v:1,alg:"aes-256-gcm",iv:iv.toString("base64"),tag:c.getAuthTag().toString("base64"),data:enc.toString("base64")}}
+function decryptSecret(rec){try{if(!rec||rec.alg!=="aes-256-gcm")return"";
+  const d=crypto.createDecipheriv("aes-256-gcm",lotmiMasterKey(),Buffer.from(rec.iv,"base64"));
+  d.setAuthTag(Buffer.from(rec.tag,"base64"));
+  return Buffer.concat([d.update(Buffer.from(rec.data,"base64")),d.final()]).toString("utf8")}catch(_e){return""}}
+function cleanLotmiCredential(body){
+  const storeName=body&&body.store==="new"?"new":body&&body.store==="old"?"old":"";
+  const clientId=safe(String(body&&body.clientId||""),32);
+  const apiKey=String(body&&body.apiKey||"").trim();
+  if(!storeName)return{error:"店铺须为 old 或 new"};
+  if(!/^\d{3,32}$/.test(clientId))return{error:"Client-Id 须为数字"};
+  if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
+  return{store:storeName,clientId,apiKey}}
+function publicLotmiStore(storeName,rec){
+  const configured=Boolean(rec&&/^\d+$/.test(String(rec.clientId||""))&&rec.apiKeyEnc&&decryptSecret(rec.apiKeyEnc).length>=16);
+  return{store:storeName,configured,authorized:configured,
+    clientIdMasked:configured?("••"+String(rec.clientId).slice(-4)):null,
+    updatedAt:rec&&rec.updatedAt||null,updatedBy:rec&&rec.updatedBy||null}}
+async function lotmiConfig(storeName){
+  const name=storeName==="new"?"new":"old";
+  const stores=await store.getLotmiStores();const rec=stores[name]||null;
+  const clientId=rec?safe(String(rec.clientId||""),32):"";
+  const apiKey=rec?decryptSecret(rec.apiKeyEnc):"";
+  return{store:name,clientId,apiKey,configured:/^\d+$/.test(clientId)&&apiKey.length>=16}}
+async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride){
+  const cfg=configOverride||await lotmiConfig(storeName);
+  if(!cfg.configured)return{ok:false,status:503,code:"lotmi_not_configured",message:"该店铺尚未在 ERP 店铺授权中填写 Lotmi API"};
   const fn=fetchFn||globalThis.fetch;
   const r=await fn(LOTMI_BASE+apiPath,{method:"POST",redirect:"manual",
     headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
@@ -1108,11 +1137,27 @@ const server=http.createServer(async(req,res)=>{try{
         if(!rec)return null;if(!rec.usedBy&&!rec.revokedAt){rec.revokedAt=new Date().toISOString();await store.putAuth(auth)}return rec});
       if(!result)return send(res,404,{ok:false,status:"not_found",message:"未找到该验证码"});
       return send(res,200,{ok:true,status:"revoked",invite:publicInvite(result),message:"验证码已作废"})}
+    if(req.method==="GET"&&p==="/api/v1/admin/lotmi-stores"){
+      const stores=await store.getLotmiStores();
+      return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
+    if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/lotmi-stores"){
+      const body=await readBody(req);const c=cleanLotmiCredential(body);
+      if(c.error)return send(res,400,{ok:false,message:c.error});
+      const saved=await withAuthLock(async()=>{const stores=await store.getLotmiStores();
+        stores[c.store]={clientId:c.clientId,apiKeyEnc:encryptSecret(c.apiKey),
+          updatedAt:new Date().toISOString(),updatedBy:info.email};
+        await store.putLotmiStores(stores);return stores[c.store]});
+      return send(res,200,{ok:true,store:publicLotmiStore(c.store,saved),message:"店铺授权已保存（密钥加密存储，不回显）"})}
+    const lm=p.match(/^\/api\/v1\/admin\/lotmi-stores\/(old|new)$/);
+    if(lm&&req.method==="DELETE"){
+      await withAuthLock(async()=>{const stores=await store.getLotmiStores();delete stores[lm[1]];await store.putLotmiStores(stores)});
+      return send(res,200,{ok:true,store:publicLotmiStore(lm[1],null),message:"店铺授权已清除"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
   if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
-    if(p==="/api/v1/lotmi/status")return send(res,200,{ok:true,stores:["old","new"].map(s=>{const c=lotmiConfig(s);return{store:s,configured:c.configured,clientId:c.clientId||null}})});
+    if(p==="/api/v1/lotmi/status"){const stores=await store.getLotmiStores();
+      return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
     const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}],
       "/api/v1/lotmi/categories":["/v1/description-category/tree",{language:"RU"}],
       "/api/v1/lotmi/warehouses":["/v1/warehouse/list",{}]};
@@ -1190,4 +1235,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,cleanLotmiCredential,publicLotmiStore};

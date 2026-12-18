@@ -206,6 +206,10 @@ nav a:active{opacity:.55}
 <button id="genInviteBtn">生成注册验证码</button><button id="refreshAdminBtn" class="ghost">刷新列表</button></div>
 <div class="codeout" id="inviteOut"><span id="inviteCodeText" class="placeholder">生成后验证码显示在这里，只显示一次</span><button id="copyInviteBtn" class="ghost" disabled>复制验证码</button></div>
 <div class="meta" id="adminMeta">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>店铺授权 · Lotmi API</h2>
+<p>老店与新店分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
+<div id="lotmiStores">加载中…</div>
 </div>
 
 <div class="panel filters">
@@ -282,7 +286,7 @@ function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Obj
 function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
- if(currentRole==="superadmin")loadAdmin()}
+ if(currentRole==="superadmin"){loadAdmin();loadLotmiStores()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 function loadAdmin(){if(currentRole!=="superadmin")return;
@@ -300,6 +304,32 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
    api("/api/v1/admin/invite-codes/"+encodeURIComponent(b.getAttribute("data-revoke")),{method:"DELETE"})
     .then(function(rr){msg(rr.j.message||"");loadAdmin()})}})})
  .catch(function(){$("adminMeta").textContent="连不上服务，稍后刷新"})}
+function loadLotmiStores(){if(currentRole!=="superadmin")return;
+ api("/api/v1/admin/lotmi-stores").then(function(r){var box=$("lotmiStores");if(!box)return;
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var names={old:"老店 TimeLife Gear",new:"新店 口袋里的纽扣"};
+  box.innerHTML=(r.j.stores||[]).map(function(st){
+   return '<div style="margin:14px 0"><b>'+esc(names[st.store]||st.store)+'</b> '+
+   '<span class="tag">'+(st.configured?"已授权":"未授权")+'</span>'+
+   (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
+   (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
+   '<div class="row" style="margin-top:8px"><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id">'+
+   '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
+   '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
+   (st.configured?'<button class="ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
+  box.querySelectorAll("button[data-lotmi-save]").forEach(function(b){b.onclick=function(){
+   var storeName=b.getAttribute("data-lotmi-save");
+   var clientId=$("lotmiClient-"+storeName).value.trim(),apiKey=$("lotmiKey-"+storeName).value.trim();
+   if(!clientId||!apiKey){msg("请填写 Client-Id 与 Api-Key");return}
+   b.disabled=true;
+   api("/api/v1/admin/lotmi-stores",{method:"POST",body:JSON.stringify({store:storeName,clientId:clientId,apiKey:apiKey})})
+    .then(function(rr){b.disabled=false;$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
+    .catch(function(){b.disabled=false;msg("连不上服务，稍后再试")})}});
+  box.querySelectorAll("button[data-lotmi-clear]").forEach(function(b){b.onclick=function(){
+   if(!confirm("清除该店铺授权？"))return;
+   api("/api/v1/admin/lotmi-stores/"+b.getAttribute("data-lotmi-clear"),{method:"DELETE"})
+    .then(function(rr){msg(rr.j.message||"已清除");loadLotmiStores()})}});
+ }).catch(function(){var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
