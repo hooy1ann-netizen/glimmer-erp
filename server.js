@@ -1005,6 +1005,25 @@ const LOGIN_HTML=`<!doctype html>
 </html>
 `;
 
+/* Lotmi API：凭证只从服务端环境变量读（Render/VPS 设置），不进代码/聊天/日志/前端。
+   LOTMI_OLD_CLIENT_ID/LOTMI_OLD_API_KEY、LOTMI_NEW_CLIENT_ID/LOTMI_NEW_API_KEY */
+const LOTMI_BASE="https://api-seller.ozon.ru";
+function lotmiConfig(storeName,env){
+  const e=env||process.env,prefix=storeName==="new"?"LOTMI_NEW_":"LOTMI_OLD_";
+  const clientId=safe(String(e[prefix+"CLIENT_ID"]||""),32),apiKey=String(e[prefix+"API_KEY"]||"").trim();
+  return{store:storeName==="new"?"new":"old",clientId,apiKey,configured:/^\d+$/.test(clientId)&&apiKey.length>=16};
+}
+async function lotmiRequest(storeName,apiPath,body,fetchFn,env){
+  const cfg=lotmiConfig(storeName,env);
+  if(!cfg.configured)return{ok:false,status:503,code:"lotmi_not_configured",message:"Lotmi 凭证未在服务端环境变量配置"};
+  const fn=fetchFn||globalThis.fetch;
+  const r=await fn(LOTMI_BASE+apiPath,{method:"POST",redirect:"manual",
+    headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
+    body:JSON.stringify(body||{}),signal:AbortSignal.timeout(20000)});
+  const data=await r.json().catch(()=>null);
+  if(!r.ok)return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",message:"Lotmi API 返回 "+r.status};
+  return{ok:true,status:200,data};
+}
 const server=http.createServer(async(req,res)=>{try{
   const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
   const trustProxy=process.env.TRUST_PROXY==="1"||process.env.TRUST_PROXY==="true";
@@ -1091,6 +1110,15 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,status:"revoked",invite:publicInvite(result),message:"验证码已作废"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
+  if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
+    const storeName=u.searchParams.get("store")==="new"?"new":"old";
+    if(p==="/api/v1/lotmi/status")return send(res,200,{ok:true,stores:["old","new"].map(s=>{const c=lotmiConfig(s);return{store:s,configured:c.configured,clientId:c.clientId||null}})});
+    const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}],
+      "/api/v1/lotmi/categories":["/v1/description-category/tree",{language:"RU"}],
+      "/api/v1/lotmi/warehouses":["/v1/warehouse/list",{}]};
+    const route=routes[p];if(!route)return deny(res);
+    const r=await lotmiRequest(storeName,route[0],route[1]);
+    return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
   if(mp&&req.method==="GET"){let id;try{id=decodeURIComponent(mp[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
@@ -1162,4 +1190,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest};
