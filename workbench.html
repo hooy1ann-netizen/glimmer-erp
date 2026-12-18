@@ -252,7 +252,7 @@ nav a:active{opacity:.55}
 </div></div>
 
 <div class="modal" id="imageModal" role="dialog" aria-modal="true" aria-labelledby="imageTitle">
-<div class="sheet wide"><h2 id="imageTitle">生图策划</h2><p id="imageSub">先学原商品设计语言再分镜；桌面 GPT 为主、Gemini 为辅生图；原图只存 Google 网盘、不做本地长期存储。验收通过后先做证据再上架，原图保留网盘；商品归档后自动排队删除网盘资料。</p>
+<div class="sheet wide"><h2 id="imageTitle">生图策划</h2><p id="imageSub">先学原商品设计语言再分镜；桌面 GPT 为主、Gemini 为辅生图；干净原图存 Google 网盘保留到归档，临时文件上传校验后删。证据一直存 Yandex，验收通过后先做证据再上架。</p>
 <label for="imDesign">原商品设计语言 / 差异化卖点</label><textarea id="imDesign" rows="2" maxlength="1000" placeholder="如：纯棉针织、刺绣花朵；差异点长在照片本身，禁统一大徽章"></textarea>
 <label for="imShots">分镜（每行一张：类型 | 画面 | 俄文文案 | 备注，最多 12 张）</label><textarea id="imShots" rows="6" placeholder="主图 | 俄模特上身，姿势自然 | 100% хлопок | 每规格专属主图&#10;详情 | 面料近景 | мягкий трикотаж | "></textarea>
 <label for="imInstruction">口头指令（也可直接在聊天里告诉小胖娃儿）</label><input id="imInstruction" maxlength="500" placeholder="如：只做白色和粉色，模特姿势每张不同">
@@ -260,11 +260,12 @@ nav a:active{opacity:.55}
 <button type="button" data-imstatus="draft" aria-pressed="true">草案</button><button type="button" data-imstatus="approved" aria-pressed="false">已批图</button><button type="button" data-imstatus="done" aria-pressed="false">已完成</button></div>
 <label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID">
 <label for="imAssets">网盘原图（每行：文件ID | 名称 | generated/approved/rejected | desktop-gpt/desktop-gemini）</label><textarea id="imAssets" rows="3" placeholder="文件ID | 主图-白色 | approved | desktop-gpt"></textarea>
-<label for="imEvidence">证据文件（每行：网盘文件ID | 类型 | 名称）</label><textarea id="imEvidence" rows="2" placeholder="文件ID | PSD | 主图证据"></textarea>
+<label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375">
+<label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
 <button type="button" data-evstatus="pending" aria-pressed="true">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false">证据就绪</button></div>
 <div id="imLifecycle" class="presult" aria-live="polite"></div>
-<div class="row"><button id="imageArchive" class="ghost">商品归档并清理网盘</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
+<div class="row"><button id="imageArchive" class="ghost">商品归档并清理网盘原图</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
 </div></div>
 
 <script>
@@ -369,7 +370,7 @@ function specInfo(it){var ax=specAxes(it),n=0;
 var imageItemId=null,imageStatus="draft",evidenceStatus="pending";
 function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  var st={draft:"草案",approved:"已批图",done:"已完成"}[p.status]||p.status;
- var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · 证据 '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 已归档清理 '+esc((lc.cleanup||{}).status||""):""):"";
+ var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · Yandex证据 '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 原图清理 '+esc((lc.cleanup||{}).status||""):""):"";
  return '<span class="pricebadge">生图策划 '+esc(st)+' · 分镜 '+((p.shots||[]).length)+' 张'+extra+'</span>'}
 function setImageStatus(st){imageStatus=st;
  document.querySelectorAll("button[data-imstatus]").forEach(function(b){
@@ -383,9 +384,10 @@ function openImagePlan(it){imageItemId=it.id;var p=it.imagePlan||{},lc=it.assetL
  $("imShots").value=(p.shots||[]).map(function(s){return[s.kind,s.title,s.copyRu,s.note].join(" | ")}).join("\n");
  $("imDriveFolder").value=lc.driveFolderId||"";
  $("imAssets").value=(lc.assets||[]).map(function(a){return[a.driveFileId,a.name,a.status,a.provider].join(" | ")}).join("\n");
- $("imEvidence").value=(lc.evidenceFiles||[]).map(function(e){return[e.driveFileId,e.kind,e.name].join(" | ")}).join("\n");
+ $("imEvidenceSku").value=(lc.evidence&&lc.evidence.sku)||lc.evidenceSku||"";
+ $("imEvidence").value=((lc.evidence&&lc.evidence.files)||lc.evidenceFiles||[]).map(function(e){return[e.kind,e.name].join(" | ")}).join("\n");
  setEvidenceStatus(lc.evidenceStatus||"pending");
- $("imLifecycle").textContent=lc.stage?("生命周期："+lc.stage+" · 原图存 Google 网盘 · 归档后自动清理"):"生命周期：策划中 · 原图将存 Google 网盘";
+ $("imLifecycle").textContent=lc.stage?("生命周期："+lc.stage+" · 原图 Google 网盘保留到归档 · 证据 Yandex "+(lc.evidencePath||"/evidence-sku/<SKU>/")):"生命周期：策划中 · 原图将存 Google 网盘 · 证据存 Yandex";
  setImageStatus(p.status||"draft");
  $("imageModal").classList.add("open");$("imDesign").focus()}
 function closeImagePlan(){$("imageModal").classList.remove("open");imageItemId=null}
@@ -568,8 +570,9 @@ if($("imageSave"))$("imageSave").onclick=function(){
  api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({imagePlan:{
   status:imageStatus,designLanguage:$("imDesign").value.trim(),instruction:$("imInstruction").value.trim(),shots:shots},
   assetLifecycle:{driveFolderId:$("imDriveFolder").value.trim(),assets:assets,evidenceStatus:evidenceStatus,
+   evidenceSku:$("imEvidenceSku").value.trim(),
    evidenceFiles:$("imEvidence").value.split("\n").map(function(line){var a=line.split("|").map(function(x){return x.trim()});
-    return{driveFileId:a[0]||"",kind:a[1]||"",name:a[2]||""}}).filter(function(e){return e.driveFileId}).slice(0,60)}})})
+    return{kind:a[0]||"",name:a[1]||""}}).filter(function(e){return e.kind||e.name}).slice(0,60)}})})
  .then(function(r){$("imageSave").disabled=false;msg(r.j.message||"");if(r.j.ok){closeImagePlan();load()}})
  .catch(function(){$("imageSave").disabled=false;msg("连不上服务，稍后再试")})};
 if($("manualSave"))$("manualSave").onclick=function(){

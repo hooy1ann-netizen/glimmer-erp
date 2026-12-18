@@ -245,10 +245,11 @@ function cleanImagePlan(raw,prev){
   if(status!=="draft"&&!shots.length)return{error:"先写分镜再标记已批图/已完成"};
   return{imagePlan:{status,designLanguage,instruction,shots,updatedAt:new Date().toISOString()}}}
 
-/* 阶段4 资产生命周期（2026-12-18用户定）：桌面GPT为主/Gemini为辅生图，原图只存Google网盘、
-   ERP只存Drive文件夹/文件ID与状态元数据，不存图片二进制、不做本地长期存储。
-   验收通过→上架前做证据→上架；原图保留网盘；商品归档→自动生成网盘清理队列。
-   注意：ERP尚未接入自己的Google OAuth，清理队列只是待执行记录；助手连接器的网盘授权
+/* 阶段4 资产生命周期（2026-12-18用户定，22:40修正）：桌面GPT为主/Gemini为辅生图；
+   干净原图只存Google网盘并保留到商品归档，ERP只存Drive ID与状态，不存二进制/本地长期文件，
+   处理临时文件上传校验后删除。证据一直存Yandex /evidence-sku/<SKU>/，ERP只存路径/状态/文件名，
+   不设Google网盘证据文件夹。归档清理队列只删Drive原图；Yandex证据按既有归档规则单独清理。
+   注意：ERP尚未接入自己的Google OAuth，Drive清理队列只是待执行记录；助手连接器的网盘授权
    不能嵌入/共享给ERP服务端，正式自动删除须ERP以自己的OAuth客户端授权（建议drive.file范围）。 */
 const DRIVE_ID=/^[A-Za-z0-9_-]{10,128}$/;
 const ASSET_STATUS=["generated","approved","rejected"];
@@ -275,45 +276,73 @@ function cleanAssetLifecycle(raw,prev){
       if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
       assets.push({driveFileId:f.id,name:safe(e.name,160).replace(/[\\/]/g,"-"),shotKind:safe(e.shotKind,40),
         status:st,provider,version:Math.max(1,Math.min(99,parseInt(e.version,10)||1))})}}
-  const evFolder=cleanDriveId(raw.evidenceDriveFolderId===undefined?pv.evidenceDriveFolderId:raw.evidenceDriveFolderId,"证据文件夹ID");
-  if(evFolder.error)return evFolder;
-  let evidenceFiles=Array.isArray(pv.evidenceFiles)?pv.evidenceFiles:[];
+  if(raw.evidenceDriveFolderId!==undefined)
+    return{error:"证据文件一直存Yandex /evidence-sku/<SKU>/，不接受Google网盘证据文件夹"};
+  const pvEvidence=pv.evidence&&typeof pv.evidence==="object"?pv.evidence:{};
+  const evidenceSku=safe(raw.evidenceSku===undefined?(pvEvidence.sku||pv.evidenceSku||""):raw.evidenceSku,80);
+  if(evidenceSku&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(evidenceSku))
+    return{error:"证据SKU只能含字母数字 . _ -，用于Yandex路径 /evidence-sku/<SKU>/"};
+  const evidencePath=evidenceSku?"/evidence-sku/"+evidenceSku+"/":"";
+  let evidenceFiles=Array.isArray(pvEvidence.files)?pvEvidence.files
+    :(Array.isArray(pv.evidenceFiles)?pv.evidenceFiles.map(e=>({kind:safe(e&&e.kind,40),name:safe(e&&e.name,160).replace(/[\\/]/g,"-")})).filter(e=>e.kind||e.name):[]);
   if(raw.evidenceFiles!==undefined){if(!Array.isArray(raw.evidenceFiles))return{error:"evidenceFiles须为数组"};evidenceFiles=[];
     for(const e of raw.evidenceFiles){if(evidenceFiles.length>=60)break;
-      if(!e||typeof e!=="object")continue;
-      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
-      const f=cleanDriveId(e.driveFileId,"证据文件ID");if(f.error||!f.id)return{error:f.error||"每份证据须有网盘文件ID"};
-      evidenceFiles.push({driveFileId:f.id,kind:safe(e.kind,40),name:safe(e.name,160).replace(/[\\/]/g,"-")})}}
+      if(!e||typeof e!=="object"||Array.isArray(e))continue;
+      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath|driveFileId/i.test(k)))
+        return{error:"证据存Yandex，ERP只存文件名/类型，不存二进制、本地路径或Google网盘ID"};
+      const kind=safe(e.kind,40),name=safe(e.name,160).replace(/[\\/]/g,"-");
+      if(kind||name)evidenceFiles.push({kind,name,path:evidencePath?name?evidencePath+name:"":""})}}
+  else evidenceFiles=evidenceFiles.map(e=>({kind:safe(e.kind,40),name:safe(e.name,160).replace(/[\\/]/g,"-"),
+    path:evidencePath&&e.name?evidencePath+safe(e.name,160).replace(/[\\/]/g,"-"):""}));
   const evidenceStatus=raw.evidenceStatus===undefined?(pv.evidenceStatus||"pending"):safe(raw.evidenceStatus,20);
   if(!["pending","ready"].includes(evidenceStatus))return{error:"证据状态须为 pending/ready"};
   const approved=assets.filter(a=>a.status==="approved").length;
-  if(evidenceStatus==="ready"&&(!approved||!evidenceFiles.length))
-    return{error:"证据就绪须先有验收通过的网盘原图和证据文件"};
+  if(evidenceStatus==="ready"&&(!approved||!evidencePath||!evidenceFiles.length))
+    return{error:"证据就绪须先有验收通过的Google网盘原图，以及Yandex /evidence-sku/<SKU>/ 下的证据文件"};
   const listingStatus=raw.listingStatus===undefined?(pv.listingStatus||"not_listed"):safe(raw.listingStatus,20);
   if(!["not_listed","listed"].includes(listingStatus))return{error:"上架状态须为 not_listed/listed"};
   if(listingStatus==="listed"&&evidenceStatus!=="ready")
     return{error:"上架前须先完成证据文件（证据未就绪不能标记已上架）"};
   const archived=raw.archived===undefined?Boolean(pv.archived):Boolean(raw.archived);
   const now=new Date().toISOString();
-  let cleanup=pv.cleanup&&typeof pv.cleanup==="object"?pv.cleanup:{status:"none",driveFolderId:"",evidenceDriveFolderId:"",fileIds:[],queuedAt:null,completedAt:null};
+  let cleanup=pv.cleanup&&typeof pv.cleanup==="object"
+    ?{scope:"google-drive-originals",status:pv.cleanup.status||"none",driveFolderId:pv.cleanup.driveFolderId||"",
+      fileIds:Array.isArray(pv.cleanup.fileIds)?pv.cleanup.fileIds.filter(id=>assets.some(a=>a.driveFileId===id)):[],
+      queuedAt:pv.cleanup.queuedAt||null,completedAt:pv.cleanup.completedAt||null}
+    :{scope:"google-drive-originals",status:"none",driveFolderId:"",fileIds:[],queuedAt:null,completedAt:null};
+  let evidenceCleanup=pv.evidenceCleanup&&typeof pv.evidenceCleanup==="object"?pv.evidenceCleanup
+    :{storage:"yandex",path:evidencePath,status:"none",queuedAt:null,completedAt:null};
   if(raw.cleanupStatus!==undefined){
     const cs=safe(raw.cleanupStatus,20);
-    if(!["pending","done","failed"].includes(cs))return{error:"清理状态须为 pending/done/failed"};
-    if(!archived)return{error:"未归档不能执行网盘清理"};
+    if(!["pending","done","failed"].includes(cs))return{error:"Drive原图清理状态须为 pending/done/failed"};
+    if(!archived)return{error:"未归档不能清理Google网盘原图（原图保留到归档）"};
     cleanup={...cleanup,status:cs,completedAt:cs==="done"?now:cleanup.completedAt||null}}
+  if(raw.evidenceCleanupStatus!==undefined){
+    const cs=safe(raw.evidenceCleanupStatus,20);
+    if(!["pending","done","failed"].includes(cs))return{error:"Yandex证据清理状态须为 pending/done/failed"};
+    if(!archived)return{error:"未归档不能清理Yandex证据"};
+    evidenceCleanup={...evidenceCleanup,storage:"yandex",path:evidencePath,status:cs,
+      completedAt:cs==="done"?now:evidenceCleanup.completedAt||null}}
   if(archived&&cleanup.status==="none"){
-    const fileIds=[...new Set([...assets.map(a=>a.driveFileId),...evidenceFiles.map(e=>e.driveFileId)])];
-    cleanup={status:(folder.id||evFolder.id||fileIds.length)?"pending":"done",
-      driveFolderId:folder.id,evidenceDriveFolderId:evFolder.id,fileIds,queuedAt:now,
-      completedAt:(folder.id||evFolder.id||fileIds.length)?null:now}}
-  const stage=archived?(cleanup.status==="done"?"archived_cleaned":"archived_cleanup_"+cleanup.status)
+    const fileIds=[...new Set(assets.map(a=>a.driveFileId))];
+    cleanup={scope:"google-drive-originals",status:(folder.id||fileIds.length)?"pending":"done",
+      driveFolderId:folder.id,fileIds,queuedAt:now,
+      completedAt:(folder.id||fileIds.length)?null:now}}
+  if(archived&&evidenceCleanup.status==="none")
+    evidenceCleanup={storage:"yandex",path:evidencePath,
+      status:(evidencePath||evidenceFiles.length)?"pending":"done",queuedAt:now,
+      completedAt:(evidencePath||evidenceFiles.length)?null:now};
+  const stage=archived?(cleanup.status==="done"?"archived_drive_cleaned":"archived_cleanup_"+cleanup.status)
     :listingStatus==="listed"?"listed":evidenceStatus==="ready"?"evidence_ready"
     :approved?"approved":assets.length?"generated":"planning";
-  return{assetLifecycle:{storage:"google-drive",localLongTermStorage:false,
+  return{assetLifecycle:{originalsStorage:"google-drive",evidenceStorage:"yandex",
+    localLongTermStorage:false,tempProcessing:{deleteAfterUploadVerify:true,retainLocalCopies:false},
     generation:{primary:"desktop-gpt",fallback:"desktop-gemini"},
-    driveFolderId:folder.id,assets,evidenceStatus,evidenceDriveFolderId:evFolder.id,evidenceFiles,
+    driveFolderId:folder.id,assets,
+    evidence:{storage:"yandex",sku:evidenceSku,path:evidencePath,status:evidenceStatus,files:evidenceFiles},
+    evidenceStatus,evidenceSku,evidencePath,evidenceFiles,
     listingStatus,listedAt:listingStatus==="listed"?(pv.listedAt||now):null,
-    archived,archivedAt:archived?(pv.archivedAt||now):null,cleanup,stage,updatedAt:now}}}
+    archived,archivedAt:archived?(pv.archivedAt||now):null,cleanup,evidenceCleanup,stage,updatedAt:now}}}
 
 /* ---------- 存储层 ---------- */
 class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state={account:null,sessions:{},items:[],deletedKeys:[]};
@@ -1070,8 +1099,8 @@ const server=http.createServer(async(req,res)=>{try{
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.assetLifecycle=r.assetLifecycle;
       lifecycleMsg=r.assetLifecycle.archived
-        ?"已归档，网盘资料清理队列："+r.assetLifecycle.cleanup.status
-        :"网盘资产生命周期已保存（阶段 "+r.assetLifecycle.stage+"）"}
+        ?"已归档，Google网盘原图清理队列："+r.assetLifecycle.cleanup.status+"；Yandex证据单独清理："+r.assetLifecycle.evidenceCleanup.status
+        :"资产生命周期已保存（原图Google网盘、证据Yandex，阶段 "+r.assetLifecycle.stage+"）"}
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
