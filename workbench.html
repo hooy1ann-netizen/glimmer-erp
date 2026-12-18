@@ -55,15 +55,9 @@ input[type=checkbox]{width:17px;height:17px;accent-color:#b45f06;cursor:pointer;
 .specbox .spec-count{color:#b45f06;font-weight:600;white-space:nowrap}
 .spec-group{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:start;margin-top:10px}
 .spec-group .axis{font-size:12px;font-weight:600;color:#424245;padding-top:5px;white-space:nowrap}
-.spec-opts{display:flex;flex-wrap:wrap;gap:6px}
-.spec-opt{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:62px;gap:5px;font-size:12px;color:#424245;background:#fff;border:1px solid #d8b98a;border-radius:980px;padding:4px 9px 4px 7px;cursor:pointer;transition:transform 150ms var(--ease-out),border-color 150ms var(--ease-out),background-color 150ms var(--ease-out),color 150ms var(--ease-out)}
-.spec-opt:active{transform:scale(.97)}.spec-opt input{width:14px;height:14px;margin:0}
-.spec-opt:has(input:not(:checked)){color:#6e6e73;border-color:#e0e0e5;background:#f5f5f7}
-.spec-opt:has(input:focus-visible){box-shadow:0 0 0 2px #fff,0 0 0 4px #b45f06}
-.spec-actions{margin-top:10px;display:flex;align-items:center;gap:8px}
-.spec-actions button{padding:6px 14px;font-size:12px}
-.spec-saved{font-size:12px;color:#86868b}
-@media(hover:hover) and (pointer:fine){.spec-opt:hover{border-color:#d8b98a}}
+.spec-vals{display:flex;flex-wrap:wrap;gap:6px}
+.spec-val{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:62px;font-size:12px;color:#424245;background:#fff;border:1px solid #e8e8ed;border-radius:980px;padding:4px 9px}
+.spec-saved{margin-top:10px;font-size:12px;color:#86868b}
 .src{min-width:210px;line-height:1.65;color:#6e6e73;font-size:13px}
 .src b{color:#1d1d1f;font-weight:600}.src a{color:#1d1d1f;text-decoration:none;font-weight:600}@media(hover:hover) and (pointer:fine){.src a:hover{color:#b45f06}}
 .src .lab{color:#aeaeb2;margin-right:8px}
@@ -333,34 +327,28 @@ function specAxes(it){var axes={};
    if(/^(适合身高|尺码|尺寸|身高)$/.test(tok)){cur="尺码";return}
    if(SPEC_JUNK.test(tok))return;
    if(isSizeVal(tok)){add("尺码",tok);return}
-   if(cur)add(cur,tok);else if(/色$/.test(tok))add("颜色",tok)});
+   if(/色$/.test(tok)||(axes["颜色"]&&axes["颜色"].indexOf(tok)>=0)){add("颜色",tok);return}
+   if(cur)add(cur,tok)});
   if(!Object.keys(axes).length)text.split(/\s*\|\s*/).forEach(function(seg){
-   splitParts(seg).forEach(function(v){if(!SPEC_JUNK.test(v))add(isSizeVal(v)?"尺码":"规格",v)})})}
+   splitParts(seg).forEach(function(v){if(!SPEC_JUNK.test(v))add(isSizeVal(v)?"尺码":(/色$/.test(v)?"颜色":"规格"),v)})})}
  if(axes["尺码"])axes["尺码"].sort(function(a,b){return(parseFloat(a)||0)-(parseFloat(b)||0)||a.localeCompare(b)});
  var order=Object.keys(axes).sort(function(a,b){
   function rank(x){return x==="颜色"?0:x==="尺码"?1:2}return rank(a)-rank(b)});
  return{axes:axes,order:order}}
-function specMatched(it,selAxes){var ax=specAxes(it);
- if(Array.isArray(it.skus)&&it.skus.length)return it.skus.filter(function(s){
-  var vals=skuAxisValues(s);
-  return Object.keys(selAxes).every(function(axis){return !vals[axis]||selAxes[axis].indexOf(vals[axis])>=0})}).length;
- return ax.order.reduce(function(n,a){return n*(selAxes[a]?selAxes[a].length:ax.axes[a].length)},1)}
 function specSummary(it){var sel=it.specSelection;
- if(!sel||!sel.axes)return"未筛选 · 全部上架";
- return Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+" · "+sel.matchedSkuCount+" 个 SKU"}
-function specSelector(it){var ax=specAxes(it);
+ if(!sel||!sel.axes)return"未筛选 · 全部上架（口头告诉助手筛选）";
+ return "已按口头指令筛选："+Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+" · "+sel.matchedSkuCount+" 个 SKU"}
+/* 规格只读展示：不做手动勾选，用户口头说选哪些规格，助手经 specInstruction 落库 */
+function specInfo(it){var ax=specAxes(it);
  if(!ax.order.length)return '<span class="sku" title="'+esc(skuTitle(it))+'">'+esc(skuBadge(it))+'</span>';
- var sel=it.specSelection&&it.specSelection.axes?it.specSelection.axes:null;
- var cur={};ax.order.forEach(function(a){cur[a]=sel&&sel[a]?sel[a]:ax.axes[a]});
- var html='<div class="specbox" data-specbox="'+esc(it.id)+'"><div class="spec-title"><span>上架规格（勾选）</span>'+
-  '<span class="spec-count" aria-live="polite" aria-atomic="true" data-speccount="'+esc(it.id)+'">'+specMatched(it,cur)+' 个 SKU</span></div>';
+ var total=ax.order.reduce(function(n,a){return n*ax.axes[a].length},1);
+ var html='<div class="specbox"><div class="spec-title"><span>规格</span>'+
+  '<span class="spec-count">'+total+' 个 SKU</span></div>';
  ax.order.forEach(function(axis){
-  html+='<div class="spec-group"><div class="axis">'+esc(axis)+'</div><div class="spec-opts">'+
-   ax.axes[axis].map(function(v){var on=cur[axis].indexOf(v)>=0;
-    return '<label class="spec-opt"><input type="checkbox" data-spec-item="'+esc(it.id)+'" data-spec-axis="'+esc(axis)+'" value="'+esc(v)+'"'+(on?" checked":"")+'>'+esc(v)+'</label>'}).join("")+
+  html+='<div class="spec-group"><div class="axis">'+esc(axis)+'</div><div class="spec-vals">'+
+   ax.axes[axis].map(function(v){return '<span class="spec-val">'+esc(v)+'</span>'}).join("")+
    '</div></div>'});
- html+='<div class="spec-actions"><button data-act="specsave" data-id="'+esc(it.id)+'">保存筛选</button>'+
-  '<span class="spec-saved">'+esc(specSummary(it))+'</span></div></div>';
+ html+='<div class="spec-saved">'+esc(specSummary(it))+'</div></div>';
  return html}
 /* 阶段3 定价测算：与 server.js calcPricing 同口径(2026-12-17定版)，保存时服务端复算为准 */
 var FX_RUB=10.4,priceItemId=null,priceMode="card";
@@ -486,7 +474,7 @@ function render(items){
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
   '<div class="priceedit">¥<input aria-label="采集价" id="p-'+esc(it.id)+'" type="number" step="0.01" value="'+(priceNum!=null?esc(priceNum):"")+'" placeholder="改价">'+
   '<button class="link" data-act="save" data-id="'+esc(it.id)+'">保存</button></div>'+
-  specSelector(it)+(pricingBadge(it)?'<div>'+pricingBadge(it)+'</div>':'')+'</td>'+
+  specInfo(it)+(pricingBadge(it)?'<div>'+pricingBadge(it)+'</div>':'')+'</td>'+
   '<td class="src"><div><span class="lab">货源</span><b>'+esc(platformLabel(it.platform))+'</b>'+
   (sid?' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">#'+esc(sid)+' ↗</a>':' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">货源页 ↗</a>')+'</div>'+
   (it.shop?'<div><span class="lab">店铺</span>'+esc(it.shop)+'</div>':'')+
@@ -504,24 +492,11 @@ function render(items){
  if(ca)ca.onchange=function(){rows.forEach(function(it){selected[it.id]=ca.checked});render()};
  box.querySelectorAll("input[data-check]").forEach(function(c){c.onchange=function(){selected[c.getAttribute("data-check")]=c.checked;syncBatch();
   var head=$("checkAll");if(head)head.checked=rows.every(function(it){return selected[it.id]})}});
- box.querySelectorAll("input[data-spec-item]").forEach(function(c){c.onchange=function(){
-  var id=c.getAttribute("data-spec-item"),it=allItems.filter(function(x){return x.id===id})[0];if(!it)return;
-  var sel={};box.querySelectorAll('input[data-spec-item="'+id+'"]:checked').forEach(function(x){
-   var a=x.getAttribute("data-spec-axis");if(!sel[a])sel[a]=[];sel[a].push(x.value)});
-  var cnt=box.querySelector('[data-speccount="'+id+'"]');
-  if(cnt)cnt.textContent=specMatched(it,sel)+" 个 SKU"}});
  box.querySelectorAll("button[data-act]").forEach(function(b){b.onclick=function(){var id=b.getAttribute("data-id"),act=b.getAttribute("data-act");
   var it=allItems.filter(function(x){return x.id===id})[0]||{};
   if(act==="del"){if(!confirm("删除这件？"))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){delete selected[id];load()})}
   else if(act==="pricing"){openPricing(it)}
-  else if(act==="list"){msg("精铺上架在下一阶段接入（上架），将按已保存筛选上架："+specSummary(it)+(it.pricing?"；定价测算已保存":"；尚未做定价测算"))}
-  else if(act==="specsave"){var sel={};
-   box.querySelectorAll('input[data-spec-item="'+id+'"]:checked').forEach(function(x){
-    var a=x.getAttribute("data-spec-axis");if(!sel[a])sel[a]=[];sel[a].push(x.value)});
-   var ax=specAxes(it),missing=ax.order.filter(function(a){return !sel[a]||!sel[a].length});
-   if(missing.length){msg("「"+missing[0]+"」至少勾选一项");return}
-   b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({specSelection:{axes:sel}})})
-    .then(function(r){msg(r.j.message||"");load()}).catch(function(){b.disabled=false;msg("连不上服务，稍后再试")})}
+  else if(act==="list"){msg("精铺上架在下一阶段接入（上架），将按口头指令筛选上架："+specSummary(it)+(it.pricing?"；定价测算已保存":"；尚未做定价测算"))}
   else if(act==="note"){var v=prompt("备注",it.note||"");if(v===null)return;
    api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({note:v})}).then(function(r){msg(r.j.message||"");load()})}
   else{var inp=$("p-"+id),v=Number(inp&&inp.value);if(!isFinite(v)||v<=0){msg("采集价须为大于 0 的数字");return}

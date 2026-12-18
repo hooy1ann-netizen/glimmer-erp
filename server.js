@@ -36,8 +36,8 @@ function cleanAttributes(raw){const out=[],seen=new Set();
   if(Array.isArray(raw)){for(const it of raw){if(out.length>=80)break;if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}}
   else if(raw&&typeof raw==="object"){for(const k of Object.keys(raw)){if(out.length>=80)break;push(k,raw[k])}}
   return out}
-/* 规格筛选：颜色/尺码等轴可勾选保存；聊天指令（如“只上架藏青色和灰色的110、120、150尺码”）
-   由助手解析后经 PATCH specInstruction/specSelection 落库，上架阶段只取 selectedSkus 命中的组合。 */
+/* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
+   由助手解析后经 PATCH specInstruction 落库，上架阶段只取 selectedSkus 命中的组合。 */
 const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
 /* 原商品排列：颜色一行、尺码一行。价格/库存/展开售罄等页面杂项不是规格值，一律过滤；
    轴名归一（颜色分类→颜色，适合身高/尺寸→尺码），尺码按数值升序，颜色保持原顺序。 */
@@ -65,9 +65,11 @@ function specAxesOf(item){const axes={};
       if(/^(适合身高|尺码|尺寸|身高)$/.test(tok)){cur="尺码";return}
       if(SPEC_JUNK.test(tok))return;
       if(isSizeVal(tok)){add("尺码",tok);return}
-      if(cur)add(cur,tok);else if(/色$/.test(tok))add("颜色",tok)});
+      // 颜色值绝不进尺码轴：DOM 嵌套文本常在尺码段重复列颜色（84 SKU 事故），以色结尾或已是颜色值一律归颜色
+      if(/色$/.test(tok)||(axes["颜色"]&&axes["颜色"].includes(tok))){add("颜色",tok);return}
+      if(cur)add(cur,tok)});
     if(!Object.keys(axes).length)text.split(/\s*\|\s*/).forEach(seg=>
-      splitSpecParts(seg).forEach(v=>{if(!SPEC_JUNK.test(v))add(isSizeVal(v)?"尺码":"规格",v)}))}
+      splitSpecParts(seg).forEach(v=>{if(!SPEC_JUNK.test(v))add(isSizeVal(v)?"尺码":(/色$/.test(v)?"颜色":"规格"),v)}))}
   if(axes["尺码"])axes["尺码"].sort((a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0)||a.localeCompare(b));
   const order=Object.keys(axes).sort((a,b)=>{
     const rank=x=>x==="颜色"?0:x==="尺码"?1:2;return rank(a)-rank(b)});
