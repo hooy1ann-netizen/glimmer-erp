@@ -195,7 +195,11 @@ nav a:active{opacity:.55}
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
 <div class="tokenbar authbar" id="authbar">
-<span id="authWho"><span class="who" id="whoName"></span>
+<form id="authForm" style="display:none" autocomplete="on">
+<input id="authEmail" type="email" autocomplete="username" placeholder="邮箱" aria-label="邮箱" required>
+<input id="authPassword" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码" required>
+<button id="authLoginBtn" type="submit">登录</button></form>
+<span id="authWho" style="display:none"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
 <div id="msg"></div>
 
@@ -422,8 +426,11 @@ function $(id){return document.getElementById(id)}
 function msg(t){$("msg").textContent=t}
 function conn(ok){$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
 function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
- return fetch(path,opt).then(function(r){if(r.status===401){location.reload()}return r.json().then(function(j){return{status:r.status,j:j}})})}
+ return fetch(path,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
+  if(r.status===401&&path.indexOf("/api/v1/auth/")!==0){currentUser=null;currentRole=null;showAuth();msg("登录已失效，请重新登录")}
+  return{status:r.status,j:j||{}}})})}
 function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none";
+ var f=$("authForm");if(f)f.style.display=currentUser?"none":"";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
  if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig()}}
@@ -1047,6 +1054,11 @@ function render(items){
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
 $("refresh").onclick=load;
 $("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){location.reload()})};
+if($("authForm"))$("authForm").addEventListener("submit",function(e){e.preventDefault();
+ var btn=$("authLoginBtn");btn.disabled=true;
+ api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:$("authEmail").value.trim(),password:$("authPassword").value})})
+ .then(function(r){btn.disabled=false;if(r.j.ok){location.reload()}else msg(r.j.message||"登录失败，请核对邮箱和密码")})
+ .catch(function(){btn.disabled=false;msg("连不上服务（部署/休眠唤醒中，稍后重试）")})});
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
@@ -1139,6 +1151,7 @@ $("priceSave").onclick=function(){var r=renderPricing();if(!r||!priceItemId){msg
  .then(function(rr){$("priceSave").disabled=false;msg(rr.j.message||"");if(rr.j.ok){closePricing();load()}})
  .catch(function(){$("priceSave").disabled=false;msg("连不上服务，稍后再试")})};
 api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=r.j.role||null;showAuth();
- if(currentUser)load();else location.reload()})
- .catch(function(){msg("连不上服务（免费层休眠唤醒约 1 分钟，刷新再试）")});
+ if(currentUser)load();else msg("未登录，请在上方登录")})
+ .catch(function(){currentUser=null;currentRole=null;showAuth();
+  msg("连不上服务（部署/免费层休眠唤醒约 1 分钟），可稍后在上方登录重试")});
 </script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();</script></body></html>
