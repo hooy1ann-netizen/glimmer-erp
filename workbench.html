@@ -268,6 +268,9 @@ nav a:active{opacity:.55}
 <div class="row"><button id="imageArchive" class="ghost">商品归档并清理网盘原图</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
 </div></div>
 
+<div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
+<p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
+<label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingSave">保存草稿并校验</button></div></div></div>
 <script>
 var currentUser=null,currentRole=null;
 var allItems=[],loaded=false;
@@ -367,6 +370,11 @@ function specInfo(it){var ax=specAxes(it),n=0;
  var label=n>0?"SKU × "+n:skuBadge(it);
  return '<div><span class="sku" title="'+esc(skuTitle(it))+'">'+esc(label)+'</span></div>'}
 /* 阶段4 生图策划：口头指令触发，无勾选；只存策划，批图前不提交上架 */
+var listingItemId=null;
+function listingStatus(d){document.querySelectorAll("[data-lstatus]").forEach(function(b){var on=b.dataset.lstatus===(d.status||"draft");b.setAttribute("aria-pressed",String(on));b.classList.toggle("on",on)});$("listingErrors").textContent=(d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误"}
+function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old",offerId:"",titleRu:"",categoryId:"",warehouseId:"",price:{highest:"",card:"",old:""},stock:"",package:{length:"",width:"",height:"",weight:""},attributes:[],images:[]};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);$("listingSummary").textContent=it.title+" · SKU × "+((it.specSelection&&it.specSelection.matchedSkuCount)||(it.skus||[]).length);listingStatus(d);$("listingModal").classList.add("open")}
+$("listingCancel").onclick=function(){$("listingModal").classList.remove("open")};
+$("listingSave").onclick=function(){var d;try{d=JSON.parse($("listingJson").value)}catch(e){$("listingErrors").textContent="JSON 格式无效";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})}).then(function(r){if(r.j.item){listingStatus(r.j.item.listingDraft);load()}else $("listingErrors").textContent=r.j.message||"保存失败"})};
 var imageItemId=null,imageStatus="draft",evidenceStatus="pending";
 function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  var st={draft:"草案",approved:"已批图",done:"已完成"}[p.status]||p.status;
@@ -530,7 +538,7 @@ function render(items){
   if(act==="del"){if(!confirm("删除这件？"))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){load()})}
   else if(act==="pricing"){openPricing(it)}
   else if(act==="imageplan"){openImagePlan(it)}
-  else if(act==="list"){msg("精铺上架在下一阶段接入（上架），将按口头指令筛选上架："+specSummary(it)+(it.pricing?"；定价测算已保存":"；尚未做定价测算"))}
+  else if(act==="list"){openListing(it)}
   else if(act==="note"){var v=prompt("备注",it.note||"");if(v===null)return;
    api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({note:v})}).then(function(r){msg(r.j.message||"");load()})}
   else{var inp=$("p-"+id),v=Number(inp&&inp.value);if(!isFinite(v)||v<=0){msg("采集价须为大于 0 的数字");return}

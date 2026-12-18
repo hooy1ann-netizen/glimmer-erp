@@ -36,6 +36,31 @@ function cleanAttributes(raw){const out=[],seen=new Set();
   if(Array.isArray(raw)){for(const it of raw){if(out.length>=80)break;if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}}
   else if(raw&&typeof raw==="object"){for(const k of Object.keys(raw)){if(out.length>=80)break;push(k,raw[k])}}
   return out}
+function cleanListingDraft(raw,item){
+  raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}; item=item||{};
+  const errors=[], add=(field,message)=>errors.push({field,message});
+  const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=safe(raw.titleRu,300);
+  const categoryId=safe(String(raw.categoryId||""),100),warehouseId=safe(String(raw.warehouseId||""),100);
+  const price=raw.price&&typeof raw.price==="object"?raw.price:{};
+  const prices={highest:optPrice(price.highest),card:optPrice(price.card),old:optPrice(price.old)};
+  const stock=Number(raw.stock), pack=raw.package&&typeof raw.package==="object"?raw.package:{};
+  const pkg={length:Number(pack.length),width:Number(pack.width),height:Number(pack.height),weight:Number(pack.weight)};
+  const images=Array.isArray(raw.images)?raw.images:[];
+  if(!["old","new"].includes(store))add("store","请选择店铺");
+  if(!(store==="old"?/^hooy1ann-\d{8}-\d{2}$/:store==="new"?/^G\.ice\.\d{6}\.\d{2}$/:/a^/).test(offerId))add("offerId","商品编号格式与店铺不匹配");
+  if(!titleRu)add("titleRu","请填写俄文标题");
+  if(!categoryId)add("categoryId","请填写类目 ID");
+  if(!warehouseId)add("warehouseId","请填写仓库 ID");
+  if(Object.values(prices).some(v=>v===null))add("price","请填写有效价格");
+  if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<0)add("stock","库存须为非负整数");
+  if(Object.values(pkg).some(v=>!Number.isFinite(v)||v<=0))add("package","包装尺寸和重量须大于零");
+  if(!Array.isArray(raw.images)||images.some(v=>typeof v!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(v)))add("images","图片只能使用 Google 网盘文件 ID");
+  const lc=item.assetLifecycle||{};
+  if(lc.evidenceStatus!=="ready")add("evidence","证据尚未就绪");
+  if(!item.pricing)add("pricing","尚未保存定价测算");
+  if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
+  return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:images.filter(v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v)),selectedSkus:selectedSkus(item),errors,status:errors.length?"invalid":"ready_to_submit"};
+}
 /* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
    由助手解析后经 PATCH specInstruction 落库，上架阶段只取 selectedSkus 命中的组合。 */
 const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
@@ -1075,6 +1100,11 @@ const server=http.createServer(async(req,res)=>{try{
         :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
+    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,message:"未找到该商品"});
+      patch.listingDraft=cleanListingDraft(body.listingDraft,{...cur,...patch});
+    }
     let pricingCalc=null;
     if(Object.prototype.hasOwnProperty.call(body,"pricing")){
       const r=cleanPricing(body.pricing);
@@ -1109,4 +1139,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft};
