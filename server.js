@@ -159,7 +159,7 @@ function sanitize(raw){if(!raw||typeof raw!=="object"||Array.isArray(raw))return
 /* ---------- 阶段3 定价测算（2026-12-17 三方求证定版） ----------
    分档基数=最高价折卢布(¥1≈₽10.4)对 1500/7000₽；电子服务费=clamp(货值最高价×2%,15₽,200₽)；
    收单=1.9%×买家实付(卡价)；佣金=max(最高价×佣金率−折扣额,最高价×佣金率×1%,₽1)，折扣额=最高价−卡价。
-   纯利润=卡价−采购价−运费−电子服务费−收单−佣金；纯利润率=纯利润÷卡价；不含2027增值税/广告/type122中介费(基数未明)。
+   到手=卡价−电子服务费−收单−佣金；纯利润=到手−采购价−运费；纯利润率=纯利润÷到手；不含2027增值税/广告/type122中介费(基数未明)。
    卡价默认=最高价×88%(参加促销/助推假设，cardRatio 可调)；划线价=2×最高价。 */
 const FX_RUB=10.4;
 const FREIGHT_TIERS=[ // [档位,P,Q,货值上限₽,重量上限g]，货值=最高价×FX
@@ -183,19 +183,21 @@ function calcAtMax(p,maxPrice){
   const eServiceRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02));
   const eService=eServiceRub/FX_RUB,acquiring=cardPrice*0.019;
   const commission=Math.max(maxPrice*p.commissionRate-discount,maxPrice*p.commissionRate*0.01,1/FX_RUB);
-  const profit=cardPrice-p.purchasePrice-fr.freight-eService-acquiring-commission;
+  const proceeds=cardPrice-eService-acquiring-commission;
+  const profit=proceeds-p.purchasePrice-fr.freight;
   return{maxPrice:r2(maxPrice),cardPrice:r2(cardPrice),listPrice:r2(maxPrice*2),
     tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
     freight:fr.freight,eService:r2(eService),eServiceRub:r2(eServiceRub),
-    acquiring:r2(acquiring),commission:r2(commission),
-    profit:r2(profit),profitRate:cardPrice>0?Math.round(profit/cardPrice*10000)/10000:null,
-    fxRub:FX_RUB,basis:"纯利润=卡价−采购价−运费−电子服务费−收单−佣金，利润率÷卡价；不含2027增值税、广告、type122中介费"}}
+    acquiring:r2(acquiring),commission:r2(commission),proceeds:r2(proceeds),
+    profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null,
+    fxRub:FX_RUB,basis:"到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；不含2027增值税、广告、type122中介费"}}
 function calcPricing(p){ // p 已清洗；mode=card 按目标卡价，mode=rate 按目标纯利润率反推最高价(二分，含分档跳变取满足目标的最小价)
   if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
   let lo=0.01,hi=1e6;
-  if(calcAtMax(p,hi).profitRate<p.targetRate)return{error:"目标利润率过高，最高价 ¥1,000,000 内达不到，请降低目标或核对采购价/佣金率"};
-  for(let i=0;i<80;i++){const mid=(lo+hi)/2;
-    if(calcAtMax(p,mid).profitRate>=p.targetRate)hi=mid;else lo=mid}
+  const hiRate=calcAtMax(p,hi).profitRate;
+  if(hiRate===null||hiRate<p.targetRate)return{error:"目标利润率过高，最高价 ¥1,000,000 内达不到，请降低目标或核对采购价/佣金率"};
+  for(let i=0;i<80;i++){const mid=(lo+hi)/2,mr=calcAtMax(p,mid).profitRate;
+    if(mr!==null&&mr>=p.targetRate)hi=mid;else lo=mid}
   return calcAtMax(p,Math.ceil(hi*100)/100)}
 function cleanPricing(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定价测算 pricing 必须为对象"};
