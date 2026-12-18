@@ -248,6 +248,16 @@ nav a:active{opacity:.55}
 <p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存。</p>
 <div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
 <div class="meta" id="marketResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>促销活动 · 只读</h2>
+<p>只看活动列表与已参加商品/活动价，不报名、不退出、不改价。写操作须口头确认后单独做。</p>
+<div class="row"><button class="ghost" data-promo-store="old">老店促销活动</button><button class="ghost" data-promo-store="new">新店促销活动</button></div>
+<div class="meta" id="promoResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>广告 · 入口（Performance API 待授权）</h2>
+<p>广告与店铺 Seller API 是两套凭证。未单独授权前只显示入口状态，不显示花费、不建计划；后续建计划/改预算/出价一律 dry-run 确认才写。</p>
+<div class="row"><button class="ghost" data-ads-store="old">老店广告入口</button><button class="ghost" data-ads-store="new">新店广告入口</button></div>
+<div class="meta" id="adsResult">点上方按钮查看</div>
 </div>
 
 <div class="panel filters">
@@ -301,13 +311,17 @@ nav a:active{opacity:.55}
 <label>状态</label><div class="seg" role="group" aria-label="生图策划状态">
 <button type="button" data-imstatus="draft" aria-pressed="true">草案</button><button type="button" data-imstatus="approved" aria-pressed="false">已批图</button><button type="button" data-imstatus="done" aria-pressed="false">已完成</button></div>
 <label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID">
-<label for="imAssets">网盘原图（每行：文件ID | 名称 | generated/approved/rejected | desktop-gpt/desktop-gemini）</label><textarea id="imAssets" rows="3" placeholder="文件ID | 主图-白色 | approved | desktop-gpt"></textarea>
+<label for="imAssets">网盘原图（每行：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享已确认 yes/no）</label><textarea id="imAssets" rows="3" placeholder="文件ID | 主图-白色 | approved | desktop-gpt | https://… | yes"></textarea>
+<label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" placeholder="https://…/video.mp4">
+<label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID">
+<div class="pgrid"><div><label for="imVideoDuration">视频时长（秒）</label><input id="imVideoDuration" type="number" min="0" step="0.1" placeholder="如 25"></div>
+<div><label for="imVideoSize">视频大小（MB）</label><input id="imVideoSize" type="number" min="0" step="0.1" placeholder="如 12"></div></div>
 <label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375">
 <label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
 <button type="button" data-evstatus="pending" aria-pressed="true">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false">证据就绪</button></div>
 <div id="imLifecycle" class="presult" aria-live="polite"></div>
-<div class="row"><button id="imageArchive" class="ghost">商品归档并清理网盘原图</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
+<div class="row"><button id="imagePublicLinks" class="ghost">图片转公开链接（确认才写）</button><button id="imageArchive" class="ghost">商品归档并清理网盘原图</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
 </div></div>
 
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
@@ -453,6 +467,35 @@ function loadMarket(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-market-store]").forEach(function(b){
  b.onclick=function(){loadMarket(b.getAttribute("data-market-store"))}});
+function loadPromotions(storeName){
+ var box=$("promoResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/promotions?store="+storeName).then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"促销活动</b> 共 "+esc(r.j.total)+" 个（只读）"+
+   (items.length?items.map(function(x){return '<div><span class="tag">'+esc(x.actionId||"—")+'</span><b>'+esc(x.title||"—")+'</b>'+
+    (x.dateStart?' · '+esc(String(x.dateStart).slice(0,10)):'')+(x.dateEnd?' 至 '+esc(String(x.dateEnd).slice(0,10)):'')+
+    (x.participatingProductsCount!=null?' · 已参加 '+esc(x.participatingProductsCount)+' 款':'')+
+    ' <button class="link" data-promo-products="'+esc(x.actionId)+'" data-promo-shop="'+storeName+'">看已参加商品</button></div>'}).join("")
+    :"<div>暂无促销活动</div>");
+  box.querySelectorAll("button[data-promo-products]").forEach(function(b){b.onclick=function(){
+   box.textContent="加载已参加商品…";
+   api("/api/v1/lotmi/promotion-products?store="+b.getAttribute("data-promo-shop")+"&actionId="+encodeURIComponent(b.getAttribute("data-promo-products"))+"&limit=50")
+   .then(function(rr){if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
+    var ps=rr.j.items||[];
+    box.innerHTML="<b>活动 "+esc(rr.j.actionId)+" 已参加商品</b> "+esc(rr.j.total)+" 款（只读）"+
+     (ps.length?ps.map(function(x){return '<div><b>'+esc(x.offerId||x.productId||"—")+'</b> · 活动价 '+esc(x.actionPrice||"—")+' · 限价 '+esc(x.maxActionPrice||"—")+' '+esc(x.currency||"")+'</div>'}).join(""):"<div>暂无已参加商品</div>")})
+   .catch(function(){box.textContent="连不上服务，稍后刷新"})}});
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-promo-store]").forEach(function(b){
+ b.onclick=function(){loadPromotions(b.getAttribute("data-promo-store"))}});
+function loadAds(storeName){
+ var box=$("adsResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/ads-status?store="+storeName).then(function(r){
+  box.textContent=(storeNameZh(storeName)+"广告入口：")+(r.j.message||"未授权")+"；"+((r.j.entry&&r.j.entry.writePolicy)||"");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-ads-store]").forEach(function(b){
+ b.onclick=function(){loadAds(b.getAttribute("data-ads-store"))}});
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
@@ -549,7 +592,10 @@ function openImagePlan(it){imageItemId=it.id;var p=it.imagePlan||{},lc=it.assetL
  $("imDesign").value=p.designLanguage||"";$("imInstruction").value=p.instruction||"";
  $("imShots").value=(p.shots||[]).map(function(s){return[s.kind,s.title,s.copyRu,s.note].join(" | ")}).join("\n");
  $("imDriveFolder").value=lc.driveFolderId||"";
- $("imAssets").value=(lc.assets||[]).map(function(a){return[a.driveFileId,a.name,a.status,a.provider].join(" | ")}).join("\n");
+ $("imAssets").value=(lc.assets||[]).map(function(a){return[a.driveFileId,a.name,a.status,a.provider,a.publicUrl||"",a.sharingConfirmed?"yes":"no"].join(" | ")}).join("\n");
+ var vd=it.video||(it.listingDraft&&it.listingDraft.video)||{};
+ $("imVideoUrl").value=vd.url||"";$("imVideoCover").value=vd.coverUrl||"";
+ $("imVideoDuration").value=vd.durationSec||"";$("imVideoSize").value=vd.sizeMb||"";
  $("imEvidenceSku").value=(lc.evidence&&lc.evidence.sku)||lc.evidenceSku||"";
  $("imEvidence").value=((lc.evidence&&lc.evidence.files)||lc.evidenceFiles||[]).map(function(e){return[e.kind,e.name].join(" | ")}).join("\n");
  setEvidenceStatus(lc.evidenceStatus||"pending");
@@ -717,6 +763,14 @@ if($("manualModal"))$("manualModal").addEventListener("click",function(e){if(e.t
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){var m=$("manualModal");if(m&&m.classList&&m.classList.contains("open"))closeManual()}});
 document.querySelectorAll("button[data-imstatus]").forEach(function(b){b.onclick=function(){setImageStatus(b.getAttribute("data-imstatus"))}});
 document.querySelectorAll("button[data-evstatus]").forEach(function(b){b.onclick=function(){setEvidenceStatus(b.getAttribute("data-evstatus"))}});
+if($("imagePublicLinks"))$("imagePublicLinks").onclick=function(){if(!imageItemId)return;
+ api("/api/v1/inbox/"+encodeURIComponent(imageItemId)+"/image-public-links",{method:"POST",body:JSON.stringify({})})
+ .then(function(r){if(!r.j.ok){msg(r.j.message||"转换预览失败");return}
+  $("imLifecycle").textContent="公开链接预览（未写回）："+(r.j.links||[]).map(function(x){return x.publicUrl}).join("；");
+  if(!confirm("已在 Google 网盘把这些图片设为“知道链接的人可查看”？确认后才写回草稿与原图。"))return;
+  api("/api/v1/inbox/"+encodeURIComponent(imageItemId)+"/image-public-links",{method:"POST",body:JSON.stringify({confirm:true})})
+  .then(function(r2){msg(r2.j.message||"");if(r2.j.ok){closeImagePlan();load()}})})
+ .catch(function(){msg("连不上服务，稍后再试")})};
 if($("imageArchive"))$("imageArchive").onclick=function(){if(!imageItemId)return;
  api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({archive:true})})
  .then(function(r){msg(r.j.message||"");if(r.j.ok){closeImagePlan();load()}})
@@ -731,9 +785,14 @@ if($("imageSave"))$("imageSave").onclick=function(){
  if(imageStatus!=="draft"&&!shots.length){msg("先写分镜再标记已批图/已完成");return}
  $("imageSave").disabled=true;
  var assets=$("imAssets").value.split("\n").map(function(line){var a=line.split("|").map(function(x){return x.trim()});
-  return{driveFileId:a[0]||"",name:a[1]||"",status:a[2]||"generated",provider:a[3]||"desktop-gpt"}})
+  return{driveFileId:a[0]||"",name:a[1]||"",status:a[2]||"generated",provider:a[3]||"desktop-gpt",
+   publicUrl:a[4]||"",sharingConfirmed:/^(yes|true|1|是)$/i.test(a[5]||"")}} )
   .filter(function(a){return a.driveFileId}).slice(0,60);
- api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({imagePlan:{
+ var videoUrl=$("imVideoUrl").value.trim();
+ var video=videoUrl?{url:videoUrl,coverUrl:$("imVideoCover").value.trim(),
+  durationSec:$("imVideoDuration").value?Number($("imVideoDuration").value):null,
+  sizeMb:$("imVideoSize").value?Number($("imVideoSize").value):null,status:"ready"}:null;
+ api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({video:video,imagePlan:{
   status:imageStatus,designLanguage:$("imDesign").value.trim(),instruction:$("imInstruction").value.trim(),shots:shots},
   assetLifecycle:{driveFolderId:$("imDriveFolder").value.trim(),assets:assets,evidenceStatus:evidenceStatus,
    evidenceSku:$("imEvidenceSku").value.trim(),

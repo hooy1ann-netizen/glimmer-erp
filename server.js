@@ -56,6 +56,47 @@ function mergeCategoryAttributes(schema,existing){
     if(a.is_required||a.required){const rec={id,name:safe(a.name,120),dictionary:Boolean(a.dictionary_id)};required.push(rec);
       if(!haveIds.has(id))missing.push(rec)}}
   return{attributes:have,requiredAttributes:required,missingRequired:missing}}
+/* 图片公开链接：Drive 分享链接/ID 只生成候选直链；是否已设“知道链接的人可查看”
+   必须 confirm=true 才写回草稿与资产，绝不把未确认分享的 ID 冒充公开图。 */
+function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/.test(t))return t;
+  const m=t.match(/drive\.google\.com\/(?:file\/d\/|open\?[^#]*\bid=|uc\?[^#]*\bid=)([A-Za-z0-9_-]{10,128})/i);return m?m[1]:""}
+function drivePublicUrl(id){return DRIVE_ID_RE.test(String(id||""))?"https://drive.google.com/uc?export=view&id="+id:""}
+const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
+function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
+function cleanVideo(raw,prev){
+  if(raw===undefined)return{video:prev||null};
+  if(raw===null||raw===""||(raw&&typeof raw==="object"&&!Object.keys(raw).length))return{video:null};
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"视频 video 须为对象"};
+  const url=cleanHttpsUrl(raw.url),coverRaw=safe(raw.coverUrl,2048);
+  const coverId=driveFileIdFromRef(coverRaw);
+  const coverUrl=cleanHttpsUrl(coverRaw)&&!coverId?coverRaw:(coverId?drivePublicUrl(coverId):"");
+  if(!url)return{error:"视频链接须为 https 公开链接"};
+  if(coverRaw&&!coverUrl)return{error:"视频封面须为 https 链接或 Google 网盘文件 ID/分享链接"};
+  const num=(v,max)=>{if(v===undefined||v===null||v==="")return null;const n=Number(v);return Number.isFinite(n)&&n>0&&n<=max?Math.round(n*100)/100:null};
+  const durationSec=num(raw.durationSec,3600),width=num(raw.width,10000),height=num(raw.height,10000),sizeMb=num(raw.sizeMb,1024);
+  if((raw.durationSec!=null&&raw.durationSec!==""&&durationSec===null)||(raw.width!=null&&raw.width!==""&&width===null)||
+     (raw.height!=null&&raw.height!==""&&height===null)||(raw.sizeMb!=null&&raw.sizeMb!==""&&sizeMb===null))
+    return{error:"视频时长/宽高/大小须为有效正数"};
+  const status=safe(raw.status||"ready",20);
+  if(!["draft","ready","approved"].includes(status))return{error:"视频状态须为 draft/ready/approved"};
+  return{video:{url,coverUrl,durationSec,width:width?Math.round(width):null,height:height?Math.round(height):null,sizeMb,status,
+    note:safe(raw.note,300)}}}
+function convertImagePublicLinks(item,confirm){
+  const d=(item&&item.listingDraft)||{},lc=(item&&item.assetLifecycle)||{};
+  const refs=[...(Array.isArray(d.images)?d.images:[]),
+    ...((lc.assets||[]).filter(a=>a.status==="approved").map(a=>a.driveFileId))];
+  const links=[],seen=new Set();
+  for(const ref of refs){const id=driveFileIdFromRef(ref);const url=id?drivePublicUrl(id):cleanHttpsUrl(ref);
+    if(url&&!seen.has(url)){seen.add(url);links.push({driveFileId:id||null,publicUrl:url,source:id?"google-drive":"https"})}}
+  if(!links.length)return{ok:false,status:422,message:"没有可转换的图片（草稿图片或已批准网盘原图为空）",links};
+  if(confirm!==true)return{ok:true,dryRun:true,submitted:false,links,
+    message:"dry-run 预览，未写回；请先在 Google 网盘把图片设为“知道链接的人可查看”，确认后 confirm=true 才写公开链接"};
+  const byId=new Map(links.filter(x=>x.driveFileId).map(x=>[x.driveFileId,x.publicUrl]));
+  const images=(Array.isArray(d.images)?d.images:[]).map(ref=>byId.get(driveFileIdFromRef(ref))||ref);
+  const assets=(lc.assets||[]).map(a=>byId.has(a.driveFileId)
+    ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
+  return{ok:true,dryRun:false,submitted:true,links,images,assets,
+    message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
 function cleanListingDraft(raw,item){
   raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}; item=item||{};
   const errors=[], add=(field,message)=>errors.push({field,message});
@@ -84,15 +125,17 @@ function cleanListingDraft(raw,item){
   if(lc.evidenceStatus!=="ready")add("evidence","证据尚未就绪");
   if(!item.pricing)add("pricing","尚未保存定价测算");
   if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
+  const vr=cleanVideo(raw.video===undefined?item.video:raw.video);
+  if(vr.error)add("video",vr.error);
   const selSkus=selectedSkus(item);
   if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
-  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
   const d=item&&item.listingDraft;
   if(!d||d.status!=="ready_to_submit")return {dryRun:true,ok:false,errors:(d&&d.errors)||[{field:"listingDraft",message:"草稿未就绪"}]};
-  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(v=>/^https:/.test(v)?{url:v}:{driveFileId:v}),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
+  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(v=>/^https:/.test(v)?{url:v}:{driveFileId:v}),attributes:d.attributes,video:d.video||null,selectedSkus:d.selectedSkus}]};
 }
 /* 真提交组装：Ozon /v3/product/import。图片必须是 https 公开链接，Drive ID 不能直接提交。 */
 function buildOzonImportItems(item){
@@ -108,7 +151,7 @@ function buildOzonImportItems(item){
     description_category_id:it.description_category_id,type_id:it.type_id,
     price:String(it.price),old_price:String(it.old_price),currency_code:"CNY",vat:"0",
     dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
-    height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs}]};
+    height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
 }
 /* 默认 dry-run：confirm!==true 绝不调上游。confirm=true 才 import 并回 task_id 供轮询。 */
 async function submitListing(item,opts){
@@ -270,6 +313,42 @@ async function fetchMarket(storeName,days,opts){
   if(!opts.fetchFn)marketCache[key]={at:now,value};
   return{ok:true,store:name,days:d,cached:false,metrics:["hits_view","ordered_units","revenue"],...value};
 }
+/* 促销活动只读：GET /v1/actions + POST /v2/actions/products。只看不报名/不退出/不改价。 */
+function moneyText(v){if(v==null)return null;if(typeof v==="object")return v.amount!=null?String(v.amount):null;return String(v)}
+function normalizePromotions(data){
+  const list=Array.isArray(data&&data.result)?data.result:(Array.isArray(data&&data.actions)?data.actions:(Array.isArray(data)?data:[]));
+  return{total:list.length,items:list.slice(0,100).map(x=>({actionId:x.id||x.action_id||null,
+    title:safe(x.title||x.name||"",200),actionType:safe(x.action_type||x.type||"",80),
+    dateStart:x.date_start||x.start_date||null,dateEnd:x.date_end||x.end_date||null,
+    discountType:safe(x.discount_type||"",80),discountValue:x.discount_value!=null?String(x.discount_value):null,
+    participatingProductsCount:x.participating_products_count!=null?x.participating_products_count:null,
+    potentialProductsCount:x.potential_products_count!=null?x.potential_products_count:null}))}}
+function normalizePromotionProducts(data){
+  const res=(data&&data.result)||data||{};
+  const list=Array.isArray(res.products)?res.products:(Array.isArray(res.items)?res.items:[]);
+  return{total:list.length,lastId:res.last_id||"",
+    items:list.slice(0,100).map(x=>({productId:x.id||x.product_id||null,offerId:x.offer_id||"",sku:x.sku||null,
+      price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
+      minActionPrice:moneyText(x.min_action_price),currency:(x.price&&x.price.currency)||x.currency_code||""}))}}
+async function fetchPromotions(storeName,opts){opts=opts||{};const name=storeName==="new"?"new":"old";
+  const r=await lotmiRequest(name,"/v1/actions",{},opts.fetchFn,opts.configOverride,"GET");
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
+  return{ok:true,store:name,readOnly:true,...normalizePromotions(r.data)}}
+async function fetchPromotionProducts(storeName,actionId,limit,lastId,opts){opts=opts||{};
+  const id=Number(actionId);if(!Number.isInteger(id)||id<=0)return{ok:false,status:400,message:"actionId 须为正整数"};
+  const name=storeName==="new"?"new":"old";
+  const r=await lotmiRequest(name,"/v2/actions/products",
+    {action_id:id,limit:Math.min(100,Math.max(1,Number(limit)||50)),last_id:safe(lastId||"",200)},
+    opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,actionId:id};
+  return{ok:true,store:name,actionId:id,readOnly:true,...normalizePromotionProducts(r.data)}}
+/* 广告入口：Performance API 与 Seller API 是两套凭证。未单独授权前只报未配置，
+   不拿 Lotmi Seller 密钥冒充广告密钥、不编造花费。写操作后续一律 confirm=true。 */
+function adsEntryStatus(storeName){return{ok:true,store:storeName==="new"?"new":"old",readOnly:true,
+  configured:false,status:"performance_api_not_configured",
+  message:"广告需单独授权 Performance API（client_id 形如 xxx@advertising.performance.ozon.ru + client_secret），与店铺 Seller API 不是同一套；未授权前不显示花费、不建计划",
+  entry:{campaigns:"只读计划列表（待授权）",statistics:"只读花费/点击/订单（待授权）",
+    writePolicy:"建计划/改预算/改出价/启停一律 dry-run 预览、确认才写"}}}
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
@@ -533,8 +612,13 @@ function cleanAssetLifecycle(raw,prev){
       if(!ASSET_STATUS.includes(st))return{error:"资产状态须为 generated/approved/rejected"};
       const provider=e.provider===undefined?"desktop-gpt":safe(e.provider,30);
       if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
+      const publicUrl=e.publicUrl===undefined?"":cleanHttpsUrl(e.publicUrl);
+      if(e.publicUrl&&!publicUrl)return{error:"资产公开链接须为 https 链接"};
+      const sharingConfirmed=Boolean(e.sharingConfirmed);
       assets.push({driveFileId:f.id,name:safe(e.name,160).replace(/[\\/]/g,"-"),shotKind:safe(e.shotKind,40),
-        status:st,provider,version:Math.max(1,Math.min(99,parseInt(e.version,10)||1))})}}
+        status:st,provider,version:Math.max(1,Math.min(99,parseInt(e.version,10)||1)),
+        publicUrl:publicUrl||"",candidatePublicUrl:drivePublicUrl(f.id),sharingConfirmed,
+        publicStatus:publicUrl&&sharingConfirmed?"confirmed":publicUrl?"unconfirmed":"private"})}}
   if(raw.evidenceDriveFolderId!==undefined)
     return{error:"证据文件一直存Yandex /evidence-sku/<SKU>/，不接受Google网盘证据文件夹"};
   const pvEvidence=pv.evidence&&typeof pv.evidence==="object"?pv.evidence:{};
@@ -1277,15 +1361,16 @@ async function lotmiConfig(storeName){
   const hasRec=Boolean(rec&&/^\d+$/.test(clientId)&&rec.apiKeyEnc);
   const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured",value:""};
   return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
-async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride){
+async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
   const cfg=configOverride||await lotmiConfig(storeName);
   if(!cfg.configured){const code=cfg.code||"lotmi_not_configured";
     return{ok:false,status:503,code,message:code==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :code==="lotmi_decrypt_failed"?"已保存密钥解密失败，请在店铺授权中重新填写":"该店铺尚未在 ERP 店铺授权中填写 Lotmi API"}}
   const fn=fetchFn||globalThis.fetch;
-  const r=await fn(LOTMI_BASE+apiPath,{method:"POST",redirect:"manual",
+  const m=method==="GET"?"GET":"POST";
+  const r=await fn(LOTMI_BASE+apiPath,{method:m,redirect:"manual",
     headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
-    body:JSON.stringify(body||{}),signal:AbortSignal.timeout(20000)});
+    ...(m==="GET"?{}:{body:JSON.stringify(body||{})}),signal:AbortSignal.timeout(20000)});
   const data=await r.json().catch(()=>null);
   if(!r.ok)return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",message:"Lotmi API 返回 "+r.status};
   return{ok:true,status:200,data};
@@ -1467,6 +1552,15 @@ const server=http.createServer(async(req,res)=>{try{
       const r=await lotmiRequest(storeName,"/v5/product/info/prices",{limit,cursor:"",filter});
       if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
       return send(res,200,{ok:true,store:storeName,readOnly:true,...normalizePrices(r.data)});}
+    if(p==="/api/v1/lotmi/promotions"){
+      const r=await fetchPromotions(storeName);
+      return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/lotmi/promotion-products"){
+      const r=await fetchPromotionProducts(storeName,u.searchParams.get("actionId"),
+        u.searchParams.get("limit"),u.searchParams.get("lastId"));
+      return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/lotmi/ads-status"){
+      return send(res,200,adsEntryStatus(storeName));}
     if(p==="/api/v1/lotmi/market"){
       const r=await fetchMarket(storeName,u.searchParams.get("days"));
       return send(res,r.ok?200:(r.status||502),{readOnly:true,...r});}
@@ -1477,13 +1571,23 @@ const server=http.createServer(async(req,res)=>{try{
     const r=await lotmiRequest(storeName,route[0],route[1]);
     return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
-  const ms=p.match(/^\/api\/v1\/inbox\/([^/]+)\/(listing-submit|listing-import-info|listing-attributes)$/);
+  const ms=p.match(/^\/api\/v1\/inbox\/([^/]+)\/(listing-submit|listing-import-info|listing-attributes|image-public-links)$/);
   if(ms&&req.method==="POST"){
     if(info.role!=="superadmin")return deny(res);
     let id;try{id=decodeURIComponent(ms[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
     const it=(await store.list()).find(x=>x.id===id);
     if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const body=await readBody(req)||{};
+    if(ms[2]==="image-public-links"){
+      const r=convertImagePublicLinks(it,body.confirm===true);
+      if(!r.ok)return send(res,r.status||422,r);
+      if(r.dryRun)return send(res,200,r);
+      const patch={};
+      if(it.assetLifecycle)patch.assetLifecycle={...it.assetLifecycle,assets:r.assets};
+      if(it.listingDraft)patch.listingDraft={...it.listingDraft,images:r.images};
+      refreshListingDraft(it,patch,Boolean(it.listingDraft));
+      const saved=await store.patch(id,patch);
+      return send(res,200,{...r,item:saved});}
     if(ms[2]==="listing-attributes"){
       const d=it.listingDraft||{};
       if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先口头指令选类目再填属性"});
@@ -1548,6 +1652,15 @@ const server=http.createServer(async(req,res)=>{try{
       listingMsg="口头指令已应用："+[r.patch.store?(r.patch.store==="new"?"新店":"老店"):"",
         r.patch.categoryId?"类目 "+r.patch.categoryId+(r.patch.categoryName?" "+r.patch.categoryName:""):"",
         r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):""].filter(Boolean).join(" · ")}
+    let videoMsg="";
+    if(Object.prototype.hasOwnProperty.call(body,"video")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const r=cleanVideo(body.video,cur.video);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      patch.video=r.video;videoMsg=r.video?"视频字段已保存（https 链接/封面/时长/尺寸）":"视频字段已清除";
+      if(cur.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))
+        patch.listingDraft={...cur.listingDraft,video:r.video};}
     let pricingCalc=null;
     if(Object.prototype.hasOwnProperty.call(body,"pricing")){
       const r=cleanPricing(body.pricing);
@@ -1579,12 +1692,12 @@ const server=http.createServer(async(req,res)=>{try{
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(patch,"listingDraft"));
     }
-    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划或资产生命周期"});
+    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划、视频或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
       ...(pricingCalc?{pricingCalc}:{}),
-      message:listingMsg||lifecycleMsg||imagePlanMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
+      message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
