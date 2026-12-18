@@ -72,7 +72,7 @@ function cleanVideo(raw,prev){
   const coverUrl=cleanHttpsUrl(coverRaw)&&!coverId?coverRaw:(coverId?drivePublicUrl(coverId):"");
   if(!url)return{error:"视频链接须为 https 公开链接"};
   if(coverRaw&&!coverUrl)return{error:"视频封面须为 https 链接或 Google 网盘文件 ID/分享链接"};
-  const num=(v,max)=>{if(v===undefined||v===null||v==="")return null;const n=Number(v);return Number.isFinite(n)&&n>0&&n<=max?Math.round(n*100)/100:null};
+  const num=(v,max)=>{if(v===undefined||v===null||v===""||typeof v==="boolean")return null;const n=Number(v);return Number.isFinite(n)&&n>0&&n<=max?Math.round(n*100)/100:null};
   const durationSec=num(raw.durationSec,3600),width=num(raw.width,10000),height=num(raw.height,10000),sizeMb=num(raw.sizeMb,1024);
   if((raw.durationSec!=null&&raw.durationSec!==""&&durationSec===null)||(raw.width!=null&&raw.width!==""&&width===null)||
      (raw.height!=null&&raw.height!==""&&height===null)||(raw.sizeMb!=null&&raw.sizeMb!==""&&sizeMb===null))
@@ -93,7 +93,7 @@ function convertImagePublicLinks(item,confirm){
     message:"dry-run 预览，未写回；请先在 Google 网盘把图片设为“知道链接的人可查看”，确认后 confirm=true 才写公开链接"};
   const byId=new Map(links.filter(x=>x.driveFileId).map(x=>[x.driveFileId,x.publicUrl]));
   const images=(Array.isArray(d.images)?d.images:[]).map(ref=>byId.get(driveFileIdFromRef(ref))||ref);
-  const assets=(lc.assets||[]).map(a=>byId.has(a.driveFileId)
+  const assets=(lc.assets||[]).map(a=>a.status==="approved"&&byId.has(a.driveFileId)
     ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
   return{ok:true,dryRun:false,submitted:true,links,images,assets,
     message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
@@ -174,6 +174,185 @@ async function pollListingImport(storeName,taskId,opts){
   return{ok:true,store:storeName==="new"?"new":"old",taskId:id,status:res.status||null,
     items:Array.isArray(res.items)?res.items:[],data:r.data};
 }
+
+/* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
+   定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
+function cleanListingTemplate(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
+  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!name)return{error:"模板须有名称"};
+  const store=raw.store===undefined?(pv.store||""):safe(raw.store,10);
+  if(store&&!["old","new"].includes(store))return{error:"模板店铺须为 old/new"};
+  const numId=(v,label)=>{const t=safe(String(v==null?"":v),100);if(t&&!/^\d+$/.test(t))return{error:label+"须为数字"};return{t}};
+  const cat=numId(raw.categoryId===undefined?pv.categoryId:raw.categoryId,"类目 ID");if(cat.error)return cat;
+  const typ=numId(raw.typeId===undefined?pv.typeId:raw.typeId,"类型 ID");if(typ.error)return typ;
+  const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
+  const priceIn=raw.price&&typeof raw.price==="object"?raw.price:(pv.price||{});
+  const price={highest:optPrice(priceIn.highest),card:optPrice(priceIn.card),old:optPrice(priceIn.old)};
+  const packIn=raw.package&&typeof raw.package==="object"?raw.package:(pv.package||{});
+  const pkg={};for(const k of["length","width","height","weight"]){const n=Number(packIn[k]);pkg[k]=Number.isFinite(n)&&n>0?n:null}
+  const stockRaw=raw.stock===undefined?pv.stock:raw.stock,stock=Number(stockRaw);
+  if(stockRaw!=null&&stockRaw!==""&&(!Number.isInteger(stock)||stock<1))return{error:"模板库存须为大于零整数"};
+  const now=new Date().toISOString();
+  return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
+    categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
+    typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
+    price,stock:stockRaw==null||stockRaw===""?null:stock,package:pkg,
+    attributes:cleanListingAttributes(raw.attributes===undefined?pv.attributes:raw.attributes),
+    descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:raw.descriptionSuffix,1000),
+    createdAt:pv.createdAt||now,updatedAt:now}}}
+function applyTemplateToDraft(template,draft){
+  if(!template)return draft||{};
+  const d={...(draft||{})};
+  for(const k of["store","categoryId","categoryName","typeId","warehouseId","warehouseName","descriptionSuffix"])
+    if(template[k]&&!d[k])d[k]=template[k];
+  if(template.stock&&!d.stock)d.stock=template.stock;
+  d.price={...(template.price||{}),...Object.fromEntries(Object.entries(d.price||{}).filter(([,v])=>v!=null&&v!==""))};
+  d.package={...(template.package||{}),...Object.fromEntries(Object.entries(d.package||{}).filter(([,v])=>v!=null&&v!==""))};
+  if((!d.attributes||!d.attributes.length)&&template.attributes)d.attributes=template.attributes;
+  return d}
+function selectBatchItems(items,body){
+  body=body||{};const list=Array.isArray(items)?items:[];
+  if(Array.isArray(body.itemIds)&&body.itemIds.length){
+    const ids=new Set(body.itemIds.map(String));return list.filter(x=>ids.has(String(x.id)))}
+  const text=safe(body.instruction,500);
+  if(/全部|所有|全店|采集箱/.test(text))return list.slice();
+  if(text){
+    const hits=list.filter(x=>text.includes(x.id)||(x.title&&text.includes(x.title))||
+      (x.listingDraft&&x.listingDraft.offerId&&text.includes(x.listingDraft.offerId)));
+    if(hits.length)return hits;
+    const kw=text.replace(/上架|批量|表格|定时|新店|老店|提交|草稿/g,"").trim();
+    if(kw.length>=2)return list.filter(x=>String(x.title||"").includes(kw)||String(x.shop||"").includes(kw));
+  }
+  return[]}
+const TABLE_ALIASES={itemId:["itemid","商品id","id"],title:["title","商品标题","标题"],store:["store","店铺"],
+  offerId:["offerid","offer_id","货号","商品编号"],titleRu:["titleru","俄文标题","名称"],
+  categoryId:["categoryid","类目id","类目"],typeId:["typeid","类型id"],warehouseId:["warehouseid","仓库id","仓库"],
+  highest:["highest","最高价","售价"],card:["card","卡价"],old:["old","划线价"],stock:["stock","库存"],
+  length:["length","长"],width:["width","宽"],height:["height","高"],weight:["weight","重量","毛重"],images:["images","图片"]};
+function parseTableRows(text){
+  const raw=String(text||"").trim();if(!raw)return{error:"表格内容为空（粘贴 TSV/CSV，首行表头）"};
+  const lines=raw.split(/\r?\n/).filter(x=>x.trim());if(lines.length<2)return{error:"表格须含表头和至少一行数据"};
+  const delim=lines[0].includes("\t")?"\t":",";
+  const split=l=>l.split(delim).map(x=>x.trim().replace(/^"|"$/g,""));
+  const head=split(lines[0]).map(h=>h.toLowerCase().replace(/\s/g,""));
+  const idx={};for(const[k,aliases]of Object.entries(TABLE_ALIASES)){
+    const i=head.findIndex(h=>aliases.includes(h));if(i>=0)idx[k]=i}
+  if(!Object.keys(idx).length)return{error:"表头未识别：须含 商品ID/标题/offerId/俄文标题 等列"};
+  const rows=[];
+  for(const line of lines.slice(1,101)){const c=split(line),row={};
+    for(const[k,i]of Object.entries(idx))if(c[i])row[k]=c[i];
+    if(Object.keys(row).length)rows.push(row)}
+  return{rows}}
+function tableRowToDraft(row,template,item){
+  let d=applyTemplateToDraft(template,(item&&item.listingDraft)||{});
+  const store=row.store==="new"||row.store==="新店"?"new":row.store==="old"||row.store==="老店"?"old":d.store;
+  d={...d,store,offerId:row.offerId||d.offerId,titleRu:row.titleRu||d.titleRu,
+    categoryId:row.categoryId||d.categoryId,typeId:row.typeId||d.typeId,warehouseId:row.warehouseId||d.warehouseId,
+    stock:row.stock?Number(row.stock):d.stock,
+    price:{...(d.price||{}),...(row.highest?{highest:Number(row.highest)}:{}),
+      ...(row.card?{card:Number(row.card)}:{}),...(row.old?{old:Number(row.old)}:{})},
+    package:{...(d.package||{}),...(row.length?{length:Number(row.length)}:{}),
+      ...(row.width?{width:Number(row.width)}:{}),...(row.height?{height:Number(row.height)}:{}),
+      ...(row.weight?{weight:Number(row.weight)}:{})},
+    images:row.images?row.images.split(/[|;；]/).map(x=>x.trim()).filter(Boolean):d.images};
+  if(row.highest&&!row.card)d.price.card=Math.round(d.price.highest*0.88*100)/100;
+  if(row.highest&&!row.old)d.price.old=d.price.highest*2;
+  if(d.price&&d.price.highest&&!d.price.card)d.price.card=Math.round(d.price.highest*0.88*100)/100;
+  if(d.price&&d.price.highest&&!d.price.old)d.price.old=d.price.highest*2;
+  return d}
+function batchPreview(items,body,templates){
+  const tpl=(templates||[]).find(t=>t.id===(body&&body.templateId))||null;
+  let selected=selectBatchItems(items,body),tableRows=null;
+  if(body&&(body.tableText||body.tableRows)){
+    const parsed=Array.isArray(body.tableRows)?{rows:body.tableRows}:parseTableRows(body.tableText);
+    if(parsed.error)return{ok:false,status:400,message:parsed.error};
+    tableRows=parsed.rows;
+    selected=tableRows.map(row=>{
+      const it=items.find(x=>x.id===row.itemId)||items.find(x=>row.title&&x.title===row.title)||
+        items.find(x=>row.offerId&&x.listingDraft&&x.listingDraft.offerId===row.offerId);
+      return it?{...it,listingDraft:cleanListingDraft(tableRowToDraft(row,tpl,it),it),_tableRow:row}:null}).filter(Boolean);
+    if(!selected.length)return{ok:false,status:422,message:"表格行未匹配到采集箱商品（按商品ID/标题/offerId 匹配）",tableRows}}
+  else if(tpl)selected=selected.map(it=>({...it,listingDraft:cleanListingDraft(applyTemplateToDraft(tpl,it.listingDraft),it)}));
+  if(!selected.length)return{ok:false,status:422,message:"口头指令未选中商品：说“全部”或商品标题/offerId，或粘贴表格"};
+  const entries=selected.slice(0,100).map(it=>{
+    const built=buildOzonImportItems(it);
+    return{itemId:it.id,title:safe(it.title,120),store:it.listingDraft&&it.listingDraft.store||"",
+      offerId:it.listingDraft&&it.listingDraft.offerId||"",ready:built.ok,
+      errors:built.ok?[]:built.errors,importItem:built.ok?built.items[0]:null}});
+  return{ok:true,dryRun:true,submitted:false,total:entries.length,
+    ready:entries.filter(e=>e.ready).length,entries,tableRows,
+    message:"批量预览："+entries.filter(e=>e.ready).length+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
+async function submitListingBatch(items,body,opts){
+  opts=opts||{};const prev=batchPreview(items,body,opts.templates||[]);
+  if(!prev.ok)return{...prev,submitted:false};
+  if(opts.confirm!==true)return prev;
+  const ready=prev.entries.filter(e=>e.ready);
+  if(!ready.length)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"没有可提交商品，先修草稿错误"};
+  if(ready.length!==prev.entries.length&&opts.allowPartial!==true)
+    return{ok:false,submitted:false,status:422,entries:prev.entries,
+      message:"有 "+(prev.entries.length-ready.length)+" 件未就绪，整批未提交；修好或口头确认 allowPartial=true 只提交就绪件"};
+  const byStore={};for(const e of ready)(byStore[e.store]=byStore[e.store]||[]).push(e);
+  const results=[];
+  for(const[storeName,es]of Object.entries(byStore)){
+    const r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},opts.fetchFn,opts.configOverride);
+    const taskId=r.ok&&r.data&&r.data.result&&r.data.result.task_id||null;
+    results.push({store:storeName,ok:Boolean(taskId),taskId,itemIds:es.map(e=>e.itemId),
+      offerIds:es.map(e=>e.offerId),message:taskId?"已提交 import task_id="+taskId:(r.message||"上游未返回 task_id")})}
+  return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
+    total:prev.total,ready:ready.length,entries:prev.entries,results,
+    message:results.map(r=>r.store+": "+r.message).join("；")}}
+function cleanListingSchedule(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
+  const pv=prev||{},runAt=safe(raw.runAt===undefined?pv.runAt:raw.runAt,64);
+  const t=Date.parse(runAt);if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
+  const instruction=safe(raw.instruction===undefined?pv.instruction:raw.instruction,500);
+  const itemIds=Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):(pv.itemIds||[]);
+  if(!instruction&&!itemIds.length&&!(raw.tableText||pv.tableText))return{error:"定时上架须有口头指令、商品或表格"};
+  const now=new Date().toISOString(),armed=raw.confirm===true||pv.armed===true&&raw.confirm!==false;
+  return{schedule:{id:pv.id||("sch_"+crypto.randomBytes(6).toString("hex")),
+    name:safe(raw.name===undefined?pv.name:raw.name,80)||"定时上架",runAt:new Date(t).toISOString(),
+    instruction,itemIds,templateId:safe(raw.templateId===undefined?pv.templateId:raw.templateId,80),
+    tableText:safe(raw.tableText===undefined?pv.tableText:raw.tableText,20000),
+    allowPartial:Boolean(raw.allowPartial===undefined?pv.allowPartial:raw.allowPartial),
+    armed,status:pv.status&&pv.status!=="pending"?pv.status:"pending",
+    createdAt:pv.createdAt||now,updatedAt:now,lastRunAt:pv.lastRunAt||null,result:pv.result||null}}}
+function cleanListingRecord(raw){
+  raw=raw||{};const now=new Date().toISOString();
+  return{id:raw.id||("rec_"+crypto.randomBytes(6).toString("hex")),
+    kind:safe(raw.kind,30)||"submit",store:safe(raw.store,10),taskId:raw.taskId||null,
+    itemIds:Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):[],
+    offerIds:Array.isArray(raw.offerIds)?raw.offerIds.map(x=>safe(x,80)).slice(0,100):[],
+    status:safe(raw.status,40)||"submitted",message:safe(raw.message,500),
+    scheduleId:safe(raw.scheduleId,80),createdAt:raw.createdAt||now,updatedAt:now,
+    items:Array.isArray(raw.items)?raw.items.slice(0,100):[]}}
+function normalizeListingOps(raw){
+  const o=raw&&typeof raw==="object"?raw:{};
+  return{templates:Array.isArray(o.templates)?o.templates.slice(0,100):[],
+    schedules:Array.isArray(o.schedules)?o.schedules.slice(0,100):[],
+    records:Array.isArray(o.records)?o.records.slice(0,200):[]}}
+async function processDueSchedules(now,deps){
+  deps=deps||{};const at=now?new Date(now).getTime():Date.now();
+  const ops=normalizeListingOps(deps.ops||await store.getListingOps());
+  const items=deps.items||await store.list();let changed=false;const ran=[];
+  for(const sch of ops.schedules){
+    if(sch.status!=="pending"||!sch.armed||Date.parse(sch.runAt)>at)continue;
+    sch.status="running";sch.lastRunAt=new Date(at).toISOString();changed=true;
+    const r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial,
+      templates:ops.templates,fetchFn:deps.fetchFn,configOverride:deps.configOverride});
+    sch.status=r.submitted?"done":"failed";sch.result={ok:r.ok,message:r.message||"",results:r.results||[]};
+    sch.updatedAt=new Date().toISOString();
+    for(const res of(r.results||[]))ops.records.unshift(cleanListingRecord({kind:"schedule",
+      store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
+      status:res.ok?"submitted":"failed",message:res.message,scheduleId:sch.id}));
+    if(!(r.results||[]).length)ops.records.unshift(cleanListingRecord({kind:"schedule",
+      status:"failed",message:r.message||"定时提交失败",scheduleId:sch.id}));
+    ran.push({scheduleId:sch.id,status:sch.status,message:r.message})}
+  ops.records=ops.records.slice(0,200);
+  if(deps.ops){deps.ops.templates=ops.templates;deps.ops.schedules=ops.schedules;deps.ops.records=ops.records}
+  if(changed&&!deps.ops)await store.putListingOps(ops);
+  return{ok:true,ran,ops}}
+
 /* 库存写入：/v2/products/stocks（2026-12-09 老店实证）。confirm!==true 只 dry-run，绝不写上游。 */
 function cleanStockUpdates(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
@@ -698,6 +877,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   async putAuth(auth){this.state.auth=auth;delete this.state.account;this.save()}
   async getLotmiStores(){return this.state.lotmiStores||{}}
   async putLotmiStores(v){this.state.lotmiStores=v;this.save()}
+  async getListingOps(){return normalizeListingOps(this.state.listingOps)}
+  async putListingOps(v){this.state.listingOps=normalizeListingOps(v);this.save()}
   async getSessions(){return this.state.sessions||{}}
   async putSessions(v){this.state.sessions=v;this.save()}
   async list(){return this.state.items.slice()}
@@ -750,6 +931,8 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(auth)])}
   async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
   async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(v)])}
+  async getListingOps(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='listing_ops'");try{return normalizeListingOps(r[0]?JSON.parse(r[0].v):{})}catch(_e){return normalizeListingOps({})}}
+  async putListingOps(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('listing_ops',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(normalizeListingOps(v))])}
   async getSessions(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
   async putSessions(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('sessions',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(v)])}
   async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");return r.map(x=>x.data)}
@@ -1570,6 +1753,56 @@ const server=http.createServer(async(req,res)=>{try{
     const route=routes[p];if(!route)return deny(res);
     const r=await lotmiRequest(storeName,route[0],route[1]);
     return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
+
+  if(p.startsWith("/api/v1/listing-")){
+    if(info.role!=="superadmin")return deny(res);
+    const ops=await store.getListingOps();
+    if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:ops.templates});
+    if(req.method==="POST"&&p==="/api/v1/listing-templates"){
+      const body=await readBody(req)||{};const prev=ops.templates.find(t=>t.id===body.id);
+      const r=cleanListingTemplate(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
+      ops.templates=prev?ops.templates.map(t=>t.id===prev.id?r.template:t):[r.template,...ops.templates].slice(0,100);
+      await store.putListingOps(ops);return send(res,200,{ok:true,template:r.template,message:"配置模板已保存"})}
+    const tm=p.match(/^\/api\/v1\/listing-templates\/([^/]+)$/);
+    if(tm&&req.method==="DELETE"){const id=decodeURIComponent(tm[1]);
+      ops.templates=ops.templates.filter(t=>t.id!==id);await store.putListingOps(ops);
+      return send(res,200,{ok:true,message:"配置模板已删除"})}
+    if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
+    if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:ops.schedules});
+    if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
+      const body=await readBody(req)||{};const prev=ops.schedules.find(x=>x.id===body.id);
+      const r=cleanListingSchedule(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
+      ops.schedules=prev?ops.schedules.map(x=>x.id===prev.id?r.schedule:x):[r.schedule,...ops.schedules].slice(0,100);
+      await store.putListingOps(ops);
+      return send(res,200,{ok:true,schedule:r.schedule,message:r.schedule.armed?"定时上架已确认武装，到点真提交并写记录":"定时草稿已保存，未确认武装、到点不提交"})}
+    if(req.method==="POST"&&p==="/api/v1/listing-schedules/run-due"){
+      const r=await processDueSchedules();return send(res,200,{ok:true,ran:r.ran,message:r.ran.length?"到期定时已执行 "+r.ran.length+" 个":"无到期已武装定时"})}
+    const sm=p.match(/^\/api\/v1\/listing-schedules\/([^/]+)$/);
+    if(sm&&req.method==="DELETE"){const id=decodeURIComponent(sm[1]);
+      ops.schedules=ops.schedules.filter(x=>x.id!==id);await store.putListingOps(ops);
+      return send(res,200,{ok:true,message:"定时上架已删除"})}
+    if(req.method==="POST"&&(p==="/api/v1/listing-batch/preview"||p==="/api/v1/listing-batch/submit"||p==="/api/v1/listing-table/drafts")){
+      const body=await readBody(req)||{};const items=await store.list();
+      if(p.endsWith("/drafts")){
+        const prev=batchPreview(items,body,ops.templates);
+        if(!prev.ok)return send(res,prev.status||422,prev);
+        const tpl=ops.templates.find(t=>t.id===body.templateId)||null;let saved=0;
+        for(const e of prev.entries){const it=items.find(x=>x.id===e.itemId);if(!it)continue;
+          const row=(prev.tableRows||[]).find(r=>r.itemId===it.id||r.title===it.title||
+            (r.offerId&&it.listingDraft&&it.listingDraft.offerId===r.offerId));
+          const draft=cleanListingDraft(row?tableRowToDraft(row,tpl,it):applyTemplateToDraft(tpl,it.listingDraft),it);
+          await store.patch(it.id,{listingDraft:draft});saved++}
+        return send(res,200,{ok:true,saved,entries:prev.entries,message:"表格/模板草稿已保存 "+saved+" 件，未真提交"})}
+      const r=await submitListingBatch(items,body,{confirm:p.endsWith("/submit")&&body.confirm===true,
+        allowPartial:body.allowPartial===true,templates:ops.templates});
+      if(r.submitted){for(const res of(r.results||[]))ops.records.unshift(cleanListingRecord({kind:"batch",
+        store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
+        status:res.ok?"submitted":"failed",message:res.message}));
+        ops.records=ops.records.slice(0,200);await store.putListingOps(ops);
+        for(const e of r.entries.filter(x=>x.ready)){const res=(r.results||[]).find(x=>x.itemIds.includes(e.itemId));
+          if(res&&res.taskId)await store.patch(e.itemId,{listingSubmission:{taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}})}}
+      return send(res,r.ok?200:(r.status||422),r)}
+    return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
   const ms=p.match(/^\/api\/v1\/inbox\/([^/]+)\/(listing-submit|listing-import-info|listing-attributes|image-public-links)$/);
   if(ms&&req.method==="POST"){
@@ -1603,11 +1836,17 @@ const server=http.createServer(async(req,res)=>{try{
     if(ms[2]==="listing-import-info"){
       const storeName=body.store==="new"?"new":(it.listingDraft&&it.listingDraft.store==="new"?"new":"old");
       const r=await pollListingImport(storeName,body.taskId||(it.listingSubmission&&it.listingSubmission.taskId));
-      if(r.ok)await store.patch(id,{listingSubmission:{...(it.listingSubmission||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items}});
+      if(r.ok){await store.patch(id,{listingSubmission:{...(it.listingSubmission||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items}});
+        const ops=await store.getListingOps();const rec=ops.records.find(x=>String(x.taskId)===String(r.taskId));
+        if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
+        else ops.records.unshift(cleanListingRecord({kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items}));
+        await store.putListingOps(ops)}
       return send(res,r.ok?200:(r.status||502),r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
-    if(r.submitted)await store.patch(id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}});
+    if(r.submitted){await store.patch(id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}});
+      const ops=await store.getListingOps();ops.records.unshift(cleanListingRecord({kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message}));
+      ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
     return send(res,r.ok?200:422,r);
   }
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
@@ -1699,5 +1938,6 @@ const server=http.createServer(async(req,res)=>{try{
       message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
-if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
+  setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};

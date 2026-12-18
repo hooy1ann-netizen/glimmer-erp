@@ -267,7 +267,7 @@ nav a:active{opacity:.55}
 <div class="sp"></div>
 <span class="muted">选规格/上架直接口头告诉小胖娃儿</span>
 <div class="vsep"></div>
-<button id="tableList" class="ghost">表格上架</button><button id="manualNew" class="ghost">手动新建</button><button id="refresh" class="ghost">刷新同步</button>
+<button id="tableList" class="ghost">批量/表格上架</button><button id="scheduleList" class="ghost">定时上架</button><button id="recordList" class="ghost">上架记录</button><button id="templateList" class="ghost">配置模板</button><button id="manualNew" class="ghost">手动新建</button><button id="refresh" class="ghost">刷新同步</button>
 </div>
 
 <div class="panel tablewrap"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
@@ -327,6 +327,14 @@ nav a:active{opacity:.55}
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
 <p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
 <label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：新店 类目&lt;真实类目ID&gt; 类目名 仓库1020005039648100 广州捷达（类目ID先查类目树，勿用示例号））</label><div class="row"><input id="listingInstruction" type="text" placeholder="新店 类目ID 类目名 仓库ID 仓库名" style="flex:1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult" aria-live="polite" style="white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
+<div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><div class="sheet wide"><h2 id="batchTitle">批量 / 表格 / 定时上架</h2>
+<p>不勾选：口头指令选品（如“全部”“开衫”），或粘贴表格（TSV/CSV，表头含商品ID/标题/offerId/俄文标题/最高价/库存）。默认预览不真提交，确认才提交。</p>
+<label for="batchInstruction">口头指令</label><input id="batchInstruction" maxlength="500" placeholder="如：全部 / 开衫 / G.ice.261219.01">
+<label for="batchTable">表格内容（可选，粘贴 Excel）</label><textarea id="batchTable" rows="6" placeholder="商品ID\t俄文标题\t最高价\t库存"></textarea>
+<label for="batchTemplate">配置模板（JSON，可选：名称/店铺/类目/仓库/价格/库存/包装）</label><textarea id="batchTemplate" rows="4" placeholder='{"name":"新店童装","store":"new","warehouseId":"1020005039648100","stock":100}'></textarea>
+<label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
+<div id="batchResult" class="presult" aria-live="polite"></div>
+<div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
 <script>
 var currentUser=null,currentRole=null;
 var allItems=[],loaded=false;
@@ -755,7 +763,23 @@ if($("search"))$("search").addEventListener("input",function(){if(loaded)render(
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
 if($("reset"))$("reset").onclick=function(){$("search").value="";$("platform").value="";if(loaded)render()};
-if($("tableList"))$("tableList").onclick=function(){msg("表格上架在下一阶段接入（定价 / 上架）")};
+
+function batchBody(){return{instruction:$("batchInstruction").value.trim(),tableText:$("batchTable").value.trim()||undefined}}
+function batchShow(t){$("batchResult").textContent=t}
+function openBatch(){$("batchModal").classList.add("open")}
+if($("tableList"))$("tableList").onclick=openBatch;
+if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();api("/api/v1/listing-schedules").then(function(r){batchShow((r.j.schedules||[]).map(function(x){return x.name+" · "+x.runAt+" · "+(x.armed?"已武装":"未武装")+" · "+x.status}).join("\n")||"暂无定时上架")})};
+if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
+if($("templateList"))$("templateList").onclick=function(){openBatch();api("/api/v1/listing-templates").then(function(r){batchShow((r.j.templates||[]).map(function(x){return x.name+" · "+(x.store==="new"?"新店":x.store==="old"?"老店":"未选店")+" · 类目 "+(x.categoryId||"—")+" · 仓库 "+(x.warehouseId||"—")}).join("\n")||"暂无配置模板，在下方 JSON 保存")})};
+function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+x.kind+" · "+x.store+" · task "+(x.taskId||"—")+" · "+x.status+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")})}
+if($("batchRecords"))$("batchRecords").onclick=loadRecords;
+$("batchTemplate").addEventListener("change",function(){var v=$("batchTemplate").value.trim();if(!v)return;var t;try{t=JSON.parse(v)}catch(e){batchShow("模板 JSON 无效");return}api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(t)}).then(function(r){batchShow(r.j.message||"模板保存失败")})});
+if($("batchCancel"))$("batchCancel").onclick=function(){$("batchModal").classList.remove("open")};
+if($("batchPreview"))$("batchPreview").onclick=function(){api("/api/v1/listing-batch/preview",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow((r.j.message||"")+"\n"+(r.j.entries||[]).map(function(e){return (e.ready?"可提交 ":"未就绪 ")+e.offerId+" "+e.title+" "+(e.errors||[]).map(function(x){return x.field+":"+x.message}).join("；")}).join("\n"))})};
+if($("batchDrafts"))$("batchDrafts").onclick=function(){api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load()})};
+if($("batchSubmit"))$("batchSubmit").onclick=function(){if(!confirm("确认批量真提交？先预览核对就绪件。"))return;var b=batchBody();b.confirm=true;api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()})};
+if($("batchSchedule"))$("batchSchedule").onclick=function(){var t=$("batchRunAt").value;if(!t){batchShow("先填定时时间");return}if(!confirm("确认武装定时上架？到点将真提交。"))return;var b=batchBody();b.runAt=new Date(t).toISOString();b.confirm=true;api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"保存失败")})};
+
 function closeManual(){var m=$("manualModal");if(m&&m.classList)m.classList.remove("open")}
 if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open")};
 if($("manualCancel"))$("manualCancel").onclick=closeManual;
