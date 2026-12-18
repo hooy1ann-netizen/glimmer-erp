@@ -540,6 +540,57 @@ async function fetchMarket(storeName,days,opts){
   if(useCache){marketInflight[key]=run;
     run.finally(()=>{if(marketInflight[key]===run)delete marketInflight[key]});}
   return run;}
+/* 选品数据只读入口：Lotmi Seller API 只有本店 analytics 与类目树，
+   无全站热销榜/类目销量竞争/关键词搜索量。无数据源如实标注 unavailable，不编销量。 */
+function countCategoryTree(data){
+  const roots=Array.isArray(data&&data.result)?data.result:[];
+  let nodes=0,leaves=0;const stack=[...roots];
+  while(stack.length&&nodes<200000){const n=stack.pop();nodes++;
+    const kids=Array.isArray(n&&n.children)?n.children:[];
+    if(!kids.length)leaves++;else for(const k of kids)stack.push(k)}
+  return{topLevel:roots.length,nodes,leaves,truncated:nodes>=200000}}
+async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const d=Math.min(30,Math.max(1,Number(days)||7));
+  const kw=safe(keyword,120);
+  const [market,cats]=await Promise.all([
+    overviewSection(()=>fetchMarket(name,d,opts)),
+    overviewSection(async()=>{const r=await lotmiRequest(name,
+      "/v1/description-category/tree",{language:"RU"},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      return{ok:true,...countCategoryTree(r.data)}})]);
+  const totals=market.ok&&Array.isArray(market.totals)?market.totals:[];
+  const views=Number(totals[0])||0,ordered=Number(totals[1])||0,revenue=Number(totals[2])||0;
+  return{ok:true,store:name,days:d,readOnly:true,generatedAt:new Date().toISOString(),
+    hotProducts:{available:false,source:null,code:"no_data_source",
+      message:"无数据源：Lotmi Seller API 无全站热销榜，企鹅选品数据源未接入微光，不显示销量/排名"},
+    categoryAnalysis:{available:false,source:"lotmi_category_tree_only",code:"no_market_sales_source",
+      message:"类目树可读，但无类目销量/竞争/价格带数据源，不做市场类目分析",
+      taxonomy:cats.ok?{ok:true,topLevel:cats.topLevel,nodes:cats.nodes,leaves:cats.leaves,
+        truncated:Boolean(cats.truncated)}:{ok:false,code:cats.code,message:cats.message}},
+    keywords:{available:false,source:null,code:"no_data_source",keyword:kw||null,
+      message:"无数据源：未接关键词搜索量/竞争数据"+(kw?"，不编「"+kw+"」的搜索量":"")},
+    dataAnalysis:market.ok?{available:true,scope:"own_store_only",
+      source:"lotmi_analytics_data",cached:Boolean(market.cached),stale:Boolean(market.stale),
+      totals:{views,orderedUnits:ordered,revenue},
+      orderedPerView:views>0?Math.round(ordered/views*10000)/10000:null,
+      revenuePerOrderedUnit:ordered>0?Math.round(revenue/ordered*100)/100:null,
+      rows:market.rows||[],
+      message:"仅本店展示/订购/金额，不是全站市场数据"}
+      :{available:false,scope:"own_store_only",source:"lotmi_analytics_data",
+        code:market.code,message:market.message||"本店数据分析加载失败"}}}
+function creditRecords(auth){
+  const invites=Object.values((auth&&auth.inviteCodes)||{})
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+    .map(c=>({...publicInvite(c),createdBy:c.createdBy||null}));
+  const summary={total:invites.length,active:0,used:0,expired:0,revoked:0};
+  for(const c of invites)if(summary[c.status]!=null)summary[c.status]++;
+  return{ok:true,readOnly:true,
+    inviteCodes:{available:true,purpose:"registration_only",summary,records:invites,
+      message:"邀请码是注册验证码，一次性使用，不是充值码、不能兑换额度"},
+    accounts:{total:Object.keys((auth&&auth.accounts)||{}).length},
+    credit:{available:false,source:null,balance:null,records:[],code:"no_billing_source",
+      message:"无数据源：微光未接计费/企鹅币额度系统，不显示余额、不编额度记录"}}}
 /* 促销活动只读：GET /v1/actions + POST /v2/actions/products。只看不报名/不退出/不改价。 */
 function moneyText(v){if(v==null)return null;if(typeof v==="object")return v.amount!=null?String(v.amount):null;return String(v)}
 function normalizePromotions(data){
@@ -2047,6 +2098,8 @@ const server=http.createServer(async(req,res)=>{try{
       const auth=await store.getAuth();
       return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(publicInvite),
         accounts:Object.values(auth.accounts).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))).map(publicAccount)})}
+    if(req.method==="GET"&&p==="/api/v1/admin/credit-records"){
+      return send(res,200,creditRecords(await store.getAuth()))}
     if(req.method==="POST"&&p==="/api/v1/admin/invite-codes"){
       const body=await readBody(req);
       const days=Math.min(30,Math.max(1,Number(body&&body.expiresDays)||7));
@@ -2188,6 +2241,10 @@ const server=http.createServer(async(req,res)=>{try{
     if(p==="/api/v1/lotmi/daily-profit"){
       const r=await fetchDailyProfit(storeName,u.searchParams.get("days"));
       return send(res,r.ok?200:502,{readOnly:true,...r});}
+    if(p==="/api/v1/lotmi/selection-data"){
+      const r=await fetchSelectionData(storeName,u.searchParams.get("days"),
+        u.searchParams.get("keyword"));
+      return send(res,200,r);}
     if(p==="/api/v1/lotmi/market"){
       const r=await fetchMarket(storeName,u.searchParams.get("days"));
       return send(res,r.ok?200:(r.status||502),{readOnly:true,...r});}
@@ -2478,4 +2535,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};

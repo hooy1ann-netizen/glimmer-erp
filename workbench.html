@@ -206,6 +206,7 @@ nav a:active{opacity:.55}
 <button id="genInviteBtn">生成注册验证码</button><button id="refreshAdminBtn" class="ghost">刷新列表</button></div>
 <div class="codeout" id="inviteOut"><span id="inviteCodeText" class="placeholder">生成后验证码显示在这里，只显示一次</span><button id="copyInviteBtn" class="ghost" disabled>复制验证码</button></div>
 <div class="meta" id="adminMeta">加载中…</div>
+<div class="meta" id="creditRecords">额度记录加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>店铺授权 · Lotmi API</h2>
 <p>老店与新店分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
@@ -258,6 +259,12 @@ nav a:active{opacity:.55}
 <p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
 <div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
 <div class="meta" id="marketResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>选品数据 · 只读入口</h2>
+<p>热销产品 / 类目分析 / 关键词目前无数据源，如实标注、不编销量与搜索量；数据分析只算本店展示、订购与转化。</p>
+<div class="row"><input id="selectionKeyword" placeholder="关键词（可选，无搜索量数据源）" aria-label="选品关键词" style="flex:1 1 220px;min-width:0">
+<button class="ghost" data-selection-store="old">老店选品数据</button><button class="ghost" data-selection-store="new">新店选品数据</button></div>
+<div class="meta" id="selectionResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>促销活动 · 只读</h2>
 <p>只看活动列表与已参加商品/活动价，不报名、不退出、不改价。写操作须口头确认后单独做。</p>
@@ -419,7 +426,7 @@ function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Obj
 function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
- if(currentRole==="superadmin"){loadAdmin();loadLotmiStores();loadOpsConfig()}}
+ if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 function loadAdmin(){if(currentRole!=="superadmin")return;
@@ -437,6 +444,14 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
    api("/api/v1/admin/invite-codes/"+encodeURIComponent(b.getAttribute("data-revoke")),{method:"DELETE"})
     .then(function(rr){msg(rr.j.message||"");loadAdmin()})}})})
  .catch(function(){$("adminMeta").textContent="连不上服务，稍后刷新"})}
+function loadCreditRecords(){if(currentRole!=="superadmin")return;
+ api("/api/v1/admin/credit-records").then(function(r){var box=$("creditRecords");if(!box)return;
+  if(!r.j.ok){box.textContent=r.j.message||"额度记录加载失败";return}
+  var inv=r.j.inviteCodes||{},sum=inv.summary||{},cr=r.j.credit||{};
+  box.innerHTML="<b>邀请码 / 额度记录</b><div>邀请码共 "+esc(sum.total||0)+" 个：可用 "+esc(sum.active||0)+
+   " · 已使用 "+esc(sum.used||0)+" · 已过期 "+esc(sum.expired||0)+" · 已作废 "+esc(sum.revoked||0)+"</div>"+
+   "<div>"+esc(inv.message||"")+"</div><div>额度："+esc(cr.message||"无数据源")+"</div>"})
+ .catch(function(){var box=$("creditRecords");if(box)box.textContent="额度记录连不上服务，稍后刷新"})}
 function loadLotmiStores(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/lotmi-stores").then(function(r){var box=$("lotmiStores");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
@@ -548,6 +563,25 @@ function loadMarket(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-market-store]").forEach(function(b){
  b.onclick=function(){loadMarket(b.getAttribute("data-market-store"))}});
+function loadSelection(storeName){
+ var box=$("selectionResult");if(!box)return;box.textContent="加载中…";
+ var kw=($("selectionKeyword")||{}).value||"";
+ api("/api/v1/lotmi/selection-data?store="+storeName+"&days=7&keyword="+encodeURIComponent(kw.trim()))
+ .then(function(r){if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var j=r.j,hot=j.hotProducts||{},cat=j.categoryAnalysis||{},tax=cat.taxonomy||{},
+   kws=j.keywords||{},da=j.dataAnalysis||{},tot=da.totals||{};
+  box.innerHTML="<b>"+storeNameZh(storeName)+"选品数据</b> 近"+esc(j.days)+"天（只读）"+
+   '<div><span class="tag">热销产品</span>'+esc(hot.message||"无数据源")+"</div>"+
+   '<div><span class="tag">类目分析</span>'+esc(cat.message||"无数据源")+
+    (tax.ok?"（类目树一级 "+esc(tax.topLevel)+" · 节点 "+esc(tax.nodes)+"）":"")+"</div>"+
+   '<div><span class="tag">关键词</span>'+esc(kws.message||"无数据源")+"</div>"+
+   '<div><span class="tag">数据分析</span>'+(da.available?
+    "本店展示 "+esc(tot.views)+" · 订购 "+esc(tot.orderedUnits)+" 件 · 金额 "+esc(tot.revenue)+
+    (da.orderedPerView!=null?" · 订购/展示 "+esc((da.orderedPerView*100).toFixed(2))+"%":"")+
+    "（"+esc(da.message||"仅本店")+"）":esc(da.message||"加载失败"))+"</div>"})
+ .catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-selection-store]").forEach(function(b){
+ b.onclick=function(){loadSelection(b.getAttribute("data-selection-store"))}});
 function loadPromotions(storeName){
  var box=$("promoResult");if(!box)return;box.textContent="加载中…";
  api("/api/v1/lotmi/promotions?store="+storeName).then(function(r){
