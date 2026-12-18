@@ -36,6 +36,26 @@ function cleanAttributes(raw){const out=[],seen=new Set();
   if(Array.isArray(raw)){for(const it of raw){if(out.length>=80)break;if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}}
   else if(raw&&typeof raw==="object"){for(const k of Object.keys(raw)){if(out.length>=80)break;push(k,raw[k])}}
   return out}
+/* 类目属性填草稿：保留 Ozon 属性 id/字典值 id，自由文本与字典值分开存，真提交时原样组装。 */
+function cleanListingAttributes(raw){const out=[],seen=new Set();
+  if(!Array.isArray(raw))return out;
+  for(const it of raw){if(out.length>=80)break;if(!it||typeof it!=="object"||Array.isArray(it))continue;
+    const id=Number(it.id),name=safe(it.name,120),value=safe(typeof it.value==="number"?String(it.value):it.value,500);
+    const dv=Number(it.dictionaryValueId??it.dictionary_value_id);
+    if(!Number.isInteger(id)||id<=0||(!value&&!(Number.isInteger(dv)&&dv>0)))continue;
+    const sig=id+"\u0001"+value+"\u0001"+(Number.isInteger(dv)?dv:"");if(seen.has(sig))continue;seen.add(sig);
+    const rec={id,name,value};if(Number.isInteger(dv)&&dv>0)rec.dictionaryValueId=dv;
+    const cx=Number(it.complexId??it.complex_id);if(Number.isInteger(cx)&&cx>0)rec.complexId=cx;
+    out.push(rec)}
+  return out}
+function mergeCategoryAttributes(schema,existing){
+  const list=Array.isArray(schema)?schema:(schema&&Array.isArray(schema.result)?schema.result:[]);
+  const have=cleanListingAttributes(existing);const haveIds=new Set(have.map(a=>a.id));
+  const required=[],missing=[];
+  for(const a of list){if(!a||typeof a!=="object")continue;const id=Number(a.id);if(!Number.isInteger(id)||id<=0)continue;
+    if(a.is_required||a.required){const rec={id,name:safe(a.name,120),dictionary:Boolean(a.dictionary_id)};required.push(rec);
+      if(!haveIds.has(id))missing.push(rec)}}
+  return{attributes:have,requiredAttributes:required,missingRequired:missing}}
 function cleanListingDraft(raw,item){
   raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}; item=item||{};
   const errors=[], add=(field,message)=>errors.push({field,message});
@@ -57,21 +77,59 @@ function cleanListingDraft(raw,item){
   else if(!(prices.card<=prices.highest&&prices.highest<=prices.old))add("price","价格须满足卡价≤最高价≤划线价");
   if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<1)add("stock","库存须为大于零的整数");
   if(Object.values(pkg).some(v=>!Number.isFinite(v)||v<=0))add("package","包装尺寸和重量须大于零");
-  const cleanImages=[...new Set(images.filter(v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v)))];
-  if(!Array.isArray(raw.images)||!cleanImages.length||images.some(v=>typeof v!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(v)))add("images","至少一张图片，且只能使用 Google 网盘文件 ID");
+  const imgOk=v=>typeof v==="string"&&(/^[A-Za-z0-9_-]{1,128}$/.test(v)||/^https:\/\/[^\s]{1,2000}$/.test(v));
+  const cleanImages=[...new Set(images.filter(imgOk))];
+  if(!Array.isArray(raw.images)||!cleanImages.length||images.some(v=>!imgOk(v)))add("images","至少一张图片，且只能使用 Google 网盘文件 ID 或 https 图片链接");
   const lc=item.assetLifecycle||{};
   if(lc.evidenceStatus!=="ready")add("evidence","证据尚未就绪");
   if(!item.pricing)add("pricing","尚未保存定价测算");
   if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
   const selSkus=selectedSkus(item);
   if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
-  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
   const d=item&&item.listingDraft;
   if(!d||d.status!=="ready_to_submit")return {dryRun:true,ok:false,errors:(d&&d.errors)||[{field:"listingDraft",message:"草稿未就绪"}]};
-  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(id=>({driveFileId:id})),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
+  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(v=>/^https:/.test(v)?{url:v}:{driveFileId:v}),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
+}
+/* 真提交组装：Ozon /v3/product/import。图片必须是 https 公开链接，Drive ID 不能直接提交。 */
+function buildOzonImportItems(item){
+  const p=buildListingPayload(item);if(!p.ok)return p;
+  const it=p.items[0],urls=it.images.filter(i=>i.url).map(i=>i.url);
+  const errors=[];
+  if(urls.length!==it.images.length)errors.push({field:"images",message:"真提交图片须为 https 公开链接，Google 网盘文件 ID 需先转公开链接"});
+  if(!it.type_id)errors.push({field:"typeId",message:"真提交须填写类型 ID（type_id），先查类目树核实"});
+  const attrs=(it.attributes||[]).map(a=>({complex_id:a.complexId||0,id:a.id,
+    values:[a.dictionaryValueId?{dictionary_value_id:a.dictionaryValueId,value:String(a.value||"")}:{value:String(a.value||"")}]}));
+  if(errors.length)return{dryRun:true,ok:false,errors};
+  return{dryRun:false,ok:true,store:p.store,items:[{offer_id:it.offer_id,name:it.name,
+    description_category_id:it.description_category_id,type_id:it.type_id,
+    price:String(it.price),old_price:String(it.old_price),currency_code:"CNY",vat:"0",
+    dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
+    height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs}]};
+}
+/* 默认 dry-run：confirm!==true 绝不调上游。confirm=true 才 import 并回 task_id 供轮询。 */
+async function submitListing(item,opts){
+  opts=opts||{};const built=buildOzonImportItems(item);
+  if(!built.ok)return{...built,submitted:false};
+  if(opts.confirm!==true)return{dryRun:true,ok:true,submitted:false,store:built.store,items:built.items,
+    message:"dry-run 预览，未真提交；确认上架须 confirm=true"};
+  const r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
+  const taskId=r.data&&r.data.result&&r.data.result.task_id;
+  return{ok:Boolean(taskId),submitted:Boolean(taskId),dryRun:false,store:built.store,taskId:taskId||null,data:r.data,
+    message:taskId?"已提交 import，task_id="+taskId+"，用轮询查结果":"上游未返回 task_id"};
+}
+async function pollListingImport(storeName,taskId,opts){
+  opts=opts||{};const id=Number(taskId);
+  if(!Number.isInteger(id)||id<=0)return{ok:false,status:400,message:"taskId 须为正整数"};
+  const r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
+  const res=(r.data&&r.data.result)||{};
+  return{ok:true,store:storeName==="new"?"new":"old",taskId:id,status:res.status||null,
+    items:Array.isArray(res.items)?res.items:[],data:r.data};
 }
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
@@ -79,7 +137,7 @@ function refreshListingDraft(cur,patch,hasDraft){
     patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
   return patch;
 }
-/* 上架草稿口头指令：用户口头选店/类目/仓库（如“新店 类目17028922 童装连衣裙 仓库1020005039648100 广州捷达”），
+/* 上架草稿口头指令：用户口头选店/类目/仓库（如“新店 类目<真实类目ID> <类目名> 仓库1020005039648100 广州捷达”），
    助手解析后经 PATCH listingInstruction 落库；不做勾选选择 UI。 */
 function parseListingInstruction(text){
   const raw=safe(text,500);if(!raw)return{error:"口头指令不能为空"};
@@ -1231,6 +1289,35 @@ const server=http.createServer(async(req,res)=>{try{
     const r=await lotmiRequest(storeName,route[0],route[1]);
     return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
+  const ms=p.match(/^\/api\/v1\/inbox\/([^/]+)\/(listing-submit|listing-import-info|listing-attributes)$/);
+  if(ms&&req.method==="POST"){
+    if(info.role!=="superadmin")return deny(res);
+    let id;try{id=decodeURIComponent(ms[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
+    const it=(await store.list()).find(x=>x.id===id);
+    if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+    const body=await readBody(req)||{};
+    if(ms[2]==="listing-attributes"){
+      const d=it.listingDraft||{};
+      if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先口头指令选类目再填属性"});
+      const r=await lotmiRequest(d.store==="new"?"new":"old","/v1/description-category/attribute",
+        {description_category_id:Number(d.categoryId),type_id:d.typeId?Number(d.typeId):0,language:"RU"});
+      if(!r.ok)return send(res,r.status,{ok:false,code:r.code,message:r.message});
+      const merged=mergeCategoryAttributes(r.data&&r.data.result,body.attributes||d.attributes);
+      const draft=cleanListingDraft({...d,attributes:merged.attributes,requiredAttributes:merged.requiredAttributes,missingRequired:merged.missingRequired},it);
+      const saved=await store.patch(id,{listingDraft:draft});
+      return send(res,200,{ok:true,item:saved,missingRequired:merged.missingRequired,
+        message:merged.missingRequired.length?"类目必填属性还缺 "+merged.missingRequired.length+" 项："+merged.missingRequired.map(a=>a.name||a.id).join("、"):"类目必填属性已齐"});
+    }
+    if(ms[2]==="listing-import-info"){
+      const storeName=body.store==="new"?"new":(it.listingDraft&&it.listingDraft.store==="new"?"new":"old");
+      const r=await pollListingImport(storeName,body.taskId||(it.listingSubmission&&it.listingSubmission.taskId));
+      if(r.ok)await store.patch(id,{listingSubmission:{...(it.listingSubmission||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items}});
+      return send(res,r.ok?200:(r.status||502),r);
+    }
+    const r=await submitListing(it,{confirm:body.confirm===true});
+    if(r.submitted)await store.patch(id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}});
+    return send(res,r.ok?200:422,r);
+  }
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
   if(mp&&req.method==="GET"){let id;try{id=decodeURIComponent(mp[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
     const it=(await store.list()).find(x=>x.id===id);
@@ -1312,4 +1399,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,parseListingInstruction,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
