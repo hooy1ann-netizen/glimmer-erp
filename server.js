@@ -65,6 +65,12 @@ function cleanListingDraft(raw,item){
   if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
   return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
+/* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
+function buildListingPayload(item){
+  const d=item&&item.listingDraft;
+  if(!d||d.status!=="ready_to_submit")return {dryRun:true,ok:false,errors:(d&&d.errors)||[{field:"listingDraft",message:"草稿未就绪"}]};
+  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(id=>({driveFileId:id})),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
+}
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
@@ -1150,4 +1156,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload};
