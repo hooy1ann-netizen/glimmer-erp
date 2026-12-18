@@ -48,18 +48,22 @@ function cleanListingDraft(raw,item){
   const images=Array.isArray(raw.images)?raw.images:[];
   if(!["old","new"].includes(store))add("store","请选择店铺");
   if(!(store==="old"?/^hooy1ann-\d{8}-\d{2}$/:store==="new"?/^G\.ice\.\d{6}\.\d{2}$/:/a^/).test(offerId))add("offerId","商品编号格式与店铺不匹配");
-  if(!titleRu)add("titleRu","请填写俄文标题");
-  if(!categoryId)add("categoryId","请填写类目 ID");
-  if(!warehouseId)add("warehouseId","请填写仓库 ID");
+  if(!titleRu||!/[Ѐ-ӿ]/.test(titleRu))add("titleRu","请填写俄文标题");
+  if(!/^\d+$/.test(categoryId))add("categoryId","类目 ID 须为数字");
+  if(!/^\d+$/.test(warehouseId))add("warehouseId","仓库 ID 须为数字");
   if(Object.values(prices).some(v=>v===null))add("price","请填写有效价格");
-  if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<0)add("stock","库存须为非负整数");
+  else if(!(prices.card<=prices.highest&&prices.highest<=prices.old))add("price","价格须满足卡价≤最高价≤划线价");
+  if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<1)add("stock","库存须为大于零的整数");
   if(Object.values(pkg).some(v=>!Number.isFinite(v)||v<=0))add("package","包装尺寸和重量须大于零");
-  if(!Array.isArray(raw.images)||images.some(v=>typeof v!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(v)))add("images","图片只能使用 Google 网盘文件 ID");
+  const cleanImages=[...new Set(images.filter(v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v)))];
+  if(!Array.isArray(raw.images)||!cleanImages.length||images.some(v=>typeof v!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(v)))add("images","至少一张图片，且只能使用 Google 网盘文件 ID");
   const lc=item.assetLifecycle||{};
   if(lc.evidenceStatus!=="ready")add("evidence","证据尚未就绪");
   if(!item.pricing)add("pricing","尚未保存定价测算");
   if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
-  return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:images.filter(v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v)),selectedSkus:selectedSkus(item),errors,status:errors.length?"invalid":"ready_to_submit"};
+  const selSkus=selectedSkus(item);
+  if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
+  return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
