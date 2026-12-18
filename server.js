@@ -1183,7 +1183,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
     const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}],
       "/api/v1/lotmi/categories":["/v1/description-category/tree",{language:"RU"}],
-      "/api/v1/lotmi/warehouses":["/v1/warehouse/list",{}]};
+      "/api/v1/lotmi/warehouses":["/v2/warehouse/list",{}]};
     const route=routes[p];if(!route)return deny(res);
     const r=await lotmiRequest(storeName,route[0],route[1]);
     return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
