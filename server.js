@@ -225,6 +225,96 @@ function cleanPricing(raw){
   if(calc.error)return{error:calc.error};
   return{pricing,calc}}
 
+/* 阶段4 生图策划：只存策划（分镜/文案/状态），生图 API 后接，不假装已生成。
+   口头指令经 PATCH imagePlan / imagePlanInstruction 落库，无勾选。 */
+const IMAGE_PLAN_STATUS=["draft","approved","done"];
+function cleanImagePlan(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"生图策划 imagePlan 必须为对象"};
+  const status=raw.status===undefined?(prev&&prev.status)||"draft":safe(raw.status,20);
+  if(!IMAGE_PLAN_STATUS.includes(status))return{error:"生图策划状态须为 draft/approved/done"};
+  let shots=prev&&Array.isArray(prev.shots)?prev.shots:[];
+  if(raw.shots!==undefined){
+    if(!Array.isArray(raw.shots))return{error:"分镜 shots 须为数组"};
+    shots=[];
+    for(const e of raw.shots){if(shots.length>=12)break;
+      if(!e||typeof e!=="object"||Array.isArray(e))continue;
+      const shot={kind:safe(e.kind,40),title:safe(e.title,120),copyRu:safe(e.copyRu,200),note:safe(e.note,300)};
+      if(shot.kind||shot.title||shot.copyRu||shot.note)shots.push(shot)}}
+  const designLanguage=raw.designLanguage===undefined?safe(prev&&prev.designLanguage,1000):safe(raw.designLanguage,1000);
+  const instruction=raw.instruction===undefined?safe(prev&&prev.instruction,500):safe(raw.instruction,500);
+  if(status!=="draft"&&!shots.length)return{error:"先写分镜再标记已批图/已完成"};
+  return{imagePlan:{status,designLanguage,instruction,shots,updatedAt:new Date().toISOString()}}}
+
+/* 阶段4 资产生命周期（2026-12-18用户定）：桌面GPT为主/Gemini为辅生图，原图只存Google网盘、
+   ERP只存Drive文件夹/文件ID与状态元数据，不存图片二进制、不做本地长期存储。
+   验收通过→上架前做证据→上架；原图保留网盘；商品归档→自动生成网盘清理队列。
+   注意：ERP尚未接入自己的Google OAuth，清理队列只是待执行记录；助手连接器的网盘授权
+   不能嵌入/共享给ERP服务端，正式自动删除须ERP以自己的OAuth客户端授权（建议drive.file范围）。 */
+const DRIVE_ID=/^[A-Za-z0-9_-]{10,128}$/;
+const ASSET_STATUS=["generated","approved","rejected"];
+const DESKTOP_PROVIDERS=["desktop-gpt","desktop-gemini"];
+function cleanDriveId(v,label){const id=safe(v,128);if(!id)return{id:""};
+  if(!DRIVE_ID.test(id))return{error:label+"须为Google网盘ID（字母数字_-，10-128位），不接受本地路径或图片数据"};
+  return{id}}
+function cleanAssetLifecycle(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"资产生命周期 assetLifecycle 必须为对象"};
+  for(const k of Object.keys(raw))if(/data|base64|binary|blob|localPath/i.test(k))
+    return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
+  const pv=prev&&typeof prev==="object"?prev:{};
+  const folder=cleanDriveId(raw.driveFolderId===undefined?pv.driveFolderId:raw.driveFolderId,"网盘文件夹ID");
+  if(folder.error)return folder;
+  let assets=Array.isArray(pv.assets)?pv.assets:[];
+  if(raw.assets!==undefined){if(!Array.isArray(raw.assets))return{error:"assets须为数组"};assets=[];
+    for(const e of raw.assets){if(assets.length>=60)break;
+      if(!e||typeof e!=="object"||Array.isArray(e))continue;
+      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
+      const f=cleanDriveId(e.driveFileId,"资产文件ID");if(f.error||!f.id)return{error:f.error||"每项资产须有网盘文件ID"};
+      const st=e.status===undefined?"generated":safe(e.status,20);
+      if(!ASSET_STATUS.includes(st))return{error:"资产状态须为 generated/approved/rejected"};
+      const provider=e.provider===undefined?"desktop-gpt":safe(e.provider,30);
+      if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
+      assets.push({driveFileId:f.id,name:safe(e.name,160).replace(/[\\/]/g,"-"),shotKind:safe(e.shotKind,40),
+        status:st,provider,version:Math.max(1,Math.min(99,parseInt(e.version,10)||1))})}}
+  const evFolder=cleanDriveId(raw.evidenceDriveFolderId===undefined?pv.evidenceDriveFolderId:raw.evidenceDriveFolderId,"证据文件夹ID");
+  if(evFolder.error)return evFolder;
+  let evidenceFiles=Array.isArray(pv.evidenceFiles)?pv.evidenceFiles:[];
+  if(raw.evidenceFiles!==undefined){if(!Array.isArray(raw.evidenceFiles))return{error:"evidenceFiles须为数组"};evidenceFiles=[];
+    for(const e of raw.evidenceFiles){if(evidenceFiles.length>=60)break;
+      if(!e||typeof e!=="object")continue;
+      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
+      const f=cleanDriveId(e.driveFileId,"证据文件ID");if(f.error||!f.id)return{error:f.error||"每份证据须有网盘文件ID"};
+      evidenceFiles.push({driveFileId:f.id,kind:safe(e.kind,40),name:safe(e.name,160).replace(/[\\/]/g,"-")})}}
+  const evidenceStatus=raw.evidenceStatus===undefined?(pv.evidenceStatus||"pending"):safe(raw.evidenceStatus,20);
+  if(!["pending","ready"].includes(evidenceStatus))return{error:"证据状态须为 pending/ready"};
+  const approved=assets.filter(a=>a.status==="approved").length;
+  if(evidenceStatus==="ready"&&(!approved||!evidenceFiles.length))
+    return{error:"证据就绪须先有验收通过的网盘原图和证据文件"};
+  const listingStatus=raw.listingStatus===undefined?(pv.listingStatus||"not_listed"):safe(raw.listingStatus,20);
+  if(!["not_listed","listed"].includes(listingStatus))return{error:"上架状态须为 not_listed/listed"};
+  if(listingStatus==="listed"&&evidenceStatus!=="ready")
+    return{error:"上架前须先完成证据文件（证据未就绪不能标记已上架）"};
+  const archived=raw.archived===undefined?Boolean(pv.archived):Boolean(raw.archived);
+  const now=new Date().toISOString();
+  let cleanup=pv.cleanup&&typeof pv.cleanup==="object"?pv.cleanup:{status:"none",driveFolderId:"",evidenceDriveFolderId:"",fileIds:[],queuedAt:null,completedAt:null};
+  if(raw.cleanupStatus!==undefined){
+    const cs=safe(raw.cleanupStatus,20);
+    if(!["pending","done","failed"].includes(cs))return{error:"清理状态须为 pending/done/failed"};
+    if(!archived)return{error:"未归档不能执行网盘清理"};
+    cleanup={...cleanup,status:cs,completedAt:cs==="done"?now:cleanup.completedAt||null}}
+  if(archived&&cleanup.status==="none"){
+    const fileIds=[...new Set([...assets.map(a=>a.driveFileId),...evidenceFiles.map(e=>e.driveFileId)])];
+    cleanup={status:(folder.id||evFolder.id||fileIds.length)?"pending":"done",
+      driveFolderId:folder.id,evidenceDriveFolderId:evFolder.id,fileIds,queuedAt:now,
+      completedAt:(folder.id||evFolder.id||fileIds.length)?null:now}}
+  const stage=archived?(cleanup.status==="done"?"archived_cleaned":"archived_cleanup_"+cleanup.status)
+    :listingStatus==="listed"?"listed":evidenceStatus==="ready"?"evidence_ready"
+    :approved?"approved":assets.length?"generated":"planning";
+  return{assetLifecycle:{storage:"google-drive",localLongTermStorage:false,
+    generation:{primary:"desktop-gpt",fallback:"desktop-gemini"},
+    driveFolderId:folder.id,assets,evidenceStatus,evidenceDriveFolderId:evFolder.id,evidenceFiles,
+    listingStatus,listedAt:listingStatus==="listed"?(pv.listedAt||now):null,
+    archived,archivedAt:archived?(pv.archivedAt||now):null,cleanup,stage,updatedAt:now}}}
+
 /* ---------- 存储层 ---------- */
 class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state={account:null,sessions:{},items:[],deletedKeys:[]};
     try{const s=JSON.parse(fs.readFileSync(this.file,"utf8"));if(s&&Array.isArray(s.items))this.state=s;}catch(_e){}}
@@ -961,12 +1051,33 @@ const server=http.createServer(async(req,res)=>{try{
       const r=cleanPricing(body.pricing);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.pricing=r.pricing;pricingCalc=r.calc}
-    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选或定价测算"});
+    let imagePlanMsg="";
+    if(Object.prototype.hasOwnProperty.call(body,"imagePlan")||Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const raw=Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")
+        ?{instruction:safe(body.imagePlanInstruction,500)}:body.imagePlan;
+      const r=cleanImagePlan(raw,cur.imagePlan);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      patch.imagePlan=r.imagePlan;
+      imagePlanMsg="生图策划已保存（"+({draft:"草案",approved:"已批图",done:"已完成"}[r.imagePlan.status])+" · 分镜 "+r.imagePlan.shots.length+" 张）"}
+    let lifecycleMsg="";
+    if(Object.prototype.hasOwnProperty.call(body,"assetLifecycle")||body.archive===true){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const raw=body.archive===true?{archived:true}:(body.assetLifecycle||{});
+      const r=cleanAssetLifecycle(raw,cur.assetLifecycle);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      patch.assetLifecycle=r.assetLifecycle;
+      lifecycleMsg=r.assetLifecycle.archived
+        ?"已归档，网盘资料清理队列："+r.assetLifecycle.cleanup.status
+        :"网盘资产生命周期已保存（阶段 "+r.assetLifecycle.stage+"）"}
+    if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
       ...(pricingCalc?{pricingCalc}:{}),
-      message:specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
+      message:lifecycleMsg||imagePlanMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle};
