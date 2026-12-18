@@ -1092,6 +1092,12 @@ const server=http.createServer(async(req,res)=>{try{
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
   if(req.method==="GET"&&p==="/api/v1/inbox"){const items=await store.list();return send(res,200,{ok:true,total:items.length,items,deletedKeys:await store.listDeleted()})}
+  const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
+  if(mp&&req.method==="GET"){let id;try{id=decodeURIComponent(mp[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
+    const it=(await store.list()).find(x=>x.id===id);
+    if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+    const payload=buildListingPayload(it);
+    return send(res,payload.ok?200:422,{ok:payload.ok,dryRun:true,payload,message:payload.ok?"提交包预览已生成（dry-run，未真上架）":"草稿未就绪，不能生成提交包"})}
   if(req.method==="GET"&&p==="/api/v1/export"){const items=await store.list();return send(res,200,{ok:true,exportedAt:new Date().toISOString(),total:items.length,items,deletedKeys:await store.listDeleted()})}
   if(req.method==="POST"&&p==="/api/v1/collect"){const body=await readBody(req);const s=sanitize(body);
     if(s.error)return send(res,400,{ok:false,status:"bad_request",message:s.error});
