@@ -328,9 +328,16 @@ function cleanListingRecord(raw){
     items:Array.isArray(raw.items)?raw.items.slice(0,100):[]}}
 function normalizeListingOps(raw){
   const o=raw&&typeof raw==="object"?raw:{};
+  const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"?o.offerNoConfigs:{};
   return{templates:Array.isArray(o.templates)?o.templates.slice(0,100):[],
     schedules:Array.isArray(o.schedules)?o.schedules.slice(0,100):[],
-    records:Array.isArray(o.records)?o.records.slice(0,200):[]}}
+    records:Array.isArray(o.records)?o.records.slice(0,200):[],
+    offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config,
+      new:cleanOfferNoConfig(oc.new||{},"new").config},
+    watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
+      .map(x=>cleanWatermark(x,x).watermark).filter(Boolean),
+    descriptionSuffixes:(Array.isArray(o.descriptionSuffixes)?o.descriptionSuffixes:[]).slice(0,50)
+      .map(x=>cleanDescriptionSuffix(x,x).suffix).filter(Boolean)}}
 async function processDueSchedules(now,deps){
   deps=deps||{};const at=now?new Date(now).getTime():Date.now();
   const ops=normalizeListingOps(deps.ops||await store.getListingOps());
@@ -528,6 +535,248 @@ function adsEntryStatus(storeName){return{ok:true,store:storeName==="new"?"new":
   message:"广告需单独授权 Performance API（client_id 形如 xxx@advertising.performance.ozon.ru + client_secret），与店铺 Seller API 不是同一套；未授权前不显示花费、不建计划",
   entry:{campaigns:"只读计划列表（待授权）",statistics:"只读花费/点击/订单（待授权）",
     writePolicy:"建计划/改预算/改出价/启停一律 dry-run 预览、确认才写"}}}
+
+/* 货号配置：默认守两店既有编号规则（老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，
+   过 0 点序号从 01 重排由 lastDate 判断）；可改前缀/日期格式/分隔符/序号位数。
+   allocate 预览不消费，confirm=true 才推进 nextSeq 并落库，防重复发号。 */
+function defaultOfferNoConfig(storeName){
+  return storeName==="new"
+    ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:""}
+    :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:""}}
+function cleanOfferNoConfig(raw,storeName,prev){
+  raw=raw&&typeof raw==="object"?raw:{};const name=storeName==="new"?"new":"old";
+  const pv=prev||defaultOfferNoConfig(name);
+  const prefix=safe(raw.prefix===undefined?pv.prefix:raw.prefix,40);
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -"};
+  const dateFormat=raw.dateFormat===undefined?pv.dateFormat:safe(raw.dateFormat,10);
+  if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none"};
+  const separator=raw.separator===undefined?pv.separator:safe(raw.separator,3);
+  if(!/^[-._]?$/.test(separator))return{error:"分隔符只许 - . _ 或空"};
+  const seqDigits=Number(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits);
+  if(!Number.isInteger(seqDigits)||seqDigits<1||seqDigits>6)return{error:"序号位数须为 1-6 整数"};
+  const nextSeq=Number(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq);
+  if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return{error:"下一序号须为 1-999999 整数"};
+  const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
+  if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD"};
+  return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,
+    updatedAt:raw.updatedAt||pv.updatedAt||null}}}
+function offerDatePart(cfg,date){
+  const d=date?new Date(date):new Date();const p=n=>String(n).padStart(2,"0");
+  const ymd=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+  const part=cfg.dateFormat==="none"?"":cfg.dateFormat==="YYMMDD"
+    ?String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())
+    :String(d.getFullYear())+p(d.getMonth()+1)+p(d.getDate());
+  return{ymd,part}}
+function generateOfferId(cfg,date,seq){
+  const{part}=offerDatePart(cfg,date);
+  const seqPart=String(seq).padStart(cfg.seqDigits,"0");
+  return[ cfg.prefix,part,seqPart].filter(x=>x!=="").join(cfg.separator)}
+function allocateOfferIds(cfg,count,date,confirm){
+  const n=Math.min(100,Math.max(1,Number(count)||1));
+  const{ymd}=offerDatePart(cfg,date);
+  const start=(cfg.dateFormat!=="none"&&cfg.lastDate&&cfg.lastDate!==ymd)?1:cfg.nextSeq;
+  const offerIds=[];for(let i=0;i<n;i++)offerIds.push(generateOfferId(cfg,date,start+i));
+  const next={...cfg,nextSeq:start+n,lastDate:cfg.dateFormat==="none"?cfg.lastDate:ymd,
+    updatedAt:new Date().toISOString()};
+  return{offerIds,consumed:Boolean(confirm),config:confirm?next:cfg,nextConfig:next,
+    message:confirm?"已分配 "+n+" 个货号并推进序号":"预览货号，未消费序号；确认分配须 confirm=true"}}
+/* 水印管理：只存模板参数（文字/透明度/角度/位置），打水印仍在生图流水线执行；
+   默认值对齐既有双层水印可见层（斜铺 -28°、不透明度 0.12）。 */
+function cleanWatermark(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"水印模板须为对象"};
+  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!name)return{error:"水印模板须有名称"};
+  const text=safe(raw.text===undefined?pv.text:raw.text,200);
+  if(!text)return{error:"水印文字不能为空"};
+  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
+  if(!["old","new","all"].includes(store))return{error:"水印店铺须为 old/new/all"};
+  const opacity=Number(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
+  if(!Number.isFinite(opacity)||opacity<0||opacity>1)return{error:"不透明度须为 0-1"};
+  const angle=Number(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
+  if(!Number.isFinite(angle)||angle<-180||angle>180)return{error:"角度须为 -180 到 180"};
+  const position=raw.position===undefined?(pv.position||"tile"):safe(raw.position,20);
+  if(!["tile","center","top-left","top-right","bottom-left","bottom-right"].includes(position))
+    return{error:"水印位置不合法"};
+  const fontSize=Number(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
+  if(!Number.isInteger(fontSize)||fontSize<8||fontSize>200)return{error:"字号须为 8-200 整数"};
+  const color=safe(raw.color===undefined?(pv.color||"#ffffff"):raw.color,20);
+  if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
+  const now=new Date().toISOString();
+  return{watermark:{id:pv.id||("wm_"+crypto.randomBytes(6).toString("hex")),name,text,store,
+    opacity:Math.round(opacity*1000)/1000,angle,position,fontSize,color,
+    enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
+    createdAt:pv.createdAt||now,updatedAt:now}}}
+/* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
+function cleanDescriptionSuffix(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"简介后缀须为对象"};
+  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!name)return{error:"简介后缀须有名称"};
+  const content=safe(raw.content===undefined?pv.content:raw.content,2000);
+  if(!content)return{error:"简介后缀内容不能为空"};
+  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
+  if(!["old","new","all"].includes(store))return{error:"后缀店铺须为 old/new/all"};
+  const now=new Date().toISOString();
+  return{suffix:{id:pv.id||("sfx_"+crypto.randomBytes(6).toString("hex")),name,content,store,
+    enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
+    createdAt:pv.createdAt||now,updatedAt:now}}}
+function appendDescriptionSuffix(description,suffix){
+  const desc=safe(description,10000),content=safe(suffix&&suffix.content,2000);
+  if(!content)return desc;if(desc.includes(content))return desc;
+  return desc?desc+"\n\n"+content:content}
+/* 客服只读：/v3/chat/list + /v3/chat/history（本地连接器实证；v1/v2 已删）。
+   只看不回复、不标已读、不开新聊天；归一化不带买家姓名。 */
+function normalizeChats(data){
+  const res=(data&&data.result)||data||{};
+  const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
+  return{total:list.length,cursor:res.cursor||"",
+    unreadChats:list.filter(x=>Number(x.unread_count)>0).length,
+    items:list.slice(0,100).map(x=>{const c=x.chat||x;return{
+      chatId:c.chat_id||x.chat_id||"",chatType:c.chat_type||"",status:c.chat_status||c.status||"",
+      createdAt:c.created_at||null,unreadCount:Number(x.unread_count)||0,
+      lastMessageId:x.last_message_id||null}})}}
+function normalizeChatHistory(data){
+  const res=(data&&data.result)||data||{};
+  const list=Array.isArray(res.messages)?res.messages:(Array.isArray(data&&data.messages)?data.messages:[]);
+  const textOf=m=>{if(typeof m.text==="string")return m.text;
+    if(typeof m.data==="string")return m.data;
+    if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&d.text)||"").filter(Boolean).join(" ");
+    return (m.data&&m.data.text)||""};
+  return{total:list.length,hasNext:Boolean(res.has_next),
+    items:list.slice(0,100).map(m=>({messageId:m.message_id||m.id||null,
+      createdAt:m.created_at||null,
+      authorType:(m.user&&m.user.type)||m.author_type||"",
+      text:safe(textOf(m),1000)}))}}
+async function fetchChats(storeName,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const body={limit:Math.min(100,Math.max(1,Number(opts.limit)||50)),
+    filter:{chat_status:["All","Opened","Closed"].includes(opts.chatStatus)?opts.chatStatus:"All",
+      unread_only:opts.unreadOnly===true}};
+  if(opts.cursor)body.cursor=safe(opts.cursor,500);
+  const r=await lotmiRequest(name,"/v3/chat/list",body,opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
+  return{ok:true,store:name,readOnly:true,...normalizeChats(r.data)}}
+async function fetchChatHistory(storeName,chatId,opts){opts=opts||{};
+  const id=safe(chatId,200);if(!id)return{ok:false,status:400,message:"chatId 不能为空"};
+  const name=storeName==="new"?"new":"old";
+  const r=await lotmiRequest(name,"/v3/chat/history",
+    {chat_id:id,limit:Math.min(100,Math.max(1,Number(opts.limit)||50)),direction:"Backward"},
+    opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,chatId:id};
+  return{ok:true,store:name,chatId:id,readOnly:true,...normalizeChatHistory(r.data)}}
+/* 买家议价只读：POST /v2/actions/discounts-task/list（v1 已弃用）。
+   只看申请，不同意/不拒绝；审批须口头确认后单独走写接口。 */
+function normalizeDiscountTasks(data){
+  const res=(data&&data.result)||data||{};
+  const list=Array.isArray(res.tasks)?res.tasks:(Array.isArray(res.items)?res.items:
+    (Array.isArray(data&&data.tasks)?data.tasks:[]));
+  return{total:list.length,
+    items:list.slice(0,100).map(x=>({taskId:x.id||x.task_id||null,status:x.status||"",
+      productId:x.product_id||null,sku:x.sku||null,offerId:x.offer_id||"",
+      name:safe(x.name||x.product_name||"",200),
+      price:moneyText(x.price),requestedPrice:moneyText(x.requested_price||x.discount_price),
+      quantity:x.quantity||x.requested_quantity||null,
+      currency:x.currency_code||(x.price&&x.price.currency)||"",
+      createdAt:x.created_at||null,expiresAt:x.expired_at||x.expires_at||null}))}}
+async function fetchDiscountTasks(storeName,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const status=["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"]
+    .includes(opts.status)?opts.status:"NEW";
+  const body={status,limit:Math.min(100,Math.max(1,Number(opts.limit)||50))};
+  if(opts.lastId)body.last_id=safe(opts.lastId,200);
+  const r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
+  return{ok:true,store:name,status,readOnly:true,...normalizeDiscountTasks(r.data)}}
+/* 经营总览：聚合线上商品/近N天订单/退货/市场数据，单项失败只标该项，不整页挂。
+   金额按币种分别合计，不混币种相加。 */
+async function overviewSection(fn){try{return await fn()}catch(e){
+  return{ok:false,message:safe(e&&e.message,200)||"加载失败"}}}
+async function fetchOverview(storeName,days,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const d=Math.min(30,Math.max(1,Number(days)||7));
+  const to=new Date(),from=new Date(Date.now()-d*86400000);
+  const [products,orders,returns,market]=await Promise.all([
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v3/product/list",
+      {filter:{visibility:"ALL"},last_id:"",limit:100},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const n=normalizeOnlineProducts(r.data);
+      return{ok:true,total:n.total,sampled:n.items.length,
+        archivedSampled:n.items.filter(x=>x.archived).length}}),
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v4/posting/fbs/list",
+      {dir:"DESC",filter:{since:from.toISOString(),to:to.toISOString()},limit:100,
+       with:{analytics_data:true,financial_data:false}},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const n=normalizeOrders(r.data),byStatus={},amounts={};
+      for(const o of n.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
+        for(const pr of o.products){const cur=pr.currency||"?";
+          amounts[cur]=Math.round(((amounts[cur]||0)+(Number(pr.price)||0)*(Number(pr.quantity)||0))*100)/100}}
+      return{ok:true,total:n.total,hasNext:n.hasNext,byStatus,amountsByCurrency:amounts}}),
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/returns/rfbs/list",
+      {limit:50},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const n=normalizeReturns(r.data);return{ok:true,total:n.total,hasNext:n.hasNext}}),
+    overviewSection(()=>fetchMarket(name,d,opts))]);
+  return{ok:true,store:name,days:d,readOnly:true,generatedAt:new Date().toISOString(),
+    products,orders,returns,
+    market:market.ok?{ok:true,cached:Boolean(market.cached),totals:market.totals,
+      metrics:market.metrics||["hits_view","ordered_units","revenue"]}
+      :{ok:false,code:market.code,message:market.message}}}
+/* 店铺健康：微光自算分（非平台官方），扣分项逐条列明，可复核。
+   查授权/仓库/商品/逾期发货/退货/未读客服，单项失败扣分并标注。 */
+async function fetchStoreHealth(storeName,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  let authorized=opts.authorized;
+  if(authorized===undefined){const cfg=opts.configOverride||await lotmiConfig(name);
+    authorized=Boolean(cfg.configured)}
+  const risks=[];let score=100;
+  const deduct=(pts,msg)=>{score-=pts;risks.push({points:pts,message:msg})};
+  if(!authorized)deduct(60,"店铺未授权或密钥不可用");
+  const [warehouses,products,orders,returns,chats]=await Promise.all([
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/warehouse/list",{},
+      opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const list=Array.isArray(r.data&&r.data.result)?r.data.result:[];
+      return{ok:true,total:list.length,
+        active:list.filter(w=>w.status==="created").length,
+        disabled:list.filter(w=>w.status!=="created").length,
+        items:list.slice(0,20).map(w=>({warehouseId:w.warehouse_id||null,
+          name:safe(w.name,120),status:w.status||""}))}}),
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v3/product/list",
+      {filter:{visibility:"ALL"},last_id:"",limit:100},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const n=normalizeOnlineProducts(r.data);
+      return{ok:true,total:n.total,sampled:n.items.length,
+        archivedSampled:n.items.filter(x=>x.archived).length,
+        noStockFlagSampled:n.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length}}),
+    overviewSection(async()=>{const to=new Date(),from=new Date(Date.now()-30*86400000);
+      const r=await lotmiRequest(name,"/v4/posting/fbs/list",
+        {dir:"DESC",filter:{since:from.toISOString(),to:to.toISOString()},limit:100,
+         with:{analytics_data:true,financial_data:false}},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      const n=normalizeOrders(r.data),now=Date.now();
+      const pending=n.items.filter(o=>/awaiting|in_process|posting/i.test(o.status));
+      const overdue=pending.filter(o=>o.shipmentDate&&Date.parse(o.shipmentDate)<now);
+      return{ok:true,total:n.total,pending:pending.length,overdue:overdue.length,
+        overduePostings:overdue.slice(0,20).map(o=>o.postingNumber)}}),
+    overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/returns/rfbs/list",
+      {limit:50},opts.fetchFn,opts.configOverride);
+      if(!r.ok)return{ok:false,code:r.code,message:r.message};
+      return{ok:true,total:normalizeReturns(r.data).total}}),
+    overviewSection(()=>fetchChats(name,{...opts,limit:50,unreadOnly:true}))]);
+  const sections={warehouses,products,orders,returns,chats};
+  for(const[k,v]of Object.entries(sections))
+    if(!v.ok)deduct(10,k+" 查询失败："+(v.message||v.code||"未知"));
+  if(warehouses.ok&&warehouses.active===0)deduct(15,"无可用仓库（created 状态为 0）");
+  if(warehouses.ok&&warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非 created 状态");
+  if(products.ok&&products.total===0)deduct(10,"线上商品为 0");
+  if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
+    "有 "+orders.overdue+" 单已过发货截止未发出");
+  if(returns.ok&&returns.total>0)deduct(5,"有 "+returns.total+" 条退货记录待留意");
+  if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
+  score=Math.max(0,score);
+  return{ok:true,store:name,readOnly:true,authorized,score,
+    level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
+    scoreNote:"微光自算分（非平台官方），扣分项见 risks",
+    risks,sections,generatedAt:new Date().toISOString()}}
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
@@ -1742,6 +1991,25 @@ const server=http.createServer(async(req,res)=>{try{
       const r=await fetchPromotionProducts(storeName,u.searchParams.get("actionId"),
         u.searchParams.get("limit"),u.searchParams.get("lastId"));
       return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/lotmi/overview"){
+      const r=await fetchOverview(storeName,u.searchParams.get("days"));
+      return send(res,200,r);}
+    if(p==="/api/v1/lotmi/store-health"){
+      const r=await fetchStoreHealth(storeName);
+      return send(res,200,r);}
+    if(p==="/api/v1/lotmi/chats"){
+      const r=await fetchChats(storeName,{limit:u.searchParams.get("limit"),
+        cursor:u.searchParams.get("cursor"),unreadOnly:u.searchParams.get("unreadOnly")==="1",
+        chatStatus:u.searchParams.get("chatStatus")});
+      return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/lotmi/chat-history"){
+      const r=await fetchChatHistory(storeName,u.searchParams.get("chatId"),
+        {limit:u.searchParams.get("limit")});
+      return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/lotmi/discount-tasks"){
+      const r=await fetchDiscountTasks(storeName,{status:u.searchParams.get("status"),
+        limit:u.searchParams.get("limit"),lastId:u.searchParams.get("lastId")});
+      return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/ads-status"){
       return send(res,200,adsEntryStatus(storeName));}
     if(p==="/api/v1/lotmi/market"){
@@ -1754,6 +2022,66 @@ const server=http.createServer(async(req,res)=>{try{
     const r=await lotmiRequest(storeName,route[0],route[1]);
     return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
 
+  if(p.startsWith("/api/v1/ops-config")){
+    if(info.role!=="superadmin")return deny(res);
+    if(req.method==="GET"&&p==="/api/v1/ops-config"){
+      const ops=await store.getListingOps();
+      return send(res,200,{ok:true,offerNoConfigs:ops.offerNoConfigs,
+        watermarks:ops.watermarks,descriptionSuffixes:ops.descriptionSuffixes})}
+    if(req.method==="POST"&&p==="/api/v1/ops-config/offer-no"){
+      const body=await readBody(req)||{};
+      const storeName=body.store==="new"?"new":"old";
+      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+        const r=cleanOfferNoConfig(body,storeName,ops.offerNoConfigs[storeName]);
+        if(r.error)return r;
+        r.config.updatedAt=new Date().toISOString();
+        ops.offerNoConfigs[storeName]=r.config;await store.putListingOps(ops);return r});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
+      return send(res,200,{ok:true,config:out.config,
+        preview:generateOfferId(out.config,null,out.config.nextSeq),message:"货号配置已保存"})}
+    if(req.method==="POST"&&p==="/api/v1/ops-config/offer-no/allocate"){
+      const body=await readBody(req)||{};
+      const storeName=body.store==="new"?"new":"old";
+      const confirm=body.confirm===true;
+      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+        const r=allocateOfferIds(ops.offerNoConfigs[storeName],body.count,null,confirm);
+        if(confirm){ops.offerNoConfigs[storeName]=r.config;await store.putListingOps(ops)}
+        return r});
+      return send(res,200,{ok:true,store:storeName,...out})}
+    if(req.method==="POST"&&(p==="/api/v1/ops-config/watermarks"||
+        p==="/api/v1/ops-config/description-suffixes")){
+      const isWm=p.endsWith("watermarks");
+      const body=await readBody(req)||{};
+      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+        const list=isWm?ops.watermarks:ops.descriptionSuffixes;
+        const prev=list.find(x=>x.id===body.id);
+        const r=isWm?cleanWatermark(body,prev):cleanDescriptionSuffix(body,prev);
+        if(r.error)return r;
+        const rec=isWm?r.watermark:r.suffix;
+        const next=prev?list.map(x=>x.id===prev.id?rec:x):[rec,...list].slice(0,50);
+        if(isWm)ops.watermarks=next;else ops.descriptionSuffixes=next;
+        await store.putListingOps(ops);return{rec}});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
+      return send(res,200,{ok:true,[isWm?"watermark":"suffix"]:out.rec,
+        message:(isWm?"水印模板":"简介后缀")+"已保存"})}
+    const om=p.match(/^\/api\/v1\/ops-config\/(watermarks|description-suffixes)\/([^/]+)$/);
+    if(om&&req.method==="DELETE"){
+      const isWm=om[1]==="watermarks",id=decodeURIComponent(om[2]);
+      await withAuthLock(async()=>{const ops=await store.getListingOps();
+        if(isWm)ops.watermarks=ops.watermarks.filter(x=>x.id!==id);
+        else ops.descriptionSuffixes=ops.descriptionSuffixes.filter(x=>x.id!==id);
+        await store.putListingOps(ops)});
+      return send(res,200,{ok:true,message:(isWm?"水印模板":"简介后缀")+"已删除"})}
+    if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
+      const body=await readBody(req)||{};const ops=await store.getListingOps();
+      const storeName=body.store==="new"?"new":"old";
+      const suffix=body.suffixId?ops.descriptionSuffixes.find(x=>x.id===body.suffixId)
+        :ops.descriptionSuffixes.find(x=>x.enabled&&(x.store==="all"||x.store===storeName));
+      if(!suffix)return send(res,404,{ok:false,message:"未找到可用简介后缀"});
+      return send(res,200,{ok:true,suffix,
+        description:appendDescriptionSuffix(body.description||"",suffix),
+        message:"后缀拼接预览（幂等，未写商品）"})}
+    return deny(res)}
   if(p.startsWith("/api/v1/listing-")){
     if(info.role!=="superadmin")return deny(res);
     const ops=await store.getListingOps();
@@ -1940,4 +2268,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};

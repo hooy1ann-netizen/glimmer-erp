@@ -211,6 +211,16 @@ nav a:active{opacity:.55}
 <p>老店与新店分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
 <div id="lotmiStores">加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>经营总览 · 只读</h2>
+<p>近 7 天商品数 / 订单状态与金额（按币种）/ 退货 / 展示订购。单项失败只标该项。</p>
+<div class="row"><button class="ghost" data-overview-store="old">老店经营总览</button><button class="ghost" data-overview-store="new">新店经营总览</button></div>
+<div class="meta" id="overviewResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>店铺健康 · 微光自算分</h2>
+<p>授权 / 仓库 / 商品 / 逾期发货 / 退货 / 未读客服逐项扣分（非平台官方分），风险逐条列明。</p>
+<div class="row"><button class="ghost" data-health-store="old">老店健康</button><button class="ghost" data-health-store="new">新店健康</button></div>
+<div class="meta" id="healthResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>线上商品维护 · 只读列表</h2>
 <p>只读查看两店线上商品（offer_id / SKU / 是否归档 / FBS·FBO 库存标记），不改价、不改库存。库存写入在下方单独确认。</p>
 <div class="row"><button class="ghost" data-online-store="old">老店线上商品</button><button class="ghost" data-online-store="new">新店线上商品</button></div>
@@ -258,6 +268,46 @@ nav a:active{opacity:.55}
 <p>广告与店铺 Seller API 是两套凭证。未单独授权前只显示入口状态，不显示花费、不建计划；后续建计划/改预算/出价一律 dry-run 确认才写。</p>
 <div class="row"><button class="ghost" data-ads-store="old">老店广告入口</button><button class="ghost" data-ads-store="new">新店广告入口</button></div>
 <div class="meta" id="adsResult">点上方按钮查看</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>客服 · 只读</h2>
+<p>只看会话与消息，不回复、不标已读。点会话看最近消息。</p>
+<div class="row"><button class="ghost" data-chats-store="old">老店客服会话</button><button class="ghost" data-chats-store="new">新店客服会话</button></div>
+<div class="meta" id="chatsResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>买家议价 · 只读</h2>
+<p>只看「想要折扣」申请，不同意、不拒绝；审批须口头确认后单独处理。</p>
+<div class="row"><button class="ghost" data-discount-store="old">老店议价申请</button><button class="ghost" data-discount-store="new">新店议价申请</button></div>
+<div class="meta" id="discountResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>货号配置</h2>
+<p>默认老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
+<div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" style="flex:1 1 140px;min-width:0">
+<select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
+<input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" style="flex:0 1 90px;min-width:0">
+<input id="offerSeqDigits" inputmode="numeric" placeholder="序号位数" aria-label="序号位数" style="flex:0 1 110px;min-width:0">
+<input id="offerNextSeq" inputmode="numeric" placeholder="下一序号" aria-label="下一序号" style="flex:0 1 110px;min-width:0">
+<button id="offerSaveBtn" class="ghost">保存货号配置</button><button id="offerAllocBtn">预览/分配货号</button></div>
+<div class="meta" id="offerResult">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>水印管理</h2>
+<p>模板参数（文字 / 透明度 / 角度 / 位置），生图流水线按此打可见层水印；默认斜铺 -28°、不透明度 0.12。</p>
+<div class="row"><input id="wmName" placeholder="模板名" aria-label="水印模板名" style="flex:1 1 130px;min-width:0">
+<input id="wmText" placeholder="水印文字（如店铺名）" aria-label="水印文字" style="flex:2 1 200px;min-width:0">
+<select id="wmStore" aria-label="水印店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select>
+<input id="wmOpacity" inputmode="decimal" placeholder="不透明度 0.12" aria-label="不透明度" style="flex:0 1 120px;min-width:0">
+<input id="wmAngle" inputmode="numeric" placeholder="角度 -28" aria-label="角度" style="flex:0 1 100px;min-width:0">
+<select id="wmPosition" aria-label="水印位置"><option value="tile">斜铺</option><option value="center">居中</option><option value="top-right">右上</option><option value="bottom-right">右下</option><option value="top-left">左上</option><option value="bottom-left">左下</option></select>
+<button id="wmSaveBtn">保存水印模板</button></div>
+<div class="meta" id="wmList">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>简介后缀</h2>
+<p>上架时拼到俄文简介末尾（幂等，不重复拼）。</p>
+<div class="row"><input id="sfxName" placeholder="后缀名" aria-label="后缀名" style="flex:1 1 130px;min-width:0">
+<select id="sfxStore" aria-label="后缀店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select></div>
+<textarea id="sfxContent" rows="3" placeholder="俄文后缀内容，如：Доставка из Китая, срок около 30 дней." aria-label="后缀内容" style="width:100%;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><button id="sfxSaveBtn">保存简介后缀</button></div>
+<div class="meta" id="sfxList">加载中…</div>
 </div>
 
 <div class="panel filters">
@@ -346,7 +396,7 @@ function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Obj
 function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
- if(currentRole==="superadmin"){loadAdmin();loadLotmiStores()}}
+ if(currentRole==="superadmin"){loadAdmin();loadLotmiStores();loadOpsConfig()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 function loadAdmin(){if(currentRole!=="superadmin")return;
@@ -504,6 +554,135 @@ function loadAds(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-ads-store]").forEach(function(b){
  b.onclick=function(){loadAds(b.getAttribute("data-ads-store"))}});
+
+function loadOverview(storeName){
+ var box=$("overviewResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/overview?store="+storeName+"&days=7").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var j=r.j,line=function(label,v){return '<div><span class="tag">'+label+'</span>'+v+'</div>'};
+  var amounts=j.orders&&j.orders.ok?Object.keys(j.orders.amountsByCurrency||{}).map(function(c){
+   return esc(j.orders.amountsByCurrency[c])+" "+esc(c)}).join("、"):"";
+  box.innerHTML="<b>"+storeNameZh(storeName)+"经营总览</b> 近"+esc(j.days)+"天（只读）"+
+   line("商品",j.products.ok?("共 "+esc(j.products.total)+" 款，抽样归档 "+esc(j.products.archivedSampled)):"失败："+esc(j.products.message||""))+
+   line("订单",j.orders.ok?(esc(j.orders.total)+" 单"+(amounts?" · 金额 "+amounts:"")+
+    " · "+esc(JSON.stringify(j.orders.byStatus||{}))):"失败："+esc(j.orders.message||""))+
+   line("退货",j.returns.ok?(esc(j.returns.total)+" 条"):"失败："+esc(j.returns.message||""))+
+   line("市场",j.market.ok?("展示 "+esc((j.market.totals||[])[0])+" · 订购 "+esc((j.market.totals||[])[1])+
+    " 件 · 金额 "+esc((j.market.totals||[])[2])):"失败："+esc(j.market.message||""));
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-overview-store]").forEach(function(b){
+ b.onclick=function(){loadOverview(b.getAttribute("data-overview-store"))}});
+function loadHealth(storeName){
+ var box=$("healthResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/store-health?store="+storeName).then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var j=r.j;
+  box.innerHTML="<b>"+storeNameZh(storeName)+"健康 "+esc(j.score)+" 分 · "+esc(j.level)+"</b>（"+esc(j.scoreNote)+"）"+
+   ((j.risks||[]).length?j.risks.map(function(x){
+     return '<div><span class="tag">-'+esc(x.points)+'</span>'+esc(x.message)+'</div>'}).join("")
+    :"<div>无扣分项</div>");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-health-store]").forEach(function(b){
+ b.onclick=function(){loadHealth(b.getAttribute("data-health-store"))}});
+function loadChats(storeName){
+ var box=$("chatsResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/chats?store="+storeName+"&limit=50").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"客服会话</b> "+esc(r.j.total)+" 个，未读会话 "+esc(r.j.unreadChats)+"（只读）"+
+   (items.length?items.map(function(x){
+    return '<div><span class="tag">'+esc(x.status||"—")+'</span><b>'+esc(x.chatId||"—")+'</b>'+
+     (x.unreadCount?' · 未读 '+esc(x.unreadCount):"")+
+     ' <button class="link" data-chat-history="'+esc(x.chatId)+'" data-chat-shop="'+storeName+'">看消息</button></div>'}).join("")
+    :"<div>暂无会话</div>");
+  box.querySelectorAll("button[data-chat-history]").forEach(function(b){b.onclick=function(){
+   box.textContent="加载消息…";
+   api("/api/v1/lotmi/chat-history?store="+b.getAttribute("data-chat-shop")+
+    "&chatId="+encodeURIComponent(b.getAttribute("data-chat-history"))+"&limit=50")
+   .then(function(rr){if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
+    var ms=rr.j.items||[];
+    box.innerHTML="<b>会话消息</b> "+esc(rr.j.total)+" 条（只读，新→旧）"+
+     (ms.length?ms.map(function(m){return '<div><span class="tag">'+esc(m.authorType||"—")+'</span>'+
+       esc(m.text||"（非文本消息）")+'</div>'}).join(""):"<div>暂无消息</div>")})
+   .catch(function(){box.textContent="连不上服务，稍后刷新"})}});
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-chats-store]").forEach(function(b){
+ b.onclick=function(){loadChats(b.getAttribute("data-chats-store"))}});
+function loadDiscount(storeName){
+ var box=$("discountResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/discount-tasks?store="+storeName+"&status=NEW&limit=50").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"议价申请（NEW）</b> "+esc(r.j.total)+" 条（只读）"+
+   (items.length?items.map(function(x){
+    return '<div><span class="tag">'+esc(x.status||"—")+'</span><b>'+esc(x.offerId||x.name||x.taskId||"—")+'</b>'+
+     ' · 现价 '+esc(x.price||"—")+' → 申请 '+esc(x.requestedPrice||"—")+' '+esc(x.currency||"")+
+     (x.quantity?' ×'+esc(x.quantity):"")+'</div>'}).join("")
+    :"<div>暂无待处理议价申请</div>");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-discount-store]").forEach(function(b){
+ b.onclick=function(){loadDiscount(b.getAttribute("data-discount-store"))}});
+var opsConfigCache=null;
+function renderOpsConfig(){
+ if(!opsConfigCache)return;
+ var cfg=opsConfigCache.offerNoConfigs[$("offerStore").value];
+ if(cfg){$("offerPrefix").value=cfg.prefix;$("offerDateFormat").value=cfg.dateFormat;
+  $("offerSeparator").value=cfg.separator;$("offerSeqDigits").value=cfg.seqDigits;
+  $("offerNextSeq").value=cfg.nextSeq;
+  $("offerResult").textContent=storeNameZh(cfg.store)+"货号：前缀 "+cfg.prefix+" · "+cfg.dateFormat+
+   " · 下一序号 "+cfg.nextSeq+(cfg.lastDate?" · 上次分配 "+cfg.lastDate:"")}
+ var wm=$("wmList");
+ wm.innerHTML=(opsConfigCache.watermarks||[]).length?opsConfigCache.watermarks.map(function(x){
+  return '<div><span class="tag">'+esc(x.store)+'</span><b>'+esc(x.name)+'</b> · '+esc(x.text)+
+   ' · 不透明度 '+esc(x.opacity)+' · '+esc(x.angle)+'° · '+esc(x.position)+
+   ' <button class="link" data-wm-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无水印模板";
+ wm.querySelectorAll("button[data-wm-del]").forEach(function(b){b.onclick=function(){
+  api("/api/v1/ops-config/watermarks/"+encodeURIComponent(b.getAttribute("data-wm-del")),{method:"DELETE"})
+  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}});
+ var sf=$("sfxList");
+ sf.innerHTML=(opsConfigCache.descriptionSuffixes||[]).length?opsConfigCache.descriptionSuffixes.map(function(x){
+  return '<div><span class="tag">'+esc(x.store)+'</span><b>'+esc(x.name)+'</b> · '+esc(x.content)+
+   ' <button class="link" data-sfx-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无简介后缀";
+ sf.querySelectorAll("button[data-sfx-del]").forEach(function(b){b.onclick=function(){
+  api("/api/v1/ops-config/description-suffixes/"+encodeURIComponent(b.getAttribute("data-sfx-del")),{method:"DELETE"})
+  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}})}
+function loadOpsConfig(){if(currentRole!=="superadmin")return;
+ api("/api/v1/ops-config").then(function(r){if(!r.j.ok)return;
+  opsConfigCache=r.j;renderOpsConfig()}).catch(function(){})}
+$("offerStore").onchange=renderOpsConfig;
+$("offerSaveBtn").onclick=function(){
+ var payload={store:$("offerStore").value,prefix:$("offerPrefix").value.trim(),
+  dateFormat:$("offerDateFormat").value,separator:$("offerSeparator").value,
+  seqDigits:Number($("offerSeqDigits").value),nextSeq:Number($("offerNextSeq").value)};
+ api("/api/v1/ops-config/offer-no",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  $("offerResult").textContent=r.j.ok?("已保存，下一货号预览 "+r.j.preview):(r.j.message||"保存失败");
+  if(r.j.ok)loadOpsConfig()}).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
+$("offerAllocBtn").onclick=function(){
+ var storeName=$("offerStore").value;
+ api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
+  body:JSON.stringify({store:storeName,count:1})}).then(function(r){
+  if(!r.j.ok){$("offerResult").textContent=r.j.message||"预览失败";return}
+  $("offerResult").textContent="预览货号（未消费）："+(r.j.offerIds||[]).join("、");
+  if(!confirm("确认分配货号 "+(r.j.offerIds||[]).join("、")+"？分配后序号推进"))return;
+  api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
+   body:JSON.stringify({store:storeName,count:1,confirm:true})}).then(function(r2){
+   $("offerResult").textContent=r2.j.ok?("已分配 "+(r2.j.offerIds||[]).join("、")):(r2.j.message||"分配失败");
+   if(r2.j.ok)loadOpsConfig()});
+ }).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
+$("wmSaveBtn").onclick=function(){
+ var payload={name:$("wmName").value.trim(),text:$("wmText").value.trim(),store:$("wmStore").value,
+  opacity:$("wmOpacity").value.trim()===""?0.12:Number($("wmOpacity").value),
+  angle:$("wmAngle").value.trim()===""?-28:Number($("wmAngle").value),
+  position:$("wmPosition").value};
+ api("/api/v1/ops-config/watermarks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("wmList").textContent=r.j.message||"保存失败"})
+ .catch(function(){$("wmList").textContent="连不上服务，稍后再试"})};
+$("sfxSaveBtn").onclick=function(){
+ var payload={name:$("sfxName").value.trim(),store:$("sfxStore").value,
+  content:$("sfxContent").value.trim()};
+ api("/api/v1/ops-config/description-suffixes",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("sfxList").textContent=r.j.message||"保存失败"})
+ .catch(function(){$("sfxList").textContent="连不上服务，稍后再试"})};
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
