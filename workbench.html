@@ -255,7 +255,7 @@ nav a:active{opacity:.55}
 <div class="meta" id="priceResult"></div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>市场数据 · 只读入口</h2>
-<p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存。</p>
+<p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
 <div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
 <div class="meta" id="marketResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
@@ -279,8 +279,31 @@ nav a:active{opacity:.55}
 <div class="row"><button class="ghost" data-discount-store="old">老店议价申请</button><button class="ghost" data-discount-store="new">新店议价申请</button></div>
 <div class="meta" id="discountResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>每日利润日报 · 平台应计</h2>
+<p>近 7 天财务应计按天汇总（收入 / 平台费用 / 净额，按币种）。不含采购成本，不是最终纯利润。</p>
+<div class="row"><button class="ghost" data-profit-store="old">老店利润日报</button><button class="ghost" data-profit-store="new">新店利润日报</button></div>
+<div class="meta" id="profitResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>自动消息模板 · 仅预览不发送</h2>
+<p>存模板与触发条件，变量如 {{postingNumber}}、{{productName}}。未接发送前不自动发买家，真发送须口头确认。</p>
+<div class="row"><input id="msgName" placeholder="模板名" aria-label="自动消息模板名" style="flex:1 1 130px;min-width:0">
+<select id="msgStore" aria-label="模板店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select>
+<select id="msgTrigger" aria-label="触发条件"><option value="manual">手动</option><option value="order_created">下单后</option><option value="order_shipped">发货后</option><option value="order_delivered">签收后</option><option value="return_created">退货后</option></select></div>
+<textarea id="msgContent" rows="3" placeholder="俄文模板，如：Здравствуйте! Ваш заказ {{postingNumber}} отправлен." aria-label="模板内容" style="width:100%;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><button id="msgSaveBtn">保存模板</button><button id="msgPreviewBtn" class="ghost">预览（不发送）</button></div>
+<div class="meta" id="msgList">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>OGL组包 · 本地任务入口</h2>
+<p>按订单号建组包任务（空格/逗号分隔，自动去重）。OGL 写接口未核实前只存本地，不提交物流、不改订单状态。</p>
+<div class="row"><select id="oglStore" aria-label="组包店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<input id="oglWarehouse" inputmode="numeric" placeholder="仓库 ID（可选）" aria-label="组包仓库 ID" style="flex:1 1 160px;min-width:0">
+<select id="oglStatus" aria-label="组包状态"><option value="draft">草稿</option><option value="ready">待组包</option><option value="done">已完成</option><option value="cancelled">已取消</option></select></div>
+<textarea id="oglPostings" rows="2" placeholder="订单号，如 99583665-1344-1" aria-label="组包订单号" style="width:100%;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><button id="oglSaveBtn">保存组包任务</button></div>
+<div class="meta" id="oglList">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>货号配置</h2>
-<p>默认老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
+<p>默认老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，按 Asia/Shanghai 过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
 <div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">老店</option><option value="new">新店</option></select>
 <input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" style="flex:1 1 140px;min-width:0">
 <select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
@@ -515,7 +538,7 @@ function loadMarket(storeName){
  api("/api/v1/lotmi/market?store="+storeName+"&days=7").then(function(r){
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var rows=r.j.rows||[],totals=r.j.totals||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"市场数据</b> 近7天（只读"+(r.j.cached?"，缓存":"")+"）"+
+  box.innerHTML="<b>"+storeNameZh(storeName)+"市场数据</b> 近7天（只读"+(r.j.stale?"，限流退避·旧缓存":r.j.cached?"，缓存":"")+"）"+
    (totals.length?'<div>合计：展示 '+esc(totals[0])+' · 订购 '+esc(totals[1])+' 件 · 金额 '+esc(totals[2])+'</div>':"")+
    (rows.length?rows.map(function(x){
     var day=(x.dimensions&&x.dimensions[0]&&(x.dimensions[0].name||x.dimensions[0].id))||"—";
@@ -622,6 +645,24 @@ function loadDiscount(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-discount-store]").forEach(function(b){
  b.onclick=function(){loadDiscount(b.getAttribute("data-discount-store"))}});
+function loadProfit(storeName){
+ var box=$("profitResult");if(!box)return;box.textContent="加载中…（逐天查财务应计）";
+ api("/api/v1/lotmi/daily-profit?store="+storeName+"&days=7").then(function(r){
+  if(!r.j.ok&&!(r.j.rows||[]).length){box.textContent=r.j.message||"加载失败";return}
+  var totals=(r.j.totals||[]).map(function(t){return "净额 "+esc(t.net)+" "+esc(t.currency)+
+   "（收入 "+esc(t.income)+" / 费用 "+esc(t.expenses)+"）"}).join("、");
+  box.innerHTML="<b>"+storeNameZh(storeName)+"利润日报</b> 近"+esc(r.j.days)+"天 · "+esc(r.j.profitNote)+
+   (totals?'<div>合计：'+totals+"</div>":"")+
+   ((r.j.rows||[]).length?r.j.rows.map(function(row){
+    var bs=(row.byCurrency||[]).map(function(b){return "净额 "+esc(b.net)+" "+esc(b.currency)+
+     " · 收入 "+esc(b.income)+" · 费用 "+esc(b.expenses)+" · 应计 "+esc(b.count)+" 条"}).join("；");
+    return '<div><span class="tag">'+esc(row.date)+'</span>'+(bs||"无应计")+"</div>"}).join("")
+    :"<div>近7天暂无应计</div>")+
+   ((r.j.errors||[]).length?'<div>未查到：'+r.j.errors.map(function(e){
+     return esc(e.date)+" "+esc(e.message||"")}).join("；")+"</div>":"");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-profit-store]").forEach(function(b){
+ b.onclick=function(){loadProfit(b.getAttribute("data-profit-store"))}});
 var opsConfigCache=null;
 function renderOpsConfig(){
  if(!opsConfigCache)return;
@@ -645,7 +686,22 @@ function renderOpsConfig(){
    ' <button class="link" data-sfx-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无简介后缀";
  sf.querySelectorAll("button[data-sfx-del]").forEach(function(b){b.onclick=function(){
   api("/api/v1/ops-config/description-suffixes/"+encodeURIComponent(b.getAttribute("data-sfx-del")),{method:"DELETE"})
-  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}})}
+  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}});
+ var ml=$("msgList");
+ if(ml){ml.innerHTML=(opsConfigCache.autoMessageTemplates||[]).length?opsConfigCache.autoMessageTemplates.map(function(x){
+  return '<div><span class="tag">'+esc(x.store)+" · "+esc(x.trigger)+'</span><b>'+esc(x.name)+'</b> · '+esc(x.content)+
+   ' <button class="link" data-msg-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无自动消息模板";
+  ml.querySelectorAll("button[data-msg-del]").forEach(function(b){b.onclick=function(){
+   api("/api/v1/ops-config/auto-message-templates/"+encodeURIComponent(b.getAttribute("data-msg-del")),{method:"DELETE"})
+   .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}})}
+ var ol=$("oglList");
+ if(ol){ol.innerHTML=(opsConfigCache.oglPackTasks||[]).length?opsConfigCache.oglPackTasks.map(function(x){
+  return '<div><span class="tag">'+esc(x.store)+" · "+esc(x.status)+'</span><b>'+esc((x.postingNumbers||[]).join("、"))+'</b>'+
+   (x.warehouseId?' · 仓库 '+esc(x.warehouseId):"")+
+   ' <button class="link" data-ogl-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无OGL组包任务";
+  ol.querySelectorAll("button[data-ogl-del]").forEach(function(b){b.onclick=function(){
+   api("/api/v1/ops-config/ogl-pack-tasks/"+encodeURIComponent(b.getAttribute("data-ogl-del")),{method:"DELETE"})
+   .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}})}}
 function loadOpsConfig(){if(currentRole!=="superadmin")return;
  api("/api/v1/ops-config").then(function(r){if(!r.j.ok)return;
   opsConfigCache=r.j;renderOpsConfig()}).catch(function(){})}
@@ -683,6 +739,25 @@ $("sfxSaveBtn").onclick=function(){
  api("/api/v1/ops-config/description-suffixes",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("sfxList").textContent=r.j.message||"保存失败"})
  .catch(function(){$("sfxList").textContent="连不上服务，稍后再试"})};
+$("msgSaveBtn").onclick=function(){
+ var payload={name:$("msgName").value.trim(),store:$("msgStore").value,
+  trigger:$("msgTrigger").value,content:$("msgContent").value.trim()};
+ api("/api/v1/ops-config/auto-message-templates",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("msgList").textContent=r.j.message||"保存失败"})
+ .catch(function(){$("msgList").textContent="连不上服务，稍后再试"})};
+$("msgPreviewBtn").onclick=function(){
+ var payload={name:$("msgName").value.trim()||"预览",store:$("msgStore").value,
+  trigger:$("msgTrigger").value,content:$("msgContent").value.trim(),
+  vars:{postingNumber:"99583665-1344-1",storeName:"微光",productName:"示例商品"}};
+ api("/api/v1/ops-config/auto-message-templates/preview",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  $("msgList").textContent=r.j.ok?("预览（未发送）："+r.j.text):(r.j.message||"预览失败")})
+ .catch(function(){$("msgList").textContent="连不上服务，稍后再试"})};
+$("oglSaveBtn").onclick=function(){
+ var payload={store:$("oglStore").value,warehouseId:$("oglWarehouse").value.trim(),
+  status:$("oglStatus").value,postingNumbers:$("oglPostings").value.trim()};
+ api("/api/v1/ops-config/ogl-pack-tasks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("oglList").textContent=r.j.message||"保存失败"})
+ .catch(function(){$("oglList").textContent="连不上服务，稍后再试"})};
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}

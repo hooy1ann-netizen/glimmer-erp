@@ -337,7 +337,11 @@ function normalizeListingOps(raw){
     watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
       .map(x=>cleanWatermark(x,x).watermark).filter(Boolean),
     descriptionSuffixes:(Array.isArray(o.descriptionSuffixes)?o.descriptionSuffixes:[]).slice(0,50)
-      .map(x=>cleanDescriptionSuffix(x,x).suffix).filter(Boolean)}}
+      .map(x=>cleanDescriptionSuffix(x,x).suffix).filter(Boolean),
+    autoMessageTemplates:(Array.isArray(o.autoMessageTemplates)?o.autoMessageTemplates:[]).slice(0,50)
+      .map(x=>cleanAutoMessageTemplate(x,x).template).filter(Boolean),
+    oglPackTasks:(Array.isArray(o.oglPackTasks)?o.oglPackTasks:[]).slice(0,100)
+      .map(x=>cleanOglPackTask(x,x).task).filter(Boolean)}}
 async function processDueSchedules(now,deps){
   deps=deps||{};const at=now?new Date(now).getTime():Date.now();
   const ops=normalizeListingOps(deps.ops||await store.getListingOps());
@@ -356,7 +360,7 @@ async function processDueSchedules(now,deps){
       status:"failed",message:r.message||"定时提交失败",scheduleId:sch.id}));
     ran.push({scheduleId:sch.id,status:sch.status,message:r.message})}
   ops.records=ops.records.slice(0,200);
-  if(deps.ops){deps.ops.templates=ops.templates;deps.ops.schedules=ops.schedules;deps.ops.records=ops.records}
+  if(deps.ops){deps.ops.templates=ops.templates;deps.ops.schedules=ops.schedules;deps.ops.records=ops.records;deps.ops.autoMessageTemplates=ops.autoMessageTemplates;deps.ops.oglPackTasks=ops.oglPackTasks}
   if(changed&&!deps.ops)await store.putListingOps(ops);
   return{ok:true,ran,ops}}
 
@@ -472,9 +476,20 @@ async function updatePrices(storeName,raw,opts){
   return{ok:true,dryRun:false,submitted:true,store:name,prices:c.prices,data:r.data,
     message:"价格已写入 "+c.prices.length+" 条"};
 }
+/* 时区日期：服务器在 Render 为 UTC，业务日期一律按 Asia/Shanghai（货号/日报/市场），
+   不用服务器本地时区，避免凌晨 0-8 点日期错一天、序号不重排。 */
+function zonedYmd(date,timeZone){
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:timeZone||"Asia/Shanghai",
+    year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+  const m={};for(const x of parts)m[x.type]=x.value;
+  return m.year+"-"+m.month+"-"+m.day;}
+function shiftYmd(ymd,deltaDays){
+  const t=Date.parse(ymd+"T00:00:00Z")+deltaDays*86400000;
+  return new Date(t).toISOString().slice(0,10);}
+function validTimeZone(tz){try{new Intl.DateTimeFormat("en",{timeZone:tz});return true}catch(_e){return false}}
 /* 市场数据入口：/v1/analytics/data（展示/订购/金额按天）。上游限流凶（60 秒内重复 429），
    服务端按店缓存 60 秒，缓存命中不打上游。 */
-const marketCache={};
+const marketCache={},marketInflight={};
 function normalizeMarket(data){
   const res=(data&&data.result)||{};
   const rows=Array.isArray(res.data)?res.data:[];
@@ -486,19 +501,45 @@ function normalizeMarket(data){
 async function fetchMarket(storeName,days,opts){
   opts=opts||{};const name=storeName==="new"?"new":"old";
   const d=Math.min(30,Math.max(1,Number(days)||7));
-  const key=name+":"+d,now=Date.now();
-  if(!opts.fetchFn&&marketCache[key]&&now-marketCache[key].at<60000)
-    return{ok:true,store:name,days:d,cached:true,...marketCache[key].value};
-  const to=new Date(now),from=new Date(now-(d-1)*86400000);
-  const fmt=x=>x.toISOString().slice(0,10);
-  const r=await lotmiRequest(name,"/v1/analytics/data",
-    {date_from:fmt(from),date_to:fmt(to),metrics:["hits_view","ordered_units","revenue"],
-     dimension:["day"],limit:100,offset:0},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,days:d};
-  const value=normalizeMarket(r.data);
-  if(!opts.fetchFn)marketCache[key]={at:now,value};
-  return{ok:true,store:name,days:d,cached:false,metrics:["hits_view","ordered_units","revenue"],...value};
-}
+  const useCache=!opts.fetchFn||opts.useCache===true;
+  const key=name+":"+d+(opts.cacheScope?":"+safe(opts.cacheScope,40):"");
+  const now=Number(opts.now)||Date.now();
+  const entry=useCache?marketCache[key]:null;
+  if(entry&&entry.value&&now-entry.at<60000)
+    return{ok:true,store:name,days:d,cached:true,stale:false,...entry.value};
+  if(entry&&entry.nextRetryAt&&now<entry.nextRetryAt){
+    const retryAfterSeconds=Math.max(1,Math.ceil((entry.nextRetryAt-now)/1000));
+    if(entry.value)return{ok:true,store:name,days:d,cached:true,stale:true,retryAfterSeconds,
+      message:"上游限流退避中，显示上次缓存",...entry.value};
+    return{ok:false,status:429,code:"market_rate_limited",store:name,days:d,retryAfterSeconds,
+      message:"市场数据上游限流，约 "+retryAfterSeconds+" 秒后可重试"}};
+  if(useCache&&marketInflight[key])return marketInflight[key];
+  const run=(async()=>{
+    const toYmd=zonedYmd(new Date(now),"Asia/Shanghai");
+    const fromYmd=shiftYmd(toYmd,-(d-1));
+    const r=await lotmiRequest(name,"/v1/analytics/data",
+      {date_from:fromYmd,date_to:toYmd,metrics:["hits_view","ordered_units","revenue"],
+       dimension:["day"],limit:100,offset:0},opts.fetchFn,opts.configOverride);
+    if(!r.ok){
+      if(useCache&&(r.status===429||r.status>=500)){
+        const prev=marketCache[key]||{};
+        const failures=(prev.failures||0)+1;
+        const backoffMs=r.retryAfterSeconds?Math.min(900000,r.retryAfterSeconds*1000)
+          :Math.min(900000,60000*Math.pow(2,failures-1));
+        marketCache[key]={...prev,failures,nextRetryAt:now+backoffMs};
+        if(prev.value)return{ok:true,store:name,days:d,cached:true,stale:true,
+          retryAfterSeconds:Math.ceil(backoffMs/1000),
+          message:"上游暂时不可用，显示上次缓存",...prev.value};
+        return{ok:false,status:r.status,code:r.status===429?"market_rate_limited":r.code,
+          message:r.message,store:name,days:d,retryAfterSeconds:Math.ceil(backoffMs/1000)};}
+      return{ok:false,status:r.status,code:r.code,message:r.message,store:name,days:d};}
+    const value=normalizeMarket(r.data);
+    if(useCache)marketCache[key]={at:now,value,failures:0,nextRetryAt:0};
+    return{ok:true,store:name,days:d,cached:false,stale:false,
+      metrics:["hits_view","ordered_units","revenue"],...value};})();
+  if(useCache){marketInflight[key]=run;
+    run.finally(()=>{if(marketInflight[key]===run)delete marketInflight[key]});}
+  return run;}
 /* 促销活动只读：GET /v1/actions + POST /v2/actions/products。只看不报名/不退出/不改价。 */
 function moneyText(v){if(v==null)return null;if(typeof v==="object")return v.amount!=null?String(v.amount):null;return String(v)}
 function normalizePromotions(data){
@@ -541,8 +582,8 @@ function adsEntryStatus(storeName){return{ok:true,store:storeName==="new"?"new":
    allocate 预览不消费，confirm=true 才推进 nextSeq 并落库，防重复发号。 */
 function defaultOfferNoConfig(storeName){
   return storeName==="new"
-    ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:""}
-    :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:""}}
+    ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}
+    :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}}
 function cleanOfferNoConfig(raw,storeName,prev){
   raw=raw&&typeof raw==="object"?raw:{};const name=storeName==="new"?"new":"old";
   const pv=prev||defaultOfferNoConfig(name);
@@ -558,14 +599,16 @@ function cleanOfferNoConfig(raw,storeName,prev){
   if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return{error:"下一序号须为 1-999999 整数"};
   const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
   if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD"};
-  return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,
+  const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
+  if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）"};
+  return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,
     updatedAt:raw.updatedAt||pv.updatedAt||null}}}
 function offerDatePart(cfg,date){
-  const d=date?new Date(date):new Date();const p=n=>String(n).padStart(2,"0");
-  const ymd=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+  const d=date?new Date(date):new Date();
+  const ymd=zonedYmd(d,cfg.timezone||"Asia/Shanghai");
   const part=cfg.dateFormat==="none"?"":cfg.dateFormat==="YYMMDD"
-    ?String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())
-    :String(d.getFullYear())+p(d.getMonth()+1)+p(d.getDate());
+    ?ymd.slice(2,4)+ymd.slice(5,7)+ymd.slice(8,10)
+    :ymd.replace(/-/g,"");
   return{ymd,part}}
 function generateOfferId(cfg,date,seq){
   const{part}=offerDatePart(cfg,date);
@@ -686,6 +729,131 @@ async function fetchDiscountTasks(storeName,opts){opts=opts||{};
   const r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{ok:true,store:name,status,readOnly:true,...normalizeDiscountTasks(r.data)}}
+/* 每日利润日报：财务应计 /v1/finance/accrual/by-day 按天汇总（一次一天、last_id 分页）。
+   口径明示：这是平台应计净额（收入-佣金-物流-服务费等），不含采购成本，
+   不是最终纯利润；采购成本在平台外，须另行扣减，绝不冒充。 */
+function moneyAmount(v){if(v==null)return 0;
+  if(typeof v==="object")return Number(v.amount)||0;return Number(v)||0}
+function moneyCurrency(v){return v&&typeof v==="object"?(v.currency||""):""}
+function accrualServices(acc){
+  const out=[];const posting=acc.posting||{};
+  for(const pr of posting.products||[]){
+    const delivery=pr.delivery||{};
+    for(const sv of delivery.services||[])out.push(sv);}
+  const itemFees=acc.item_fees||{};
+  for(const e of itemFees.fees||[])for(const f of e.fees||[])out.push(f);
+  return out;}
+function normalizeAccrualDay(date,accruals,typeNames){
+  const byCurrency={};
+  const bucket=cur=>byCurrency[cur]||(byCurrency[cur]={currency:cur,income:0,expenses:0,net:0,
+    count:0,byCategory:{},byService:{},returns:0});
+  for(const acc of accruals||[]){
+    const cur=moneyCurrency(acc.total_amount)||"RUB";
+    const b=bucket(cur),amt=moneyAmount(acc.total_amount);
+    b.count++;b.net=Math.round((b.net+amt)*100)/100;
+    if(amt>=0)b.income=Math.round((b.income+amt)*100)/100;
+    else b.expenses=Math.round((b.expenses+amt)*100)/100;
+    const cat=acc.accrued_category||"UNKNOWN";
+    b.byCategory[cat]=Math.round(((b.byCategory[cat]||0)+amt)*100)/100;
+    for(const sv of accrualServices(acc)){
+      const tid=sv.type_id;if(!Number.isInteger(tid))continue;
+      const sa=moneyAmount(sv.accrued);
+      const label=typeNames&&typeNames[tid]?tid+" — "+typeNames[tid]:String(tid);
+      b.byService[label]=Math.round(((b.byService[label]||0)+sa)*100)/100;
+      if(tid===45||tid===59)b.returns=Math.round((b.returns+sa)*100)/100;}}
+  return{date,accruals:(accruals||[]).length,byCurrency:Object.values(byCurrency)}}
+async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const d=Math.min(31,Math.max(1,Number(days)||7));
+  const today=zonedYmd(new Date(Number(opts.now)||Date.now()),"Asia/Shanghai");
+  const dates=[];for(let i=d-1;i>=0;i--)dates.push(shiftYmd(today,-i));
+  let typeNames={};
+  const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},opts.fetchFn,opts.configOverride);
+  if(tr.ok)for(const e of (tr.data&&tr.data.accrual_types)||[])
+    if(Number.isInteger(e.id))typeNames[e.id]=safe(e.description||e.name||"",120);
+  const rows=[],errors=[];
+  for(const date of dates){ // 顺序逐天，避免并发打爆上游限流
+    const accruals=[];let lastId="",failed=null;
+    for(let page=0;page<50;page++){
+      const body={date};if(lastId)body.last_id=lastId;
+      const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,opts.fetchFn,opts.configOverride);
+      if(!r.ok){failed=r;break}
+      const batch=(r.data&&r.data.accruals)||[];
+      accruals.push(...batch);
+      lastId=(r.data&&r.data.last_id)||"";
+      if(!lastId||!batch.length)break;}
+    if(failed){errors.push({date,status:failed.status,code:failed.code,message:failed.message,
+      retryAfterSeconds:failed.retryAfterSeconds||null});
+      if(failed.status===429)break; // 限流即停，不硬冲剩余天数
+      continue;}
+    rows.push(normalizeAccrualDay(date,accruals,typeNames));}
+  const totals={};
+  for(const row of rows)for(const b of row.byCurrency){
+    const t=totals[b.currency]||(totals[b.currency]={currency:b.currency,income:0,expenses:0,net:0,count:0,returns:0});
+    t.income=Math.round((t.income+b.income)*100)/100;
+    t.expenses=Math.round((t.expenses+b.expenses)*100)/100;
+    t.net=Math.round((t.net+b.net)*100)/100;t.count+=b.count;
+    t.returns=Math.round((t.returns+b.returns)*100)/100;}
+  return{ok:errors.length===0||rows.length>0,store:name,days:d,readOnly:true,
+    source:"/v1/finance/accrual/by-day",timezone:"Asia/Shanghai",
+    profitNote:"平台应计净额（收入与平台费用），不含采购成本，不是最终纯利润",
+    rows,totals:Object.values(totals),errors}}
+/* 自动消息模板：只存模板+触发条件+变量预览。未接发送前绝不自动发买家消息；
+   真发送须口头确认并走客服写接口（当前客服只读）。 */
+const AUTO_MSG_TRIGGERS=["order_created","order_shipped","order_delivered","return_created","manual"];
+const AUTO_MSG_VARS=["postingNumber","storeName","productName","offerId","deliveryDate"];
+function cleanAutoMessageTemplate(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"自动消息模板须为对象"};
+  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!name)return{error:"自动消息模板须有名称"};
+  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
+  if(!["old","new","all"].includes(store))return{error:"模板店铺须为 old/new/all"};
+  const trigger=raw.trigger===undefined?(pv.trigger||"manual"):safe(raw.trigger,40);
+  if(!AUTO_MSG_TRIGGERS.includes(trigger))return{error:"触发条件须为 "+AUTO_MSG_TRIGGERS.join("/")};
+  const content=safe(raw.content===undefined?pv.content:raw.content,2000);
+  if(!content)return{error:"模板内容不能为空（建议俄文）"};
+  const vars=[...content.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)].map(m=>m[1]);
+  const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
+  if(bad.length)return{error:"未知变量 {{"+bad[0]+"}}，可用："+AUTO_MSG_VARS.join("、")};
+  const delayMinutes=Number(raw.delayMinutes===undefined?(pv.delayMinutes||0):raw.delayMinutes);
+  if(!Number.isInteger(delayMinutes)||delayMinutes<0||delayMinutes>10080)
+    return{error:"延迟分钟须为 0-10080 整数"};
+  const now=new Date().toISOString();
+  return{template:{id:pv.id||("msg_"+crypto.randomBytes(6).toString("hex")),name,store,trigger,
+    content,delayMinutes,enabled:raw.enabled===undefined?pv.enabled===true:raw.enabled===true,
+    sendPolicy:"preview_only",createdAt:pv.createdAt||now,updatedAt:now}}}
+function renderAutoMessage(template,vars){
+  vars=vars||{};const missing=[];
+  const text=String(template&&template.content||"").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
+    const v=vars[k];if(v==null||v===""){missing.push(k);return m}return safe(v,300)});
+  return{text,missing:[...new Set(missing)],sent:false,
+    message:"仅预览，未发送；真发送须口头确认"}}
+/* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
+   不冒充已提交物流；状态推进只改本地任务，提交须后续接口核实+口头确认。 */
+function cleanOglPackTask(raw,prev){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"组包任务须为对象"};
+  const pv=prev||{};
+  const store=raw.store===undefined?(pv.store||"old"):safe(raw.store,10);
+  if(!["old","new"].includes(store))return{error:"组包店铺须为 old/new"};
+  const rawList=raw.postingNumbers===undefined?pv.postingNumbers:raw.postingNumbers;
+  const list=(Array.isArray(rawList)?rawList:String(rawList||"").split(/[\s,，;；]+/))
+    .map(x=>safe(x,80)).filter(Boolean);
+  const postingNumbers=[...new Set(list)];
+  if(!postingNumbers.length)return{error:"组包任务须至少一个订单号 postingNumber"};
+  if(postingNumbers.length>100)return{error:"单组包任务最多 100 单"};
+  const warehouseId=safe(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,40);
+  if(warehouseId&&!/^\d+$/.test(warehouseId))return{error:"仓库 ID 须为数字"};
+  const status=raw.status===undefined?(pv.status||"draft"):safe(raw.status,20);
+  if(!["draft","ready","done","cancelled"].includes(status))
+    return{error:"组包状态须为 draft/ready/done/cancelled"};
+  const now=new Date().toISOString();
+  return{task:{id:pv.id||("ogl_"+crypto.randomBytes(6).toString("hex")),store,postingNumbers,
+    duplicatesRemoved:list.length-postingNumbers.length,
+    warehouseId,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
+    status,note:safe(raw.note===undefined?pv.note:raw.note,500),
+    submitPolicy:"local_only",createdAt:pv.createdAt||now,updatedAt:now}}}
+function oglPackEntryStatus(){return{ok:true,entry:"OGL组包",submitPolicy:"local_only",
+  message:"本地组包任务入口已通；OGL 组包写接口未核实前不提交物流、不改订单状态"}}
 /* 经营总览：聚合线上商品/近N天订单/退货/市场数据，单项失败只标该项，不整页挂。
    金额按币种分别合计，不混币种相加。 */
 async function overviewSection(fn){try{return await fn()}catch(e){
@@ -1804,7 +1972,12 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
     headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
     ...(m==="GET"?{}:{body:JSON.stringify(body||{})}),signal:AbortSignal.timeout(20000)});
   const data=await r.json().catch(()=>null);
-  if(!r.ok)return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",message:"Lotmi API 返回 "+r.status};
+  if(!r.ok){let retryAfterSeconds=null;
+    try{const h=r.headers&&r.headers.get?r.headers.get("retry-after"):null;
+      if(h){const n=Number(h);retryAfterSeconds=Number.isFinite(n)?Math.max(0,Math.ceil(n))
+        :Math.max(0,Math.ceil((Date.parse(h)-Date.now())/1000))}}catch(_e){}
+    return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",
+      message:"Lotmi API 返回 "+r.status,...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }
 const server=http.createServer(async(req,res)=>{try{
@@ -2012,6 +2185,9 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/ads-status"){
       return send(res,200,adsEntryStatus(storeName));}
+    if(p==="/api/v1/lotmi/daily-profit"){
+      const r=await fetchDailyProfit(storeName,u.searchParams.get("days"));
+      return send(res,r.ok?200:502,{readOnly:true,...r});}
     if(p==="/api/v1/lotmi/market"){
       const r=await fetchMarket(storeName,u.searchParams.get("days"));
       return send(res,r.ok?200:(r.status||502),{readOnly:true,...r});}
@@ -2027,7 +2203,9 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="GET"&&p==="/api/v1/ops-config"){
       const ops=await store.getListingOps();
       return send(res,200,{ok:true,offerNoConfigs:ops.offerNoConfigs,
-        watermarks:ops.watermarks,descriptionSuffixes:ops.descriptionSuffixes})}
+        watermarks:ops.watermarks,descriptionSuffixes:ops.descriptionSuffixes,
+        autoMessageTemplates:ops.autoMessageTemplates,oglPackTasks:ops.oglPackTasks,
+        oglPack:oglPackEntryStatus()})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/offer-no"){
       const body=await readBody(req)||{};
       const storeName=body.store==="new"?"new":"old";
@@ -2072,6 +2250,38 @@ const server=http.createServer(async(req,res)=>{try{
         else ops.descriptionSuffixes=ops.descriptionSuffixes.filter(x=>x.id!==id);
         await store.putListingOps(ops)});
       return send(res,200,{ok:true,message:(isWm?"水印模板":"简介后缀")+"已删除"})}
+    if(req.method==="POST"&&(p==="/api/v1/ops-config/auto-message-templates"||
+        p==="/api/v1/ops-config/ogl-pack-tasks")){
+      const isMsg=p.endsWith("auto-message-templates");
+      const body=await readBody(req)||{};
+      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+        const list=isMsg?ops.autoMessageTemplates:ops.oglPackTasks;
+        const prev=list.find(x=>x.id===body.id);
+        const r=isMsg?cleanAutoMessageTemplate(body,prev):cleanOglPackTask(body,prev);
+        if(r.error)return r;
+        const rec=isMsg?r.template:r.task;
+        const next=prev?list.map(x=>x.id===prev.id?rec:x):[rec,...list].slice(0,isMsg?50:100);
+        if(isMsg)ops.autoMessageTemplates=next;else ops.oglPackTasks=next;
+        await store.putListingOps(ops);return{rec}});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
+      return send(res,200,{ok:true,[isMsg?"template":"task"]:out.rec,
+        message:isMsg?"自动消息模板已保存（仅预览，不自动发送）":"OGL组包任务已保存（本地任务，未提交物流）"})}
+    if(req.method==="POST"&&p==="/api/v1/ops-config/auto-message-templates/preview"){
+      const body=await readBody(req)||{};const ops=await store.getListingOps();
+      const tpl=body.templateId?ops.autoMessageTemplates.find(x=>x.id===body.templateId):null;
+      const r=tpl?{template:tpl}:cleanAutoMessageTemplate(body);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      if(body.templateId&&!tpl)return send(res,404,{ok:false,message:"未找到自动消息模板"});
+      return send(res,200,{ok:true,template:r.template,
+        ...renderAutoMessage(r.template,body.vars||{})})}
+    const nm=p.match(/^\/api\/v1\/ops-config\/(auto-message-templates|ogl-pack-tasks)\/([^/]+)$/);
+    if(nm&&req.method==="DELETE"){
+      const isMsg=nm[1]==="auto-message-templates",id=decodeURIComponent(nm[2]);
+      await withAuthLock(async()=>{const ops=await store.getListingOps();
+        if(isMsg)ops.autoMessageTemplates=ops.autoMessageTemplates.filter(x=>x.id!==id);
+        else ops.oglPackTasks=ops.oglPackTasks.filter(x=>x.id!==id);
+        await store.putListingOps(ops)});
+      return send(res,200,{ok:true,message:(isMsg?"自动消息模板":"OGL组包任务")+"已删除"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
       const body=await readBody(req)||{};const ops=await store.getListingOps();
       const storeName=body.store==="new"?"new":"old";
@@ -2268,4 +2478,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
