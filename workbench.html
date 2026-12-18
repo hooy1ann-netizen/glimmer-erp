@@ -310,13 +310,13 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
   var names={old:"老店 TimeLife Gear",new:"新店 口袋里的纽扣"};
   box.innerHTML=(r.j.stores||[]).map(function(st){
    return '<div style="margin:14px 0"><b>'+esc(names[st.store]||st.store)+'</b> '+
-   '<span class="tag">'+(st.configured?"已授权":"未授权")+'</span>'+
+   '<span class="tag">'+(st.configured?"已授权":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
    (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
    (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
    '<div class="row" style="margin-top:8px"><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id">'+
    '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
    '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
-   (st.configured?'<button class="ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
+   (st.clientIdMasked?'<button class="ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
   box.querySelectorAll("button[data-lotmi-save]").forEach(function(b){b.onclick=function(){
    var storeName=b.getAttribute("data-lotmi-save");
    var clientId=$("lotmiClient-"+storeName).value.trim(),apiKey=$("lotmiKey-"+storeName).value.trim();

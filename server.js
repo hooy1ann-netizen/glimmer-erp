@@ -1010,19 +1010,29 @@ const LOGIN_HTML=`<!doctype html>
 `;
 
 /* Lotmi API 店铺授权：超管在 ERP 网页填写，服务端 AES-256-GCM 加密落库；
-   前端只显已授权状态，永不回显 Api-Key。加密主密钥取既有服务端秘密派生
-   (GLIMMER_ENCRYPTION_KEY 优先，其次 DATABASE_URL/注册码)，不新增 Lotmi 环境变量。 */
+   前端只显已授权状态，永不回显 Api-Key。主密钥为独立环境变量
+   GLIMMER_ENCRYPTION_KEY（32 字节 base64 或 64 位 hex，Render/VPS 单独设置），
+   不硬编码、不由 DATABASE_URL/注册码派生；未设置时拒绝保存并明确报错。 */
 const LOTMI_BASE="https://api-seller.ozon.ru";
-function lotmiMasterKey(){const material=String(process.env.GLIMMER_ENCRYPTION_KEY||DB_URL||REG_CODE||"glimmer-local-dev-only");
-  return crypto.createHash("sha256").update("glimmer-lotmi-v1:"+material,"utf8").digest()}
-function encryptSecret(plain){const iv=crypto.randomBytes(12);
-  const c=crypto.createCipheriv("aes-256-gcm",lotmiMasterKey(),iv);
+function lotmiMasterKey(){const raw=String(process.env.GLIMMER_ENCRYPTION_KEY||"").trim();
+  if(!raw)return null;
+  if(/^[0-9a-fA-F]{64}$/.test(raw))return Buffer.from(raw,"hex");
+  try{const b=Buffer.from(raw,"base64");return b.length===32?b:null}catch(_e){return null}}
+function encryptionKeyError(){const e=new Error("encryption_key_not_configured");e.code="encryption_key_not_configured";return e}
+function encryptSecret(plain){const key=lotmiMasterKey();if(!key)throw encryptionKeyError();
+  const iv=crypto.randomBytes(12);
+  const c=crypto.createCipheriv("aes-256-gcm",key,iv);
   const enc=Buffer.concat([c.update(String(plain),"utf8"),c.final()]);
   return{v:1,alg:"aes-256-gcm",iv:iv.toString("base64"),tag:c.getAuthTag().toString("base64"),data:enc.toString("base64")}}
-function decryptSecret(rec){try{if(!rec||rec.alg!=="aes-256-gcm")return"";
-  const d=crypto.createDecipheriv("aes-256-gcm",lotmiMasterKey(),Buffer.from(rec.iv,"base64"));
-  d.setAuthTag(Buffer.from(rec.tag,"base64"));
-  return Buffer.concat([d.update(Buffer.from(rec.data,"base64")),d.final()]).toString("utf8")}catch(_e){return""}}
+function decryptSecretResult(rec){
+  if(!rec||rec.alg!=="aes-256-gcm"||!rec.iv||!rec.tag||!rec.data)return{ok:false,code:"lotmi_decrypt_failed",value:""};
+  const key=lotmiMasterKey();if(!key)return{ok:false,code:"encryption_key_not_configured",value:""};
+  try{const d=crypto.createDecipheriv("aes-256-gcm",key,Buffer.from(rec.iv,"base64"));
+    d.setAuthTag(Buffer.from(rec.tag,"base64"));
+    const value=Buffer.concat([d.update(Buffer.from(rec.data,"base64")),d.final()]).toString("utf8");
+    return value.length>=16?{ok:true,code:"ok",value}:{ok:false,code:"lotmi_decrypt_failed",value:""}}
+  catch(_e){return{ok:false,code:"lotmi_decrypt_failed",value:""}}}
+function decryptSecret(rec){return decryptSecretResult(rec).value}
 function cleanLotmiCredential(body){
   const storeName=body&&body.store==="new"?"new":body&&body.store==="old"?"old":"";
   const clientId=safe(String(body&&body.clientId||""),32);
@@ -1032,19 +1042,28 @@ function cleanLotmiCredential(body){
   if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
   return{store:storeName,clientId,apiKey}}
 function publicLotmiStore(storeName,rec){
-  const configured=Boolean(rec&&/^\d+$/.test(String(rec.clientId||""))&&rec.apiKeyEnc&&decryptSecret(rec.apiKeyEnc).length>=16);
-  return{store:storeName,configured,authorized:configured,
-    clientIdMasked:configured?("••"+String(rec.clientId).slice(-4)):null,
+  const hasRec=Boolean(rec&&/^\d+$/.test(String(rec.clientId||""))&&rec.apiKeyEnc);
+  const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured"};
+  const configured=hasRec&&dec.ok;
+  const status=configured?"configured":hasRec?dec.code:"not_configured";
+  return{store:storeName,configured,authorized:configured,status,
+    errorCode:configured?null:status,
+    message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
+      :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
+    clientIdMasked:hasRec?("••"+String(rec.clientId).slice(-4)):null,
     updatedAt:rec&&rec.updatedAt||null,updatedBy:rec&&rec.updatedBy||null}}
 async function lotmiConfig(storeName){
   const name=storeName==="new"?"new":"old";
   const stores=await store.getLotmiStores();const rec=stores[name]||null;
   const clientId=rec?safe(String(rec.clientId||""),32):"";
-  const apiKey=rec?decryptSecret(rec.apiKeyEnc):"";
-  return{store:name,clientId,apiKey,configured:/^\d+$/.test(clientId)&&apiKey.length>=16}}
+  const hasRec=Boolean(rec&&/^\d+$/.test(clientId)&&rec.apiKeyEnc);
+  const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured",value:""};
+  return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride){
   const cfg=configOverride||await lotmiConfig(storeName);
-  if(!cfg.configured)return{ok:false,status:503,code:"lotmi_not_configured",message:"该店铺尚未在 ERP 店铺授权中填写 Lotmi API"};
+  if(!cfg.configured){const code=cfg.code||"lotmi_not_configured";
+    return{ok:false,status:503,code,message:code==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
+      :code==="lotmi_decrypt_failed"?"已保存密钥解密失败，请在店铺授权中重新填写":"该店铺尚未在 ERP 店铺授权中填写 Lotmi API"}}
   const fn=fetchFn||globalThis.fetch;
   const r=await fn(LOTMI_BASE+apiPath,{method:"POST",redirect:"manual",
     headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
@@ -1112,7 +1131,8 @@ const server=http.createServer(async(req,res)=>{try{
   const info=await authInfo(req);
   if(!info){noteFail(ip);return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404)}
   if(info.via==="cookie"&&req.method!=="GET"){const origin=String(req.headers.origin||"");
-    if(origin){try{if(new URL(origin).host!==String(req.headers.host||"")){noteFail(ip);return deny(res,403)}}catch(_e){noteFail(ip);return deny(res,403)}}}
+    if(!origin){noteFail(ip);return deny(res,403)}
+    try{if(new URL(origin).host!==String(req.headers.host||"")){noteFail(ip);return deny(res,403)}}catch(_e){noteFail(ip);return deny(res,403)}}
   if(p.startsWith("/api/v1/admin/")){
     if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/admin/invite-codes"){
@@ -1143,6 +1163,8 @@ const server=http.createServer(async(req,res)=>{try{
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/lotmi-stores"){
       const body=await readBody(req);const c=cleanLotmiCredential(body);
       if(c.error)return send(res,400,{ok:false,message:c.error});
+      if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
+        message:"服务端独立主密钥未设置：请先在 Render 环境变量设置 GLIMMER_ENCRYPTION_KEY（32 字节 base64），再保存店铺授权"});
       const saved=await withAuthLock(async()=>{const stores=await store.getLotmiStores();
         stores[c.store]={clientId:c.clientId,apiKeyEnc:encryptSecret(c.apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
@@ -1155,6 +1177,7 @@ const server=http.createServer(async(req,res)=>{try{
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
   if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
+    if(info.role!=="superadmin")return deny(res);
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
     if(p==="/api/v1/lotmi/status"){const stores=await store.getLotmiStores();
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
@@ -1235,4 +1258,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
