@@ -61,6 +61,12 @@ function cleanListingDraft(raw,item){
   if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
   return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:images.filter(v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v)),selectedSkus:selectedSkus(item),errors,status:errors.length?"invalid":"ready_to_submit"};
 }
+function refreshListingDraft(cur,patch,hasDraft){
+  const raw=hasDraft?patch.listingDraft:cur.listingDraft;
+  if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")))
+    patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
+  return patch;
+}
 /* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
    由助手解析后经 PATCH specInstruction 落库，上架阶段只取 selectedSkus 命中的组合。 */
 const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
@@ -1100,11 +1106,7 @@ const server=http.createServer(async(req,res)=>{try{
         :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
-    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")){
-      const cur=(await store.list()).find(x=>x.id===id);
-      if(!cur)return send(res,404,{ok:false,message:"未找到该商品"});
-      patch.listingDraft=cleanListingDraft(body.listingDraft,{...cur,...patch});
-    }
+    if(Object.prototype.hasOwnProperty.call(body,"listingDraft"))patch.listingDraft=body.listingDraft;
     let pricingCalc=null;
     if(Object.prototype.hasOwnProperty.call(body,"pricing")){
       const r=cleanPricing(body.pricing);
@@ -1131,6 +1133,11 @@ const server=http.createServer(async(req,res)=>{try{
       lifecycleMsg=r.assetLifecycle.archived
         ?"已归档，Google网盘原图清理队列："+r.assetLifecycle.cleanup.status+"；Yandex证据单独清理："+r.assetLifecycle.evidenceCleanup.status
         :"资产生命周期已保存（原图Google网盘、证据Yandex，阶段 "+r.assetLifecycle.stage+"）"}
+    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(body,"listingDraft"));
+    }
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
@@ -1139,4 +1146,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft};
