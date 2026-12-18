@@ -65,7 +65,7 @@ footer{text-align:center;color:#6e6e73;font-size:12px;padding:0 22px 36px;line-h
 .modal.open .sheet{transform:scale(1)}
 .sheet h2{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}.sheet p{color:#6e6e73;font-size:14px;margin:0 0 20px;line-height:1.5}
 .sheet label{display:block;font-size:13px;font-weight:600;color:#424245;margin:14px 0 6px}
-.sheet input,.sheet textarea{width:100%}.sheet .row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
+.sheet input,.sheet textarea{width:100%}.sheet .row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px;flex-wrap:wrap}.sheet .row input{min-width:0}.sheet .row button{flex:0 1 auto;max-width:100%}#listingModal .row button{flex:1 1 150px}@media(max-width:560px){#listingModal .row button{flex:1 1 100%}.modal{padding:12px}.sheet{padding:20px}}
 .sheet.wide{max-width:620px;max-height:92vh;overflow-y:auto}
 .pgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 14px}
 .pgrid .full{grid-column:1/-1}
@@ -210,6 +210,20 @@ nav a:active{opacity:.55}
 <h2>店铺授权 · Lotmi API</h2>
 <p>老店与新店分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
 <div id="lotmiStores">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>线上商品维护 · 只读列表</h2>
+<p>只读查看两店线上商品（offer_id / SKU / 是否归档 / FBS·FBO 库存标记），不改价、不改库存。库存写入在下方单独确认。</p>
+<div class="row"><button class="ghost" data-online-store="old">老店线上商品</button><button class="ghost" data-online-store="new">新店线上商品</button></div>
+<div class="meta" id="onlineProducts">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>库存写入 · 确认才写</h2>
+<p>填店铺、offer_id、仓库 ID 与库存数。先 dry-run 预览，弹窗确认后才真正写入 Lotmi。</p>
+<div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<input id="stockOffer" placeholder="offer_id" aria-label="offer_id" style="flex:1 1 180px;min-width:0">
+<input id="stockWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="仓库 ID" style="flex:1 1 160px;min-width:0">
+<input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" style="flex:0 1 110px;min-width:0">
+<button id="stockWriteBtn">预览并确认写入</button></div>
+<div class="meta" id="stockResult"></div>
 </div>
 
 <div class="panel filters">
@@ -330,6 +344,29 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    api("/api/v1/admin/lotmi-stores/"+b.getAttribute("data-lotmi-clear"),{method:"DELETE"})
     .then(function(rr){msg(rr.j.message||"已清除");loadLotmiStores()})}});
  }).catch(function(){var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
+function loadOnlineProducts(storeName){
+ var box=$("onlineProducts");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/online-products?store="+storeName+"&limit=50").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+(storeName==="new"?"新店":"老店")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，显示前 "+items.length+"）"+
+   items.map(function(x){return '<div><span class="tag">'+(x.archived?"已归档":"在售")+'</span><b>'+esc(x.offerId||"—")+'</b> · SKU '+esc(x.sku||"—")+' · product '+esc(x.productId||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-online-store]").forEach(function(b){
+ b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
+$("stockWriteBtn").onclick=function(){
+ var storeName=$("stockStore").value,offerId=$("stockOffer").value.trim(),
+  warehouseId=$("stockWarehouse").value.trim(),stock=$("stockCount").value.trim();
+ if(!offerId||!/^\d+$/.test(warehouseId)||!/^\d+$/.test(stock)){$("stockResult").textContent="请填 offer_id、数字仓库 ID 与数字库存数";return}
+ var payload={store:storeName,stocks:[{offer_id:offerId,warehouse_id:Number(warehouseId),stock:Number(stock)}]};
+ api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  if(!r.j.ok){$("stockResult").textContent=r.j.message||"预览失败";return}
+  $("stockResult").textContent="dry-run 预览（未写入）："+JSON.stringify(r.j.stocks);
+  if(!confirm("确认写入库存？"+(storeName==="new"?"新店":"老店")+" "+offerId+" 仓库 "+warehouseId+" 库存改为 "+stock))return;
+  payload.confirm=true;
+  api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
+   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")});
+ }).catch(function(){$("stockResult").textContent="连不上服务，稍后再试"})};
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}

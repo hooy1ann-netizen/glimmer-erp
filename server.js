@@ -131,6 +131,45 @@ async function pollListingImport(storeName,taskId,opts){
   return{ok:true,store:storeName==="new"?"new":"old",taskId:id,status:res.status||null,
     items:Array.isArray(res.items)?res.items:[],data:r.data};
 }
+/* 库存写入：/v2/products/stocks（2026-12-09 老店实证）。confirm!==true 只 dry-run，绝不写上游。 */
+function cleanStockUpdates(raw){
+  if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
+  const out=[];
+  for(const x of raw){
+    if(!x||typeof x!=="object"||Array.isArray(x))return{error:"stocks 每条须为对象"};
+    const offerId=typeof x.offer_id==="string"?x.offer_id.trim():(typeof x.offerId==="string"?x.offerId.trim():"");
+    const productId=x.product_id!=null?Number(x.product_id):(x.productId!=null?Number(x.productId):null);
+    const warehouseId=Number(x.warehouse_id!=null?x.warehouse_id:x.warehouseId);
+    const stock=Number(x.stock);
+    if(!offerId&&!(Number.isInteger(productId)&&productId>0))return{error:"stocks 每条须有 offer_id 或 product_id"};
+    if(offerId.length>200)return{error:"offer_id 过长"};
+    if(!Number.isInteger(warehouseId)||warehouseId<=0)return{error:"warehouse_id 须为正整数"};
+    if(!Number.isInteger(stock)||stock<0||stock>1000000)return{error:"stock 须为 0-1000000 整数"};
+    out.push({...(offerId?{offer_id:offerId}:{}),...(Number.isInteger(productId)&&productId>0?{product_id:productId}:{}),stock,warehouse_id:warehouseId});
+  }
+  return{stocks:out};
+}
+async function updateStocks(storeName,raw,opts){
+  opts=opts||{};const c=cleanStockUpdates(raw);
+  if(c.error)return{ok:false,status:400,submitted:false,message:c.error};
+  const name=storeName==="new"?"new":"old";
+  if(opts.confirm!==true)return{ok:true,dryRun:true,submitted:false,store:name,stocks:c.stocks,
+    message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
+  const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
+  const res=(r.data&&r.data.result)||[];
+  return{ok:true,dryRun:false,submitted:true,store:name,stocks:c.stocks,result:res,data:r.data,
+    message:"库存已写入 "+c.stocks.length+" 条"};
+}
+/* 线上商品维护只读列表：/v3/product/list 归一化，不写任何字段。 */
+function normalizeOnlineProducts(data){
+  const res=(data&&data.result)||{};
+  const items=Array.isArray(res.items)?res.items:[];
+  return{total:typeof res.total==="number"?res.total:items.length,lastId:res.last_id||"",
+    items:items.slice(0,100).map(x=>({productId:x.product_id||null,offerId:x.offer_id||"",
+      archived:Boolean(x.archived),sku:x.sku||null,
+      hasFbsStocks:Boolean(x.has_fbs_stocks),hasFboStocks:Boolean(x.has_fbo_stocks)}))};
+}
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
@@ -1255,6 +1294,11 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,store:publicLotmiStore(lm[1],null),message:"店铺授权已清除"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
+  if(req.method==="POST"&&p==="/api/v1/lotmi/stocks"){
+    if(info.role!=="superadmin")return deny(res);
+    const body=await readBody(req)||{};
+    const r=await updateStocks(body.store,body.stocks,{confirm:body.confirm===true});
+    return send(res,r.ok?200:(r.status||502),r);}
   if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
     if(info.role!=="superadmin")return deny(res);
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
@@ -1282,6 +1326,14 @@ const server=http.createServer(async(req,res)=>{try{
       }
       const r=await lotmiRequest(storeName,apiPath,body);
       return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
+    if(p==="/api/v1/lotmi/online-products"){
+      const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
+      const lastId=safe(u.searchParams.get("lastId")||"",200);
+      const vis=u.searchParams.get("visibility");
+      const visibility=["ALL","VISIBLE","INVISIBLE","EMPTY_STOCK","ARCHIVED"].includes(vis)?vis:"ALL";
+      const r=await lotmiRequest(storeName,"/v3/product/list",{filter:{visibility},last_id:lastId,limit});
+      if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
+      return send(res,200,{ok:true,store:storeName,readOnly:true,...normalizeOnlineProducts(r.data)});}
     const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}],
       "/api/v1/lotmi/categories":["/v1/description-category/tree",{language:"RU"}],
       "/api/v1/lotmi/warehouses":["/v2/warehouse/list",{}]};
@@ -1399,4 +1451,4 @@ const server=http.createServer(async(req,res)=>{try{
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
