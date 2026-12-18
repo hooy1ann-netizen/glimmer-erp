@@ -224,6 +224,30 @@ nav a:active{opacity:.55}
 <input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" style="flex:0 1 110px;min-width:0">
 <button id="stockWriteBtn">预览并确认写入</button></div>
 <div class="meta" id="stockResult"></div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>订单 · 只读</h2>
+<p>近 30 天 FBS 订单（单号 / 状态 / 商品 / 发货与预计送达），只看不发货、不改状态。</p>
+<div class="row"><button class="ghost" data-orders-store="old">老店订单</button><button class="ghost" data-orders-store="new">新店订单</button></div>
+<div class="meta" id="ordersResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>退货 · 只读</h2>
+<p>rFBS 退货申请（单号 / 状态 / 原因 / 商品），只看不处理，处理须口头确认。</p>
+<div class="row"><button class="ghost" data-returns-store="old">老店退货</button><button class="ghost" data-returns-store="new">新店退货</button></div>
+<div class="meta" id="returnsResult">点上方按钮加载</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>价格维护 · dry-run 确认才写</h2>
+<p>填店铺、offer_id、最高价与划线价。先 dry-run 预览，弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
+<div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" style="flex:1 1 180px;min-width:0">
+<input id="priceHighest" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" style="flex:0 1 120px;min-width:0">
+<input id="priceOld" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" style="flex:0 1 140px;min-width:0">
+<button id="priceWriteBtn">预览并确认改价</button></div>
+<div class="meta" id="priceResult"></div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>市场数据 · 只读入口</h2>
+<p>近 7 天展示 / 订购件数 / 订购金额（按天）。上游限流，60 秒内重复点走缓存。</p>
+<div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
+<div class="meta" id="marketResult">点上方按钮加载</div>
 </div>
 
 <div class="panel filters">
@@ -367,6 +391,68 @@ $("stockWriteBtn").onclick=function(){
   api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
    $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")});
  }).catch(function(){$("stockResult").textContent="连不上服务，稍后再试"})};
+function storeNameZh(n){return n==="new"?"新店":"老店"}
+function loadOrders(storeName){
+ var box=$("ordersResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/orders?store="+storeName+"&days=30&limit=50").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"订单</b> 近30天 "+esc(r.j.total)+" 单（只读）"+
+   (items.length?items.map(function(x){
+    var prods=(x.products||[]).map(function(pr){return esc(pr.offerId||pr.name||"—")+" ×"+esc(pr.quantity)}).join("、");
+    return '<div><span class="tag">'+esc(x.status||"—")+'</span><b>'+esc(x.postingNumber||"—")+'</b> · '+prods+
+     (x.shipmentDate?' · 发货截止 '+esc(String(x.shipmentDate).slice(0,16).replace("T"," ")):'')+
+     (x.deliveringDate?' · 预计送达 '+esc(String(x.deliveringDate).slice(0,10)):'')+'</div>'}).join("")
+    :"<div>近30天无订单</div>");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-orders-store]").forEach(function(b){
+ b.onclick=function(){loadOrders(b.getAttribute("data-orders-store"))}});
+function loadReturns(storeName){
+ var box=$("returnsResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/returns?store="+storeName+"&limit=50").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var items=r.j.items||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+esc(r.j.total)+" 条（只读）"+
+   (items.length?items.map(function(x){
+    return '<div><span class="tag">'+esc(x.status||"—")+'</span><b>'+esc(x.postingNumber||x.returnId||"—")+'</b> · '+
+     esc((x.product&&x.product.offerId)||(x.product&&x.product.name)||"—")+
+     (x.reason?' · '+esc(x.reason):'')+
+     (x.createdAt?' · '+esc(String(x.createdAt).slice(0,10)):'')+'</div>'}).join("")
+    :"<div>暂无退货申请</div>");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-returns-store]").forEach(function(b){
+ b.onclick=function(){loadReturns(b.getAttribute("data-returns-store"))}});
+$("priceWriteBtn").onclick=function(){
+ var storeName=$("priceStore").value,offerId=$("priceOffer").value.trim(),
+  highest=$("priceHighest").value.trim(),oldP=$("priceOld").value.trim();
+ if(!offerId||!(Number(highest)>0)||(oldP&&!(Number(oldP)>=Number(highest)))){
+  $("priceResult").textContent="请填 offer_id、最高价（>0），划线价不能低于最高价";return}
+ var entry={offer_id:offerId,price:Number(highest)};
+ if(oldP)entry.old_price=Number(oldP);
+ var payload={store:storeName,prices:[entry]};
+ api("/api/v1/lotmi/prices",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
+  if(!r.j.ok){$("priceResult").textContent=r.j.message||"预览失败";return}
+  $("priceResult").textContent="dry-run 预览（未改价）："+JSON.stringify(r.j.prices);
+  if(!confirm("确认改价？"+storeNameZh(storeName)+" "+offerId+" 最高价改为 ¥"+highest+(oldP?"，划线价 ¥"+oldP:"")))return;
+  payload.confirm=true;
+  api("/api/v1/lotmi/prices",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
+   $("priceResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")});
+ }).catch(function(){$("priceResult").textContent="连不上服务，稍后再试"})};
+function loadMarket(storeName){
+ var box=$("marketResult");if(!box)return;box.textContent="加载中…";
+ api("/api/v1/lotmi/market?store="+storeName+"&days=7").then(function(r){
+  if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
+  var rows=r.j.rows||[],totals=r.j.totals||[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"市场数据</b> 近7天（只读"+(r.j.cached?"，缓存":"")+"）"+
+   (totals.length?'<div>合计：展示 '+esc(totals[0])+' · 订购 '+esc(totals[1])+' 件 · 金额 '+esc(totals[2])+'</div>':"")+
+   (rows.length?rows.map(function(x){
+    var day=(x.dimensions&&x.dimensions[0]&&(x.dimensions[0].name||x.dimensions[0].id))||"—";
+    var m=x.metrics||[];
+    return '<div><span class="tag">'+esc(day)+'</span>展示 '+esc(m[0])+' · 订购 '+esc(m[1])+' 件 · 金额 '+esc(m[2])+'</div>'}).join("")
+    :"<div>近7天暂无数据</div>");
+ }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+document.querySelectorAll("button[data-market-store]").forEach(function(b){
+ b.onclick=function(){loadMarket(b.getAttribute("data-market-store"))}});
 function genInvite(){var btn=$("genInviteBtn");btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
