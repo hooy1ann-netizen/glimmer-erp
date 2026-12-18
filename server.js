@@ -41,6 +41,7 @@ function cleanListingDraft(raw,item){
   const errors=[], add=(field,message)=>errors.push({field,message});
   const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=safe(raw.titleRu,300);
   const categoryId=safe(String(raw.categoryId||""),100),warehouseId=safe(String(raw.warehouseId||""),100);
+  const categoryName=safe(raw.categoryName,120),warehouseName=safe(raw.warehouseName,120),typeId=safe(String(raw.typeId||""),100);
   const price=raw.price&&typeof raw.price==="object"?raw.price:{};
   const prices={highest:optPrice(price.highest),card:optPrice(price.card),old:optPrice(price.old)};
   const stock=Number(raw.stock), pack=raw.package&&typeof raw.package==="object"?raw.package:{};
@@ -51,6 +52,7 @@ function cleanListingDraft(raw,item){
   if(!titleRu||!/[Ѐ-ӿ]/.test(titleRu))add("titleRu","请填写俄文标题");
   if(!/^\d+$/.test(categoryId))add("categoryId","类目 ID 须为数字");
   if(!/^\d+$/.test(warehouseId))add("warehouseId","仓库 ID 须为数字");
+  if(typeId&&!/^\d+$/.test(typeId))add("typeId","类型 ID 须为数字");
   if(Object.values(prices).some(v=>v===null))add("price","请填写有效价格");
   else if(!(prices.card<=prices.highest&&prices.highest<=prices.old))add("price","价格须满足卡价≤最高价≤划线价");
   if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<1)add("stock","库存须为大于零的整数");
@@ -63,19 +65,38 @@ function cleanListingDraft(raw,item){
   if(!(lc.assets||[]).some(a=>a.status==="approved"))add("originals","缺少已批准原图");
   const selSkus=selectedSkus(item);
   if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
-  return {store,offerId,titleRu,categoryId,warehouseId,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanAttributes(raw.attributes),images:cleanImages,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
   const d=item&&item.listingDraft;
   if(!d||d.status!=="ready_to_submit")return {dryRun:true,ok:false,errors:(d&&d.errors)||[{field:"listingDraft",message:"草稿未就绪"}]};
-  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(id=>({driveFileId:id})),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
+  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(id=>({driveFileId:id})),attributes:d.attributes,selectedSkus:d.selectedSkus}]};
 }
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
     patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
   return patch;
+}
+/* 上架草稿口头指令：用户口头选店/类目/仓库（如“新店 类目17028922 童装连衣裙 仓库1020005039648100 广州捷达”），
+   助手解析后经 PATCH listingInstruction 落库；不做勾选选择 UI。 */
+function parseListingInstruction(text){
+  const raw=safe(text,500);if(!raw)return{error:"口头指令不能为空"};
+  const patch={};
+  if(/新店/.test(raw))patch.store="new";else if(/老店/.test(raw))patch.store="old";
+  const nameAfter=(idx)=>{const rest=raw.slice(idx).replace(/^[\s:：,，、]+/,"");
+    const m=rest.match(/^[^\s,，;；、]+/);if(!m)return"";
+    let n=m[0].replace(/(类目|类型|仓库|新店|老店).*$/,"").trim();
+    return /^\d+$/.test(n)?"":safe(n,120)};
+  let m=raw.match(/类目\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
+  if(m){patch.categoryId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.categoryName=n}
+  m=raw.match(/(?:类型|type)\s*(?:ID|id)?\s*[:：]?\s*(\d+)/i);
+  if(m)patch.typeId=m[1];
+  m=raw.match(/仓库\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
+  if(m){patch.warehouseId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.warehouseName=n}
+  if(!Object.keys(patch).length)return{error:"未解析到店铺/类目/仓库，请按“新店 类目ID 仓库ID”口头说明"};
+  return{patch};
 }
 /* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
    由助手解析后经 PATCH specInstruction 落库，上架阶段只取 selectedSkus 命中的组合。 */
@@ -1181,6 +1202,28 @@ const server=http.createServer(async(req,res)=>{try{
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
     if(p==="/api/v1/lotmi/status"){const stores=await store.getLotmiStores();
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
+    if(p==="/api/v1/lotmi/category-attributes"||p==="/api/v1/lotmi/category-attribute-values"){
+      const num=(k)=>{const v=u.searchParams.get(k);return v&&/^\d+$/.test(v)?Number(v):null};
+      const categoryId=num("categoryId");
+      if(categoryId===null)return send(res,400,{ok:false,message:"categoryId 须为数字"});
+      let apiPath,body;
+      if(p.endsWith("category-attributes")){
+        const typeRaw=u.searchParams.get("typeId");
+        if(typeRaw&&!/^\d+$/.test(typeRaw))return send(res,400,{ok:false,message:"typeId 须为数字"});
+        apiPath="/v1/description-category/attribute";
+        body={description_category_id:categoryId,type_id:typeRaw?Number(typeRaw):0,language:"RU"};
+      }else{
+        const attributeId=num("attributeId");
+        if(attributeId===null)return send(res,400,{ok:false,message:"attributeId 须为数字"});
+        const lastRaw=u.searchParams.get("lastValueId");
+        if(lastRaw&&!/^\d+$/.test(lastRaw))return send(res,400,{ok:false,message:"lastValueId 须为数字"});
+        apiPath="/v1/description-category/attribute/values";
+        body={description_category_id:categoryId,attribute_id:attributeId,
+          limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50)),
+          last_value_id:lastRaw?Number(lastRaw):0,language:"RU"};
+      }
+      const r=await lotmiRequest(storeName,apiPath,body);
+      return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
     const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}],
       "/api/v1/lotmi/categories":["/v1/description-category/tree",{language:"RU"}],
       "/api/v1/lotmi/warehouses":["/v2/warehouse/list",{}]};
@@ -1218,7 +1261,18 @@ const server=http.createServer(async(req,res)=>{try{
         :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
+    let listingMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"listingDraft"))patch.listingDraft=body.listingDraft;
+    if(Object.prototype.hasOwnProperty.call(body,"listingInstruction")){
+      const cur=(await store.list()).find(x=>x.id===id);
+      if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const r=parseListingInstruction(body.listingInstruction);
+      if(r.error)return send(res,400,{ok:false,message:r.error});
+      const base=patch.listingDraft&&typeof patch.listingDraft==="object"?patch.listingDraft:(cur.listingDraft||{});
+      patch.listingDraft={...base,...r.patch};
+      listingMsg="口头指令已应用："+[r.patch.store?(r.patch.store==="new"?"新店":"老店"):"",
+        r.patch.categoryId?"类目 "+r.patch.categoryId+(r.patch.categoryName?" "+r.patch.categoryName:""):"",
+        r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):""].filter(Boolean).join(" · ")}
     let pricingCalc=null;
     if(Object.prototype.hasOwnProperty.call(body,"pricing")){
       const r=cleanPricing(body.pricing);
@@ -1245,17 +1299,17 @@ const server=http.createServer(async(req,res)=>{try{
       lifecycleMsg=r.assetLifecycle.archived
         ?"已归档，Google网盘原图清理队列："+r.assetLifecycle.cleanup.status+"；Yandex证据单独清理："+r.assetLifecycle.evidenceCleanup.status
         :"资产生命周期已保存（原图Google网盘、证据Yandex，阶段 "+r.assetLifecycle.stage+"）"}
-    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")){
+    if(Object.prototype.hasOwnProperty.call(patch,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")){
       const cur=(await store.list()).find(x=>x.id===id);
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-      refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(body,"listingDraft"));
+      refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(patch,"listingDraft"));
     }
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
       ...(pricingCalc?{pricingCalc}:{}),
-      message:lifecycleMsg||imagePlanMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
+      message:listingMsg||lifecycleMsg||imagePlanMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
 if(require.main===module)server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,parseListingInstruction,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
