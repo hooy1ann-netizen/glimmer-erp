@@ -49,14 +49,6 @@ td.check,th
 .priceedit{display:flex;align-items:center;gap:5px;margin-top:7px;color:#86868b;font-size:13px}
 .priceedit input{width:82px;padding:6px 10px;border-radius:9px;font-size:13px}
 .sku{margin-top:8px;font-size:12px;color:#6e6e73;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:8px;padding:4px 8px;display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
-.specbox{margin-top:10px;background:#fbfbfd;border:1px solid #e8e8ed;border-radius:12px;padding:10px 12px;min-width:230px}
-.specbox .spec-title{font-size:12px;font-weight:600;color:#424245;display:flex;justify-content:space-between;gap:8px}
-.specbox .spec-count{color:#b45f06;font-weight:600;white-space:nowrap}
-.spec-group{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:start;margin-top:10px}
-.spec-group .axis{font-size:12px;font-weight:600;color:#424245;padding-top:5px;white-space:nowrap}
-.spec-vals{display:flex;flex-wrap:wrap;gap:6px}
-.spec-val{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:62px;font-size:12px;color:#424245;background:#fff;border:1px solid #e8e8ed;border-radius:980px;padding:4px 9px}
-.spec-saved{margin-top:10px;font-size:12px;color:#86868b}
 .src{min-width:210px;line-height:1.65;color:#6e6e73;font-size:13px}
 .src b{color:#1d1d1f;font-weight:600}.src a{color:#1d1d1f;text-decoration:none;font-weight:600}@media(hover:hover) and (pointer:fine){.src a:hover{color:#b45f06}}
 .src .lab{color:#aeaeb2;margin-right:8px}
@@ -337,18 +329,11 @@ function specAxes(it){var axes={};
 function specSummary(it){var sel=it.specSelection;
  if(!sel||!sel.axes)return"未筛选 · 全部上架（口头告诉助手筛选）";
  return "已按口头指令筛选："+Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+" · "+sel.matchedSkuCount+" 个 SKU"}
-/* 规格只读展示：不做手动勾选，用户口头说选哪些规格，助手经 specInstruction 落库 */
-function specInfo(it){var ax=specAxes(it);
- if(!ax.order.length)return '<span class="sku" title="'+esc(skuTitle(it))+'">'+esc(skuBadge(it))+'</span>';
- var total=ax.order.reduce(function(n,a){return n*ax.axes[a].length},1);
- var html='<div class="specbox"><div class="spec-title"><span>规格</span>'+
-  '<span class="spec-count">'+total+' 个 SKU</span></div>';
- ax.order.forEach(function(axis){
-  html+='<div class="spec-group"><div class="axis">'+esc(axis)+'</div><div class="spec-vals">'+
-   ax.axes[axis].map(function(v){return '<span class="spec-val">'+esc(v)+'</span>'}).join("")+
-   '</div></div>'});
- html+='<div class="spec-saved">'+esc(specSummary(it))+'</div></div>';
- return html}
+/* 规格不展示胶囊框（占地方）：只显 SKU×N 徽章，筛选走口头指令 */
+function specInfo(it){var ax=specAxes(it),n=0;
+ if(ax.order.length)n=ax.order.reduce(function(x,a){return x*ax.axes[a].length},1);
+ var label=n>0?"SKU × "+n:skuBadge(it);
+ return '<div><span class="sku" title="'+esc(skuTitle(it))+'">'+esc(label)+'</span></div>'}
 /* 阶段3 定价测算：与 server.js calcPricing 同口径(2026-12-17定版)，保存时服务端复算为准 */
 var FX_RUB=10.4,priceItemId=null,priceMode="card";
 function freightTier(maxPrice,weightG,l,w,h){var v=maxPrice*FX_RUB,band=v<=1500?0:v<=7000?1:2;
