@@ -63,7 +63,7 @@ function cleanListingDraft(raw,item){
 }
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
-  if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")))
+  if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
     patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
   return patch;
 }
@@ -1133,7 +1133,7 @@ const server=http.createServer(async(req,res)=>{try{
       lifecycleMsg=r.assetLifecycle.archived
         ?"已归档，Google网盘原图清理队列："+r.assetLifecycle.cleanup.status+"；Yandex证据单独清理："+r.assetLifecycle.evidenceCleanup.status
         :"资产生命周期已保存（原图Google网盘、证据Yandex，阶段 "+r.assetLifecycle.stage+"）"}
-    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")){
+    if(Object.prototype.hasOwnProperty.call(body,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")){
       const cur=(await store.list()).find(x=>x.id===id);
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(body,"listingDraft"));
