@@ -1340,48 +1340,117 @@ const RU_AUDIENCE=[["女童","для девочки"],["男童","для маль
 function ruFromDict(text,dict){for(const[k,v]of dict)if(text.includes(k))return v;return""}
 const RU_CRAFT=[["绣花","с цветочной вышивкой"],["刺绣","с вышивкой"],["蕾丝","с кружевом"],
   ["针织","вязаный"],["毛圈","махровый"],["手工","ручной работы"],["印花","с принтом"],["条纹","в полоску"]];
+const RU_MATERIAL_ADJ={"хлопок":"хлопковый","шерсть":"шерстяной","лён":"льняной",
+  "шифон":"шифоновый","шёлк":"шёлковый","кружево":"кружевной","махровый":"махровый","джинсовый":"джинсовый"};
 function itemFacts(item){
   const title=String(item.title||"");
   const attrText=(item.attributes||[]).map(a=>a.name+" "+a.value).join(" ");
   const all=title+" "+attrText;
   const materialAttr=(item.attributes||[]).find(a=>/材质|成分|面料/.test(a.name));
   const craft=ruFromDict(all,RU_CRAFT);
+  const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
   return{title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
     material:materialAttr?ruFromDict(materialAttr.value,RU_MATERIAL):ruFromDict(title,RU_MATERIAL),
     materialKnown:Boolean(materialAttr||RU_MATERIAL.some(([k])=>title.includes(k))),
-    craft,season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
+    pureCotton:/纯棉|全棉|100%\s*棉|棉\s*100%/.test(all),
+    craft,knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
+    dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
+    kids:/女童|男童|儿童|宝宝|童装|女孩|男孩/.test(all),
+    season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
     selling:craft?"повседневный":"удобный повседневный",
     spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":""}}
+/* 企鹅标题/标签命名逻辑（15款样本提炼，见 custom-skills/penguin-title-tags）：
+   标题=[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点]+[季节/场景]+[рост X см 结尾]；
+   童装85-112字符、首字母大写其余小写、只用逗号连字符、颜色紧跟品类工艺、尺码最末单码、无品牌无emoji、×不丢失。
+   标签4-8个全小写下划线：[品类_人群]+[属性_品类]+[品类_材质/颜色/工艺]+[上位类目/场景]，禁截断禁连写。 */
+function penguinSpec(f,size){
+  const sz=String(size||"").trim();
+  if(sz&&/[×xX*]/.test(sz))return"размер "+sz.replace(/\s*[xX*]\s*/g,"×").replace(/cm$/i," см");
+  const num=sz.match(/\d+(?:[.,]\d+)?/);
+  if(num&&f.kids)return"рост "+num[0]+" см";
+  if(sz)return"размер "+sz.replace(/cm$/i," см");
+  if(f.dimension)return"размер "+f.dimension;
+  return""}
+function penguinTitle(f,colorRu,size){
+  const craftAdj=f.knit?"вязаный":(f.craft&&!f.craft.startsWith("с ")?f.craft:"");
+  const head=[f.category||"Товар",f.audience,craftAdj,colorRu].filter(Boolean).join(" ");
+  const materialSeg=f.materialKnown&&f.material?(f.pureCotton?"100% хлопок":f.material):"";
+  const craftSeg=[f.craft&&f.craft.startsWith("с ")?f.craft:"",f.buttons?"на пуговицах":""].filter(Boolean).join(" ");
+  const seasonSeg=f.spring?"весна 2027":f.season;
+  const spec=penguinSpec(f,size);
+  let segs=[materialSeg,craftSeg,seasonSeg].filter(Boolean);
+  const build=()=>{const t=[head,...segs,spec].filter(Boolean).join(", ").toLowerCase();
+    return t.charAt(0).toUpperCase()+t.slice(1)};
+  if(f.kids){for(const pad of["повседневный","на каждый день","мягкий и удобный","удобный крой"]){
+    if(build().length>=85)break;if(!segs.includes(pad))segs.push(pad)}
+    while(build().length>112&&segs.length>1)segs.splice(segs.length-1,1);
+    if(build().length>112&&craftSeg)segs=segs.filter(x=>x!==craftSeg)}
+  return build().slice(0,300)}
+function penguinHashtags(f){
+  const root=(f.category||"товар").toLowerCase().replace(/\s+/g,"_");
+  const aud=f.audience==="для девочки"?"для_девочки":f.audience==="для мальчика"?"для_мальчика":
+    f.audience==="для малыша"?"для_малыша":"";
+  const matAdj=RU_MATERIAL_ADJ[f.material]||"";
+  const craftAdj=f.knit?"вязаный":(f.craft&&!f.craft.startsWith("с ")?f.craft:"");
+  const upper=/девочк/.test(f.audience)?"одежда_для_девочек":/мальчик/.test(f.audience)?
+    "одежда_для_мальчиков":f.kids?"детская_одежда":"повседневный_стиль";
+  const list=[
+    aud?root+"_"+aud:"детский_"+root,
+    (craftAdj||matAdj)?(craftAdj||matAdj)+"_"+root:"детский_"+root,
+    f.craft&&f.craft.startsWith("с ")?root+"_"+f.craft.replace(/\s+/g,"_"):
+      matAdj?matAdj+"_"+root:root+"_повседневный",
+    upper,
+    "детский_"+root,
+    matAdj?matAdj+"_"+root:"",
+    f.buttons?root+"_на_пуговицах":"",
+    f.spring?"весна_2027":"повседневный_стиль"];
+  return cleanHashtags(list.filter(Boolean))}
+function validatePenguinTitle(title,f,colorRu,size){
+  const errs=[],t=String(title||"");
+  if(f&&f.kids&&(t.length<85||t.length>112))errs.push("童装标题须85-112字符，现"+t.length);
+  if(!f||!f.kids){if(t.length<45)errs.push("标题太薄")}
+  if(!/^[А-ЯЁ]/.test(t)||/[А-ЯЁ]/.test(t.slice(1)))errs.push("首字母大写其余小写");
+  if(/[!?;:"«»()\[\]{}|/\\]/.test(t)||/\p{Extended_Pictographic}/u.test(t))errs.push("只用逗号连字符、无emoji");
+  if(!t.includes(","))errs.push("须逗号属性串");
+  const head=t.split(",")[0].toLowerCase();
+  if(f&&f.category&&!head.startsWith(f.category.toLowerCase()))errs.push("标题须品类开头");
+  if(f&&f.audience&&!head.includes(f.audience))errs.push("标题须带人群");
+  if(colorRu&&!head.endsWith(colorRu.toLowerCase()))errs.push("颜色须紧跟品类工艺在逗号前末尾");
+  const spec=f?penguinSpec(f,size):"";
+  if(spec&&!t.toLowerCase().endsWith(spec))errs.push("尺码规格须最末："+spec);
+  if((t.match(/рост/g)||[]).length>1)errs.push("尺码只写单码");
+  return errs}
+function validatePenguinHashtags(tags){
+  const errs=[],list=Array.isArray(tags)?tags:[];
+  if(list.length<4||list.length>8)errs.push("标签须4-8个，现"+list.length);
+  for(const t of list)if(!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length-1>30)
+    errs.push("标签须全小写下划线连词且单条≤30字符："+t);
+  return errs}
 function cleanHashtags(list){
   const out=[];for(const raw of list||[]){
-    let t=safe(raw,60).replace(/^#+/,"").replace(/[\s-]+/g,"_").replace(/[^А-Яа-яЁё0-9_]/g,"")
+    let t=safe(raw,60).toLowerCase().replace(/^#+/,"").replace(/[\s-]+/g,"_").replace(/[^а-яё0-9_]/g,"")
       .replace(/^_+|_+$/g,"").replace(/_+/g,"_");
-    if(!/[А-Яа-яЁё]/.test(t))continue;t="#"+t.slice(0,30);
+    if(!/[а-яё]/.test(t)||t.length>30)continue; /* 禁截断词：超30整条丢弃不切 */
+    t="#"+t;
     if(t.length>1&&!out.includes(t))out.push(t);if(out.length>=8)break}
   return out}
 function generateListingCopy(item,selSkus,opts){
   opts=opts||{};const f=itemFacts(item),missing=[];
   if(!f.category)missing.push("品类词未识别（标题里没找到已知品类），俄文标题待人工补");
   if(!f.materialKnown)missing.push("材质成分采集未明写，未编造，简介/属性留空待拿样确认");
-  const base=[...new Set([f.category||"Товар",f.audience,f.material,f.craft,f.season,f.selling].filter(Boolean))].join(" ");
   const variants=(selSkus&&selSkus.length?selSkus:[null]).map(sku=>{
     const vals=sku?skuAxisValues(sku):{};
     const colorCn=vals["颜色"]||"",size=vals["尺码"]||"";
     const colorRu=RU_COLORS[colorCn]||(colorCn?ruFromDict(colorCn,Object.entries(RU_COLORS)):"");
-    const titleRu=[base,colorRu,size?("размер "+String(size).replace(/cm$/i," см")):""]
-      .filter(Boolean).join(", ").slice(0,300);
-    return{color:colorCn,size,titleRu,purchasePrice:sku&&sku.price?sku.price:null,
+    return{color:colorCn,size,titleRu:penguinTitle(f,colorRu,size),
+      purchasePrice:sku&&sku.price?sku.price:null,
       stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
-  const tagBase=[f.category?f.category.toLowerCase().replace(/\s+/g,"_"):"",
-    f.spring?"весна_2027":"",/девочк/.test(f.audience)?"одежда_для_девочек":
-    /мальчик/.test(f.audience)?"одежда_для_мальчиков":/детск/.test(f.audience)?"детская_одежда":"",
-    f.material?f.material.replace(/\s+/g,"_"):"",f.craft?f.craft.replace(/\s+/g,"_"):"",
-    f.season?f.season+"_стиль":"","новинка","удобная_одежда","повседневный_стиль","детский_гардероб"];
-  const hashtags=cleanHashtags(tagBase.filter(Boolean));
+  const hashtags=penguinHashtags(f);
+  const base=[f.category||"Товар",f.audience].filter(Boolean).join(" ");
   let descriptionRu=[base+".",
     variants.some(v=>v.color)?"Цвета: "+[...new Set(variants.map(v=>RU_COLORS[v.color]||v.color).filter(Boolean))].join(", ")+".":"",
     variants.some(v=>v.size)?"Размеры: "+[...new Set(variants.map(v=>v.size).filter(Boolean))].join(", ")+".":"",
-    f.materialKnown&&f.material?"Материал: "+f.material+".":"",
+    f.materialKnown&&f.material?"Материал: "+(f.pureCotton?"100% хлопок":f.material)+".":"",
     "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
   if(opts.descriptionSuffix)descriptionRu=appendDescriptionSuffix(descriptionRu,{content:opts.descriptionSuffix});
   return{titleRu:variants[0].titleRu,hashtags,descriptionRu,variants,facts:f,missing,source:"rule"}}
@@ -1472,8 +1541,10 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
-    "输出 JSON：{\"titleRu\":\"品类+人群+材质工艺+颜色+卖点+尺码\",\"hashtags\":[\"#标签\"],\"descriptionRu\":\"俄文简介\"}。"+
-    "标签4-8个，#开头，下划线连词，单条≤30字符。事实："+JSON.stringify({
+    "标题公式：[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点如100% хлопок]+[季节/场景如весна 2027]+[рост X см结尾]；"+
+    "童装85-112字符，首字母大写其余小写，只用逗号连字符，颜色紧跟品类工艺，尺码最末只写单码，无品牌无emoji，尺寸乘号用×。"+
+    "标签公式4-8个全小写下划线：[品类_人群]+[属性_品类]+[品类_材质/颜色/工艺]+[上位类目/场景]，人群词必带，禁截断词禁无下划线连写，单条≤30字符。"+
+    "输出 JSON：{\"titleRu\":\"标题\",\"hashtags\":[\"#标签\"],\"descriptionRu\":\"俄文简介\"}。事实："+JSON.stringify({
       title:item.title,attributes:item.attributes||[],ruleTitle:copy.titleRu,
       ruleHashtags:copy.hashtags,ruleDescription:copy.descriptionRu});
   const r=await fn("https://api.deepseek.com/chat/completions",{method:"POST",
@@ -1487,9 +1558,11 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const j=JSON.parse(text||"{}");
   const titleRu=safe(j.titleRu,300),descriptionRu=safe(j.descriptionRu,5000);
   const hashtags=cleanHashtags(j.hashtags);
-  if(titleRu.length<45||!/[Ѐ-ӿ]/.test(titleRu)||hashtags.length<4||
-     !hashtags.every(t=>/^#[А-Яа-яЁё0-9_]{1,30}$/.test(t))||!/[Ѐ-ӿ]/.test(descriptionRu))
-    throw new Error("DeepSeek 生成未通过校验（标题太薄或标签非俄文#标签）");
+  const v0=copy.variants[0]||{},color0=RU_COLORS[v0.color]||"";
+  const errs=[...validatePenguinTitle(titleRu,copy.facts,color0,v0.size),
+    ...validatePenguinHashtags(hashtags)];
+  if(errs.length||!/[Ѐ-ӿ]/.test(descriptionRu))
+    throw new Error("DeepSeek 生成未通过企鹅公式校验："+errs.join("；"));
   return{titleRu,hashtags,descriptionRu}}
 async function buildOralListing(item,parsed,ops,opts){
   opts=opts||{};const missing=[],notes=[];
@@ -1508,12 +1581,16 @@ async function buildOralListing(item,parsed,ops,opts){
   let aiUsed=false,aiNote="";
   if(opts.useAi!==false){
     try{const ai=await deepseekCopy(item,copy,ops,opts.fetchFn);
-      if(ai){copy.hashtags=ai.hashtags;copy.descriptionRu=ai.descriptionRu;
-        copy.variants=copy.variants.map(v=>{const colorRu=RU_COLORS[v.color]||"";
-          const sizeRu=v.size?("размер "+String(v.size).replace(/cm$/i," см")):"";
-          const parts=[ai.titleRu];if(colorRu&&!ai.titleRu.toLowerCase().includes(colorRu))parts.push(colorRu);
-          if(sizeRu&&!ai.titleRu.includes(String(v.size).replace(/cm$/i,"")))parts.push(sizeRu);
-          return{...v,titleRu:parts.join(", ").slice(0,300)}});
+      if(ai){const aiVariants=copy.variants.map(v=>{const colorRu=RU_COLORS[v.color]||"";
+          let t=ai.titleRu;
+          for(const c of Object.values(RU_COLORS))t=t.replace(new RegExp(c,"i"),colorRu||c);
+          const spec=penguinSpec(copy.facts,v.size);
+          if(spec)t=t.replace(/(рост|размер) [^,]+$/i,spec);
+          t=t.toLowerCase();t=t.charAt(0).toUpperCase()+t.slice(1);
+          return{...v,titleRu:t}});
+        const bad=aiVariants.some(v=>validatePenguinTitle(v.titleRu,copy.facts,RU_COLORS[v.color]||"",v.size).length);
+        if(bad)throw new Error("DeepSeek 逐变体标题未通过企鹅公式校验");
+        copy.hashtags=ai.hashtags;copy.descriptionRu=ai.descriptionRu;copy.variants=aiVariants;
         copy.titleRu=copy.variants[0].titleRu;
         aiUsed=true;copy.source="deepseek"}}
     catch(e){aiNote="DeepSeek 生成失败已回落规则模板："+safe(e.message,120)}}
@@ -3063,4 +3140,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,mapRequiredAttributes,matchDictionaryValue,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts};
