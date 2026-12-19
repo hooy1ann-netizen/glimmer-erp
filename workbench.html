@@ -968,14 +968,17 @@ function freightTier(maxPrice,weightG,l,w,h){var v=maxPrice*FX_RUB,band=v<=1500?
  var T=[["Extra Small",2.9,24.7],["Budget",22.25,16.4],["Small",15.48,24.2],["Big",34.82,16.4],["Premium Small",21.28,24.2],["Premium Big",59.97,22.2]][band*2+(heavy?1:0)];
  var bill=weightG,vol=null;
  if(heavy&&band>0&&l>0&&w>0&&h>0){vol=l*w*h/12;bill=Math.max(weightG,vol)}
- return{tier:T[0],valueRub:v,billWeightG:Math.round(bill),volWeightG:vol===null?null:Math.round(vol),freight:T[1]+T[2]*bill/1000}}
+ return{tier:T[0],valueRub:v,billWeightG:Math.round(bill),volWeightG:vol===null?null:Math.round(vol),freightP:T[1],freightQ:T[2],freight:T[1]+T[2]*bill/1000}}
 function calcAtMax(p,maxPrice){var card=maxPrice*p.cardRatio,fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
  var eRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02)),eSvc=eRub/FX_RUB,acq=card*0.019;
  var comm=Math.max(maxPrice*p.commissionRate-(maxPrice-card),maxPrice*p.commissionRate*0.01,1/FX_RUB);
  var proceeds=card-eSvc-acq-comm,profit=proceeds-p.purchasePrice-fr.freight;
  return{maxPrice:maxPrice,cardPrice:card,listPrice:maxPrice*2,tier:fr.tier,valueRub:fr.valueRub,
-  billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,freight:fr.freight,eService:eSvc,eServiceRub:eRub,
-  acquiring:acq,commission:comm,proceeds:proceeds,profit:profit,profitRate:proceeds>0?profit/proceeds:null}}
+  billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
+  eService:eSvc,eServiceRub:eRub,eServiceRawRub:maxPrice*FX_RUB*0.02,
+  acquiring:acq,commission:comm,discount:maxPrice-card,commissionGross:maxPrice*p.commissionRate,
+  commissionFloor:Math.max(maxPrice*p.commissionRate*0.01,1/FX_RUB),
+  proceeds:proceeds,profit:profit,profitRate:proceeds>0?profit/proceeds:null}}
 function calcPricing(p){if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
  var lo=0.01,hi=1e6,hiR=calcAtMax(p,hi).profitRate;if(hiR===null||hiR<p.targetRate)return null;
  for(var i=0;i<80;i++){var mid=(lo+hi)/2,mr=calcAtMax(p,mid).profitRate;if(mr!==null&&mr>=p.targetRate)hi=mid;else lo=mid}
@@ -1002,6 +1005,10 @@ function renderPricing(){var r=readPricingForm(),box=$("prResult");
  '运费 '+money(c.freight)+'（'+esc(c.tier)+' · 计费重 '+c.billWeightG+'g'+(c.volWeightG?' · 体积重 '+c.volWeightG+'g':'')+' · 货值 ₽'+c.valueRub.toFixed(0)+'）'+
  ' · 电子服务费 '+money(c.eService)+'（₽'+c.eServiceRub.toFixed(2)+'）'+
  ' · 收单 '+money(c.acquiring)+' · 佣金 '+money(c.commission)+'<br>'+
+ '<div class="basis">费用明细：佣金=max(最高价 '+money(c.maxPrice)+'×佣金率 '+(r.p.commissionRate*100).toFixed(1)+'%='+money(c.commissionGross)+' − 折扣额（最高价−卡价）'+money(c.discount)+' = '+money(c.commissionGross-c.discount)+', 下限 max(佣金×1%, ₽1≈'+money(1/FX_RUB)+')='+money(c.commissionFloor)+') = <b>'+money(c.commission)+'</b>（折扣越大佣金越低，不是按卡价×佣金率）；'+
+ '电子服务费=货值 ₽'+c.valueRub.toFixed(0)+'×2%=₽'+c.eServiceRawRub.toFixed(2)+'，clamp 15–200₽ 后 ₽'+c.eServiceRub.toFixed(2)+'≈'+money(c.eService)+'；'+
+ '收单=卡价 '+money(c.cardPrice)+'×1.9%='+money(c.acquiring)+'；'+
+ '运费='+esc(c.tier)+' 档 P ¥'+c.freightP+' + Q ¥'+c.freightQ+'/kg×计费重 '+(c.billWeightG/1000).toFixed(3)+'kg='+money(c.freight)+'。</div>'+
  '到手 <b>'+money(c.proceeds)+'</b> · 纯利润 <b>'+money(c.profit)+'</b> · 纯利润率 <span class="'+cls+'">'+rate.toFixed(1)+'%</span>'+(rate<25?'（低于 25% 底线）':'')+
  '<div class="basis">口径：到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；不含 2027 增值税、广告、type122 中介费（基数未明）。卡价=最高价×'+(r.p.cardRatio*100).toFixed(0)+'% 为促销/助推假设，上架后以直读卡价与佣金率回填复核。</div>';
  return{p:r.p,c:c}}

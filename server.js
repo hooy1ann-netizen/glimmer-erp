@@ -1120,10 +1120,18 @@ const editedFieldsOf=it=>Array.isArray(it.editedFields)?it.editedFields:(it.user
 const hasStructuredVal=v=>Array.isArray(v)?v.length>0:(v!==null&&v!==undefined&&v!=="");
 function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let updated=false;
   for(const f of["title","price","shop","images","specs","url"])if(!locked.has(f)&&!(!hasStructuredVal(item[f])&&hasStructuredVal(cur[f]))&&JSON.stringify(cur[f])!==JSON.stringify(item[f])){cur[f]=item[f];updated=true}
+  /* 结构化明细（skus/attributes/detailImages 等）是采集事实、不是用户编辑字段：
+     重复采集必须用新明细补全/更新旧件（旧件可能只有 skuCount 无明细），
+     不受 editedFields 锁定；草稿/定价/生图策划/资产生命周期等用户数据不在合并字段内、原样保留。 */
   for(const f of["skus","skuCount","attributes","detailImages","minPrice","maxPrice","priceRange"]){
-    if(locked.has(f))continue;if(f==="minPrice"||f==="maxPrice"||f==="priceRange"){if(locked.has("price")&&hasStructuredVal(cur[f]))continue;}
+    if(f==="minPrice"||f==="maxPrice"||f==="priceRange"){if(locked.has("price")&&hasStructuredVal(cur[f]))continue;}
     if(!hasStructuredVal(item[f])&&hasStructuredVal(cur[f]))continue;
     if(JSON.stringify(cur[f])!==JSON.stringify(item[f])){cur[f]=item[f];updated=true}}
+  if(updated){cur.updatedAt=new Date().toISOString();if(item.collectedAt)cur.collectedAt=item.collectedAt;
+    /* 明细变了，旧的规格筛选计数与草稿校验结论随之失效：按新明细重算，
+       否则草稿会一直报“规格明细未采集”假拦截。筛选轴在新明细里对不上时保留原筛选、由草稿如实报不一致。 */
+    if(cur.specSelection&&cur.specSelection.axes){const r=cleanSpecSelection(cur.specSelection.axes,cur,cur.specSelection.source,cur.specSelection.instruction);if(!r.error)cur.specSelection=r.selection}
+    if(cur.listingDraft)cur.listingDraft=cleanListingDraft(cur.listingDraft,cur)}
   return updated}
 function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const host=u.hostname.toLowerCase();
   const m=u.pathname.match(/\/offer\/(\d+)\.html/i);
@@ -1181,7 +1189,7 @@ function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
   let billG=weightG,volG=null;
   if(heavy&&band>0&&lenCm>0&&widCm>0&&heiCm>0){volG=lenCm*widCm*heiCm/12;billG=Math.max(weightG,volG)}
   return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
-    freight:r2(t[1]+t[2]*billG/1000)}}
+    freightP:t[1],freightQ:t[2],freight:r2(t[1]+t[2]*billG/1000)}}
 function calcAtMax(p,maxPrice){
   const cardPrice=maxPrice*p.cardRatio,discount=maxPrice-cardPrice;
   const fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
@@ -1192,8 +1200,12 @@ function calcAtMax(p,maxPrice){
   const profit=proceeds-p.purchasePrice-fr.freight;
   return{maxPrice:r2(maxPrice),cardPrice:r2(cardPrice),listPrice:r2(maxPrice*2),
     tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
-    freight:fr.freight,eService:r2(eService),eServiceRub:r2(eServiceRub),
-    acquiring:r2(acquiring),commission:r2(commission),proceeds:r2(proceeds),
+    freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
+    eService:r2(eService),eServiceRub:r2(eServiceRub),eServiceRawRub:r2(maxPrice*FX_RUB*0.02),
+    acquiring:r2(acquiring),commission:r2(commission),
+    discount:r2(discount),commissionGross:r2(maxPrice*p.commissionRate),
+    commissionFloor:r2(Math.max(maxPrice*p.commissionRate*0.01,1/FX_RUB)),
+    proceeds:r2(proceeds),
     profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null,
     fxRub:FX_RUB,basis:"到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；不含2027增值税、广告、type122中介费"}}
 function calcPricing(p){ // p 已清洗；mode=card 按目标卡价，mode=rate 按目标纯利润率反推最高价(二分，含分档跳变取满足目标的最小价)
@@ -1430,7 +1442,10 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
     const ins=await this.sql("INSERT INTO glimmer_items(id,dedupe_key,data) VALUES($1,$2,$3) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id",[item.id,item.dedupeKey,JSON.stringify(item)]);
     const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
     if(!ins[0]){const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
-      return{duplicate:true,updated:false,item:again[0]?again[0].data:item,total:c[0].n}}
+      if(again[0]){const cur2=again[0].data;const upd2=mergeDuplicate(cur2,item);
+        if(upd2)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur2)]);
+        return{duplicate:true,updated:upd2,item:cur2,total:c[0].n}}
+      return{duplicate:true,updated:false,item,total:c[0].n}}
     await this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]);
     return{duplicate:false,item,total:c[0].n}}
   async patch(id,p){await this.init();const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);if(!r[0])return null;
@@ -2475,7 +2490,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==="POST"&&p==="/api/v1/collect"){const body=await readBody(req);const s=sanitize(body);
     if(s.error)return send(res,400,{ok:false,status:"bad_request",message:s.error});
     const r=await store.add(s.item);
-    if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,itemId:r.item.id,total:r.total,message:"该商品已在采集箱中（已自动去重）"});
+    if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,itemId:r.item.id,total:r.total,message:r.updated?"已在采集箱，已用新采集更新规格明细等数据":"已在采集箱，本次采集无新数据"});
     return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:r.total,message:"已直达微光 ERP 采集箱"})}
   const m=p.match(/^\/api\/v1\/inbox\/([^/]+)$/);
   if(m&&(req.method==="PATCH"||req.method==="DELETE")){let id;try{id=decodeURIComponent(m[1])}catch(_e){return send(res,400,{ok:false,status:"bad_request",message:"商品 ID 编码无效"})}
