@@ -190,7 +190,7 @@ nav a:active{opacity:.55}
   <circle cx="122" cy="45.8" r="1.6" fill="#F59E0B"/>
   </g>
 </svg></div>
-<a class="on" href="/">采集箱</a><a class="hide" href="#" onclick="return false">编辑</a><a class="hide" href="#" onclick="return false">定价</a><a class="hide" href="#" onclick="return false">上架</a>
+<a class="on" href="/">采集箱</a><a class="hide" href="#mediaPanel">图片/视频</a><a class="hide" href="#" onclick="return false">编辑</a><a class="hide" href="#" onclick="return false">定价</a><a class="hide" href="#" onclick="return false">上架</a>
 <div class="sp"></div><span style="color:#6e6e73"><span class="dot" id="dot"></span><span id="conn">未连接</span></span></div></nav>
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
@@ -213,27 +213,27 @@ nav a:active{opacity:.55}
 <div class="meta" id="creditRecords">额度记录加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>店铺授权 · Lotmi API</h2>
-<p>老店与新店分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
+<p>TimeLife Gear 与口袋里的纽扣分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
 <div id="lotmiStores">加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>经营总览 · 只读</h2>
 <p>近 7 天商品数 / 订单状态与金额（按币种）/ 退货 / 展示订购。单项失败只标该项。</p>
-<div class="row"><button class="ghost" data-overview-store="old">老店经营总览</button><button class="ghost" data-overview-store="new">新店经营总览</button></div>
+<div class="row"><button class="ghost" data-overview-store="old">TimeLife Gear经营总览</button><button class="ghost" data-overview-store="new">口袋里的纽扣经营总览</button></div>
 <div class="meta" id="overviewResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>店铺健康 · 微光自算分</h2>
 <p>授权 / 仓库 / 商品 / 逾期发货 / 退货 / 未读客服逐项扣分（非平台官方分），风险逐条列明。</p>
-<div class="row"><button class="ghost" data-health-store="old">老店健康</button><button class="ghost" data-health-store="new">新店健康</button></div>
+<div class="row"><button class="ghost" data-health-store="old">TimeLife Gear健康</button><button class="ghost" data-health-store="new">口袋里的纽扣健康</button></div>
 <div class="meta" id="healthResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>线上商品维护 · 只读列表</h2>
 <p>只读查看两店线上商品（offer_id / SKU / 是否归档 / FBS·FBO 库存标记），不改价、不改库存。库存写入在下方单独确认。</p>
-<div class="row"><button class="ghost" data-online-store="old">老店线上商品</button><button class="ghost" data-online-store="new">新店线上商品</button></div>
+<div class="row"><button class="ghost" data-online-store="old">TimeLife Gear线上商品</button><button class="ghost" data-online-store="new">口袋里的纽扣线上商品</button></div>
 <div class="meta" id="onlineProducts">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>库存写入 · 确认才写</h2>
 <p>填店铺、offer_id、仓库 ID 与库存数。先 dry-run 预览，弹窗确认后才真正写入 Lotmi。</p>
-<div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="stockOffer" placeholder="offer_id" aria-label="offer_id" style="flex:1 1 180px;min-width:0">
 <input id="stockWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="仓库 ID" style="flex:1 1 160px;min-width:0">
 <input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" style="flex:0 1 110px;min-width:0">
@@ -242,17 +242,17 @@ nav a:active{opacity:.55}
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>订单 · 只读</h2>
 <p>近 30 天 FBS 订单（单号 / 状态 / 商品 / 发货与预计送达），只看不发货、不改状态。</p>
-<div class="row"><button class="ghost" data-orders-store="old">老店订单</button><button class="ghost" data-orders-store="new">新店订单</button></div>
+<div class="row"><button class="ghost" data-orders-store="old">TimeLife Gear订单</button><button class="ghost" data-orders-store="new">口袋里的纽扣订单</button></div>
 <div class="meta" id="ordersResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>退货 · 只读</h2>
 <p>rFBS 退货申请（单号 / 状态 / 原因 / 商品），只看不处理，处理须口头确认。</p>
-<div class="row"><button class="ghost" data-returns-store="old">老店退货</button><button class="ghost" data-returns-store="new">新店退货</button></div>
+<div class="row"><button class="ghost" data-returns-store="old">TimeLife Gear退货</button><button class="ghost" data-returns-store="new">口袋里的纽扣退货</button></div>
 <div class="meta" id="returnsResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>价格维护 · dry-run 确认才写</h2>
 <p>填店铺、offer_id、最高价与划线价。先 dry-run 预览，弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
-<div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" style="flex:1 1 180px;min-width:0">
 <input id="priceHighest" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" style="flex:0 1 120px;min-width:0">
 <input id="priceOld" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" style="flex:0 1 140px;min-width:0">
@@ -261,44 +261,44 @@ nav a:active{opacity:.55}
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>市场数据 · 只读入口</h2>
 <p>近 7 天订购件数 / 订购金额 / 签收件数（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
-<div class="row"><button class="ghost" data-market-store="old">老店市场数据</button><button class="ghost" data-market-store="new">新店市场数据</button></div>
+<div class="row"><button class="ghost" data-market-store="old">TimeLife Gear市场数据</button><button class="ghost" data-market-store="new">口袋里的纽扣市场数据</button></div>
 <div class="meta" id="marketResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>选品数据 · 只读入口</h2>
 <p>热销产品 / 类目分析 / 关键词目前无数据源，如实标注、不编销量与搜索量；数据分析只算本店订购、金额与签收。</p>
 <div class="row"><input id="selectionKeyword" placeholder="关键词（可选，无搜索量数据源）" aria-label="选品关键词" style="flex:1 1 220px;min-width:0">
-<button class="ghost" data-selection-store="old">老店选品数据</button><button class="ghost" data-selection-store="new">新店选品数据</button></div>
+<button class="ghost" data-selection-store="old">TimeLife Gear选品数据</button><button class="ghost" data-selection-store="new">口袋里的纽扣选品数据</button></div>
 <div class="meta" id="selectionResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>促销活动 · 只读</h2>
 <p>只看活动列表与已参加商品/活动价，不报名、不退出、不改价。写操作须口头确认后单独做。</p>
-<div class="row"><button class="ghost" data-promo-store="old">老店促销活动</button><button class="ghost" data-promo-store="new">新店促销活动</button></div>
+<div class="row"><button class="ghost" data-promo-store="old">TimeLife Gear促销活动</button><button class="ghost" data-promo-store="new">口袋里的纽扣促销活动</button></div>
 <div class="meta" id="promoResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>广告 · 入口（Performance API 待授权）</h2>
 <p>广告与店铺 Seller API 是两套凭证。未单独授权前只显示入口状态，不显示花费、不建计划；后续建计划/改预算/出价一律 dry-run 确认才写。</p>
-<div class="row"><button class="ghost" data-ads-store="old">老店广告入口</button><button class="ghost" data-ads-store="new">新店广告入口</button></div>
+<div class="row"><button class="ghost" data-ads-store="old">TimeLife Gear广告入口</button><button class="ghost" data-ads-store="new">口袋里的纽扣广告入口</button></div>
 <div class="meta" id="adsResult">点上方按钮查看</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>客服 · 只读</h2>
 <p>只看会话与消息，不回复、不标已读。点会话看最近消息。</p>
-<div class="row"><button class="ghost" data-chats-store="old">老店客服会话</button><button class="ghost" data-chats-store="new">新店客服会话</button></div>
+<div class="row"><button class="ghost" data-chats-store="old">TimeLife Gear客服会话</button><button class="ghost" data-chats-store="new">口袋里的纽扣客服会话</button></div>
 <div class="meta" id="chatsResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>买家议价 · 只读</h2>
 <p>只看「想要折扣」申请，不同意、不拒绝；审批须口头确认后单独处理。</p>
-<div class="row"><button class="ghost" data-discount-store="old">老店议价申请</button><button class="ghost" data-discount-store="new">新店议价申请</button></div>
+<div class="row"><button class="ghost" data-discount-store="old">TimeLife Gear议价申请</button><button class="ghost" data-discount-store="new">口袋里的纽扣议价申请</button></div>
 <div class="meta" id="discountResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>每日利润日报 · 平台应计</h2>
 <p>近 7 天财务应计按天汇总（收入 / 平台费用 / 净额，按币种）。不含采购成本，不是最终纯利润。</p>
-<div class="row"><button class="ghost" data-profit-store="old">老店利润日报</button><button class="ghost" data-profit-store="new">新店利润日报</button></div>
+<div class="row"><button class="ghost" data-profit-store="old">TimeLife Gear利润日报</button><button class="ghost" data-profit-store="new">口袋里的纽扣利润日报</button></div>
 <div class="meta" id="profitResult">点上方按钮加载</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>自动消息模板 · 仅预览不发送</h2>
 <p>存模板与触发条件，变量如 {{postingNumber}}、{{productName}}。未接发送前不自动发买家，真发送须口头确认。</p>
 <div class="row"><input id="msgName" placeholder="模板名" aria-label="自动消息模板名" style="flex:1 1 130px;min-width:0">
-<select id="msgStore" aria-label="模板店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select>
+<select id="msgStore" aria-label="模板店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <select id="msgTrigger" aria-label="触发条件"><option value="manual">手动</option><option value="order_created">下单后</option><option value="order_shipped">发货后</option><option value="order_delivered">签收后</option><option value="return_created">退货后</option></select></div>
 <textarea id="msgContent" rows="3" placeholder="俄文模板，如：Здравствуйте! Ваш заказ {{postingNumber}} отправлен." aria-label="模板内容" style="width:100%;margin-top:8px"></textarea>
 <div class="row" style="margin-top:8px"><button id="msgSaveBtn">保存模板</button><button id="msgPreviewBtn" class="ghost">预览（不发送）</button></div>
@@ -306,7 +306,7 @@ nav a:active{opacity:.55}
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>OGL组包 · 本地任务入口</h2>
 <p>按订单号建组包任务（空格/逗号分隔，自动去重）。OGL 写接口未核实前只存本地，不提交物流、不改订单状态。</p>
-<div class="row"><select id="oglStore" aria-label="组包店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<div class="row"><select id="oglStore" aria-label="组包店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="oglWarehouse" inputmode="numeric" placeholder="仓库 ID（可选）" aria-label="组包仓库 ID" style="flex:1 1 160px;min-width:0">
 <select id="oglStatus" aria-label="组包状态"><option value="draft">草稿</option><option value="ready">待组包</option><option value="done">已完成</option><option value="cancelled">已取消</option></select></div>
 <textarea id="oglPostings" rows="2" placeholder="订单号，如 99583665-1344-1" aria-label="组包订单号" style="width:100%;margin-top:8px"></textarea>
@@ -314,8 +314,8 @@ nav a:active{opacity:.55}
 <div class="meta" id="oglList">加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>货号配置</h2>
-<p>默认老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，按 Asia/Shanghai 过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
-<div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">老店</option><option value="new">新店</option></select>
+<p>默认 TimeLife Gear hooy1ann-YYYYMMDD-NN、口袋里的纽扣 G.ice.YYMMDD.NN，按 Asia/Shanghai 过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
+<div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" style="flex:1 1 140px;min-width:0">
 <select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
 <input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" style="flex:0 1 90px;min-width:0">
@@ -328,7 +328,7 @@ nav a:active{opacity:.55}
 <p>模板参数（文字 / 透明度 / 角度 / 位置），生图流水线按此打可见层水印；默认斜铺 -28°、不透明度 0.12。</p>
 <div class="row"><input id="wmName" placeholder="模板名" aria-label="水印模板名" style="flex:1 1 130px;min-width:0">
 <input id="wmText" placeholder="水印文字（如店铺名）" aria-label="水印文字" style="flex:2 1 200px;min-width:0">
-<select id="wmStore" aria-label="水印店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select>
+<select id="wmStore" aria-label="水印店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="wmOpacity" inputmode="decimal" placeholder="不透明度 0.12" aria-label="不透明度" style="flex:0 1 120px;min-width:0">
 <input id="wmAngle" inputmode="numeric" placeholder="角度 -28" aria-label="角度" style="flex:0 1 100px;min-width:0">
 <select id="wmPosition" aria-label="水印位置"><option value="tile">斜铺</option><option value="center">居中</option><option value="top-right">右上</option><option value="bottom-right">右下</option><option value="top-left">左上</option><option value="bottom-left">左下</option></select>
@@ -338,7 +338,7 @@ nav a:active{opacity:.55}
 <h2>简介后缀</h2>
 <p>上架时拼到俄文简介末尾（幂等，不重复拼）。</p>
 <div class="row"><input id="sfxName" placeholder="后缀名" aria-label="后缀名" style="flex:1 1 130px;min-width:0">
-<select id="sfxStore" aria-label="后缀店铺"><option value="all">两店</option><option value="old">老店</option><option value="new">新店</option></select></div>
+<select id="sfxStore" aria-label="后缀店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select></div>
 <textarea id="sfxContent" rows="3" placeholder="俄文后缀内容，如：Доставка из Китая, срок около 30 дней." aria-label="后缀内容" style="width:100%;margin-top:8px"></textarea>
 <div class="row" style="margin-top:8px"><button id="sfxSaveBtn">保存简介后缀</button></div>
 <div class="meta" id="sfxList">加载中…</div>
@@ -355,6 +355,14 @@ nav a:active{opacity:.55}
 </div>
 
 <div class="panel tablewrap"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
+
+<div class="panel admin" id="mediaPanel" style="margin-top:14px">
+<h2>图片 / 视频</h2>
+<p>选一件采集箱商品，只读汇总生图策划、网盘原图、视频与 Yandex 证据状态；编辑在生图策划弹窗里改。目标店铺（TimeLife Gear / 口袋里的纽扣）在上架草稿里选，这里只显示草稿已选店铺。</p>
+<div class="row"><select id="mediaItem" aria-label="选择采集箱商品" style="flex:1 1 320px;min-width:0"><option value="">登录并加载采集箱后选择商品</option></select>
+<button id="mediaOpenPlan" class="ghost" disabled>打开生图策划</button></div>
+<div class="meta" id="mediaSummary">未选择商品</div>
+</div>
 </main>
 <footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，不再走空间与本机服务</footer>
 
@@ -410,12 +418,12 @@ nav a:active{opacity:.55}
 
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
 <p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
-<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：新店 类目&lt;真实类目ID&gt; 类目名 仓库1020005039648100 广州捷达（类目ID先查类目树，勿用示例号））</label><div class="row"><input id="listingInstruction" type="text" placeholder="新店 类目ID 类目名 仓库ID 仓库名" style="flex:1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult" aria-live="polite" style="white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
+<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类目名 仓库1020005039648100 广州捷达（类目ID先查类目树，勿用示例号））</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类目名 仓库ID 仓库名" style="flex:1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult" aria-live="polite" style="white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
 <div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><div class="sheet wide"><h2 id="batchTitle">批量 / 表格 / 定时上架</h2>
 <p>不勾选：口头指令选品（如“全部”“开衫”），或粘贴表格（TSV/CSV，表头含商品ID/标题/offerId/俄文标题/最高价/库存）。默认预览不真提交，确认才提交。</p>
 <label for="batchInstruction">口头指令</label><input id="batchInstruction" maxlength="500" placeholder="如：全部 / 开衫 / G.ice.261219.01">
 <label for="batchTable">表格内容（可选，粘贴 Excel）</label><textarea id="batchTable" rows="6" placeholder="商品ID\t俄文标题\t最高价\t库存"></textarea>
-<label for="batchTemplate">配置模板（JSON，可选：名称/店铺/类目/仓库/价格/库存/包装）</label><textarea id="batchTemplate" rows="4" placeholder='{"name":"新店童装","store":"new","warehouseId":"1020005039648100","stock":100}'></textarea>
+<label for="batchTemplate">配置模板（JSON，可选：名称/店铺/类目/仓库/价格/库存/包装）</label><textarea id="batchTemplate" rows="4" placeholder='{"name":"口袋里的纽扣童装","store":"new","warehouseId":"1020005039648100","stock":100}'></textarea>
 <label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
 <div id="batchResult" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
@@ -462,7 +470,7 @@ function loadCreditRecords(){if(currentRole!=="superadmin")return;
 function loadLotmiStores(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/lotmi-stores").then(function(r){var box=$("lotmiStores");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
-  var names={old:"老店 TimeLife Gear",new:"新店 口袋里的纽扣"};
+  var names={old:"TimeLife Gear",new:"口袋里的纽扣"};
   box.innerHTML=(r.j.stores||[]).map(function(st){
    return '<div style="margin:14px 0"><b>'+esc(names[st.store]||st.store)+'</b> '+
    '<span class="tag">'+(st.configured?"已授权":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
@@ -490,7 +498,7 @@ function loadOnlineProducts(storeName){
  api("/api/v1/lotmi/online-products?store="+storeName+"&limit=50").then(function(r){
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
-  box.innerHTML="<b>"+(storeName==="new"?"新店":"老店")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，显示前 "+items.length+"）"+
+  box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，显示前 "+items.length+"）"+
    items.map(function(x){return '<div><span class="tag">'+(x.archived?"已归档":"在售")+'</span><b>'+esc(x.offerId||"—")+'</b> · SKU '+esc(x.sku||"—")+' · product '+esc(x.productId||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
@@ -503,12 +511,12 @@ $("stockWriteBtn").onclick=function(){
  api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   if(!r.j.ok){$("stockResult").textContent=r.j.message||"预览失败";return}
   $("stockResult").textContent="dry-run 预览（未写入）："+JSON.stringify(r.j.stocks);
-  if(!confirm("确认写入库存？"+(storeName==="new"?"新店":"老店")+" "+offerId+" 仓库 "+warehouseId+" 库存改为 "+stock))return;
+  if(!confirm("确认写入库存？"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+" "+offerId+" 仓库 "+warehouseId+" 库存改为 "+stock))return;
   payload.confirm=true;
   api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
    $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")});
  }).catch(function(){$("stockResult").textContent="连不上服务，稍后再试"})};
-function storeNameZh(n){return n==="new"?"新店":"老店"}
+function storeNameZh(n){return n==="new"?"口袋里的纽扣":"TimeLife Gear"}
 function loadOrders(storeName){
  var box=$("ordersResult");if(!box)return;box.textContent="加载中…";
  api("/api/v1/lotmi/orders?store="+storeName+"&days=30&limit=50").then(function(r){
@@ -864,14 +872,24 @@ function specSummary(it){var sel=it.specSelection;
  if(!sel||!sel.axes)return"未筛选 · 全部上架（口头告诉助手筛选）";
  return "已按口头指令筛选："+Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+" · "+sel.matchedSkuCount+" 个 SKU"}
 /* 规格不展示胶囊框（占地方）：只显 SKU×N 徽章，筛选走口头指令 */
-function specInfo(it){var ax=specAxes(it),n=0;
- if(ax.order.length)n=ax.order.reduce(function(x,a){return x*ax.axes[a].length},1);
+/* SKU 数量统一口径（采集箱/草稿弹窗/图片视频面板共用）：规格轴组合数 → skus 明细数 → skuCount 计数。
+   采集可能只有计数/规格文本而无明细（如 SKU×54 明细为空），此时显示已知数量，不显示 0。 */
+function skuCountOf(it){var ax=specAxes(it);
+ if(ax.order.length)return ax.order.reduce(function(x,a){return x*ax.axes[a].length},1);
+ if(Array.isArray(it.skus)&&it.skus.length)return it.skus.length;
+ if(typeof it.skuCount==="number"&&isFinite(it.skuCount)&&it.skuCount>0)return it.skuCount;
+ return 0}
+function specInfo(it){var n=skuCountOf(it);
  var label=n>0?"SKU × "+n:skuBadge(it);
  return '<div><span class="sku" title="'+esc(skuTitle(it))+'">'+esc(label)+'</span></div>'}
 /* 阶段4 生图策划：口头指令触发，无勾选；只存策划，批图前不提交上架 */
 var listingItemId=null;
 function listingStatus(d){document.querySelectorAll("[data-lstatus]").forEach(function(b){var on=b.dataset.lstatus===(d.status||"draft");b.setAttribute("aria-pressed",String(on));b.classList.toggle("on",on)});$("listingErrors").textContent=(d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误"}
-function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old",offerId:"",titleRu:"",categoryId:"",warehouseId:"",price:{highest:"",card:"",old:""},stock:"",package:{length:"",width:"",height:"",weight:""},attributes:[],images:[]};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);$("listingSummary").textContent=it.title+" · SKU × "+((it.specSelection&&it.specSelection.matchedSkuCount)||(it.skus||[]).length)+" · "+(d.store==="new"?"新店":d.store==="old"?"老店":"未选店")+" · 类目 "+(d.categoryId||"未选")+(d.categoryName?" "+d.categoryName:"")+" · 仓库 "+(d.warehouseId||"未选")+(d.warehouseName?" "+d.warehouseName:"");$("listingInstruction").value="";listingStatus(d);$("listingPayload").textContent="";$("listingModal").classList.add("open")}
+function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old",offerId:"",titleRu:"",categoryId:"",warehouseId:"",price:{highest:"",card:"",old:""},stock:"",package:{length:"",width:"",height:"",weight:""},attributes:[],images:[]};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;delete editable.skuCount;delete editable.skuDetailCount;delete editable.selectedSkuCount;$("listingJson").value=JSON.stringify(editable,null,2);
+ var totalN=skuCountOf(it),selN=(it.specSelection&&typeof it.specSelection.matchedSkuCount==="number"&&it.specSelection.matchedSkuCount>0)?it.specSelection.matchedSkuCount:0;
+ var skuText=selN>0?("SKU × "+selN+(totalN&&totalN!==selN?"（共 "+totalN+"，已按口头指令筛选）":"")):(totalN>0?"SKU × "+totalN:"SKU × —（未采集规格）");
+ if(totalN>1&&!(Array.isArray(it.skus)&&it.skus.length))skuText+=" · 规格明细未采集（仅知数量，校验不会放行）";
+ $("listingSummary").textContent=it.title+" · "+skuText+" · "+(d.store==="new"?"口袋里的纽扣":d.store==="old"?"TimeLife Gear":"未选店")+" · 类目 "+(d.categoryId||"未选")+(d.categoryName?" "+d.categoryName:"")+" · 仓库 "+(d.warehouseId||"未选")+(d.warehouseName?" "+d.warehouseName:"");$("listingInstruction").value="";listingStatus(d);$("listingPayload").textContent="";$("listingModal").classList.add("open")}
 $("listingCancel").onclick=function(){$("listingModal").classList.remove("open")};
 $("listingPreview").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-payload").then(function(r){$("listingPayload").textContent=(r.j.message||"")+"\n"+JSON.stringify(r.j.payload||r.j,null,2)})};
 $("listingApply").onclick=function(){var t=$("listingInstruction").value.trim();if(!t){$("listingErrors").textContent="请先填写口头指令";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingInstruction:t})}).then(function(r){if(r.j.item){var d=r.j.item.listingDraft||{};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);listingStatus(d);$("listingErrors").textContent=(r.j.message||"口头指令已应用")+"；"+((d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误");load()}else $("listingErrors").textContent=r.j.message||"应用失败"})};
@@ -906,6 +924,43 @@ function openImagePlan(it){imageItemId=it.id;var p=it.imagePlan||{},lc=it.assetL
  setImageStatus(p.status||"draft");
  $("imageModal").classList.add("open");$("imDesign").focus()}
 function closeImagePlan(){$("imageModal").classList.remove("open");imageItemId=null}
+/* 独立图片/视频面板：下拉选采集箱商品（无勾选框），只读汇总现有 imagePlan/lifecycle/video 数据，
+   无数据如实显示未填写；编辑打开现有生图策划弹窗。 */
+var mediaItemId=null;
+function mediaSummaryHtml(it){
+ var p=it.imagePlan||null,lc=it.assetLifecycle||null,d=it.listingDraft||{};
+ var vd=it.video||d.video||null;
+ var assets=lc&&Array.isArray(lc.assets)?lc.assets:[];
+ var approved=assets.filter(function(a){return a&&a.status==="approved"}).length;
+ var evFiles=lc?((lc.evidence&&lc.evidence.files)||lc.evidenceFiles||[]):[];
+ var planSt=p?({draft:"草案",approved:"已批图",done:"已完成"}[p.status]||p.status):"未填写";
+ var rows=[
+  ["商品",esc(String(it.title||"").slice(0,80))+" · "+esc(skuCountOf(it)>0?"SKU × "+skuCountOf(it):"SKU × —")],
+  ["草稿店铺",d.store==="new"?"口袋里的纽扣":d.store==="old"?"TimeLife Gear":"未选店"],
+  ["采集图 / 详情图",((it.images||[]).length)+" 张 / "+((it.detailImages||[]).length)+" 张"],
+  ["生图策划",p?esc(planSt)+" · 分镜 "+((p.shots||[]).length)+" 张 · 设计语言"+(p.designLanguage?"已填":"未填写"):"未填写"],
+  ["网盘原图",lc?assets.length+" 项（已批准 "+approved+"）· 文件夹"+(lc.driveFolderId?"已填":"未填写"):"未填写"],
+  ["草稿图片",Array.isArray(d.images)&&d.images.length?d.images.length+" 张":"未填写"],
+  ["视频",vd&&vd.url?("已填 · "+(vd.durationSec?vd.durationSec+" 秒":"时长未填写")+" · "+(vd.sizeMb?vd.sizeMb+" MB":"大小未填写")+" · 封面"+(vd.coverUrl?"已填":"未填写")):"未填写"],
+  ["Yandex 证据",lc?(lc.evidenceStatus==="ready"?"就绪":"待做")+" · 文件 "+evFiles.length+" 份"+(lc.evidencePath?" · "+esc(lc.evidencePath):" · 路径未填写"):"未填写"],
+  ["生命周期",lc&&lc.stage?esc(lc.stage)+(lc.archived?" · 已归档，原图清理 "+esc((lc.cleanup||{}).status||"未记录"):""):"未填写"]
+ ];
+ return rows.map(function(r){return '<span class="tag">'+esc(r[0])+'</span><b>'+r[1]+'</b>'}).join("<br>")}
+function renderMediaPanel(){
+ var sel=$("mediaItem"),box=$("mediaSummary"),btn=$("mediaOpenPlan");
+ if(!sel||!box)return;
+ if(!allItems.length){sel.innerHTML='<option value="">采集箱暂无商品</option>';box.textContent="未选择商品";if(btn)btn.disabled=true;mediaItemId=null;return}
+ if(!allItems.some(function(it){return it.id===mediaItemId}))mediaItemId=allItems[0].id;
+ sel.innerHTML=allItems.map(function(it){
+  return '<option value="'+esc(it.id)+'"'+(it.id===mediaItemId?" selected":"")+'>'+esc(String(it.title||"").slice(0,60))+'</option>'}).join("");
+ sel.value=mediaItemId;
+ var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
+ box.innerHTML=it?mediaSummaryHtml(it):"未选择商品";
+ if(btn)btn.disabled=!it}
+if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
+if($("mediaOpenPlan"))$("mediaOpenPlan").onclick=function(){
+ var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
+ if(it)openImagePlan(it);else msg("先在图片/视频面板选择商品")};
 /* 阶段3 定价测算：与 server.js calcPricing 同口径(2026-12-17定版)，保存时服务端复算为准 */
 var FX_RUB=10.4,priceItemId=null,priceMode="card";
 function freightTier(maxPrice,weightG,l,w,h){var v=maxPrice*FX_RUB,band=v<=1500?0:v<=7000?1:2;
@@ -1001,6 +1056,7 @@ function load(){if(!currentUser){msg("先登录");return}
  .catch(function(){conn(false);msg("连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
 function render(items){
  if(Array.isArray(items)){allItems=items;loaded=true}
+ renderMediaPanel();
  var box=$("list"),rows=filteredItems();
  if(!allItems.length){box.innerHTML='<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
  if(!rows.length){box.innerHTML='<div class="empty"><span class="big">⌕</span>没有符合条件的商品<br>换个关键词或重置筛选</div>';return}
@@ -1070,7 +1126,7 @@ function openBatch(){$("batchModal").classList.add("open")}
 if($("tableList"))$("tableList").onclick=openBatch;
 if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();api("/api/v1/listing-schedules").then(function(r){batchShow((r.j.schedules||[]).map(function(x){return x.name+" · "+x.runAt+" · "+(x.armed?"已武装":"未武装")+" · "+x.status}).join("\n")||"暂无定时上架")})};
 if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
-if($("templateList"))$("templateList").onclick=function(){openBatch();api("/api/v1/listing-templates").then(function(r){batchShow((r.j.templates||[]).map(function(x){return x.name+" · "+(x.store==="new"?"新店":x.store==="old"?"老店":"未选店")+" · 类目 "+(x.categoryId||"—")+" · 仓库 "+(x.warehouseId||"—")}).join("\n")||"暂无配置模板，在下方 JSON 保存")})};
+if($("templateList"))$("templateList").onclick=function(){openBatch();api("/api/v1/listing-templates").then(function(r){batchShow((r.j.templates||[]).map(function(x){return x.name+" · "+(x.store==="new"?"口袋里的纽扣":x.store==="old"?"TimeLife Gear":"未选店")+" · 类目 "+(x.categoryId||"—")+" · 仓库 "+(x.warehouseId||"—")}).join("\n")||"暂无配置模板，在下方 JSON 保存")})};
 function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+x.kind+" · "+x.store+" · task "+(x.taskId||"—")+" · "+x.status+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")})}
 if($("batchRecords"))$("batchRecords").onclick=loadRecords;
 $("batchTemplate").addEventListener("change",function(){var v=$("batchTemplate").value.trim();if(!v)return;var t;try{t=JSON.parse(v)}catch(e){batchShow("模板 JSON 无效");return}api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(t)}).then(function(r){batchShow(r.j.message||"模板保存失败")})});

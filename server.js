@@ -128,8 +128,19 @@ function cleanListingDraft(raw,item){
   const vr=cleanVideo(raw.video===undefined?item.video:raw.video);
   if(vr.error)add("video",vr.error);
   const selSkus=selectedSkus(item);
-  if(Array.isArray(item.skus)&&item.skus.length&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
-  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,errors,status:errors.length?"invalid":"ready_to_submit"};
+  /* SKU 口径与采集箱一致（skuCountOf）：列表不剥离明细，但采集可能只有 skuCount/规格文本、
+     无 skus 明细（如真机 SKU×54 明细为空）。已知多规格却无明细时如实报未就绪，
+     不能报成 0，也不能假装明细齐全放行 ready。 */
+  const skuDetailCount=Array.isArray(item.skus)?item.skus.length:0;
+  const matchedRaw=item.specSelection&&item.specSelection.matchedSkuCount;
+  const matchedCount=Number.isInteger(matchedRaw)&&matchedRaw>0?matchedRaw:0;
+  const knownSkuCount=Math.max(skuCountOf(item),matchedCount);
+  if(skuDetailCount&&!selSkus.length)add("selectedSkus","口头筛选未命中任何规格");
+  else if(skuDetailCount&&matchedCount&&matchedCount!==selSkus.length)
+    add("selectedSkus","规格筛选计数（"+matchedCount+"）与明细命中（"+selSkus.length+"）不一致，请重新口头筛选");
+  else if(!skuDetailCount&&knownSkuCount>1)
+    add("selectedSkus","已知 SKU × "+knownSkuCount+" 但规格明细未采集，无法确认上架规格，请重新采集该商品");
+  return {store,offerId,titleRu,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
@@ -221,7 +232,7 @@ function selectBatchItems(items,body){
     const hits=list.filter(x=>text.includes(x.id)||(x.title&&text.includes(x.title))||
       (x.listingDraft&&x.listingDraft.offerId&&text.includes(x.listingDraft.offerId)));
     if(hits.length)return hits;
-    const kw=text.replace(/上架|批量|表格|定时|新店|老店|提交|草稿/g,"").trim();
+    const kw=text.replace(/上架|批量|表格|定时|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|提交|草稿/gi,"").trim();
     if(kw.length>=2)return list.filter(x=>String(x.title||"").includes(kw)||String(x.shop||"").includes(kw));
   }
   return[]}
@@ -246,7 +257,7 @@ function parseTableRows(text){
   return{rows}}
 function tableRowToDraft(row,template,item){
   let d=applyTemplateToDraft(template,(item&&item.listingDraft)||{});
-  const store=row.store==="new"||row.store==="新店"?"new":row.store==="old"||row.store==="老店"?"old":d.store;
+  const store=row.store==="new"||row.store==="口袋里的纽扣"||row.store==="Пуговка в кармашке"||row.store==="新店"?"new":row.store==="old"||row.store==="TimeLife Gear"||row.store==="老店"?"old":d.store;
   d={...d,store,offerId:row.offerId||d.offerId,titleRu:row.titleRu||d.titleRu,
     categoryId:row.categoryId||d.categoryId,typeId:row.typeId||d.typeId,warehouseId:row.warehouseId||d.warehouseId,
     stock:row.stock?Number(row.stock):d.stock,
@@ -364,7 +375,7 @@ async function processDueSchedules(now,deps){
   if(changed&&!deps.ops)await store.putListingOps(ops);
   return{ok:true,ran,ops}}
 
-/* 库存写入：/v2/products/stocks（2026-12-09 老店实证）。confirm!==true 只 dry-run，绝不写上游。 */
+/* 库存写入：/v2/products/stocks（2026-12-09 TimeLife Gear 实证）。confirm!==true 只 dry-run，绝不写上游。 */
 function cleanStockUpdates(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
   const out=[];
@@ -628,7 +639,7 @@ function adsEntryStatus(storeName){return{ok:true,store:storeName==="new"?"new":
   entry:{campaigns:"只读计划列表（待授权）",statistics:"只读花费/点击/订单（待授权）",
     writePolicy:"建计划/改预算/改出价/启停一律 dry-run 预览、确认才写"}}}
 
-/* 货号配置：默认守两店既有编号规则（老店 hooy1ann-YYYYMMDD-NN、新店 G.ice.YYMMDD.NN，
+/* 货号配置：默认守两店既有编号规则（TimeLife Gear hooy1ann-YYYYMMDD-NN、口袋里的纽扣 G.ice.YYMMDD.NN，
    过 0 点序号从 01 重排由 lastDate 判断）；可改前缀/日期格式/分隔符/序号位数。
    allocate 预览不消费，confirm=true 才推进 nextSeq 并落库，防重复发号。 */
 function defaultOfferNoConfig(storeName){
@@ -1002,15 +1013,15 @@ function refreshListingDraft(cur,patch,hasDraft){
     patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
   return patch;
 }
-/* 上架草稿口头指令：用户口头选店/类目/仓库（如“新店 类目<真实类目ID> <类目名> 仓库1020005039648100 广州捷达”），
+/* 上架草稿口头指令：用户口头选店/类目/仓库（如“口袋里的纽扣 类目<真实类目ID> <类目名> 仓库1020005039648100 广州捷达”），
    助手解析后经 PATCH listingInstruction 落库；不做勾选选择 UI。 */
 function parseListingInstruction(text){
   const raw=safe(text,500);if(!raw)return{error:"口头指令不能为空"};
   const patch={};
-  if(/新店/.test(raw))patch.store="new";else if(/老店/.test(raw))patch.store="old";
+  if(/口袋里的纽扣|Пуговка в кармашке|新店/.test(raw))patch.store="new";else if(/TimeLife Gear|老店/i.test(raw))patch.store="old";
   const nameAfter=(idx)=>{const rest=raw.slice(idx).replace(/^[\s:：,，、]+/,"");
     const m=rest.match(/^[^\s,，;；、]+/);if(!m)return"";
-    let n=m[0].replace(/(类目|类型|仓库|新店|老店).*$/,"").trim();
+    let n=m[0].replace(/(类目|类型|仓库|口袋里的纽扣|Пуговка|TimeLife|新店|老店).*$/i,"").trim();
     return /^\d+$/.test(n)?"":safe(n,120)};
   let m=raw.match(/类目\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
   if(m){patch.categoryId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.categoryName=n}
@@ -1018,7 +1029,7 @@ function parseListingInstruction(text){
   if(m)patch.typeId=m[1];
   m=raw.match(/仓库\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
   if(m){patch.warehouseId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.warehouseName=n}
-  if(!Object.keys(patch).length)return{error:"未解析到店铺/类目/仓库，请按“新店 类目ID 仓库ID”口头说明"};
+  if(!Object.keys(patch).length)return{error:"未解析到店铺/类目/仓库，请按“口袋里的纽扣 类目ID 仓库ID”或“TimeLife Gear 类目ID 仓库ID”口头说明"};
   return{patch};
 }
 /* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
@@ -1059,6 +1070,13 @@ function specAxesOf(item){const axes={};
   const order=Object.keys(axes).sort((a,b)=>{
     const rank=x=>x==="颜色"?0:x==="尺码"?1:2;return rank(a)-rank(b)});
   return{axes,order}}
+/* 与前端采集箱 specInfo/skuBadge 同口径：规格轴组合数 → skus 明细数 → skuCount 计数。
+   采集可能只回计数/规格文本而无明细，此时返回已知数量而非 0。 */
+function skuCountOf(item){if(!item||typeof item!=="object")return 0;
+  const{axes,order}=specAxesOf(item);
+  if(order.length)return order.reduce((n,a)=>n*axes[a].length,1);
+  if(Array.isArray(item.skus)&&item.skus.length)return item.skus.length;
+  const n=Number(item.skuCount);return Number.isInteger(n)&&n>0?n:0}
 function selectedSkus(item,selection){const sel=selection||(item&&item.specSelection);
   if(!item||!Array.isArray(item.skus)||!item.skus.length)return[];
   if(!sel||!sel.axes)return item.skus.slice();
@@ -1432,7 +1450,7 @@ function noteFail(ip){const a=fails.get(ip)||[];a.push(Date.now());fails.set(ip,
 function send(res,code,obj){const b=JSON.stringify(obj);res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});res.end(b)}
 /* 黑盒：未登录/未知路径统一无结构响应，不暴露接口存在与否、字段与数据 */
 function deny(res,code){return send(res,code||404,{ok:false})}
-function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];req.on("data",d=>{n+=d.length;if(n>MAX_BODY){const e=new Error("bad");e.code=400;reject(e);req.resume();}else c.push(d)});
+function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];req.on("data",d=>{n+=d.length;if(n>MAX_BODY){const e=new Error("too_large");e.code=413;reject(e);req.resume();}else c.push(d)});
   req.on("end",()=>{try{resolve(JSON.parse(Buffer.concat(c).toString("utf8")||"{}"))}catch(_e){const e=new Error("bad");e.code=400;reject(e)}});req.on("error",reject)})}
 function bearer(req){const a=req.headers.authorization||"";const m=String(a).match(/^Bearer\s+(.+)$/i);return m?m[1].trim():""}
 function cookieVal(req,name){const c=String(req.headers.cookie||"");for(const part of c.split(";")){const i=part.indexOf("=");if(i>0&&part.slice(0,i).trim()===name){try{return decodeURIComponent(part.slice(i+1).trim())}catch(_e){return part.slice(i+1).trim()}}}return""}
@@ -2486,7 +2504,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(r.error)return send(res,400,{ok:false,message:r.error});
       const base=patch.listingDraft&&typeof patch.listingDraft==="object"?patch.listingDraft:(cur.listingDraft||{});
       patch.listingDraft={...base,...r.patch};
-      listingMsg="口头指令已应用："+[r.patch.store?(r.patch.store==="new"?"新店":"老店"):"",
+      listingMsg="口头指令已应用："+[r.patch.store?(r.patch.store==="new"?"口袋里的纽扣":"TimeLife Gear"):"",
         r.patch.categoryId?"类目 "+r.patch.categoryId+(r.patch.categoryName?" "+r.patch.categoryName:""):"",
         r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):""].filter(Boolean).join(" · ")}
     let videoMsg="";
@@ -2535,7 +2553,7 @@ const server=http.createServer(async(req,res)=>{try{
       ...(pricingCalc?{pricingCalc}:{}),
       message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate*100).toFixed(1)+"%":"已保存")})}
   return deny(res);
-}catch(e){if(!res.headersSent)deny(res,e.code===400?400:500);else res.end()}});
+}catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
