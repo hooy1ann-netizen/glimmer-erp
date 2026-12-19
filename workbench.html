@@ -1424,6 +1424,12 @@ function openOralPreview(pv){
   oralLine("主图","采集图第一张作主图，共 "+pv.images.length+" 张，各变体共用兜底")+
   ((pv.notes&&pv.notes.length)?pv.notes.map(function(n){return oralLine("说明",n)}).join(""):"")+
   oralLine("水印",pv.watermarkEnabled?"开":"关")+
+  "<div style='margin-top:10px'><b>字典属性</b></div>"+
+  ((pv.attributeDetails&&pv.attributeDetails.length)?pv.attributeDetails.map(function(a){
+   return "<div>"+(a.missing?"<span style='color:#b42318'>⚠ 缺项</span> ":"✓ ")+esc(a.name)+
+    "："+esc(a.value||"—")+(a.scope==="variant"?"（逐变体）":"")+
+    (a.missing&&a.message?" · "+esc(a.message):"")+"</div>"}).join("")
+   :"<div>暂无字典属性明细</div>")+
   "<div style='margin-top:10px'><b>变体明细</b></div>"+
   (pv.variants||[]).map(function(v){return "<div>"+esc(v.offerId)+" · "+esc(v.color||"")+" "+
    esc(v.size||"")+" · 库存 "+esc(v.stock)+" · "+esc(v.titleRu)+"</div>"}).join("")+

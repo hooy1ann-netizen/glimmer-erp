@@ -1371,7 +1371,7 @@ function generateListingCopy(item,selSkus,opts){
     const titleRu=[base,colorRu,size?("размер "+String(size).replace(/cm$/i," см")):""]
       .filter(Boolean).join(", ").slice(0,300);
     return{color:colorCn,size,titleRu,purchasePrice:sku&&sku.price?sku.price:null,
-      stock:sku&&Number.isInteger(sku.stock)?sku.stock:null}});
+      stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
   const tagBase=[f.category?f.category.toLowerCase().replace(/\s+/g,"_"):"",
     f.spring?"весна_2027":"",/девочк/.test(f.audience)?"одежда_для_девочек":
     /мальчик/.test(f.audience)?"одежда_для_мальчиков":/детск/.test(f.audience)?"детская_одежда":"",
@@ -1620,6 +1620,23 @@ async function buildOralListing(item,parsed,ops,opts){
     color:v.color,size:v.size,stock,
     price:calc?{highest:calc.maxPrice,card:calc.cardPrice,old:calc.listPrice}:{highest:null,card:null,old:null},
     images,primaryImage,attributes:variantAttributes[i]||[]}));
+  // 预览字典属性明细：必填逐项名+值+缺项标记，含逐变体属性
+  const missById=new Map(missingRequired.map(m=>[Number(m.id),m]));
+  const attrDetailMap=new Map();
+  const addDetail=(a,scope)=>{
+    const id=Number(a.id),cur=attrDetailMap.get(id)||{id,name:safe(a.name,120),values:[],scope,dictionaryValueIds:[]};
+    if(a.value&&!cur.values.includes(String(a.value)))cur.values.push(String(a.value));
+    if(a.dictionaryValueId&&!cur.dictionaryValueIds.includes(a.dictionaryValueId))cur.dictionaryValueIds.push(a.dictionaryValueId);
+    if(scope==="variant")cur.scope="variant";
+    attrDetailMap.set(id,cur)};
+  for(const a of attributes)addDetail(a,"global");
+  variantAttributes.forEach(list=>list.forEach(a=>addDetail(a,"variant")));
+  for(const r of requiredAttributes)if(!attrDetailMap.has(Number(r.id)))
+    attrDetailMap.set(Number(r.id),{id:Number(r.id),name:r.name,values:[],scope:/цвет|размер/i.test(r.name)?"variant":"global",dictionaryValueIds:[]});
+  const attributeDetails=[...attrDetailMap.values()].map(d=>{const m=missById.get(d.id);
+    return{id:d.id,name:d.name,value:d.values.join(" / "),values:d.values,scope:d.scope,
+      dictionaryValueIds:d.dictionaryValueIds,required:requiredAttributes.some(r=>Number(r.id)===d.id),
+      missing:Boolean(m)||!d.values.length,message:m?m.message:(!d.values.length?"必填属性未填，待补":"")}});
   const draftRaw={store:storeName,offerId:alloc.offerIds[0],titleRu:copy.titleRu,
     descriptionRu:copy.descriptionRu,hashtags:copy.hashtags,variants,
     categoryId:String(categoryId||""),categoryName,typeId:String(typeId||""),
@@ -1637,7 +1654,7 @@ async function buildOralListing(item,parsed,ops,opts){
     aiUsed,aiNote,category:{categoryId:String(categoryId||""),typeId:String(typeId||""),categoryName},
     warehouse:{warehouseId:String(warehouseId),warehouseName},
     pricing,calc,package:pkg,packageBorrowed:pkgBorrowed,images,primaryImage,notes,
-    attributes,missingRequired,variants:draft.variants,draft,
+    attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
     ready:draft.status==="ready_to_submit"&&!missingRequired.length,
     missing:[...new Set(missing)],
     message:draft.status==="ready_to_submit"?"预览已生成，确认后真提交":"预览已生成，缺项补齐前不能真提交"}}
