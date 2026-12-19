@@ -1412,10 +1412,17 @@ function openOralPreview(pv){
   oralLine("仓库",pv.warehouse.warehouseName+" "+pv.warehouse.warehouseId)+
   oralLine("定价","最高价 ¥"+(calc.maxPrice||"—")+" · 卡价 ¥"+(calc.cardPrice||"—")+
    " · 划线价 ¥"+(calc.listPrice||"—")+" · 纯利润 ¥"+(calc.profit||"—")+
-   "（"+(calc.profitRate!=null?Math.round(calc.profitRate*1000)/10+"%":"—")+"，定版公式）")+
+   "（纯利润率 "+(calc.profitRate!=null?Math.round(calc.profitRate*1000)/10+"%":"—")+"，÷到手，定版公式保25%）")+
+  oralLine("定价明细","采购价 ¥"+((pv.pricing||{}).purchasePrice||"—")+" · 运费 ¥"+(calc.freight||"—")+
+   "（"+esc(calc.tier||"")+" "+(calc.freightP||"—")+"+"+(calc.freightQ||"—")+"/kg×"+
+   ((calc.billWeightG||0)/1000)+"kg）· 佣金 ¥"+(calc.commission||"—")+
+   "（max(最高价×"+Math.round(((pv.pricing||{}).commissionRate||0)*1000)/10+"%−折扣"+
+   (calc.discount||"—")+","+(calc.commissionFloor||"—")+")) · 电子服务费 ¥"+(calc.eService||"—")+
+   " · 收单 ¥"+(calc.acquiring||"—")+" · 到手 ¥"+(calc.proceeds||"—"))+
   oralLine("包装",pv.package.length+"×"+pv.package.width+"×"+pv.package.height+"cm / "+pv.package.weight+"g"+
    (pv.packageBorrowed?"（借用假设值，未实测）":""))+
-  oralLine("图片","采集图 "+pv.images.length+" 张")+
+  oralLine("主图","采集图第一张作主图，共 "+pv.images.length+" 张，各变体共用兜底")+
+  ((pv.notes&&pv.notes.length)?pv.notes.map(function(n){return oralLine("说明",n)}).join(""):"")+
   oralLine("水印",pv.watermarkEnabled?"开":"关")+
   "<div style='margin-top:10px'><b>变体明细</b></div>"+
   (pv.variants||[]).map(function(v){return "<div>"+esc(v.offerId)+" · "+esc(v.color||"")+" "+
