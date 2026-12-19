@@ -236,24 +236,41 @@ function selectBatchItems(items,body){
     if(kw.length>=2)return list.filter(x=>String(x.title||"").includes(kw)||String(x.shop||"").includes(kw));
   }
   return[]}
-const TABLE_ALIASES={itemId:["itemid","商品id","id"],title:["title","商品标题","标题"],store:["store","店铺"],
-  offerId:["offerid","offer_id","货号","商品编号"],titleRu:["titleru","俄文标题","名称"],
-  categoryId:["categoryid","类目id","类目"],typeId:["typeid","类型id"],warehouseId:["warehouseid","仓库id","仓库"],
+const TABLE_ALIASES={itemId:["itemid","item_id","商品id","id"],title:["title","商品标题","标题","中文标题"],store:["store","店铺"],
+  offerId:["offerid","offer_id","货号","商品编号"],titleRu:["titleru","title_ru","俄文标题","俄语标题","俄文名称","名称","name","название"],
+  categoryId:["categoryid","category_id","类目id","类目"],typeId:["typeid","type_id","类型id","类型"],warehouseId:["warehouseid","warehouse_id","仓库id","仓库"],
   highest:["highest","最高价","售价"],card:["card","卡价"],old:["old","划线价"],stock:["stock","库存"],
   length:["length","长"],width:["width","宽"],height:["height","高"],weight:["weight","重量","毛重"],images:["images","图片"]};
+/* CSV/TSV 解析：引号内分隔符与换行不切字段（俄文标题常带逗号），"" 转义引号；
+   空单元格保留占位不跳字段。分隔符按表头判定：制表符 > 分号 > 逗号。 */
+function splitDelimited(text,delim){
+  const rows=[];let row=[],cell="",quoted=false;
+  const s=String(text||"").replace(/^\uFEFF/,"");
+  for(let i=0;i<s.length;i++){const c=s[i];
+    if(quoted){if(c==='"'){if(s[i+1]==='"'){cell+='"';i++}else quoted=false}else cell+=c;continue}
+    if(c==='"'&&cell.trim()===""){quoted=true;cell="";continue}
+    if(c===delim){row.push(cell.trim());cell="";continue}
+    if(c==="\n"||c==="\r"){if(c==="\r"&&s[i+1]==="\n")i++;row.push(cell.trim());cell="";
+      if(row.some(x=>x!==""))rows.push(row);row=[];continue}
+    cell+=c}
+  row.push(cell.trim());if(row.some(x=>x!==""))rows.push(row);
+  return rows}
 function parseTableRows(text){
   const raw=String(text||"").trim();if(!raw)return{error:"表格内容为空（粘贴 TSV/CSV，首行表头）"};
-  const lines=raw.split(/\r?\n/).filter(x=>x.trim());if(lines.length<2)return{error:"表格须含表头和至少一行数据"};
-  const delim=lines[0].includes("\t")?"\t":",";
-  const split=l=>l.split(delim).map(x=>x.trim().replace(/^"|"$/g,""));
-  const head=split(lines[0]).map(h=>h.toLowerCase().replace(/\s/g,""));
+  const firstLine=raw.split(/\r?\n/)[0]||"";
+  const delim=firstLine.includes("\t")?"\t":firstLine.includes(";")&&!firstLine.includes(",")?";":",";
+  const grid=splitDelimited(raw,delim);
+  if(grid.length<2)return{error:"表格须含表头和至少一行数据"};
+  const head=grid[0].map(h=>h.toLowerCase().replace(/[\s_-]/g,""));
   const idx={};for(const[k,aliases]of Object.entries(TABLE_ALIASES)){
-    const i=head.findIndex(h=>aliases.includes(h));if(i>=0)idx[k]=i}
+    const norm=aliases.map(a=>a.toLowerCase().replace(/[\s_-]/g,""));
+    const i=head.findIndex(h=>norm.includes(h));if(i>=0)idx[k]=i}
   if(!Object.keys(idx).length)return{error:"表头未识别：须含 商品ID/标题/offerId/俄文标题 等列"};
   const rows=[];
-  for(const line of lines.slice(1,101)){const c=split(line),row={};
+  for(const c of grid.slice(1,101)){const row={};
     for(const[k,i]of Object.entries(idx))if(c[i])row[k]=c[i];
     if(Object.keys(row).length)rows.push(row)}
+  if(!rows.length)return{error:"表格数据行为空"};
   return{rows}}
 function tableRowToDraft(row,template,item){
   let d=applyTemplateToDraft(template,(item&&item.listingDraft)||{});
@@ -560,6 +577,32 @@ function countCategoryTree(data){
     const kids=Array.isArray(n&&n.children)?n.children:[];
     if(!kids.length)leaves++;else for(const k of kids)stack.push(k)}
   return{topLevel:roots.length,nodes,leaves,truncated:nodes>=200000}}
+/* 类目树展平搜索：Ozon 树中间节点带 description_category_id/category_name，
+   叶子带 type_id/type_name。属性接口须 categoryId+typeId 成对，选叶子自动带两者。 */
+function flattenCategoryTree(data,query,limit){
+  const roots=Array.isArray(data&&data.result)?data.result:[];
+  const q=safe(query,120).toLowerCase(),max=Math.min(100,Math.max(1,Number(limit)||50));
+  const out=[];let scanned=0;
+  const walk=(nodes,path,catId,catName)=>{
+    for(const n of nodes||[]){if(out.length>=max||scanned>200000)return;scanned++;
+      const name=safe(n&&(n.category_name||n.type_name||n.name),160);
+      const myCat=n&&n.description_category_id!=null?String(n.description_category_id):catId;
+      const myCatName=n&&n.description_category_id!=null&&name?name:catName;
+      const myPath=name?[...path,name]:path;
+      const kids=Array.isArray(n&&n.children)?n.children:[];
+      if(n&&n.type_id!=null&&Number(n.type_id)>0){
+        const entry={categoryId:myCat||"",categoryName:myCatName||"",typeId:String(n.type_id),
+          typeName:name,path:myPath.join(" / ")};
+        if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}
+      if(kids.length)walk(kids,myPath,myCat,myCatName)}};
+  walk(roots,[],"","");
+  return{ok:true,total:out.length,entries:out,
+    message:out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"}}
+async function fetchCategorySearch(storeName,query,limit,opts){opts=opts||{};
+  const name=storeName==="new"?"new":"old";
+  const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},opts.fetchFn,opts.configOverride);
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
+  return{store:name,readOnly:true,...flattenCategoryTree(r.data,query,limit)}}
 async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
   const name=storeName==="new"?"new":"old";
   const d=Math.min(30,Math.max(1,Number(days)||7));
@@ -2188,6 +2231,9 @@ const server=http.createServer(async(req,res)=>{try{
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
     if(p==="/api/v1/lotmi/status"){const stores=await store.getLotmiStores();
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
+    if(p==="/api/v1/lotmi/category-search"){
+      const r=await fetchCategorySearch(storeName,u.searchParams.get("q"),u.searchParams.get("limit"));
+      return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/category-attributes"||p==="/api/v1/lotmi/category-attribute-values"){
       const num=(k)=>{const v=u.searchParams.get(k);return v&&/^\d+$/.test(v)?Number(v):null};
       const categoryId=num("categoryId");
@@ -2195,9 +2241,10 @@ const server=http.createServer(async(req,res)=>{try{
       let apiPath,body;
       if(p.endsWith("category-attributes")){
         const typeRaw=u.searchParams.get("typeId");
-        if(typeRaw&&!/^\d+$/.test(typeRaw))return send(res,400,{ok:false,message:"typeId 须为数字"});
+        if(!typeRaw||!/^\d+$/.test(typeRaw)||Number(typeRaw)<=0)
+          return send(res,400,{ok:false,message:"typeId 须为正整数：先用类目搜索选叶子类目，categoryId 与 typeId 成对填入"});
         apiPath="/v1/description-category/attribute";
-        body={description_category_id:categoryId,type_id:typeRaw?Number(typeRaw):0,language:"RU"};
+        body={description_category_id:categoryId,type_id:Number(typeRaw),language:"RU"};
       }else{
         const attributeId=num("attributeId");
         if(attributeId===null)return send(res,400,{ok:false,message:"attributeId 须为数字"});
@@ -2403,9 +2450,22 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
       const body=await readBody(req)||{};const prev=ops.schedules.find(x=>x.id===body.id);
       const r=cleanListingSchedule(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
+      /* 保存前先预览：武装但当前 0 件就绪时降为草稿定时并明说原因，绝不静默拒绝或假武装 */
+      const items=await store.list();
+      const prev2=batchPreview(items,r.schedule,ops.templates);
+      let warning="";
+      if(r.schedule.armed&&(!prev2.ok||!prev2.ready)){
+        r.schedule.armed=false;
+        const why=!prev2.ok?(prev2.message||"未选中商品")
+          :"当前预览 "+prev2.ready+"/"+prev2.total+" 件可提交，缺："+[...new Set(prev2.entries.flatMap(e=>(e.errors||[]).map(x=>x.field)))].slice(0,8).join("、");
+        warning="已保存为草稿定时（未武装）："+why+"。修好草稿后重新保存并确认武装，到点才会真提交";}
+      else if(prev2.ok&&prev2.ready<prev2.total)
+        warning="注意：当前预览 "+prev2.ready+"/"+prev2.total+" 件可提交，未就绪件到点会整批拦截（除非 allowPartial）";
       ops.schedules=prev?ops.schedules.map(x=>x.id===prev.id?r.schedule:x):[r.schedule,...ops.schedules].slice(0,100);
       await store.putListingOps(ops);
-      return send(res,200,{ok:true,schedule:r.schedule,message:r.schedule.armed?"定时上架已确认武装，到点真提交并写记录":"定时草稿已保存，未确认武装、到点不提交"})}
+      return send(res,200,{ok:true,schedule:r.schedule,
+        preview:prev2.ok?{total:prev2.total,ready:prev2.ready}:null,
+        message:warning||(r.schedule.armed?"定时上架已确认武装，到点真提交并写记录":"定时草稿已保存，未确认武装、到点不提交")})}
     if(req.method==="POST"&&p==="/api/v1/listing-schedules/run-due"){
       const r=await processDueSchedules();return send(res,200,{ok:true,ran:r.ran,message:r.ran.length?"到期定时已执行 "+r.ran.length+" 个":"无到期已武装定时"})}
     const sm=p.match(/^\/api\/v1\/listing-schedules\/([^/]+)$/);
@@ -2454,9 +2514,11 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{...r,item:saved});}
     if(ms[2]==="listing-attributes"){
       const d=it.listingDraft||{};
-      if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先口头指令选类目再填属性"});
+      if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先在类目搜索里选叶子类目（自动带 categoryId+typeId）再拉属性"});
+      if(!/^\d+$/.test(String(d.typeId||""))||Number(d.typeId)<=0)
+        return send(res,422,{ok:false,message:"草稿缺 typeId：类目搜索选叶子类目自动成对填入，或口头指令补“类型<真实typeId>”，再拉属性"});
       const r=await lotmiRequest(d.store==="new"?"new":"old","/v1/description-category/attribute",
-        {description_category_id:Number(d.categoryId),type_id:d.typeId?Number(d.typeId):0,language:"RU"});
+        {description_category_id:Number(d.categoryId),type_id:Number(d.typeId),language:"RU"});
       if(!r.ok)return send(res,r.status,{ok:false,code:r.code,message:r.message});
       const merged=mergeCategoryAttributes(r.data&&r.data.result,body.attributes||d.attributes);
       const draft=cleanListingDraft({...d,attributes:merged.attributes,requiredAttributes:merged.requiredAttributes,missingRequired:merged.missingRequired},it);
@@ -2571,4 +2633,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore};

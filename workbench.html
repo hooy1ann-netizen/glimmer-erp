@@ -418,15 +418,15 @@ nav a:active{opacity:.55}
 
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
 <p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
-<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类目名 仓库1020005039648100 广州捷达（类目ID先查类目树，勿用示例号））</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类目名 仓库ID 仓库名" style="flex:1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult" aria-live="polite" style="white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
+<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类型&lt;真实typeId&gt; 仓库1020005039648100 广州捷达）</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类型ID 仓库ID 仓库名" style="flex:1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="catSearch">类目搜索（俄文关键词或类目/类型 ID，选叶子自动带 categoryId+typeId）</label><div class="row"><input id="catSearch" type="text" placeholder="如：кардиган / платье / 类目ID" style="flex:1"><button id="catSearchBtn" class="ghost">搜类目树</button></div><div id="catResults" class="presult" aria-live="polite"></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult" aria-live="polite" style="white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
 <div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><div class="sheet wide"><h2 id="batchTitle">批量 / 表格 / 定时上架</h2>
 <p>不勾选：口头指令选品（如“全部”“开衫”），或粘贴表格（TSV/CSV，表头含商品ID/标题/offerId/俄文标题/最高价/库存）。默认预览不真提交，确认才提交。</p>
 <label for="batchInstruction">口头指令</label><input id="batchInstruction" maxlength="500" placeholder="如：全部 / 开衫 / G.ice.261219.01">
 <label for="batchTable">表格内容（可选，粘贴 Excel）</label><textarea id="batchTable" rows="6" placeholder="商品ID\t俄文标题\t最高价\t库存"></textarea>
 <label for="batchTemplate">配置模板（JSON，可选：名称/店铺/类目/仓库/价格/库存/包装）</label><textarea id="batchTemplate" rows="4" placeholder='{"name":"口袋里的纽扣童装","store":"new","warehouseId":"1020005039648100","stock":100}'></textarea>
 <label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
-<div id="batchResult" class="presult" aria-live="polite"></div>
-<div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
+<div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
+<div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
 <script>
 var currentUser=null,currentRole=null;
 var allItems=[],loaded=false;
@@ -712,10 +712,11 @@ function loadProfit(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-profit-store]").forEach(function(b){
  b.onclick=function(){loadProfit(b.getAttribute("data-profit-store"))}});
-var opsConfigCache=null;
+var opsConfigCache=null,offerStoreSel="old";
 function renderOpsConfig(){
+ var sel=$("offerStore");if(sel&&sel.value!==offerStoreSel)sel.value=offerStoreSel;
  if(!opsConfigCache)return;
- var cfg=opsConfigCache.offerNoConfigs[$("offerStore").value];
+ var cfg=opsConfigCache.offerNoConfigs[offerStoreSel];
  if(cfg){$("offerPrefix").value=cfg.prefix;$("offerDateFormat").value=cfg.dateFormat;
   $("offerSeparator").value=cfg.separator;$("offerSeqDigits").value=cfg.seqDigits;
   $("offerNextSeq").value=cfg.nextSeq;
@@ -754,20 +755,21 @@ function renderOpsConfig(){
 function loadOpsConfig(){if(currentRole!=="superadmin")return;
  api("/api/v1/ops-config").then(function(r){if(!r.j.ok)return;
   opsConfigCache=r.j;renderOpsConfig()}).catch(function(){})}
-$("offerStore").onchange=renderOpsConfig;
+$("offerStore").onchange=function(){offerStoreSel=$("offerStore").value;renderOpsConfig();
+ if(!opsConfigCache)$("offerResult").textContent=storeNameZh(offerStoreSel)+"货号配置加载中…"};
 $("offerSaveBtn").onclick=function(){
- var payload={store:$("offerStore").value,prefix:$("offerPrefix").value.trim(),
+ var payload={store:offerStoreSel,prefix:$("offerPrefix").value.trim(),
   dateFormat:$("offerDateFormat").value,separator:$("offerSeparator").value,
   seqDigits:Number($("offerSeqDigits").value),nextSeq:Number($("offerNextSeq").value)};
  api("/api/v1/ops-config/offer-no",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   $("offerResult").textContent=r.j.ok?("已保存，下一货号预览 "+r.j.preview):(r.j.message||"保存失败");
   if(r.j.ok)loadOpsConfig()}).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
 $("offerAllocBtn").onclick=function(){
- var storeName=$("offerStore").value;
+ var storeName=offerStoreSel;
  api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
   body:JSON.stringify({store:storeName,count:1})}).then(function(r){
   if(!r.j.ok){$("offerResult").textContent=r.j.message||"预览失败";return}
-  $("offerResult").textContent="预览货号（未消费）："+(r.j.offerIds||[]).join("、");
+  $("offerResult").textContent=storeNameZh(storeName)+"预览货号（未消费）："+(r.j.offerIds||[]).join("、");
   if(!confirm("确认分配货号 "+(r.j.offerIds||[]).join("、")+"？分配后序号推进"))return;
   api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
    body:JSON.stringify({store:storeName,count:1,confirm:true})}).then(function(r2){
@@ -893,7 +895,28 @@ function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old"
 $("listingCancel").onclick=function(){$("listingModal").classList.remove("open")};
 $("listingPreview").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-payload").then(function(r){$("listingPayload").textContent=(r.j.message||"")+"\n"+JSON.stringify(r.j.payload||r.j,null,2)})};
 $("listingApply").onclick=function(){var t=$("listingInstruction").value.trim();if(!t){$("listingErrors").textContent="请先填写口头指令";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingInstruction:t})}).then(function(r){if(r.j.item){var d=r.j.item.listingDraft||{};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);listingStatus(d);$("listingErrors").textContent=(r.j.message||"口头指令已应用")+"；"+((d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误");load()}else $("listingErrors").textContent=r.j.message||"应用失败"})};
-$("listingAttrs").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent=(r.j.message||"")+((r.j.missingRequired&&r.j.missingRequired.length)?"\n缺："+JSON.stringify(r.j.missingRequired,null,2):"");if(r.j.item)openListing(r.j.item)})};
+$("listingAttrs").onclick=function(){$("listingPayload").textContent="拉类目属性中…";api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent=(r.j.message||"拉取失败")+((r.j.missingRequired&&r.j.missingRequired.length)?"\n缺："+JSON.stringify(r.j.missingRequired,null,2):"");if(r.j.item)openListing(r.j.item)}).catch(function(){$("listingPayload").textContent="连不上服务，稍后再试"})};
+if($("catSearchBtn"))$("catSearchBtn").onclick=function(){
+ var q=$("catSearch").value.trim(),box=$("catResults");
+ var storeName="old";try{storeName=JSON.parse($("listingJson").value).store==="new"?"new":"old"}catch(e){}
+ box.textContent="搜类目树中…";
+ api("/api/v1/lotmi/category-search?store="+storeName+"&q="+encodeURIComponent(q)).then(function(r){
+  var list=r.j.entries||[];
+  if(!r.j.ok){box.textContent=r.j.message||"类目搜索失败";return}
+  if(!list.length){box.textContent=r.j.message||"没搜到，换俄文关键词再搜";return}
+  box.innerHTML=list.map(function(x,i){return '<div>'+esc(x.path)+' <span class="tag">类目 '+esc(x.categoryId)+' · 类型 '+esc(x.typeId)+'</span>'+
+   ' <button class="link" data-cat-pick="'+i+'">选此为类目</button></div>'}).join("");
+  box.querySelectorAll("button[data-cat-pick]").forEach(function(b){b.onclick=function(){
+   var x=list[Number(b.getAttribute("data-cat-pick"))];if(!x)return;
+   var d;try{d=JSON.parse($("listingJson").value)}catch(e){d={}}
+   d.categoryId=x.categoryId;d.typeId=x.typeId;d.categoryName=x.path;
+   $("listingJson").value=JSON.stringify(d,null,2);
+   box.textContent="已填入类目 "+x.categoryId+" · 类型 "+x.typeId+"（"+x.path+"），保存草稿后点拉类目属性";
+   api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})})
+   .then(function(rr){if(rr.j.item){listingStatus(rr.j.item.listingDraft);load()}
+    else box.textContent=rr.j.message||"草稿保存失败"})
+   .catch(function(){box.textContent="已填入 JSON，但保存连不上服务，点保存草稿重试"})}})})
+ .catch(function(){box.textContent="连不上服务，稍后再试"})};
 $("listingSubmit").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent="dry-run 预览（未真提交）：\n"+JSON.stringify(r.j,null,2);if(r.j.ok&&confirm("确认真提交上架？提交后将调用 Lotmi import。"))api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({confirm:true})}).then(function(r2){$("listingPayload").textContent=JSON.stringify(r2.j,null,2);load()})})};
 $("listingPoll").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-import-info",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent=JSON.stringify(r.j,null,2)})};
 $("listingSave").onclick=function(){var d;try{d=JSON.parse($("listingJson").value)}catch(e){$("listingErrors").textContent="JSON 格式无效";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})}).then(function(r){if(r.j.item){listingStatus(r.j.item.listingDraft);load()}else $("listingErrors").textContent=r.j.message||"保存失败"})};
@@ -1127,21 +1150,63 @@ if($("platform"))$("platform").addEventListener("change",function(){if(loaded)re
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
 if($("reset"))$("reset").onclick=function(){$("search").value="";$("platform").value="";if(loaded)render()};
 
-function batchBody(){return{instruction:$("batchInstruction").value.trim(),tableText:$("batchTable").value.trim()||undefined}}
+var batchTemplateId="";
+function batchBody(){var b={instruction:$("batchInstruction").value.trim(),tableText:$("batchTable").value.trim()||undefined};
+ if(batchTemplateId)b.templateId=batchTemplateId;return b}
 function batchShow(t){$("batchResult").textContent=t}
+function batchFail(){batchShow("连不上服务（部署/休眠唤醒中），稍后再试")}
 function openBatch(){$("batchModal").classList.add("open")}
 if($("tableList"))$("tableList").onclick=openBatch;
-if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();api("/api/v1/listing-schedules").then(function(r){batchShow((r.j.schedules||[]).map(function(x){return x.name+" · "+x.runAt+" · "+(x.armed?"已武装":"未武装")+" · "+x.status}).join("\n")||"暂无定时上架")})};
+function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
+ var box=$("batchList"),list=r.j.schedules||[];
+ batchShow(list.length?"定时上架共 "+list.length+" 个":"暂无定时上架");
+ box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+esc(x.runAt)+' · '+(x.armed?"已武装":"草稿未武装")+' · '+esc(x.status)+
+  ' <button class="link" data-sch-del="'+esc(x.id)+'">删除</button></div>'}).join("");
+ box.querySelectorAll("button[data-sch-del]").forEach(function(b){b.onclick=function(){
+  if(!confirm("删除这个定时上架？"))return;
+  api("/api/v1/listing-schedules/"+encodeURIComponent(b.getAttribute("data-sch-del")),{method:"DELETE"})
+  .then(function(rr){batchShow(rr.j.message||"删除失败");loadSchedules()}).catch(batchFail)}})}).catch(batchFail)}
+if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();loadSchedules()};
 if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
-if($("templateList"))$("templateList").onclick=function(){openBatch();api("/api/v1/listing-templates").then(function(r){batchShow((r.j.templates||[]).map(function(x){return x.name+" · "+(x.store==="new"?"口袋里的纽扣":x.store==="old"?"TimeLife Gear":"未选店")+" · 类目 "+(x.categoryId||"—")+" · 仓库 "+(x.warehouseId||"—")}).join("\n")||"暂无配置模板，在下方 JSON 保存")})};
-function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+x.kind+" · "+x.store+" · task "+(x.taskId||"—")+" · "+x.status+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")})}
+function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
+ var box=$("batchList"),list=r.j.templates||[];
+ batchShow(list.length?"配置模板共 "+list.length+" 个，点应用填入下方":"暂无配置模板，在下方 JSON 填写后点保存模板");
+ box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+(x.store==="new"?"口袋里的纽扣":x.store==="old"?"TimeLife Gear":"未选店")+
+  ' · 类目 '+esc(x.categoryId||"—")+' · 类型 '+esc(x.typeId||"—")+' · 仓库 '+esc(x.warehouseId||"—")+
+  ' <button class="link" data-tpl-apply="'+esc(x.id)+'">应用</button>'+
+  ' <button class="link" data-tpl-del="'+esc(x.id)+'">删除</button></div>'}).join("");
+ box.querySelectorAll("button[data-tpl-apply]").forEach(function(b){b.onclick=function(){
+  var t=list.filter(function(x){return x.id===b.getAttribute("data-tpl-apply")})[0];if(!t)return;
+  batchTemplateId=t.id;$("batchTemplate").value=JSON.stringify(t,null,2);
+  batchShow("已应用模板「"+t.name+"」，批量预览/定时将带此模板")}});
+ box.querySelectorAll("button[data-tpl-del]").forEach(function(b){b.onclick=function(){
+  if(!confirm("删除这个配置模板？"))return;
+  api("/api/v1/listing-templates/"+encodeURIComponent(b.getAttribute("data-tpl-del")),{method:"DELETE"})
+  .then(function(rr){if(batchTemplateId===b.getAttribute("data-tpl-del"))batchTemplateId="";
+   batchShow(rr.j.message||"删除失败");loadTemplates()}).catch(batchFail)}})}).catch(batchFail)}
+if($("templateList"))$("templateList").onclick=function(){openBatch();loadTemplates()};
+function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+x.kind+" · "+x.store+" · task "+(x.taskId||"—")+" · "+x.status+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")}).catch(batchFail)}
 if($("batchRecords"))$("batchRecords").onclick=loadRecords;
-$("batchTemplate").addEventListener("change",function(){var v=$("batchTemplate").value.trim();if(!v)return;var t;try{t=JSON.parse(v)}catch(e){batchShow("模板 JSON 无效");return}api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(t)}).then(function(r){batchShow(r.j.message||"模板保存失败")})});
+function saveBatchTemplate(){var v=$("batchTemplate").value.trim();if(!v){batchShow("先填模板 JSON");return}
+ var t;try{t=JSON.parse(v)}catch(e){batchShow("模板 JSON 无效");return}
+ batchShow("模板保存中…");
+ api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(t)}).then(function(r){
+  batchShow(r.j.message||"模板保存失败");
+  if(r.j.ok&&r.j.template){batchTemplateId=r.j.template.id;loadTemplates()}}).catch(batchFail)}
+$("batchTemplate").addEventListener("change",function(){if($("batchTemplate").value.trim())saveBatchTemplate()});
+if($("batchTplSave"))$("batchTplSave").onclick=saveBatchTemplate;
 if($("batchCancel"))$("batchCancel").onclick=function(){$("batchModal").classList.remove("open")};
-if($("batchPreview"))$("batchPreview").onclick=function(){api("/api/v1/listing-batch/preview",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow((r.j.message||"")+"\n"+(r.j.entries||[]).map(function(e){return (e.ready?"可提交 ":"未就绪 ")+e.offerId+" "+e.title+" "+(e.errors||[]).map(function(x){return x.field+":"+x.message}).join("；")}).join("\n"))})};
-if($("batchDrafts"))$("batchDrafts").onclick=function(){api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load()})};
-if($("batchSubmit"))$("batchSubmit").onclick=function(){if(!confirm("确认批量真提交？先预览核对就绪件。"))return;var b=batchBody();b.confirm=true;api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()})};
-if($("batchSchedule"))$("batchSchedule").onclick=function(){var t=$("batchRunAt").value;if(!t){batchShow("先填定时时间");return}if(!confirm("确认武装定时上架？到点将真提交。"))return;var b=batchBody();b.runAt=new Date(t).toISOString();b.confirm=true;api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"保存失败")})};
+if($("batchPreview"))$("batchPreview").onclick=function(){batchShow("预览中…");api("/api/v1/listing-batch/preview",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow((r.j.message||"预览失败")+"\n"+(r.j.entries||[]).map(function(e){return (e.ready?"可提交 ":"未就绪 ")+e.offerId+" "+e.title+" "+(e.errors||[]).map(function(x){return x.field+":"+x.message}).join("；")}).join("\n"))}).catch(batchFail)};
+if($("batchDrafts"))$("batchDrafts").onclick=function(){batchShow("保存中…");api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load()}).catch(batchFail)};
+if($("batchSubmit"))$("batchSubmit").onclick=function(){if(!confirm("确认批量真提交？先预览核对就绪件。"))return;var b=batchBody();b.confirm=true;batchShow("提交中…");api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()}).catch(batchFail)};
+if($("batchSchedule"))$("batchSchedule").onclick=function(){var t=$("batchRunAt").value;
+ if(!t){batchShow("先填定时时间");return}
+ var b=batchBody();
+ if(!b.instruction&&!b.tableText){batchShow("先填口头指令或粘贴表格，再保存定时");return}
+ if(!confirm("确认保存定时上架？当前可提交件到点将真提交，未就绪将降为草稿定时并说明原因。"))return;
+ b.runAt=new Date(t).toISOString();b.confirm=true;batchShow("定时保存中…");
+ api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)}).then(function(r){
+  batchShow(r.j.message||"定时保存失败");loadSchedules()}).catch(batchFail)};
 
 function closeManual(){var m=$("manualModal");if(m&&m.classList)m.classList.remove("open")}
 if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open")};
