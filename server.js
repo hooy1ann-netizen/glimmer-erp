@@ -1197,12 +1197,14 @@ function cleanSpecSelection(raw,item,source,instruction){
 function parseSpecInstruction(text,item){const raw=safe(text,300);
   if(!raw)return{error:"请提供规格指令"};
   const{axes:avail,order}=specAxesOf(item);if(!order.length)return{error:"该商品暂无可筛选规格"};
+  /* 价格短语里的数字是价格不是尺码：「价格上150，卡130」不得选出150/130码 */
+  const specRaw=raw.replace(/(?:最高价|价格上|价格|划线价|卡价|售价|卖价|卡)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ");
   const input={};let hit=false;
   for(const axis of order){const vals=avail[axis].filter(v=>{
       const num=v.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);
-      if(num)return new RegExp("(^|[^0-9])"+num[1].replace(".","\\.")+"(?![0-9])").test(raw);
-      if(raw.includes(v))return true;
-      const short=v.replace(/色$/,"");return short.length>=2&&raw.includes(short)});
+      if(num)return new RegExp("(^|[^0-9])"+num[1].replace(".","\\.")+"(?![0-9])").test(specRaw);
+      if(specRaw.includes(v))return true;
+      const short=v.replace(/色$/,"");return short.length>=2&&specRaw.includes(short)});
     if(vals.length){input[axis]=vals;hit=true}}
   if(!hit)return{error:"指令里没找到该商品的颜色或尺码，请核对规格名称"};
   return cleanSpecSelection(input,item,"chat",raw)}
@@ -1505,15 +1507,15 @@ function parseOralListInstruction(text,items){
     gateSource:(evidenceReady||originalsApproved)?"oral-instruction":""};
   const li=parseListingInstruction(raw);if(!li.error)Object.assign(out.overrides,li.patch);
   if(out.overrides.store)out.store=out.overrides.store;
-  let m=raw.match(/(?:卡价|售价|卖价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.targetCard=Number(m[1]);
-  m=raw.match(/最高价\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.highest=Number(m[1]);
+  let m=raw.match(/(?:卡价|卡|售价|卖价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.targetCard=Number(m[1]);
+  m=raw.match(/(?:最高价|价格上|价格)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.highest=Number(m[1]);
   m=raw.match(/利润率\s*(\d+(?:\.\d+)?)\s*%/);if(m)out.overrides.profitRate=Number(m[1])/100;
   m=raw.match(/(\d+(?:\.\d+)?)\s*倍/);if(m)out.overrides.priceMultiplier=Number(m[1]);
   m=raw.match(/库存\s*(\d+)/);if(m)out.overrides.stock=Number(m[1]);
   m=raw.match(/模板\s*[「『"]?([^\s」』"，,]+)/);if(m)out.templateName=m[1];
   let kw=raw.replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
     .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|主图|图片/g," ")
-    .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
+    .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|卡\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|价格上\s*[¥￥]?\s*\d+(?:\.\d+)?|价格\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
     .replace(/[，,、。；;：:「」『』"']/g," ").replace(/\s+/g," ").trim();
   // 去掉颜色/尺码词，剩下的当标题关键词
   for(const c of Object.keys(RU_COLORS))kw=kw.split(c).join(" ");
@@ -1824,10 +1826,19 @@ async function buildOralListing(item,parsed,ops,opts){
     if(tpl&&(tpl.priceMultiplier!=null||tpl.profitRate!=null))
       notes.push("预设定价倍率/利润率不覆盖定版：默认按 25% 纯利润反推，口头指定卡价/利润率才覆盖");
     const targetCard=parsed.overrides.targetCard||(mult?Math.round(purchase*mult*100)/100:null);
+    /* 口头价格覆盖优先于自动定价：最高价+卡价都给定时按两者原值（划线=2×最高价） */
+    const priceOverride=parsed.overrides.highest&&parsed.overrides.targetCard&&
+      parsed.overrides.targetCard<=parsed.overrides.highest;
+    if(parsed.overrides.highest&&parsed.overrides.targetCard&&!priceOverride)
+      missing.push("口头卡价高于最高价，请核对价格");
     const r=cleanPricing({purchasePrice:purchase,weightG:pkg.weight,lenCm:pkg.length,widCm:pkg.width,
-      heiCm:pkg.height,commissionRate,cardRatio:0.88,
-      ...(parsed.overrides.highest?{mode:"card",targetCard:parsed.overrides.highest*0.88}
+      heiCm:pkg.height,commissionRate,
+      cardRatio:priceOverride?parsed.overrides.targetCard/parsed.overrides.highest:0.88,
+      ...(priceOverride?{mode:"card",targetCard:parsed.overrides.targetCard}
+        :parsed.overrides.highest?{mode:"card",targetCard:parsed.overrides.highest*0.88}
         :targetCard?{mode:"card",targetCard}:{mode:"rate",targetRate:profitRate})});
+    if(priceOverride)notes.push("定价按口头覆盖：最高价 ¥"+parsed.overrides.highest+
+      " · 卡价 ¥"+parsed.overrides.targetCard+" · 划线价 ¥"+(parsed.overrides.highest*2));
     if(r.error)missing.push("定价失败："+r.error);else{pricing=r.pricing;calc=r.calc;
       if(calc.profitRate!=null&&calc.profitRate<0.25)
         missing.push("口头指定价纯利润率 "+Math.round(calc.profitRate*1000)/10+"% 低于 25% 底线，确认前复核")}
