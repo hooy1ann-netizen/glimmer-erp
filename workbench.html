@@ -428,9 +428,9 @@ nav a:active{opacity:.55}
 </div></div>
 
 <div class="modal" id="imageModal" role="dialog" aria-modal="true" aria-labelledby="imageTitle">
-<div class="sheet wide"><h2 id="imageTitle">生图策划</h2><p id="imageSub">ERP 默认规则（所有用户直接生效，不做个人开关、不需配置）：①先读懂原商品图，原商品啥样生成啥样，不随意想象、不画蛇添足，无实物证据的绣花/图案/工艺不添加；②只上一个颜色时全部图片都用这个颜色，不混其他颜色规格图；③多用场景图，模特贴近生活抓拍（放学路、窗边看书、幼儿园、早餐），不要生硬摆拍；④内容评级必须 &gt;80；⑤多变体自动同合并键并成一卡。桌面 GPT 为主、Gemini 为辅生图；干净原图存 Google 网盘保留到归档，临时文件上传校验后删。证据一直存 Yandex，验收通过后先做证据再上架。</p>
-<label for="imDesign">原商品设计语言 / 差异化卖点（先读懂原商品图再填，实物啥样写啥样）</label><textarea id="imDesign" rows="2" maxlength="1000" placeholder="如：纯棉针织、纯色无绣花、圆领纽扣；差异点长在照片本身，禁统一大徽章，无证据工艺不写"></textarea>
-<label for="imShots">分镜（每行一张：类型 | 画面 | 俄文文案 | 备注，最多 12 张；单色全图同色、多生活场景抓拍）</label><textarea id="imShots" rows="6" placeholder="主图 | 俄模特生活场景抓拍，姿势自然 | 100% хлопок | 单色全图同色&#10;场景 | 放学路/窗边看书/幼儿园/早餐 | мягкий трикотаж | 不生硬摆拍"></textarea>
+<div class="sheet wide"><h2 id="imageTitle">生图策划</h2><p id="imageSub"></p><p id="imageRules">ERP 默认规则（所有用户直接生效，不做个人开关、不需配置、不可关闭）：①先读懂原商品图，原商品啥样生成啥样，不随意想象、不画蛇添足；刺绣等细节卖点先裁特写参考图、按特写样式生成，数量/位置/样式/针法写死，生成后逐项数逐项核，无实物证据不添加；②刺绣类卖点详情图单独一张特写展示；③Logo 用店铺原图后期贴入、不让 AI 重绘，先出无 Logo 无徽章干净原图留底稿，徽章右上角、Logo 右下角，批一张样张再批量；④只上一个颜色时全部图片都用这个颜色，不混其他颜色规格图；⑤多用场景图，模特贴近生活抓拍（放学路、窗边看书、幼儿园、早餐），不要生硬摆拍；⑥内容评级必须 &gt;80；⑦多变体自动同合并键并成一卡。桌面 GPT 为主、Gemini 为辅生图；干净原图存 Google 网盘保留到归档，临时文件上传校验后删。证据一直存 Yandex，验收通过后先做证据再上架。</p>
+<label for="imDesign">原商品设计语言 / 差异化卖点（先读懂原商品图再填，细节卖点先裁特写参考，实物啥样写啥样）</label><textarea id="imDesign" rows="2" maxlength="1000" placeholder="如：黑色针织开衫，正面恰好6朵奶油色五瓣线圈绣小花左右各3朵（按特写参考）；差异点长在照片本身，无证据工艺不写"></textarea>
+<label for="imShots">分镜（每行一张：类型 | 画面 | 俄文文案 | 备注，最多 12 张；单色全图同色、多生活场景抓拍、卖点单独特写）</label><textarea id="imShots" rows="6" placeholder="主图 | 俄模特生活场景抓拍，姿势自然，无Logo无徽章干净原图 | 100% хлопок | 单色全图同色，徽章右上Logo原图贴右下&#10;特写 | 刺绣花朵放大特写，按原图特写参考样式 | ручная вышивка | 详情图单独一张&#10;场景 | 放学路/窗边看书/幼儿园/早餐 | мягкий трикотаж | 不生硬摆拍"></textarea>
 <label for="imInstruction">口头指令（也可直接在聊天里告诉小胖娃儿）</label><input id="imInstruction" maxlength="500" placeholder="如：只做白色和粉色，模特姿势每张不同">
 <label>状态</label><div class="seg" role="group" aria-label="生图策划状态">
 <button type="button" data-imstatus="draft" aria-pressed="true">草案</button><button type="button" data-imstatus="approved" aria-pressed="false">已批图</button><button type="button" data-imstatus="done" aria-pressed="false">已完成</button></div>
@@ -460,7 +460,7 @@ nav a:active{opacity:.55}
 <div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
 <div class="modal" id="oralModal" role="dialog" aria-modal="true" aria-labelledby="oralTitle"><div class="sheet wide"><h2 id="oralTitle">口头上架预览</h2>
-<p>全部生成字段如下，缺项补齐前不能真提交；不确认不提交。默认规则（所有用户直接生效）：按原商品图实物生成不画蛇添足、单色全图同色不混色、多生活场景抓拍、评级 &gt;80、多变体同合并键并卡，详见下方说明。</p>
+<p>全部生成字段如下，缺项补齐前不能真提交；不确认不提交。默认规则（所有用户直接生效、不可关闭）：先读懂原商品图、细节卖点裁特写参考按特写生成数量样式写死、刺绣类卖点详情单独特写、Logo 原图贴入不重绘（徽章右上 Logo 右下）、单色全图同色不混色、多生活场景抓拍、评级 &gt;80、多变体同合并键并卡，详见下方说明。</p>
 <div id="oralBody" class="presult" aria-live="polite"></div>
 <div class="row"><button id="oralCancel" class="ghost">取消</button><button id="oralSubmitBtn">确认真提交上架</button></div></div></div>
 <div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" style="display:none" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
