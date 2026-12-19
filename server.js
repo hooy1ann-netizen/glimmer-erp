@@ -1534,6 +1534,28 @@ function parseOralListInstruction(text,items){
   }
   if(!item&&list.length===1)item=list[0];
   return{...out,itemId:item?item.id:"",candidates:Array.isArray(candidates)?candidates:[]}}
+/* ERP 默认规则（用户 2026-12-19 定）：所有用户使用直接生效，不做个人开关、不需配置，
+   任何口头指令/模板/个人设置都不能关闭或覆盖。生图策划提示词、预览 notes、弹窗文案统一引用。 */
+const IMAGE_GENERATION_RULES=[
+ "实物原则：生图前必须先读懂原商品图，这是最基本根据；原商品是啥样，生成图就用那种，不随意想象、不画蛇添足。绣花/图案/工艺/结构只按原商品图与采集属性实物画，无实物证据不添加（纯色款不加绣花）；标题/标签/简介同此，无证据工艺词不写。",
+ "单色上架：只上架一个颜色时，全部图片（主图/详情/场景）都用这个颜色，不混其他颜色规格图；多颜色时每规格专属主图、详情图不得串色。",
+ "场景与模特：多用场景图生成；模特图尽可能贴近生活（放学路、窗边看书、幼儿园、早餐等日常抓拍），姿势每张不同，不要生硬摆拍。",
+ "内容评级强制 >80：所有上架商品评分必须 80 分以上，预览估算 ≤80 拦截提交并补分，上架后直读核分。",
+ "多变体合并：同商品多变体自动带同合并键（属性 8292 Название модели 同值）并成一卡。"];
+function imageRulesForColors(colors){
+  const list=[...new Set((colors||[]).map(c=>String(c||"").trim()).filter(Boolean))];
+  const rules=[...IMAGE_GENERATION_RULES];
+  if(list.length===1)rules[1]="单色上架（本次只上「"+list[0]+"」）：全部图片（主图/详情/场景）都用"+list[0]+"，不混其他颜色规格图，采集图里其他颜色一律不用。";
+  else if(list.length>1)rules[1]="多色上架（本次颜色："+list.join("、")+"）：每规格专属主图，详情/场景图按对应颜色生成，不得串色、不得混其他未上架颜色。";
+  return rules}
+function buildImagePlanPrompt(plan,colors){
+  plan=plan||{};
+  const shots=(plan.shots||[]).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
+  return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
+    imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r).join("\n")+
+    (plan.designLanguage?"\n原商品设计语言（按原图读懂后填写）："+plan.designLanguage:"")+
+    (plan.instruction?"\n口头指令（与默认规则冲突时以默认规则为准）："+plan.instruction:"")+
+    (shots?"\n分镜：\n"+shots:"")}
 /* 合并键：属性 8292「Название модели」同值变体并成一卡（实测已合并开衫
    G.ice.261216.01 含 8292=GIRLS-COTTON-CARDIGAN-795912748663、model count=12；
    黑款四变体缺 8292 时 count 各=1，补同值后 count=4）。按采集源生成稳定键：
@@ -1695,6 +1717,7 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
+    "ERP默认规则（所有用户直接生效、不可关闭）：先读懂原商品图，原商品啥样文案就按啥样写，不画蛇添足；单色上架文案只写该颜色；评级须>80、多变体同合并键并卡。"+
     "实物原则：绣花/刺绣/蕾丝/印花/条纹/手工等装饰工艺词，只在采集属性明确写明或有图片证据时才进标题/标签/简介；仅采集标题含手工绣花而无证据时按纯色款，不写 с вышивкой。"+
     "标题公式：[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点如100% хлопок]+[季节/场景如весна 2027]+[рост X см结尾]；"+
     "童装85-112字符，首字母大写其余小写，只用逗号连字符，颜色紧跟品类工艺，尺码最末只写单码，无品牌无emoji，尺寸乘号用×。"+
@@ -1924,6 +1947,9 @@ async function buildOralListing(item,parsed,ops,opts){
   if(!images.length)missing.push("采集图无 https 图片，无法上架");
   else if(oralImages.length)notes.push("主图用口头指令图片 URL（各变体共用）："+primaryImage);
   else notes.push("主图用采集图第一张，各变体共用采集图兜底，无专属图不拦截");
+  /* ERP 默认规则明示（所有用户直接生效、无开关）：实物/单色/场景/评级/合并 */
+  const imageRules=imageRulesForColors(copy.variants.map(v=>v.color));
+  for(const r of imageRules)notes.push("默认规则："+r);
   /* 门禁：口头确认证据就绪/原图已批准则通过并记录来源 oral-instruction；
      否则沿用采集件 assetLifecycle。gatePatch 供预览接口持久化，提交时不再被拦。 */
   const lc0=item.assetLifecycle||{};
@@ -1998,7 +2024,8 @@ async function buildOralListing(item,parsed,ops,opts){
     aiUsed,aiNote,category:{categoryId:String(categoryId||""),typeId:String(typeId||""),categoryName},
     warehouse:{warehouseId:String(warehouseId),warehouseName},
     pricing,calc,package:pkg,packageBorrowed:pkgBorrowed,images,primaryImage,
-    oralImages,gates,assetLifecyclePatch,notes,
+    oralImages,gates,assetLifecyclePatch,notes,imageRules,
+    imagePlanPrompt:buildImagePlanPrompt(item.imagePlan||{},copy.variants.map(v=>v.color)),
     attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
     contentRating,ready:draft.status==="ready_to_submit"&&!missingRequired.length&&contentRating.pass,
     missing:[...new Set(missing)],
@@ -2023,7 +2050,11 @@ function cleanImagePlan(raw,prev){
   const designLanguage=raw.designLanguage===undefined?safe(prev&&prev.designLanguage,1000):safe(raw.designLanguage,1000);
   const instruction=raw.instruction===undefined?safe(prev&&prev.instruction,500):safe(raw.instruction,500);
   if(status!=="draft"&&!shots.length)return{error:"先写分镜再标记已批图/已完成"};
-  return{imagePlan:{status,designLanguage,instruction,shots,updatedAt:new Date().toISOString()}}}
+  /* 默认规则强制注入：raw.rules/raw.prompt 一律忽略，所有用户直接生效、不做开关不需配置 */
+  const colors=Array.isArray(raw.colors)?raw.colors:Array.isArray(raw.selectedColors)?raw.selectedColors:[];
+  const plan={status,designLanguage,instruction,shots};
+  return{imagePlan:{...plan,rules:imageRulesForColors(colors),
+    prompt:buildImagePlanPrompt(plan,colors),updatedAt:new Date().toISOString()}}}
 
 /* 阶段4 资产生命周期（2026-12-18用户定，22:40修正）：桌面GPT为主/Gemini为辅生图；
    干净原图只存Google网盘并保留到商品归档，ERP只存Drive ID与状态，不存二进制/本地长期文件，
@@ -3420,4 +3451,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt};
