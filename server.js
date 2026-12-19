@@ -1348,7 +1348,7 @@ const RU_CATEGORY=[["磁力片","Магнитный конструктор"],["�
   ["衬衫","Рубашка"],["毛衣","Свитер"],["针织衫","Джемпер"],["裤子","Брюки"],["短裤","Шорты"],
   ["裙子","Юбка"],["玩具","Игрушка"],["娃娃","Кукла"],["鞋","Обувь"],["帽子","Шапка"],["包","Сумка"]];
 const RU_MATERIAL=[["纯棉","хлопок"],["全棉","хлопок"],["棉","хлопок"],["针织","вязаный"],
-  ["蕾丝","кружево"],["绣花","с вышивкой"],["刺绣","с вышивкой"],["毛圈","махровый"],["羊毛","шерсть"],
+  ["毛圈","махровый"],["羊毛","шерсть"],
   ["亚麻","лён"],["牛仔","джинсовый"],["雪纺","шифон"],["丝绸","шёлк"]];
 const RU_AUDIENCE=[["女童","для девочки"],["男童","для мальчика"],["儿童","детский"],
   ["宝宝","для малыша"],["女","женский"],["男","мужской"]];
@@ -1357,18 +1357,30 @@ const RU_CRAFT=[["绣花","с цветочной вышивкой"],["刺绣","�
   ["针织","вязаный"],["毛圈","махровый"],["手工","ручной работы"],["印花","с принтом"],["条纹","в полоску"]];
 const RU_MATERIAL_ADJ={"хлопок":"хлопковый","шерсть":"шерстяной","лён":"льняной",
   "шифон":"шифоновый","шёлк":"шёлковый","кружево":"кружевной","махровый":"махровый","джинсовый":"джинсовый"};
+/* 实物原则：绣花/刺绣/蕾丝/印花/条纹/手工等装饰工艺词，只在采集属性（工艺/图案/装饰/款式/设计/细节）
+   明确写明、或有图片证据标记（craftEvidence/imageEvidence）时才进标题/标签/简介；
+   仅采集标题含「手工绣花」而属性/图片无证据时不写 с вышивкой，默认按纯色款。针织/毛圈为结构面料词不受此限。 */
+const DECOR_CRAFT=RU_CRAFT.filter(([k])=>!["针织","毛圈"].includes(k));
+function craftEvidenceText(item){
+  const attr=(item.attributes||[])
+    .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素/.test(String(a.name||"")))
+    .map(a=>a.name+" "+a.value).join(" ");
+  const img=[item.craftEvidence,item.imageEvidence,item.imageCraft]
+    .filter(x=>typeof x==="string").join(" ");
+  return attr+" "+img}
 function itemFacts(item){
   const title=String(item.title||"");
   const attrText=(item.attributes||[]).map(a=>a.name+" "+a.value).join(" ");
   const all=title+" "+attrText;
   const materialAttr=(item.attributes||[]).find(a=>/材质|成分|面料/.test(a.name));
-  const craft=ruFromDict(all,RU_CRAFT);
+  const decorCraft=ruFromDict(craftEvidenceText(item),DECOR_CRAFT);
+  const craft=decorCraft||ruFromDict(all,RU_CRAFT.filter(([k])=>["针织","毛圈"].includes(k)));
   const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
   return{title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
     material:materialAttr?ruFromDict(materialAttr.value,RU_MATERIAL):ruFromDict(title,RU_MATERIAL),
     materialKnown:Boolean(materialAttr||RU_MATERIAL.some(([k])=>title.includes(k))),
     pureCotton:/纯棉|全棉|100%\s*棉|棉\s*100%/.test(all),
-    craft,knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
+    craft,craftKnown:Boolean(decorCraft),knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
     dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
     kids:/女童|男童|儿童|宝宝|童装|女孩|男孩/.test(all),
     season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
@@ -1398,8 +1410,9 @@ function penguinTitle(f,colorRu,size){
     return t.charAt(0).toUpperCase()+t.slice(1)};
   if(f.kids){for(const pad of["повседневный","на каждый день","мягкий и удобный","удобный крой"]){
     if(build().length>=85)break;if(!segs.includes(pad))segs.push(pad)}
-    while(build().length>112&&segs.length>1)segs.splice(segs.length-1,1);
-    if(build().length>112&&craftSeg)segs=segs.filter(x=>x!==craftSeg)}
+    /* 超长先删填充/季节段，有证据的工艺段保留 */
+    for(const drop of["удобный крой","мягкий и удобный","на каждый день","повседневный",seasonSeg,materialSeg]){
+      if(build().length<=112)break;if(drop&&segs.includes(drop))segs=segs.filter(x=>x!==drop)}}
   return build().slice(0,300)}
 function penguinHashtags(f){
   const root=(f.category||"товар").toLowerCase().replace(/\s+/g,"_");
@@ -1434,9 +1447,13 @@ function validatePenguinTitle(title,f,colorRu,size){
   const spec=f?penguinSpec(f,size):"";
   if(spec&&!t.toLowerCase().endsWith(spec))errs.push("尺码规格须最末："+spec);
   if((t.match(/рост/g)||[]).length>1)errs.push("尺码只写单码");
+  if(f&&!f.craftKnown&&/вышивк|кружев|принт|полоск|ручной работы/i.test(t))
+    errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标题");
   return errs}
-function validatePenguinHashtags(tags){
+function validatePenguinHashtags(tags,f){
   const errs=[],list=Array.isArray(tags)?tags:[];
+  if(f&&!f.craftKnown&&list.some(t=>/вышивк|кружев|принт|полоск|ручной_работы/i.test(t)))
+    errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标签");
   if(list.length<4||list.length>8)errs.push("标签须4-8个，现"+list.length);
   for(const t of list)if(!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length-1>30)
     errs.push("标签须全小写下划线连词且单条≤30字符："+t);
@@ -1641,6 +1658,7 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
+    "实物原则：绣花/刺绣/蕾丝/印花/条纹/手工等装饰工艺词，只在采集属性明确写明或有图片证据时才进标题/标签/简介；仅采集标题含手工绣花而无证据时按纯色款，不写 с вышивкой。"+
     "标题公式：[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点如100% хлопок]+[季节/场景如весна 2027]+[рост X см结尾]；"+
     "童装85-112字符，首字母大写其余小写，只用逗号连字符，颜色紧跟品类工艺，尺码最末只写单码，无品牌无emoji，尺寸乘号用×。"+
     "标签公式4-8个全小写下划线：[品类_人群]+[属性_品类]+[品类_材质/颜色/工艺]+[上位类目/场景]，人群词必带，禁截断词禁无下划线连写，单条≤30字符。"+
@@ -1660,7 +1678,9 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const hashtags=cleanHashtags(j.hashtags);
   const v0=copy.variants[0]||{},color0=RU_COLORS[v0.color]||"";
   const errs=[...validatePenguinTitle(titleRu,copy.facts,color0,v0.size),
-    ...validatePenguinHashtags(hashtags)];
+    ...validatePenguinHashtags(hashtags,copy.facts)];
+  if(!copy.facts.craftKnown&&/вышивк|кружев|принт|полоск|ручной работы/i.test(descriptionRu))
+    errs.push("实物原则：绣花/图案/工艺无证据，不得进简介");
   if(errs.length||!/[Ѐ-ӿ]/.test(descriptionRu))
     throw new Error("DeepSeek 生成未通过企鹅公式校验："+errs.join("；"));
   return{titleRu,hashtags,descriptionRu}}
