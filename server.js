@@ -1485,11 +1485,24 @@ function generateListingCopy(item,selSkus,opts){
     f.materialKnown&&f.material?"Материал: "+(f.pureCotton?"100% хлопок":f.material)+".":"",
     "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
   if(opts.descriptionSuffix)descriptionRu=appendDescriptionSuffix(descriptionRu,{content:opts.descriptionSuffix});
+  if(!f.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
   return{titleRu:variants[0].titleRu,hashtags,descriptionRu,variants,facts:f,missing,source:"rule"}}
+/* 实物原则简介：无工艺证据时去掉含绣花/手工等装饰词的句子（如 ручная вышивка），不整段丢弃 */
+function stripCraftDescription(text){
+  return String(text||"").split(/(?<=[.!?])\s+/)
+    .filter(s=>!/вышивк|кружев|принт|полоск|ручн(ая|ой|ую|ые)?\s+(работ|вышивк)|ручной работы/i.test(s))
+    .join(" ").replace(/\s+/g," ").trim()}
 function parseOralListInstruction(text,items){
-  const raw=safe(text,500);if(!raw)return{error:"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”"};
+  const raw=safe(text,2000);if(!raw)return{error:"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”"};
+  /* 口头带图片 https URL：采纳为各变体主图（第一张）；证据/原图口头确认：门禁通过并记录来源 */
+  const imageUrls=[...new Set((raw.match(/https:\/\/[^\s，,。；;」』"']+/g)||[])
+    .map(u=>u.replace(/[)）]+$/,"")).filter(u=>u.length<=2000))].slice(0,10);
+  const evidenceReady=/证据(已|已经)?(就绪|做好|齐全|完成|备好)|evidence\s*ready/i.test(raw);
+  const originalsApproved=/原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过/i.test(raw);
   const out={raw,store:/口袋里的纽扣|Пуговка|新店/.test(raw)?"new":/TimeLife|老店/i.test(raw)?"old":"",
-    latest:/最新|刚采集|刚采的|最后采集/.test(raw),keyword:"",overrides:{}};
+    latest:/最新|刚采集|刚采的|最后采集/.test(raw),keyword:"",overrides:{},
+    imageUrls,evidenceReady,originalsApproved,
+    gateSource:(evidenceReady||originalsApproved)?"oral-instruction":""};
   const li=parseListingInstruction(raw);if(!li.error)Object.assign(out.overrides,li.patch);
   if(out.overrides.store)out.store=out.overrides.store;
   let m=raw.match(/(?:卡价|售价|卖价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.targetCard=Number(m[1]);
@@ -1498,7 +1511,9 @@ function parseOralListInstruction(text,items){
   m=raw.match(/(\d+(?:\.\d+)?)\s*倍/);if(m)out.overrides.priceMultiplier=Number(m[1]);
   m=raw.match(/库存\s*(\d+)/);if(m)out.overrides.stock=Number(m[1]);
   m=raw.match(/模板\s*[「『"]?([^\s」』"，,]+)/);if(m)out.templateName=m[1];
-  let kw=raw.replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
+  let kw=raw.replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
+    .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|主图|图片/g," ")
+    .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
     .replace(/[，,、。；;：:「」『』"']/g," ").replace(/\s+/g," ").trim();
   // 去掉颜色/尺码词，剩下的当标题关键词
   for(const c of Object.keys(RU_COLORS))kw=kw.split(c).join(" ");
@@ -1559,17 +1574,26 @@ const BRANDLESS_EXACT=["нет","отсутствует","не указан","н
 function isBrandless(v){const raw=String(v||"").trim(),n=normDictVal(raw);
   if(raw==="-"||raw==="—")return true;
   return BRANDLESS_EXACT.includes(n)||BRANDLESS_PHRASES.some(p=>n.includes(p))}
+/* 已知无品牌字典值兜底：现有女童开衫上架 payload 属性31=126745801「Нет бренда」
+   （attrs-template 2026-12-16 erp_attr_resolve 核实）。字典分页搜不到时才用，不拿真品牌冒充。 */
+const KNOWN_BRANDLESS={31:{id:126745801,value:"Нет бренда"}};
 function brandlessScore(v){const n=normDictVal(v.value);
   if(BRANDLESS_PHRASES.includes(n))return 100;
   if(BRANDLESS_PHRASES.some(p=>n.includes(p)))return 90;
   if(BRANDLESS_EXACT.includes(n)||String(v.value).trim()==="-")return 80;
   return 0}
-function sizeScore(v,ru,height){
+function sizeScore(v,ru,height,isRuSize){
   const nums=(String(v.value).match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
   if(!nums.length)return 0;
   const heights=nums.filter(n=>n>=70&&n<=190),rus=nums.filter(n=>n>=14&&n<=60);
   if(height&&heights.includes(height))
     return 92+(ru&&rus.includes(ru)?5:0)-(nums.length>2?2:0);
+  /* Российский размер 字典候选为纯数字身高码（110/116/122/128/134/140）：
+     选最接近且不小于身高的（110→110、120→122、130→134、140→140，已上架开衫映射核实）；
+     小于身高不冒充，差距>8 视为无对应码。仅限 Российский размер，不套制造商尺码。 */
+  if(isRuSize&&height&&nums.length===1&&heights.length===1&&/^\d+$/.test(String(v.value).trim())){
+    const gap=heights[0]-height;
+    if(gap>0&&gap<=8)return 90-gap}
   if(height&&heights.length>=2){const lo=Math.min(...heights),hi=Math.max(...heights);
     if(height>=lo&&height<=hi)
       return 86-Math.min(10,(hi-lo)/2)+(height===hi?4:height===lo?1:0)+(ru&&rus.includes(ru)?3:0)}
@@ -1591,7 +1615,7 @@ function matchDictionaryValue(values,desired,attrName){
     /^\d{2}\s*\/\s*\d{2,3}$/.test(String(desired||"").trim())||
     /^\d{2,3}\s*(см|cm)$/i.test(String(desired||"").trim());
   if(looksSize){const{ru,height}=parseSizeDesired(desired);
-    if(ru||height){const scored=list.map(v=>({v,s:sizeScore(v,ru,height)}))
+    if(ru||height){const scored=list.map(v=>({v,s:sizeScore(v,ru,height,isRuSize)}))
         .filter(x=>x.s>=80).sort((a,b)=>b.s-a.s||a.v.value.length-b.v.value.length);
       if(scored.length)return scored[0].v;
       if(isRuSize)return null}}
@@ -1674,7 +1698,9 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
   const text=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
   const j=JSON.parse(text||"{}");
-  const titleRu=safe(j.titleRu,300),descriptionRu=safe(j.descriptionRu,5000);
+  const titleRu=safe(j.titleRu,300);
+  let descriptionRu=safe(j.descriptionRu,5000);
+  if(!copy.facts.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
   const hashtags=cleanHashtags(j.hashtags);
   const v0=copy.variants[0]||{},color0=RU_COLORS[v0.color]||"";
   const errs=[...validatePenguinTitle(titleRu,copy.facts,color0,v0.size),
@@ -1753,12 +1779,15 @@ async function buildOralListing(item,parsed,ops,opts){
           if(a.dictionary_id&&opts.fetchDictionary!==false){
             const dv=await fetchDictionaryValues(storeName,categoryId,typeId,id,
               {...opts,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
-               maxPages:/бренд/i.test(name)?30:/российский размер/i.test(name)?10:5});
+               maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5});
             if(!dv.ok){missingRequired.push({id,name,
               message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});continue}
             const unmatched=[];
             desiredList.forEach((desired,i)=>{
-              const m=desired?matchDictionaryValue(dv.values,desired,name):null;
+              let m=desired?matchDictionaryValue(dv.values,desired,name):null;
+              if(!m&&desired&&isBrandless(desired)&&KNOWN_BRANDLESS[id]){
+                m=KNOWN_BRANDLESS[id];
+                if(i===0)notes.push("品牌字典分页未搜到无品牌，用已知无品牌字典值兜底：属性"+id+"="+m.id+"「"+m.value+"」（现有开衫上架 payload 核实）")}
               if(!m){if(desired&&!unmatched.includes(desired))unmatched.push(desired);return}
               const rec={id,name,value:m.value,dictionaryValueId:m.id};
               if(perVariant)variantAttributes[i].push(rec);
@@ -1819,11 +1848,33 @@ async function buildOralListing(item,parsed,ops,opts){
   const warehouseId=parsed.overrides.warehouseId||(tpl&&tpl.warehouseId)||STORE_WAREHOUSE[storeName].id;
   const warehouseName=parsed.overrides.warehouseName||(tpl&&tpl.warehouseName)||STORE_WAREHOUSE[storeName].name;
   const skuImages=(selSkus||[]).map(x=>x&&x.image).filter(u=>/^https:/.test(u||""));
-  const images=[...new Set([...(item.images||[]),...skuImages,...(item.detailImages||[])]
+  const oralImages=(parsed.imageUrls||[]).filter(u=>/^https:/.test(u||""));
+  const images=[...new Set([...oralImages,...(item.images||[]),...skuImages,...(item.detailImages||[])]
     .filter(u=>/^https:/.test(u||"")))].slice(0,10);
-  const primaryImage=images[0]||"";
+  const primaryImage=oralImages[0]||images[0]||"";
   if(!images.length)missing.push("采集图无 https 图片，无法上架");
+  else if(oralImages.length)notes.push("主图用口头指令图片 URL（各变体共用）："+primaryImage);
   else notes.push("主图用采集图第一张，各变体共用采集图兜底，无专属图不拦截");
+  /* 门禁：口头确认证据就绪/原图已批准则通过并记录来源 oral-instruction；
+     否则沿用采集件 assetLifecycle。gatePatch 供预览接口持久化，提交时不再被拦。 */
+  const lc0=item.assetLifecycle||{};
+  const evidenceReady=Boolean(parsed.evidenceReady)||lc0.evidenceStatus==="ready";
+  const originalsApproved=Boolean(parsed.originalsApproved)||
+    (lc0.assets||[]).some(a=>a.status==="approved");
+  const gates={evidence:{ready:evidenceReady,
+      source:parsed.evidenceReady?"oral-instruction":lc0.evidenceStatus==="ready"?"item":""},
+    originals:{approved:originalsApproved,
+      source:parsed.originalsApproved?"oral-instruction":
+        (lc0.assets||[]).some(a=>a.status==="approved")?"item":""}};
+  if(parsed.evidenceReady)notes.push("证据门禁：口头确认已就绪（来源 oral-instruction）");
+  if(parsed.originalsApproved)notes.push("原图门禁：口头确认已批准（来源 oral-instruction）");
+  const assetLifecyclePatch=(parsed.evidenceReady||parsed.originalsApproved)?{
+    ...lc0,
+    ...(parsed.evidenceReady?{evidenceStatus:"ready",evidenceSource:"oral-instruction"}:{}),
+    ...(parsed.originalsApproved?{assets:[...(lc0.assets||[]),
+      {status:"approved",source:"oral-instruction",
+       ...(oralImages[0]?{publicUrl:oralImages[0]}:{})}],
+      originalsSource:"oral-instruction"}:{})}:null;
   const variants=copy.variants.map((v,i)=>({offerId:alloc.offerIds[i],titleRu:v.titleRu,
     color:v.color,size:v.size,stock,
     price:calc?{highest:calc.maxPrice,card:calc.cardPrice,old:calc.listPrice}:{highest:null,card:null,old:null},
@@ -1851,7 +1902,8 @@ async function buildOralListing(item,parsed,ops,opts){
     warehouseId:String(warehouseId),warehouseName,
     price:calc?{highest:calc.maxPrice,card:calc.cardPrice,old:calc.listPrice}:{},
     stock,package:pkg,attributes,requiredAttributes,missingRequired,images};
-  const draftItem={...item,specSelection,pricing:pricing||item.pricing};
+  const draftItem={...item,specSelection,pricing:pricing||item.pricing,
+    ...(assetLifecyclePatch?{assetLifecycle:assetLifecyclePatch}:{})};
   const draft=cleanListingDraft(draftRaw,draftItem);
   for(const e of draft.errors)missing.push(e.field+"："+e.message);
   return{ok:true,itemId:item.id,itemTitle:item.title,store:storeName,storeNameZh:STORE_ZH[storeName],
@@ -1861,7 +1913,8 @@ async function buildOralListing(item,parsed,ops,opts){
     copy:{titleRu:copy.titleRu,hashtags:copy.hashtags,descriptionRu:copy.descriptionRu,source:copy.source},
     aiUsed,aiNote,category:{categoryId:String(categoryId||""),typeId:String(typeId||""),categoryName},
     warehouse:{warehouseId:String(warehouseId),warehouseName},
-    pricing,calc,package:pkg,packageBorrowed:pkgBorrowed,images,primaryImage,notes,
+    pricing,calc,package:pkg,packageBorrowed:pkgBorrowed,images,primaryImage,
+    oralImages,gates,assetLifecyclePatch,notes,
     attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
     ready:draft.status==="ready_to_submit"&&!missingRequired.length,
     missing:[...new Set(missing)],
@@ -3066,6 +3119,7 @@ const server=http.createServer(async(req,res)=>{try{
       const item=items.find(x=>x.id===parsed.itemId);
       const preview=await buildOralListing(item,parsed,ops,{templateId:body.templateId});
       const patch={listingDraft:preview.draft};
+      if(preview.assetLifecyclePatch)patch.assetLifecycle=preview.assetLifecyclePatch;
       if(preview.specSelection)patch.specSelection=preview.specSelection;
       if(preview.pricing)patch.pricing=preview.pricing;
       await store.patch(item.id,patch);
@@ -3282,4 +3336,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS};
