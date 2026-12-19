@@ -219,6 +219,13 @@ nav a:active{opacity:.55}
 <p>TimeLife Gear 与口袋里的纽扣分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
 <div id="lotmiStores">加载中…</div>
 <hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>AI 设置 · DeepSeek</h2>
+<p>口头上架文案生成：配了密钥走 DeepSeek 改写，未配置用规则模板。密钥加密保存在服务端，保存后不回显。</p>
+<div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="DeepSeek 密钥" aria-label="DeepSeek 密钥" style="flex:1 1 240px;min-width:0">
+<input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" style="flex:0 1 180px;min-width:0">
+<button id="aiSaveBtn">保存 AI 设置</button><button id="aiClearBtn" class="ghost">清除密钥</button></div>
+<div class="meta" id="aiStatus">加载中…</div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
 <h2>经营总览 · 只读</h2>
 <p>近 7 天商品数 / 订单状态与金额（按币种）/ 退货 / 展示订购。单项失败只标该项。</p>
 <div class="row"><button class="ghost" data-overview-store="old">TimeLife Gear经营总览</button><button class="ghost" data-overview-store="new">口袋里的纽扣经营总览</button></div>
@@ -347,6 +354,28 @@ nav a:active{opacity:.55}
 <div class="meta" id="sfxList">加载中…</div>
 </div>
 
+<div class="panel" id="oralPanel">
+<h2>口头上架</h2>
+<p>采集后直接说上架什么：标题、标签、简介、类目属性、货号、定价自动补齐，预览确认后才真提交。不勾选。</p>
+<div class="row"><input id="oralInstruction" maxlength="500" placeholder="如：上架最新采集的开衫到口袋里的纽扣，只上白色粉色 110 120 130 140" aria-label="口头上架指令" style="flex:1 1 420px;min-width:0">
+<button id="oralPreviewBtn">生成预览</button></div>
+<div class="meta" id="oralResult" aria-live="polite"></div>
+<hr style="border:none;border-top:1px solid rgba(0,0,0,.08);margin:18px 0">
+<h2>上架配置预设</h2>
+<p>口头上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。指令里说了的覆盖预设。</p>
+<div class="row"><input id="presetName" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" style="flex:1 1 180px;min-width:0">
+<select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
+<input id="presetWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="预设仓库 ID" style="flex:1 1 170px;min-width:0">
+<input id="presetStock" inputmode="numeric" placeholder="库存 100" aria-label="预设库存" style="flex:0 1 100px;min-width:0">
+<input id="presetProfit" inputmode="decimal" placeholder="利润率% 25" aria-label="预设利润率" style="flex:0 1 110px;min-width:0">
+<input id="presetMultiplier" inputmode="decimal" placeholder="倍率（可选）" aria-label="预设定价倍率" style="flex:0 1 110px;min-width:0">
+<input id="presetOfferPrefix" placeholder="货号前缀" aria-label="预设货号前缀" style="flex:0 1 120px;min-width:0">
+<select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
+<textarea id="presetSuffix" rows="2" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" style="width:100%;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><button id="presetSaveBtn" class="ghost">保存预设</button></div>
+<div class="meta" id="presetList">登录后加载预设</div>
+</div>
+
 <div class="panel filters">
 <input id="search" type="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
 <select id="platform" aria-label="采集来源"><option value="">采集来源　全部商城</option><option value="1688">1688</option><option value="pdd">拼多多</option><option value="taobao">淘宝</option><option value="tmall">天猫</option><option value="other">其他</option></select>
@@ -430,6 +459,10 @@ nav a:active{opacity:.55}
 <label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
 <div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
+<div class="modal" id="oralModal" role="dialog" aria-modal="true" aria-labelledby="oralTitle"><div class="sheet wide"><h2 id="oralTitle">口头上架预览</h2>
+<p>全部生成字段如下，缺项补齐前不能真提交；不确认不提交。</p>
+<div id="oralBody" class="presult" aria-live="polite"></div>
+<div class="row"><button id="oralCancel" class="ghost">取消</button><button id="oralSubmitBtn">确认真提交上架</button></div></div></div>
 <div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" style="display:none" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
 <script>
 var currentUser=null,currentRole=null;
@@ -499,7 +532,7 @@ function showAuth(){var w=$("authWho");if(w)w.style.display=currentUser?"":"none
  var f=$("authForm");if(f)f.style.display=currentUser?"none":"";
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.style.display=currentRole==="superadmin"?"":"none";
- if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig()}}
+ if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 function loadAdmin(){if(currentRole!=="superadmin")return;
@@ -1340,4 +1373,87 @@ api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=
  if(currentUser)load();else msg("未登录，请在上方登录")})
  .catch(function(){currentUser=null;currentRole=null;showAuth();
   msg("连不上服务（部署/免费层休眠唤醒约 1 分钟），可稍后在上方登录重试")});
-</script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();</script></body></html>
+</script><script>(function(){function applyLogoTheme(){var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;var h=new Date().getHours();if(!dark&&(h>=19||h<7))dark=true;document.documentElement.setAttribute('data-logo-theme',dark?'dark':'light');var fl=document.getElementById('favicon-light'),fd=document.getElementById('favicon-dark');if(fl&&fd){fl.media=dark?'not all':'(prefers-color-scheme: light)';fd.media=dark?'all':'(prefers-color-scheme: dark)';}}applyLogoTheme();if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyLogoTheme);setInterval(applyLogoTheme,60000);})();
+/* 口头上架主流程：指令 -> 预览弹窗（全部生成字段+缺项）-> 确认才真提交 */
+var oralItemId=null;
+function oralLine(k,v){return "<div><b>"+esc(k)+"：</b>"+esc(v==null||v===""?"—":v)+"</div>"}
+function loadPresets(){api("/api/v1/listing-templates").then(function(r){
+ var box=$("presetList");if(!box)return;
+ if(!r.j.ok){box.textContent=r.j.message||"预设加载失败";return}
+ box.innerHTML=(r.j.templates||[]).length?r.j.templates.map(function(t){
+  return "<div>"+esc(t.name)+" · "+storeNameZh(t.store||"new")+" · 仓库 "+esc(t.warehouseId||"默认")+
+   " · 库存 "+esc(t.stock||"默认")+" · "+(t.priceMultiplier?"倍率 "+esc(t.priceMultiplier):
+   "利润率 "+esc(Math.round((t.profitRate==null?0.25:t.profitRate)*100))+"%")+
+   " · 前缀 "+esc(t.offerPrefix||"默认")+" · 水印"+(t.watermarkEnabled===false?"关":"开")+"</div>"}).join("")
+  :"暂无预设，保存一份后口头上架自动套用"})}
+if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
+ var name=$("presetName").value.trim();if(!name){msg("先填预设名");return}
+ var payload={name:name,store:$("presetStore").value,
+  warehouseId:$("presetWarehouse").value.trim()||undefined,
+  stock:Number($("presetStock").value)||undefined,
+  profitRate:$("presetProfit").value?Number($("presetProfit").value)/100:undefined,
+  priceMultiplier:Number($("presetMultiplier").value)||undefined,
+  offerPrefix:$("presetOfferPrefix").value.trim()||undefined,
+  descriptionSuffix:$("presetSuffix").value.trim()||undefined,
+  watermarkEnabled:$("presetWatermark").value==="on"};
+ api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(payload)})
+  .then(function(r){msg(r.j.message||"预设已保存");loadPresets()})};
+function openOralPreview(pv){
+ oralItemId=pv.itemId;
+ var calc=pv.calc||{};
+ $("oralBody").innerHTML=
+  oralLine("商品",pv.itemTitle)+oralLine("店铺",pv.storeNameZh)+
+  oralLine("预设",pv.template?pv.template.name:"无（用默认）")+
+  oralLine("变体","选中 "+pv.selectedSkuCount+" 个 SKU")+
+  oralLine("俄文标题",pv.copy.titleRu)+oralLine("主题标签",pv.copy.hashtags.join(" "))+
+  oralLine("俄文简介",pv.copy.descriptionRu)+
+  oralLine("文案来源",pv.copy.source==="deepseek"?"DeepSeek AI":"规则模板"+(pv.aiNote?"（"+pv.aiNote+"）":""))+
+  oralLine("类目",(pv.category.categoryName||"")+" "+pv.category.categoryId+" / 类型 "+pv.category.typeId)+
+  oralLine("仓库",pv.warehouse.warehouseName+" "+pv.warehouse.warehouseId)+
+  oralLine("定价","最高价 ¥"+(calc.maxPrice||"—")+" · 卡价 ¥"+(calc.cardPrice||"—")+
+   " · 划线价 ¥"+(calc.listPrice||"—")+" · 纯利润 ¥"+(calc.profit||"—")+
+   "（"+(calc.profitRate!=null?Math.round(calc.profitRate*1000)/10+"%":"—")+"，定版公式）")+
+  oralLine("包装",pv.package.length+"×"+pv.package.width+"×"+pv.package.height+"cm / "+pv.package.weight+"g"+
+   (pv.packageBorrowed?"（借用假设值，未实测）":""))+
+  oralLine("图片","采集图 "+pv.images.length+" 张")+
+  oralLine("水印",pv.watermarkEnabled?"开":"关")+
+  "<div style='margin-top:10px'><b>变体明细</b></div>"+
+  (pv.variants||[]).map(function(v){return "<div>"+esc(v.offerId)+" · "+esc(v.color||"")+" "+
+   esc(v.size||"")+" · 库存 "+esc(v.stock)+" · "+esc(v.titleRu)+"</div>"}).join("")+
+  (pv.missing&&pv.missing.length?"<div style='margin-top:10px;color:#b42318'><b>缺项（补齐前不能真提交）</b></div>"+
+   pv.missing.map(function(m){return "<div>· "+esc(m)+"</div>"}).join(""):"");
+ $("oralSubmitBtn").disabled=!pv.ready;
+ $("oralSubmitBtn").textContent=pv.ready?"确认真提交上架":"缺项未补齐，不能提交";
+ $("oralModal").classList.add("open")}
+if($("oralPreviewBtn"))$("oralPreviewBtn").onclick=function(){
+ var t=$("oralInstruction").value.trim();
+ if(!t){msg("先说上架什么，如：上架最新采集的开衫到口袋里的纽扣");return}
+ $("oralResult").textContent="自动补齐中…";
+ api("/api/v1/listing-oral/preview",{method:"POST",body:JSON.stringify({instruction:t})})
+  .then(function(r){
+   if(r.j.ok&&r.j.preview){$("oralResult").textContent=r.j.message||"";openOralPreview(r.j.preview);load()}
+   else $("oralResult").textContent=(r.j.message||"预览失败")+
+    ((r.j.candidates||[]).length?" 候选："+r.j.candidates.map(function(c){return c.title}).join("；"):"")})
+  .catch(function(){$("oralResult").textContent="连不上服务，稍后再试"})};
+if($("oralCancel"))$("oralCancel").onclick=function(){$("oralModal").classList.remove("open")};
+if($("oralSubmitBtn"))$("oralSubmitBtn").onclick=async function(){
+ if(!oralItemId)return;
+ if(!await uiConfirm("确认真提交上架？提交后将调用 Lotmi import，货号序号推进。",{okText:"真提交"}))return;
+ api("/api/v1/listing-oral/submit",{method:"POST",body:JSON.stringify({itemId:oralItemId,confirm:true})})
+  .then(function(r){$("oralResult").textContent=r.j.message||JSON.stringify(r.j);
+   if(r.j.submitted){$("oralModal").classList.remove("open");load()}})};
+/* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置口头上架用规则模板 */
+function loadAiSettings(){if(currentRole!=="superadmin")return;
+ api("/api/v1/admin/ai-settings").then(function(r){
+  if(r.j.ok)$("aiStatus").textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})}
+if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
+ var key=$("aiKey").value.trim();if(!key){msg("先填 DeepSeek 密钥");return}
+ api("/api/v1/admin/ai-settings",{method:"POST",
+  body:JSON.stringify({apiKey:key,model:$("aiModel").value.trim()||"deepseek-chat"})})
+  .then(function(r){$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})};
+if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
+ if(!await uiConfirm("清除 DeepSeek 密钥？口头上架将回落规则模板。",{danger:true,okText:"清除"}))return;
+ api("/api/v1/admin/ai-settings",{method:"DELETE"})
+  .then(function(r){msg(r.j.message||"已清除");loadAiSettings()})};
+
+</script></body></html>
