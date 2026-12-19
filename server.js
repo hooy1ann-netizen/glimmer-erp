@@ -637,6 +637,21 @@ async function fetchCategorySearch(storeName,query,limit,opts){opts=opts||{};
   const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{store:name,readOnly:true,...flattenCategoryTree(r.data,query,limit)}}
+/* typeId 缺失按 categoryId 反查类目树补 typeId（叶子成对）；categoryId 实为 typeId 时也纠正成对。
+   同类目多叶子时用品类词 hint 匹配 typeName/path，仍多义不乱选返回 null。 */
+async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
+  opts=opts||{};const cat=String(categoryId||""),typ=String(typeId||"");
+  if(cat&&typ&&Number(typ)>0)return{categoryId:cat,typeId:typ};
+  const q=cat||typ;if(!q)return null;
+  const r=await fetchCategorySearch(storeName,q,100,{fetchFn:opts.fetchFn,configOverride:opts.configOverride});
+  if(!r.ok||!r.entries||!r.entries.length)return null;
+  let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
+  if(!pool.length)pool=r.entries;
+  if(pool.length>1&&hint){const h=String(hint).toLowerCase();
+    const m=pool.filter(e=>(e.typeName||"").toLowerCase()===h||e.path.toLowerCase().includes(h));
+    if(m.length)pool=m}
+  if(pool.length!==1)return null;
+  const e=pool[0];return{categoryId:e.categoryId,typeId:e.typeId,categoryName:e.path}}
 async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
   const name=storeName==="new"?"new":"old";
   const d=Math.min(30,Math.max(1,Number(days)||7));
@@ -1487,6 +1502,12 @@ function parseOralListInstruction(text,items){
   return{...out,itemId:item?item.id:"",candidates:Array.isArray(candidates)?candidates:[]}}
 function desiredAttrValue(name,copy,vals){
   const f=copy.facts;vals=vals||{};
+  if(/бренд/i.test(name))return "Нет бренда";
+  if(/размер производителя|производителя.*размер/i.test(name))
+    return String(vals["尺码"]||"").replace(/\s*cm$/i,"").trim();
+  if(/количество|кол-?во|штук в упаковке/i.test(name))return "1";
+  if(/страна|происхожд|изготов/i.test(name))return "Китай";
+  if(/состав/i.test(name))return f.materialKnown?(f.pureCotton?"Хлопок 100%":f.material):"";
   if(/цвет/i.test(name))return RU_COLORS[vals["颜色"]]||"";
   if(/размер/i.test(name))return String(vals["尺码"]||"").replace(/cm$/i," см").trim();
   if(/пол/i.test(name))return f.gender;
@@ -1501,14 +1522,15 @@ function matchDictionaryValue(values,desired){
   const d=normDictVal(desired);if(!d)return null;
   const list=(values||[]).map(v=>({id:Number(v.id??v.dictionary_value_id??v.dictionaryValueId),
     value:safe(v.value||v.name,200)})).filter(v=>Number.isInteger(v.id)&&v.id>0&&v.value);
+  if(/нет бренда|без бренда/.test(d)){const m=list.find(v=>/нет бренда|без бренда|no brand/i.test(v.value));if(m)return m}
   return list.find(v=>normDictVal(v.value)===d)||
     list.find(v=>{const n=normDictVal(v.value);return n&&(d.includes(n)||n.includes(d))})||
     list.find(v=>{const n=normDictVal(v.value);return n.length>=4&&d.length>=4&&n.slice(0,4)===d.slice(0,4)})||null}
-async function fetchDictionaryValues(storeName,categoryId,attributeId,opts){
+async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opts){opts=opts||{};
   const out=[];let last=0;
   for(let page=0;page<5;page++){
     const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
-      {description_category_id:Number(categoryId),attribute_id:Number(attributeId),
+      {description_category_id:Number(categoryId),type_id:Number(typeId)||0,attribute_id:Number(attributeId),
        limit:100,last_value_id:last,language:"RU"},opts.fetchFn,opts.configOverride);
     if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out};
     const vals=(r.data&&r.data.result)||[];
@@ -1524,7 +1546,7 @@ function mapRequiredAttributes(schema,item,copy,selSkus){
   for(const a of list){
     if(!a||!(a.is_required||a.required))continue;
     const id=Number(a.id),name=safe(a.name,120);if(!Number.isInteger(id)||id<=0)continue;
-    const value=/бренд/i.test(name)?"":desiredAttrValue(name,copy,vals0);
+    const value=desiredAttrValue(name,copy,vals0);
     if(value)attrs.push({id,name,value,...(a.dictionary_id?{dictionaryPending:true,dictionaryId:a.dictionary_id}:{})});
     else missing.push({id,name,message:"必填属性「"+name+"」无法从采集推断，未编造，待补"})}
   return{attributes:attrs.map(({dictionaryPending,dictionaryId,...a})=>a),missing,
@@ -1598,12 +1620,19 @@ async function buildOralListing(item,parsed,ops,opts){
   let categoryId=parsed.overrides.categoryId||(tpl&&tpl.categoryId)||(item.listingDraft&&item.listingDraft.categoryId)||"";
   let typeId=parsed.overrides.typeId||(tpl&&tpl.typeId)||(item.listingDraft&&item.listingDraft.typeId)||"";
   let categoryName=(tpl&&tpl.categoryName)||(item.listingDraft&&item.listingDraft.categoryName)||"";
-  if((!categoryId||!typeId)&&copy.facts.category&&opts.fetchCategory!==false){
-    try{const r=await fetchCategorySearch(storeName,copy.facts.category,5,
-        {fetchFn:opts.fetchFn,configOverride:opts.configOverride});
-      const e=r.ok&&r.entries&&r.entries[0];
-      if(e){categoryId=e.categoryId;typeId=e.typeId;categoryName=e.path}
-      else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}
+  if((!categoryId||!typeId)&&opts.fetchCategory!==false){
+    try{
+      if(categoryId||typeId){ /* 已有类目只缺 typeId：按 categoryId 反查补齐，不换类目 */
+        const e=await resolveCategoryType(storeName,categoryId,typeId,copy.facts.category,opts);
+        if(e){categoryId=e.categoryId;typeId=e.typeId;if(e.categoryName)categoryName=e.categoryName;
+          notes.push("typeId 已按类目 "+categoryId+" 反查类目树补齐："+typeId)}
+        else missing.push("类目 "+(categoryId||typeId)+" 反查类目树未能唯一补 typeId，请口头补类型ID")}
+      else if(copy.facts.category){
+        const r=await fetchCategorySearch(storeName,copy.facts.category,5,
+          {fetchFn:opts.fetchFn,configOverride:opts.configOverride});
+        const e=r.ok&&r.entries&&r.entries[0];
+        if(e){categoryId=e.categoryId;typeId=e.typeId;categoryName=e.path}
+        else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}}
     catch(e){missing.push("类目自动匹配失败："+safe(e.message,120))}}
   if(!categoryId||!typeId)missing.push("类目/类型未定，确认前须补 categoryId+typeId");
   // 类目必填属性
@@ -1624,7 +1653,7 @@ async function buildOralListing(item,parsed,ops,opts){
           if(!desiredList.some(Boolean)){missingRequired.push({id,name,
             message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});continue}
           if(a.dictionary_id&&opts.fetchDictionary!==false){
-            const dv=await fetchDictionaryValues(storeName,categoryId,id,opts);
+            const dv=await fetchDictionaryValues(storeName,categoryId,typeId,id,opts);
             if(!dv.ok){missingRequired.push({id,name,
               message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});continue}
             let allMatched=true;
@@ -2714,9 +2743,12 @@ const server=http.createServer(async(req,res)=>{try{
       if(categoryId===null)return send(res,400,{ok:false,message:"categoryId 须为数字"});
       let apiPath,body;
       if(p.endsWith("category-attributes")){
-        const typeRaw=u.searchParams.get("typeId");
-        if(!typeRaw||!/^\d+$/.test(typeRaw)||Number(typeRaw)<=0)
-          return send(res,400,{ok:false,message:"typeId 须为正整数：先用类目搜索选叶子类目，categoryId 与 typeId 成对填入"});
+        let typeRaw=u.searchParams.get("typeId");
+        if(!typeRaw||!/^\d+$/.test(typeRaw)||Number(typeRaw)<=0){
+          const e=await resolveCategoryType(storeName,String(categoryId),"","",{});
+          if(e)typeRaw=e.typeId}
+        if(!typeRaw||Number(typeRaw)<=0)
+          return send(res,400,{ok:false,message:"typeId 缺失且按 categoryId 反查类目树未能唯一补齐：先用类目搜索选叶子类目，categoryId 与 typeId 成对填入"});
         apiPath="/v1/description-category/attribute";
         body={description_category_id:categoryId,type_id:Number(typeRaw),language:"RU"};
       }else{
@@ -2724,8 +2756,12 @@ const server=http.createServer(async(req,res)=>{try{
         if(attributeId===null)return send(res,400,{ok:false,message:"attributeId 须为数字"});
         const lastRaw=u.searchParams.get("lastValueId");
         if(lastRaw&&!/^\d+$/.test(lastRaw))return send(res,400,{ok:false,message:"lastValueId 须为数字"});
+        let typeId=num("typeId");
+        if(!typeId){const e=await resolveCategoryType(storeName,String(categoryId),"","",{});
+          if(e)typeId=Number(e.typeId)}
+        if(!typeId)return send(res,400,{ok:false,message:"typeId 缺失且按 categoryId 反查类目树未能唯一补齐：先用类目搜索选叶子，categoryId 与 typeId 成对传入"});
         apiPath="/v1/description-category/attribute/values";
-        body={description_category_id:categoryId,attribute_id:attributeId,
+        body={description_category_id:categoryId,type_id:typeId,attribute_id:attributeId,
           limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50)),
           last_value_id:lastRaw?Number(lastRaw):0,language:"RU"};
       }
@@ -3022,13 +3058,17 @@ const server=http.createServer(async(req,res)=>{try{
     if(ms[2]==="listing-attributes"){
       const d=it.listingDraft||{};
       if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先在类目搜索里选叶子类目（自动带 categoryId+typeId）再拉属性"});
-      if(!/^\d+$/.test(String(d.typeId||""))||Number(d.typeId)<=0)
-        return send(res,422,{ok:false,message:"草稿缺 typeId：类目搜索选叶子类目自动成对填入，或口头指令补“类型<真实typeId>”，再拉属性"});
+      let typeId=d.typeId;
+      if(!/^\d+$/.test(String(typeId||""))||Number(typeId)<=0){
+        const e=await resolveCategoryType(d.store==="new"?"new":"old",String(d.categoryId),"","",{});
+        if(e)typeId=e.typeId}
+      if(!/^\d+$/.test(String(typeId||""))||Number(typeId)<=0)
+        return send(res,422,{ok:false,message:"草稿缺 typeId 且按 categoryId 反查类目树未能唯一补齐：类目搜索选叶子类目自动成对填入，或口头指令补“类型<真实typeId>”，再拉属性"});
       const r=await lotmiRequest(d.store==="new"?"new":"old","/v1/description-category/attribute",
-        {description_category_id:Number(d.categoryId),type_id:Number(d.typeId),language:"RU"});
+        {description_category_id:Number(d.categoryId),type_id:Number(typeId),language:"RU"});
       if(!r.ok)return send(res,r.status,{ok:false,code:r.code,message:r.message});
       const merged=mergeCategoryAttributes(r.data&&r.data.result,body.attributes||d.attributes);
-      const draft=cleanListingDraft({...d,attributes:merged.attributes,requiredAttributes:merged.requiredAttributes,missingRequired:merged.missingRequired},it);
+      const draft=cleanListingDraft({...d,typeId:String(typeId),attributes:merged.attributes,requiredAttributes:merged.requiredAttributes,missingRequired:merged.missingRequired},it);
       const saved=await store.patch(id,{listingDraft:draft});
       return send(res,200,{ok:true,item:saved,missingRequired:merged.missingRequired,
         message:merged.missingRequired.length?"类目必填属性还缺 "+merged.missingRequired.length+" 项："+merged.missingRequired.map(a=>a.name||a.id).join("、"):"类目必填属性已齐"});
@@ -3140,4 +3180,4 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcPricing,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,cleanPriceUpdates,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts};
