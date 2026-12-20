@@ -215,7 +215,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
   <circle cx="122" cy="45.8" r="1.6" fill="#F59E0B"/>
   </g>
 </svg></div>
-<a class="on" href="/">采集箱</a><a class="hide" href="#mediaPanel">图片/视频</a><a class="hide" href="#" onclick="return false">编辑</a><a class="hide" href="#" onclick="return false">定价</a><a class="hide" href="#" onclick="return false">上架</a>
+<a class="on" href="/">采集箱</a><a class="hide" href="#mediaPanel">图片/视频</a><a class="hide" href="#inboxPanel">编辑</a><a class="hide" href="#pricePanel">定价</a><a class="hide" href="#oralPanel">上架</a>
 <div class="sp"></div><span class="text-muted"><span class="dot" id="dot"></span><span id="conn">未连接</span></span></div></nav>
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
@@ -282,7 +282,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 <div class="row"><button class="ghost" data-returns-store="old">TimeLife Gear退货</button><button class="ghost" data-returns-store="new">口袋里的纽扣退货</button></div>
 <div class="meta" id="returnsResult">点上方按钮加载</div>
 <hr class="divider">
-<h2>价格维护 · dry-run 确认才写</h2>
+<h2 id="pricePanel">价格维护 · dry-run 确认才写</h2>
 <p>填店铺、offer_id、最高价与划线价。先 dry-run 预览，弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
 <div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180">
@@ -398,7 +398,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 <div class="meta" id="presetList">登录后加载预设</div>
 </div>
 
-<div class="panel filters">
+<div class="panel filters" id="inboxPanel">
 <input id="search" type="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
 <select id="platform" aria-label="采集来源"><option value="">采集来源　全部商城</option><option value="1688">1688</option><option value="pdd">拼多多</option><option value="taobao">淘宝</option><option value="tmall">天猫</option><option value="other">其他</option></select>
 <button id="query" class="dark">查询</button><button id="reset" class="ghost">重置</button>
