@@ -2323,11 +2323,15 @@ function cleanAssetLifecycle(raw,prev){
   const folder=cleanDriveId(raw.driveFolderId===undefined?pv.driveFolderId:raw.driveFolderId,"网盘文件夹ID");
   if(folder.error)return folder;
   let assets=Array.isArray(pv.assets)?pv.assets:[];
-  if(raw.assets!==undefined){if(!Array.isArray(raw.assets))return{error:"assets须为数组"};assets=[];
-    for(const e of raw.assets){if(assets.length>=60)break;
+  if(raw.assets!==undefined){if(!Array.isArray(raw.assets))return{error:"assets须为数组"};
+    if(raw.assets.length>60)return{error:"资产数量最多 60 条，请勿超限"};
+    assets=[];const seenIds=new Set();
+    for(const e of raw.assets){
       if(!e||typeof e!=="object"||Array.isArray(e))continue;
       if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
       const f=cleanDriveId(e.driveFileId,"资产文件ID");if(f.error||!f.id)return{error:f.error||"每项资产须有网盘文件ID"};
+      if(seenIds.has(f.id))return{error:"资产文件ID重复："+f.id};
+      seenIds.add(f.id);
       const st=e.status===undefined?"generated":safe(e.status,20);
       if(!ASSET_STATUS.includes(st))return{error:"资产状态须为 generated/approved/rejected"};
       const provider=e.provider===undefined?"desktop-gpt":safe(e.provider,30);
@@ -2339,12 +2343,13 @@ function cleanAssetLifecycle(raw,prev){
       const promptVersion=safe(e.promptVersion,40);
       const master=cleanDriveId(e.masterDriveFileId,"干净底稿网盘ID");
       if(master.error)return master;
+      if(master.id&&master.id===f.id)return{error:"干净底稿网盘ID（masterDriveFileId）不能与成品文件ID（driveFileId）相同"};
       const ovRaw=e.overlay&&typeof e.overlay==="object"&&!Array.isArray(e.overlay)?e.overlay:{};
       const overlay={badge:ovRaw.badge===true,logo:ovRaw.logo===true,watermark:ovRaw.watermark===true};
       const qcRaw=e.qc&&typeof e.qc==="object"&&!Array.isArray(e.qc)?e.qc:{};
       const cleanMotif=(v,label)=>{
         if(v===undefined||v===null||v==="")return{val:null};
-        if(typeof v==="boolean")return{error:label+"须为 0-999 的整数"};
+        if(typeof v!=="number"&&(typeof v!=="string"||!v.trim()))return{error:label+"须为 0-999 的整数"};
         const n=Number(v);
         if(!Number.isInteger(n)||n<0||n>999)return{error:label+"须为 0-999 的整数"};
         return{val:n}};
@@ -2355,8 +2360,8 @@ function cleanAssetLifecycle(raw,prev){
       if(st==="approved"){
         if(!qc.fidelityChecked||!qc.colorChecked)
           return{error:"资产验收通过（approved）须先完成实物还原核对（qc.fidelityChecked）与颜色核对（qc.colorChecked）"};
-        if(qc.motifCountExpected!==null&&qc.motifCountActual!==qc.motifCountExpected)
-          return{error:"资产验收通过（approved）须实物元素数量一致（期望"+qc.motifCountExpected+"，实际"+(qc.motifCountActual===null?"未填":qc.motifCountActual)+"）"};
+        if((qc.motifCountExpected!==null||qc.motifCountActual!==null)&&qc.motifCountActual!==qc.motifCountExpected)
+          return{error:"资产验收通过（approved）须实物元素数量一致（期望"+(qc.motifCountExpected===null?"未填":qc.motifCountExpected)+"，实际"+(qc.motifCountActual===null?"未填":qc.motifCountActual)+"）"};
         if((overlay.badge||overlay.logo||overlay.watermark)&&!master.id)
           return{error:"贴徽章/Logo/水印的资产验收通过前须保留干净底稿（masterDriveFileId 不能为空）"}}
       assets.push({driveFileId:f.id,name:safe(e.name,160).replace(/[\\/]/g,"-"),shotKind:safe(e.shotKind,40),
