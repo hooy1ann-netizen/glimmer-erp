@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>微光Glimmer-ERP</title><link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="/favicon-light.svg"><link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="/favicon-dark.svg"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><script>(function(){var k="glimmer-theme-pref",p="auto";try{var v=localStorage.getItem(k);if(v==="light"||v==="dark"||v==="auto")p=v;}catch(e){}function sunDark(d){var start=new Date(d.getFullYear(),0,0),n=Math.floor((d-start)/864e5),decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(n-81)/365),lat=30*Math.PI/180,cosW=-Math.tan(lat)*Math.tan(decl);cosW=Math.max(-1,Math.min(1,cosW));var h=Math.acos(cosW)*12/Math.PI,sr=12-h,ss=12+h,now=d.getHours()+d.getMinutes()/60;return now<sr||now>=ss;}var t=p==="auto"?(sunDark(new Date())?"dark":"light"):p;var r=document.documentElement;r.setAttribute("data-theme",t);r.setAttribute("data-logo-theme",t);var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");if(fl&&fd){fl.media=t==="dark"?"not all":"all";fd.media=t==="dark"?"all":"not all";}})();</script><style>
+<title>微光Glimmer-ERP</title><link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="/favicon-light.svg"><link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="/favicon-dark.svg"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><script>(function(){var k="glimmer-theme-pref",p="auto";try{var v=localStorage.getItem(k);if(v==="light"||v==="dark"||v==="auto")p=v;}catch(e){}function sunDark(d){var start=new Date(d.getFullYear(),0,0),n=Math.floor((d-start)/864e5),decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(n-81)/365),lat=30*Math.PI/180,cosW=-Math.tan(lat)*Math.tan(decl);cosW=Math.max(-1,Math.min(1,cosW));var h=Math.acos(cosW)*12/Math.PI,sr=12-h,ss=12+h,now=d.getHours()+d.getMinutes()/60;return now<sr||now>=ss;}var t=p==="auto"?(sunDark(new Date())?"dark":"light"):p;var r=document.documentElement;r.setAttribute("data-theme",t);r.setAttribute("data-logo-theme",t);var ak="glimmer-accent-pref",ap="blue";try{var av=localStorage.getItem(ak);if(av==="blue"||av==="amber"||av==="purple"||av==="green")ap=av;}catch(e){}r.setAttribute("data-accent",ap);var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");if(fl&&fd){fl.media=t==="dark"?"not all":"all";fd.media=t==="dark"?"all":"not all";}})();</script><style>
 :root{
   --ease-out:cubic-bezier(0.23,1,0.32,1);
   --ease-in-out:cubic-bezier(0.77,0,0.175,1);
@@ -50,6 +50,14 @@
   --accent-ring:rgba(180,95,6,.14);
   --accent-tint:rgba(180,95,6,.08);
   --accent-selection:rgba(180,95,6,.16);
+  --sel-bg:#0071e3;
+  --sel-fg:#ffffff;
+  --sel-hover:rgba(120,120,128,.12);
+  --sel-shadow:0 1px 3px rgba(0,0,0,.14);
+  --dot-blue:#0071e3;
+  --dot-amber:#b45f06;
+  --dot-purple:#6e56cf;
+  --dot-green:#1f7a34;
   --success:#248a3d;
   --success-bright:#30d158;
   --warning:#d70015;
@@ -107,6 +115,14 @@ html[data-theme="dark"]{
   --accent-ring:rgba(245,158,11,.25);
   --accent-tint:rgba(245,158,11,.12);
   --accent-selection:rgba(245,158,11,.24);
+  --sel-bg:#0071e3;
+  --sel-fg:#ffffff;
+  --sel-hover:rgba(255,255,255,.10);
+  --sel-shadow:0 1px 3px rgba(0,0,0,.35);
+  --dot-blue:#0071e3;
+  --dot-amber:#b45f06;
+  --dot-purple:#6e56cf;
+  --dot-green:#1f7a34;
   --success:#34d399;
   --success-bright:#30d158;
   --warning:#fbbf24;
@@ -157,6 +173,14 @@ html[data-theme="dark"]{
   --accent-ring:rgba(245,158,11,.25);
   --accent-tint:rgba(245,158,11,.12);
   --accent-selection:rgba(245,158,11,.24);
+  --sel-bg:#0071e3;
+  --sel-fg:#ffffff;
+  --sel-hover:rgba(255,255,255,.10);
+  --sel-shadow:0 1px 3px rgba(0,0,0,.35);
+  --dot-blue:#0071e3;
+  --dot-amber:#b45f06;
+  --dot-purple:#6e56cf;
+  --dot-green:#1f7a34;
   --success:#34d399;
   --success-bright:#30d158;
   --warning:#fbbf24;
@@ -242,9 +266,8 @@ footer{text-align:center;color:var(--text-tertiary);font-size:12px;padding:0 22p
 .seg-indicator{position:absolute;top:3px;bottom:3px;left:0;border-radius:10px;background:var(--bg-glass-pill);box-shadow:var(--glass-pill-specular),var(--shadow-seg);pointer-events:none;z-index:0;opacity:0;transition:transform var(--dur-ui) var(--ease-out),opacity 120ms var(--ease-out)}
 .seg.seg-no-anim .seg-indicator{transition:none}
 .seg button{position:relative;z-index:1;flex:1;background:transparent;color:var(--text-secondary);border-radius:10px;padding:7px 10px;font-size:13px}
-.seg button.on{background:var(--bg-glass-pill);color:var(--text-primary);font-weight:600;box-shadow:var(--glass-pill-specular),var(--shadow-seg)}
-.seg.seg-ready button.on{background:transparent;box-shadow:none}
-@media(hover:hover) and (pointer:fine){.seg button:not(.on):hover{background:var(--bg-seg-hover);color:var(--text-primary)}}
+.seg button.on{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;box-shadow:var(--sel-shadow)}
+@media(hover:hover) and (pointer:fine){.seg button:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 @media(prefers-reduced-motion:reduce){.seg-indicator{display:none}.seg.seg-ready button.on{background:var(--bg-glass-pill);box-shadow:var(--glass-pill-specular),var(--shadow-seg)}}
 .presult{margin-top:18px;background:var(--bg-surface-subtle);border:1px solid var(--border-light);border-radius:var(--r-group);padding:14px 16px;font-size:13px;line-height:1.9;color:var(--text-secondary)}
 .presult .big3{display:flex;gap:22px;flex-wrap:wrap;font-size:14px}
@@ -295,8 +318,8 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 /* penguin skeleton + Liquid Glass: left category cards + double-column submenus, top capsules */
 .caps{display:inline-flex;gap:4px;background:var(--bg-seg-track);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border:1px solid var(--border-hairline);border-radius:980px;padding:3px}
 .caps .cap{background:transparent;color:var(--text-secondary);border-radius:980px;padding:6px 16px;font-size:13px;font-weight:500}
-.caps .cap.on{background:var(--bg-glass-pill);color:var(--text-primary);font-weight:600;box-shadow:var(--glass-pill-specular),var(--shadow-seg)}
-@media(hover:hover) and (pointer:fine){.caps .cap:not(.on):hover{background:var(--bg-seg-hover);color:var(--text-primary)}}
+.caps .cap.on{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;box-shadow:var(--sel-shadow)}
+@media(hover:hover) and (pointer:fine){.caps .cap:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 .shell{display:grid;grid-template-columns:252px minmax(0,1fr);gap:24px;align-items:start}
 .side{position:sticky;top:68px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 84px);overflow-y:auto;padding-right:2px;scrollbar-width:none}
 .side::-webkit-scrollbar{display:none}
@@ -305,10 +328,12 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 .side .grp h3 .ic{color:var(--accent);font-size:12px}
 .side .subs{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .side .sub{background:var(--bg-surface-muted);color:var(--text-secondary);border-radius:10px;padding:6px 4px;font-size:13px;font-weight:500;text-align:center}
-.side .sub.on{background:var(--bg-glass-pill);color:var(--accent);font-weight:600;box-shadow:var(--glass-pill-specular),var(--shadow-seg)}
-@media(hover:hover) and (pointer:fine){.side .sub:not(.on):hover{background:var(--bg-seg-hover);color:var(--text-primary)}}
+.side .sub.on{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;box-shadow:var(--sel-shadow)}
+@media(hover:hover) and (pointer:fine){.side .sub:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 .side .solo{width:100%;background:var(--bg-glass);backdrop-filter:saturate(190%) blur(24px);-webkit-backdrop-filter:saturate(190%) blur(24px);border:1px solid var(--border-hairline);color:var(--text-primary);border-radius:var(--r-group);box-shadow:var(--glass-specular),var(--shadow-panel);padding:10px 12px;font-size:13px;font-weight:600;text-align:left}
-.side .solo.on{background:var(--bg-glass-pill);color:var(--accent);box-shadow:var(--glass-pill-specular),var(--shadow-seg)}
+.side .solo.on{background:var(--sel-bg);color:var(--sel-fg);border-color:transparent;box-shadow:var(--sel-shadow)}
+@media(hover:hover) and (pointer:fine){.side .solo:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
+.side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active{transform:scale(.97)}
 .content{min-width:0}
 .content .panel{margin-bottom:18px}
 .sec{display:none}.sec.on{display:block;animation:sec-in 100ms var(--ease-out)}.panel-off{display:none!important}
@@ -342,6 +367,37 @@ html.theme-animating,html.theme-animating body,html.theme-animating nav,html.the
 .bubble .who{font-size:11px;opacity:.65;margin-bottom:3px}
 .bubble .tr{margin-top:7px;padding-top:7px;border-top:1px solid var(--border-hairline);font-size:13px;opacity:.92}
 .bubble .trlab{font-size:11px;opacity:.65}
+.chat-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chat-tab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:980px;border:1px solid var(--border-hairline);background:var(--bg-surface-muted);color:var(--text-secondary);font-size:12.5px;cursor:pointer;transition:transform .16s ease,opacity .16s ease,background-color .16s ease,color .16s ease}
+.chat-tab.on{background:var(--sel-bg);color:var(--sel-fg);border-color:transparent;font-weight:600;box-shadow:var(--sel-shadow)}
+@media(hover:hover) and (pointer:fine){.chat-tab:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
+.chat-tab.on .chat-tab-unread{background:var(--sel-fg);color:var(--sel-bg)}
+html[data-accent="amber"]{--sel-bg:var(--dot-amber)}
+html[data-accent="purple"]{--sel-bg:var(--dot-purple)}
+html[data-accent="green"]{--sel-bg:var(--dot-green)}
+.accent-row{align-items:center;gap:10px;margin-top:8px}
+.accent-dots{display:inline-flex;align-items:center;gap:8px}
+.accent-dot{width:18px;height:18px;min-width:18px;padding:0;border-radius:980px;border:2px solid var(--border-hairline);cursor:pointer;transition:transform var(--dur-press) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out)}
+.accent-dot:active{transform:scale(.97)}
+.accent-dot.on{box-shadow:0 0 0 2px var(--bg-surface),0 0 0 4px var(--sel-bg);border-color:transparent}
+.accent-dot[data-accent="blue"]{background:var(--dot-blue)}
+.accent-dot[data-accent="amber"]{background:var(--dot-amber)}
+.accent-dot[data-accent="purple"]{background:var(--dot-purple)}
+.accent-dot[data-accent="green"]{background:var(--dot-green)}
+.chat-tab:active,.chat-row:active,.chat-back:active{transform:scale(.97)}
+.chat-tab-unread{display:inline-block;padding:1px 6px;border-radius:980px;background:var(--accent);color:var(--bg-surface);font-size:11px;font-weight:600}
+.chat-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.chat-row{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;padding:11px 14px;border-radius:14px;border:1px solid var(--border-hairline);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;transition:transform .16s ease,opacity .16s ease,background-color .16s ease}
+.chat-row:hover{background:var(--bg-surface-muted)}
+.chat-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chat-row-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary)}
+.chat-row-summary{font-size:13px;color:var(--text-primary);opacity:.9}
+.chat-badge{display:inline-block;padding:2px 8px;border-radius:980px;background:var(--accent);color:var(--bg-surface);font-size:11px;font-weight:600}
+.chat-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border-hairline)}
+.chat-detail-title{font-weight:600;font-size:14px;color:var(--text-primary)}
+.chat-empty{padding:20px 12px;text-align:center;color:var(--text-secondary);font-size:13px;border:1px dashed var(--border-hairline);border-radius:14px;margin-top:8px}
+@media(prefers-reduced-motion:reduce){.chat-tab,.chat-row,.chat-back{transition:none!important}.chat-tab:active,.chat-row:active,.chat-back:active{transform:none!important}}
+.side .sub:active,.side .solo:active{transform:none}.side .sub:focus-visible,.side .solo:focus-visible,.caps .cap:focus-visible,.chat-tab:focus-visible,.seg button:focus-visible{outline:2px solid var(--sel-bg);outline-offset:2px}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
   <g transform="translate(4, 6) scale(1.625)">
@@ -468,6 +524,7 @@ html.theme-animating,html.theme-animating body,html.theme-animating nav,html.the
 <input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180">
 <button id="aiSaveBtn">保存 AI 设置</button><button id="aiClearBtn" class="danger-ghost">清除密钥</button></div>
 <div class="meta" id="aiStatus"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
+<div class="row accent-row"><span class="meta">强调色</span><div class="accent-dots" id="accentPicker" role="radiogroup" aria-label="强调色"><button type="button" class="accent-dot" data-accent="blue" aria-label="系统蓝" title="系统蓝"></button><button type="button" class="accent-dot" data-accent="amber" aria-label="琥珀" title="琥珀"></button><button type="button" class="accent-dot" data-accent="purple" aria-label="薰衣草紫" title="薰衣草紫"></button><button type="button" class="accent-dot" data-accent="green" aria-label="森林绿" title="森林绿"></button></div></div>
 <hr class="divider">
 <h2>经营总览 · 只读</h2>
 <p>近 7 天商品数 / 订单状态与金额（按币种）/ 退货 / 展示订购。单项失败只标该项。</p>
@@ -1133,6 +1190,39 @@ function loadHealth(storeName){
 document.querySelectorAll("button[data-health-store]").forEach(function(b){
  b.onclick=function(){loadHealth(b.getAttribute("data-health-store"))}});
 var chatsSeq=0,discountSeq=0;
+var CHAT_CATS=[
+ {id:"all",label:"全部"},
+ {id:"support",label:"平台客服"},
+ {id:"notify",label:"系统通知"},
+ {id:"other",label:"其他会话"}
+];
+function chatCategory(chatType){
+ var t=String(chatType||"").toUpperCase();
+ if(t==="SELLER_SUPPORT")return "support";
+ if(t==="SELLER_API_NOTIFICATIONS"||t.indexOf("SELLER_NOTIFICATION_")===0)return "notify";
+ return "other";
+}
+function chatCategoryZh(chatType){
+ var id=chatCategory(chatType);
+ if(id==="support")return "平台客服";
+ if(id==="notify")return "系统通知";
+ return "其他会话";
+}
+function chatStatusZh(status){
+ var s=String(status||"").toUpperCase();
+ if(s==="OPENED")return "进行中";
+ if(s==="CLOSED")return "已关闭";
+ return "其他状态";
+}
+function fmtChatDate(v){
+ if(!v)return "时间未知";
+ var d=new Date(v);
+ if(isNaN(d.getTime()))return "时间未知";
+ var now=new Date(),sameDay=d.toDateString()===now.toDateString();
+ if(sameDay)return "今天 "+d.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"});
+ if(now-d<7*864e5)return "周"+"日一二三四五六"[d.getDay()];
+ return d.toLocaleDateString("zh-CN",{month:"numeric",day:"numeric"});
+}
 function loadChats(storeName){
  var box=$("chatsResult");if(!box)return;
  var seq=++chatsSeq;
@@ -1143,31 +1233,66 @@ function loadChats(storeName){
   if(seq!==chatsSeq)return;
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"客服会话</b> "+esc(r.j.total)+" 个，未读会话 "+esc(r.j.unreadChats)+"（只读）"+
-   (items.length?items.map(function(x){
-    return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.chatId||"—")+'</b>'+
-     (x.unreadCount?' · 未读 '+esc(x.unreadCount):"")+
-     ' <button class="link" data-chat-history="'+esc(x.chatId||"")+'" data-chat-shop="'+esc(storeName)+'">看消息</button></div>'}).join("")
-    :"<div>暂无会话</div>");
-  box.querySelectorAll("button[data-chat-history]").forEach(function(b){b.onclick=function(){
+  var activeCat="all";
+  function renderList(){
+   var counts={all:items.length,support:0,notify:0,other:0};
+   var unreads={all:0,support:0,notify:0,other:0};
+   items.forEach(function(x){
+    var c=chatCategory(x.chatType);
+    var u=Number(x.unreadCount)||0;
+    counts[c]++;if(u>0){unreads[c]+=u;unreads.all+=u}
+   });
+   var filtered=activeCat==="all"?items:items.filter(function(x){return chatCategory(x.chatType)===activeCat});
+   var tabsHtml='<div class="chat-tabs" role="tablist" aria-label="客服会话分类">'+
+    CHAT_CATS.map(function(c){
+     var u=unreads[c.id];
+     return '<button type="button" class="chat-tab'+(activeCat===c.id?" on":"")+'" data-chat-cat="'+c.id+'" role="tab" aria-selected="'+(activeCat===c.id?"true":"false")+'">'+
+      esc(c.label)+' ('+counts[c.id]+')'+(u?'<span class="chat-tab-unread">未读 '+u+'</span>':"")+'</button>';
+    }).join("")+'</div>';
+   var listHtml=filtered.length?'<div class="chat-list">'+filtered.map(function(x){
+    var catZh=chatCategoryZh(x.chatType);
+    var stZh=chatStatusZh(x.status);
+    var u=Number(x.unreadCount)||0;
+    var summary=u?("未读 "+u+" 条 · "+stZh):("暂无未读 · "+stZh);
+    return '<button type="button" class="chat-row" data-chat-history="'+esc(x.chatId||"")+'" data-chat-shop="'+esc(storeName)+'" data-chat-cat-zh="'+esc(catZh)+'" data-chat-status-zh="'+esc(stZh)+'">'+
+     '<div class="chat-row-top"><div class="chat-row-meta"><span class="tag">'+esc(catZh)+'</span><span class="tag">'+esc(stZh)+'</span><span>'+esc(fmtChatDate(x.createdAt))+'</span></div>'+
+     (u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
+     '<div class="chat-row-summary">'+esc(summary)+'</div></button>';
+   }).join("")+'</div>':'<div class="chat-empty">该分类暂无会话</div>';
+   box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> 共 '+esc(items.length)+' 个（只读）</div>'+tabsHtml+listHtml;
+   box.querySelectorAll("button[data-chat-cat]").forEach(function(tb){
+    tb.onclick=function(){activeCat=tb.getAttribute("data-chat-cat")||"all";renderList()};
+   });
+   box.querySelectorAll("button[data-chat-history]").forEach(function(b){
+    b.onclick=function(){openChatDetail(b)};
+   });
+  }
+  function openChatDetail(b){
    var hSeq=++chatsSeq;
-   b.disabled=true;
-   box.textContent="加载消息…";
-   api("/api/v1/lotmi/chat-history?store="+encodeURIComponent(b.getAttribute("data-chat-shop")||"")+
-    "&chatId="+encodeURIComponent(b.getAttribute("data-chat-history")||"")+"&limit=50")
+   var chatId=b.getAttribute("data-chat-history")||"";
+   var shop=b.getAttribute("data-chat-shop")||storeName;
+   var catZh=b.getAttribute("data-chat-cat-zh")||"其他会话";
+   var stZh=b.getAttribute("data-chat-status-zh")||"其他状态";
+   box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载消息…';
+   api("/api/v1/lotmi/chat-history?store="+encodeURIComponent(shop)+"&chatId="+encodeURIComponent(chatId)+"&limit=50")
    .then(function(rr){
     if(hSeq!==chatsSeq)return;
-    if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
+    if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList()};return}
     var ms=rr.j.items||[];
     var renderBubbles=function(trs,note){
-     box.innerHTML="<b>会话消息</b> "+esc(rr.j.total)+" 条（只读，不回复不标已读）"+(note?'<div>'+esc(note)+'</div>':"")+
+     box.innerHTML='<div class="chat-detail-head"><button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button>'+
+      '<div class="chat-detail-title">'+esc(catZh)+' · '+esc(stZh)+'（只读，不回复不标已读）</div></div>'+
+      (note?'<div class="meta">'+esc(note)+'</div>':"")+
       (ms.length?'<div class="chatbox">'+ms.slice().reverse().map(function(m,i){
        var me=/seller|shop|support/i.test(m.authorType||"");
        var tr=trs?trs[ms.length-1-i]:null;
        return '<div class="bubble'+(me?" me":"")+'"><div class="who">'+esc(authorZh(m.authorType))+'</div>'+
-        '<div>'+esc(m.text||"（非文本消息）")+'</div>'+
+        '<div lang="ru">'+esc(m.text||"（非文本消息）")+'</div>'+
         (m.text?'<div class="tr"><span class="trlab">中文翻译</span><br>'+esc(tr||"翻译待接入")+'</div>':"")+'</div>'}).join("")+'</div>'
-       :"<div>暂无消息</div>")};
+       :'<div class="chat-empty">暂无消息</div>');
+     var backBtn=box.querySelector("button[data-chat-back]");
+     if(backBtn)backBtn.onclick=function(){chatsSeq++;renderList()};
+    };
     renderBubbles(null,"中文翻译加载中…");
     var texts=ms.map(function(m){return m.text||""});
     if(texts.some(Boolean)){
@@ -1175,9 +1300,11 @@ function loadChats(storeName){
       if(hSeq!==chatsSeq)return;
       renderBubbles(tr.j.translations||null,tr.j.ok?("翻译来源："+(tr.j.source||"机翻")):(tr.j.message||"中文翻译待接入"));
      }).catch(function(){if(hSeq===chatsSeq)renderBubbles(null,"中文翻译待接入（翻译服务连不上）")});
-    }else renderBubbles(null,"");})
-   .catch(function(){if(hSeq===chatsSeq)box.textContent="连不上服务，稍后刷新"})
-   .finally(function(){if(hSeq===chatsSeq)btns.forEach(function(x){x.disabled=false})})}});
+    }else renderBubbles(null,"");
+   }).catch(function(){if(hSeq===chatsSeq)box.textContent="连不上服务，稍后刷新"})
+   .finally(function(){if(hSeq===chatsSeq)btns.forEach(function(x){x.disabled=false})});
+  }
+  renderList();
  }).catch(function(){if(seq===chatsSeq)box.textContent="连不上服务，稍后刷新"})
  .finally(function(){if(seq===chatsSeq)btns.forEach(function(b){b.disabled=false})})}
 document.querySelectorAll("button[data-chats-store]").forEach(function(b){
@@ -1904,6 +2031,7 @@ api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=
 var KEY="glimmer-theme-pref",MODES=["auto","light","dark"],LABELS={auto:"自动",light:"浅色",dark:"深色"},ARIALS={auto:"切换主题模式，当前：自动（按日出日落）",light:"切换主题模式，当前：浅色",dark:"切换主题模式，当前：深色"};
 function isSunDark(d){var start=new Date(d.getFullYear(),0,0),n=Math.floor((d-start)/864e5),decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(n-81)/365),lat=30*Math.PI/180,cosW=-Math.tan(lat)*Math.tan(decl);cosW=Math.max(-1,Math.min(1,cosW));var h=Math.acos(cosW)*12/Math.PI,sr=12-h,ss=12+h,now=d.getHours()+d.getMinutes()/60;return now<sr||now>=ss;}
 function getPref(){try{var v=localStorage.getItem(KEY);if(v==="light"||v==="dark"||v==="auto")return v;}catch(e){}return"auto";}
+(function(){var ak="glimmer-accent-pref",ap="blue";try{var av=localStorage.getItem(ak);if(av==="blue"||av==="amber"||av==="purple"||av==="green")ap=av;}catch(e){}function syncAccent(a){document.documentElement.setAttribute("data-accent",a);document.querySelectorAll("#accentPicker .accent-dot").forEach(function(b){var on=b.getAttribute("data-accent")===a;b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");});}syncAccent(ap);var pk=document.getElementById("accentPicker");if(pk)pk.addEventListener("click",function(e){var b=e.target.closest(".accent-dot");if(!b)return;var a=b.getAttribute("data-accent");if(a==="blue"||a==="amber"||a==="purple"||a==="green"){try{localStorage.setItem(ak,a);}catch(err){}syncAccent(a);}});})();
 function setPref(p){try{localStorage.setItem(KEY,p);}catch(e){}}
 function syncFaviconAndLogo(t){document.documentElement.setAttribute("data-logo-theme",t);var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");if(fl&&fd){fl.media=t==="dark"?"not all":"all";fd.media=t==="dark"?"all":"not all";}}
 function updateBtn(p){var btn=document.getElementById("themeToggle");if(!btn)return;btn.textContent=LABELS[p];btn.setAttribute("aria-label",ARIALS[p]);}
