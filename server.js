@@ -3385,6 +3385,26 @@ const server=http.createServer(async(req,res)=>{try{
       const r=await fetchChatHistory(rawStore===null?"old":rawStore,u.searchParams.get("chatId"),
         {limit:u.searchParams.get("limit")});
       return send(res,r.ok?200:(r.status||502),r);}
+    if(p==="/api/v1/translate"&&req.method==="POST"){
+      const body=await readBody(req)||{};
+      const texts=(Array.isArray(body.texts)?body.texts:[]).slice(0,50).map(t=>safe(t,2000));
+      if(!texts.length)return send(res,400,{ok:false,message:"无待翻译文本"});
+      const ops=await store.getListingOps();const ai=ops&&ops.aiSettings;
+      if(!ai||!ai.apiKeyEnc)return send(res,200,{ok:false,configured:false,message:"未配置 DeepSeek，中文翻译待接入（俄语原文已保留）",translations:texts.map(()=>null)});
+      const dec=decryptSecretResult(ai.apiKeyEnc);
+      if(!dec.ok)return send(res,200,{ok:false,configured:false,message:"DeepSeek 密钥解密失败，中文翻译待接入",translations:texts.map(()=>null)});
+      try{
+        const r=await fetch("https://api.deepseek.com/chat/completions",{method:"POST",
+          headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
+          body:JSON.stringify({model:ai.model||"deepseek-chat",temperature:0.2,
+            messages:[{role:"user",content:"把下列俄语客服消息逐条翻译成简体中文，只翻译不增删信息。输出 JSON：{\"translations\":[\"译文\",...]}，条数与输入一致。输入："+JSON.stringify(texts)}],
+            response_format:{type:"json_object"}}),signal:AbortSignal.timeout(30000)});
+        const data=await r.json().catch(()=>null);
+        if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
+        const j=JSON.parse(data.choices[0].message.content||"{}");
+        const tr=Array.isArray(j.translations)?j.translations:[];
+        return send(res,200,{ok:true,configured:true,source:"DeepSeek 机翻",translations:texts.map((_,i)=>typeof tr[i]==="string"?safe(tr[i],2000):null)});
+      }catch(e){return send(res,200,{ok:false,configured:true,message:"翻译失败："+safe(e.message,120),translations:texts.map(()=>null)})}}
     if(p==="/api/v1/lotmi/discount-tasks"){
       const rawStore=u.searchParams.get("store");
       const r=await fetchDiscountTasks(rawStore===null?"old":rawStore,{status:u.searchParams.get("status"),
