@@ -152,7 +152,12 @@ function cleanListingDraft(raw,item){
     primaryImage:imgOk(v&&v.primaryImage)?v.primaryImage:((Array.isArray(v&&v.images)?v.images:[]).find(imgOk)||""),
     attributes:cleanListingAttributes(v&&v.attributes)}))
     .filter(v=>v.offerId&&v.titleRu&&v.price.highest&&v.price.card&&v.price.old);
-  return {store,offerId,titleRu,descriptionRu,hashtags,variants,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,errors,status:errors.length?"invalid":"ready_to_submit"};
+  /* 评级估算落草稿：≤80 直接判 invalid，绕过预览直调真提交也拦得住（2026-12-20 互查收紧） */
+  const crRaw=raw.contentRating&&typeof raw.contentRating==="object"?raw.contentRating:null;
+  const crRating=crRaw?Number(crRaw.rating):NaN;
+  const contentRating=Number.isFinite(crRating)?{rating:crRating,pass:crRating>80,threshold:80}:null;
+  if(contentRating&&!contentRating.pass)add("contentRating","内容评级估算 "+crRating+" 分 ≤80，强制拦截提交（须 >80）");
+  return {store,offerId,titleRu,descriptionRu,hashtags,variants,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
@@ -194,6 +199,13 @@ async function submitListing(item,opts){
   if(!built.ok)return{...built,submitted:false};
   if(opts.confirm!==true)return{dryRun:true,ok:true,submitted:false,store:built.store,items:built.items,
     message:"dry-run 预览，未真提交；确认上架须 confirm=true"};
+  /* 真提交二次门禁（2026-12-20 互查收紧）：评级≤80、已提交过（重复confirm）都不再调上游 */
+  const cr=item&&item.listingDraft&&item.listingDraft.contentRating;
+  if(cr&&Number.isFinite(Number(cr.rating))&&Number(cr.rating)<=80)
+    return{ok:false,submitted:false,code:"content_rating_gate",message:"内容评级估算 "+Number(cr.rating)+" 分 ≤80，强制拦截提交（须 >80），未调上游"};
+  if(item&&item.listingSubmission&&item.listingSubmission.status==="submitted"&&opts.allowResubmit!==true)
+    return{ok:false,submitted:false,duplicate:true,code:"already_submitted",taskId:item.listingSubmission.taskId||null,
+      message:"该商品已提交过（task_id="+(item.listingSubmission.taskId||"未知")+"），重复确认已拦截、未再调上游；确需重提须明确 allowResubmit"};
   const r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
   const taskId=r.data&&r.data.result&&r.data.result.task_id;
@@ -2014,6 +2026,9 @@ async function buildOralListing(item,parsed,ops,opts){
     (parsed.templateName&&templates.find(t=>t.name.includes(parsed.templateName)))||
     templates.find(t=>t.store===(parsed.store||t.store))||null;
   const storeName=parsed.store||(tpl&&tpl.store)||(item.listingDraft&&item.listingDraft.store)||"new";
+  /* 未说清店铺不静默落默认店（2026-12-20 互查收紧）：预览可看、ready=false，须口头说清 TimeLife Gear / 口袋里的纽扣 */
+  const storeUnclear=!parsed.store&&!(tpl&&tpl.store)&&!(item.listingDraft&&item.listingDraft.store);
+  if(storeUnclear)missing.push("口头指令未说清店铺（TimeLife Gear / 口袋里的纽扣），未静默落默认店，请说清店铺再确认");
   // 变体筛选：口头颜色/尺码
   let specSelection=item.specSelection||null;
   const specR=parseSpecInstruction(parsed.raw,item);
@@ -2243,7 +2258,7 @@ async function buildOralListing(item,parsed,ops,opts){
     categoryId:String(categoryId||""),categoryName,typeId:String(typeId||""),
     warehouseId:String(warehouseId),warehouseName,
     price:calc?{highest:calc.maxPrice,card:calc.cardPrice,old:calc.listPrice}:{},
-    stock,package:pkg,attributes,requiredAttributes,missingRequired,images};
+    stock,package:pkg,attributes,requiredAttributes,missingRequired,images,contentRating};
   const draftItem={...item,specSelection,pricing:pricing||item.pricing,
     ...(assetLifecyclePatch?{assetLifecycle:assetLifecyclePatch}:{})};
   const draft=cleanListingDraft(draftRaw,draftItem);
@@ -2259,7 +2274,7 @@ async function buildOralListing(item,parsed,ops,opts){
     oralImages,gates,assetLifecyclePatch,notes,imageRules,
     imagePlanPrompt:buildImagePlanPrompt(item.imagePlan||{},copy.variants.map(v=>v.color)),
     attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
-    contentRating,ready:draft.status==="ready_to_submit"&&!missingRequired.length&&contentRating.pass,
+    contentRating,ready:draft.status==="ready_to_submit"&&!missingRequired.length&&contentRating.pass&&!storeUnclear,
     missing:[...new Set(missing)],
     message:(draft.status==="ready_to_submit"&&contentRating.pass)?"预览已生成，评级估算 "+contentRating.rating+" 分 >80，确认后真提交":"预览已生成，缺项补齐前不能真提交（评级估算 "+contentRating.rating+" 分，须 >80）"}}
 
