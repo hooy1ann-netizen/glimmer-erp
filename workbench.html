@@ -1332,7 +1332,7 @@ function loadChats(storeName){
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
   var activeCat="all";
-  function renderList(){
+  function renderList(focusTab){
    var counts={all:items.length,support:0,notify:0,other:0};
    var unreads={all:0,support:0,notify:0,other:0};
    items.forEach(function(x){
@@ -1344,10 +1344,12 @@ function loadChats(storeName){
    var tabsHtml='<div class="chat-tabs" role="tablist" aria-label="客服会话分类">'+
     CHAT_CATS.map(function(c){
      var u=unreads[c.id];
-     return '<button type="button" class="chat-tab'+(activeCat===c.id?" on":"")+'" data-chat-cat="'+c.id+'" role="tab" aria-selected="'+(activeCat===c.id?"true":"false")+'">'+
+     var sel=activeCat===c.id;
+     return '<button type="button" id="chat-tab-'+c.id+'" class="chat-tab'+(sel?" on":"")+'" data-chat-cat="'+c.id+'" role="tab" aria-selected="'+(sel?"true":"false")+'" aria-controls="chat-panel" tabindex="'+(sel?"0":"-1")+'">'+
       esc(c.label)+' ('+counts[c.id]+')'+(u?'<span class="chat-tab-unread">未读 '+u+'</span>':"")+'</button>';
     }).join("")+'</div>';
-   var listHtml=filtered.length?'<div class="chat-list">'+filtered.map(function(x){
+   var panelAttrs=' id="chat-panel" role="tabpanel" aria-labelledby="chat-tab-'+activeCat+'" tabindex="0"';
+   var listHtml=filtered.length?'<div'+panelAttrs+' class="chat-list">'+filtered.map(function(x){
     var catZh=chatCategoryZh(x.chatType);
     var stZh=chatStatusZh(x.status);
     var u=Number(x.unreadCount)||0;
@@ -1356,14 +1358,32 @@ function loadChats(storeName){
      '<div class="chat-row-top"><div class="chat-row-meta"><span class="tag">'+esc(catZh)+'</span><span class="tag">'+esc(stZh)+'</span><span>'+esc(fmtChatDate(x.createdAt))+'</span></div>'+
      (u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
      '<div class="chat-row-summary">'+esc(summary)+'</div></button>';
-   }).join("")+'</div>':'<div class="chat-empty">该分类暂无会话</div>';
+   }).join("")+'</div>':'<div'+panelAttrs+' class="chat-empty">该分类暂无会话</div>';
    box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> 共 '+esc(items.length)+' 个（只读）</div>'+tabsHtml+listHtml;
-   box.querySelectorAll("button[data-chat-cat]").forEach(function(tb){
-    tb.onclick=function(){activeCat=tb.getAttribute("data-chat-cat")||"all";renderList()};
+   var tabs=Array.prototype.slice.call(box.querySelectorAll("button[data-chat-cat]"));
+   tabs.forEach(function(tb,idx){
+    tb.onclick=function(){
+     var ae=document.activeElement;
+     var hadFocus=!!(ae&&ae.getAttribute&&ae.getAttribute("data-chat-cat")!==null);
+     activeCat=tb.getAttribute("data-chat-cat")||"all";
+     renderList(hadFocus);
+    };
+    tb.onkeydown=function(e){
+     var k=e.key,next=-1;
+     if(k==="ArrowRight")next=(idx+1)%tabs.length;
+     else if(k==="ArrowLeft")next=(idx-1+tabs.length)%tabs.length;
+     else if(k==="Home")next=0;
+     else if(k==="End")next=tabs.length-1;
+     if(next<0)return;
+     e.preventDefault();
+     activeCat=tabs[next].getAttribute("data-chat-cat")||"all";
+     renderList(true);
+    };
    });
    box.querySelectorAll("button[data-chat-history]").forEach(function(b){
     b.onclick=function(){openChatDetail(b)};
    });
+   if(focusTab){var nt=box.querySelector("#chat-tab-"+activeCat);if(nt)nt.focus()}
   }
   function openChatDetail(b){
    var hSeq=++chatsSeq;
@@ -1375,7 +1395,7 @@ function loadChats(storeName){
    api("/api/v1/lotmi/chat-history?store="+encodeURIComponent(shop)+"&chatId="+encodeURIComponent(chatId)+"&limit=50")
    .then(function(rr){
     if(hSeq!==chatsSeq)return;
-    if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList()};return}
+    if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList(true)};return}
     var ms=rr.j.items||[];
     var renderBubbles=function(trs,note){
      box.innerHTML='<div class="chat-detail-head"><button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button>'+
@@ -1389,7 +1409,7 @@ function loadChats(storeName){
         (m.text?'<div class="tr"><span class="trlab">中文翻译</span><br>'+esc(tr||"翻译待接入")+'</div>':"")+'</div>'}).join("")+'</div>'
        :'<div class="chat-empty">暂无消息</div>');
      var backBtn=box.querySelector("button[data-chat-back]");
-     if(backBtn)backBtn.onclick=function(){chatsSeq++;renderList()};
+     if(backBtn)backBtn.onclick=function(){chatsSeq++;renderList(true)};
     };
     renderBubbles(null,"中文翻译加载中…");
     var texts=ms.map(function(m){return m.text||""});
