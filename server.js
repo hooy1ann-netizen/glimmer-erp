@@ -16,6 +16,23 @@ const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-
 const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0?r:null};
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
   if(!Number.isFinite(n)||n<0)return null;return Math.min(Math.floor(n),cap||999999999)};
+const isPlainObj=v=>Boolean(v&&typeof v==="object"&&!Array.isArray(v));
+const strictNum=v=>{if(typeof v==="number")return Number.isFinite(v)?v:NaN;
+  if(typeof v==="string"&&v.trim()!==""){const n=Number(v.trim());return Number.isFinite(n)?n:NaN}return NaN};
+const isValidYmd=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);if(!m)return false;
+  const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]);
+  const dt=new Date(Date.UTC(y,mo-1,d));
+  return dt.getUTCFullYear()===y&&dt.getUTCMonth()===mo-1&&dt.getUTCDate()===d};
+const stripProtoKeys=o=>{if(!isPlainObj(o))return{};const out={};
+  for(const k of Object.keys(o))if(k!=="__proto__"&&k!=="constructor"&&k!=="prototype")out[k]=o[k];return out};
+const RUN_AT_RE=/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+function parseScheduleRunAt(raw){
+  if(typeof raw!=="string")return NaN;
+  const s=safe(raw,64),m=RUN_AT_RE.exec(s);
+  if(!m||!isValidYmd(`${m[1]}-${m[2]}-${m[3]}`))return NaN;
+  const y=Number(m[1]);if(y<2020||y>2100)return NaN;
+  if(m[4]!==undefined&&(Number(m[4])>23||Number(m[5])>59||(m[6]!==undefined&&Number(m[6])>59)))return NaN;
+  const t=Date.parse(s);return Number.isFinite(t)?t:NaN}
 function cleanUrlList(arr,max){const out=[],seen=new Set();if(!Array.isArray(arr))return out;
   for(const e of arr){if(out.length>=max)break;let u=safe(e,2048);if(!/^https?:\/\//i.test(u))continue;
     if(/avatar|shop[-_]?logo|company[-_]?logo|wangwang|qrcode|sprite|placeholder|favicon|spacer|blank\.gif|\/(?:icon|icons|logo|banner|avatar)s?\//i.test(u))continue;
@@ -235,42 +252,85 @@ async function pollListingImport(storeName,taskId,opts){
 /* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
 function cleanListingTemplate(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
-  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!isPlainObj(raw))return{error:"配置模板须为对象"};
+  const pv=prev||{};
+  if(raw.name!==undefined&&typeof raw.name!=="string")return{error:"模板名称须为字符串"};
+  const name=safe(raw.name===undefined?pv.name:raw.name,80);
   if(!name)return{error:"模板须有名称"};
-  const store=raw.store===undefined?(pv.store||""):safe(raw.store,10);
+  if(raw.store!==undefined&&raw.store!==null&&raw.store!==""&&typeof raw.store!=="string")return{error:"模板店铺须为 old/new"};
+  const store=raw.store===undefined?(pv.store||""):(raw.store===null?"":safe(raw.store,10));
   if(store&&!["old","new"].includes(store))return{error:"模板店铺须为 old/new"};
-  const numId=(v,label)=>{const t=safe(String(v==null?"":v),100);if(t&&!/^\d+$/.test(t))return{error:label+"须为数字"};return{t}};
-  const cat=numId(raw.categoryId===undefined?pv.categoryId:raw.categoryId,"类目 ID");if(cat.error)return cat;
-  const typ=numId(raw.typeId===undefined?pv.typeId:raw.typeId,"类型 ID");if(typ.error)return typ;
-  const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
-  const priceIn=raw.price&&typeof raw.price==="object"?raw.price:(pv.price||{});
-  const price={highest:optPrice(priceIn.highest),card:optPrice(priceIn.card),old:optPrice(priceIn.old)};
-  const packIn=raw.package&&typeof raw.package==="object"?raw.package:(pv.package||{});
-  const pkg={};for(const k of["length","width","height","weight"]){const n=Number(packIn[k]);pkg[k]=Number.isFinite(n)&&n>0?n:null}
-  const stockRaw=raw.stock===undefined?pv.stock:raw.stock,stock=Number(stockRaw);
-  if(stockRaw!=null&&stockRaw!==""&&(!Number.isInteger(stock)||stock<1))return{error:"模板库存须为大于零整数"};
+  const numId=(v,pVal,label)=>{
+    if(v===undefined)return{t:safe(String(pVal==null?"":pVal),30)};
+    if(v===null||v==="")return{t:""};
+    if(typeof v==="boolean"||Array.isArray(v)||(typeof v!=="string"&&typeof v!=="number"))return{error:label+"须为正整数"};
+    if(typeof v==="number"&&(!Number.isSafeInteger(v)||v<=0))return{error:label+"须为正整数"};
+    const t=safe(String(v),30);
+    if(!/^[1-9]\d{0,19}$/.test(t))return{error:label+"须为 1-20 位正整数"};
+    return{t}};
+  const cat=numId(raw.categoryId,pv.categoryId,"类目 ID");if(cat.error)return cat;
+  const typ=numId(raw.typeId,pv.typeId,"类型 ID");if(typ.error)return typ;
+  const wh=numId(raw.warehouseId,pv.warehouseId,"仓库 ID");if(wh.error)return wh;
+  for(const[fk,fl]of[["categoryName","类目名称"],["warehouseName","仓库名称"],["descriptionSuffix","简介后缀"],["offerPrefix","货号前缀"]]){
+    if(raw[fk]!==undefined&&raw[fk]!==null&&typeof raw[fk]!=="string")return{error:fl+"须为字符串"}}
+  if(raw.price!==undefined&&raw.price!==null&&!isPlainObj(raw.price))return{error:"模板价格 price 须为对象"};
+  const priceIn=raw.price===undefined?(isPlainObj(pv.price)?pv.price:{}):(raw.price===null?{}:raw.price);
+  const price={highest:null,card:null,old:null};
+  for(const k of["highest","card","old"]){
+    const v=priceIn[k];
+    if(v===undefined||v===null||v===""){price[k]=null;continue}
+    if(typeof v==="boolean"||Array.isArray(v))return{error:"模板价格 "+k+" 须为大于 0 的有效数字"};
+    const p=optPrice(v);if(p===null)return{error:"模板价格 "+k+" 须为大于 0 且小于 1e9 的有效数字"};
+    price[k]=p}
+  if(raw.package!==undefined&&raw.package!==null&&!isPlainObj(raw.package))return{error:"模板包装 package 须为对象"};
+  const packIn=raw.package===undefined?(isPlainObj(pv.package)?pv.package:{}):(raw.package===null?{}:raw.package);
+  const pkgLimits={length:100000,width:100000,height:100000,weight:1000000};
+  const pkg={};
+  for(const k of["length","width","height","weight"]){
+    const v=packIn[k];
+    if(v===undefined||v===null||v===""){pkg[k]=null;continue}
+    const n=strictNum(v);
+    if(!Number.isFinite(n)||n<=0||n>pkgLimits[k])return{error:"模板包装 "+k+" 须为有效正数（上限 "+pkgLimits[k]+"）"};
+    pkg[k]=n}
+  const stockRaw=raw.stock===undefined?pv.stock:raw.stock;
+  let stock=null;
+  if(stockRaw!==undefined&&stockRaw!==null&&stockRaw!==""){
+    const sn=strictNum(stockRaw);
+    if(!Number.isInteger(sn)||sn<1||sn>999999)return{error:"模板库存须为 1-999999 整数"};
+    stock=sn}
+  if(raw.attributes!==undefined&&raw.attributes!==null&&!Array.isArray(raw.attributes))return{error:"模板属性 attributes 须为数组"};
+  if(Array.isArray(raw.attributes)&&raw.attributes.length>200)return{error:"模板属性最多 200 项"};
+  const cleanRate=(v,pVal,min,max,incMin,label)=>{
+    if(v===undefined)return{v:typeof pVal==="number"&&Number.isFinite(pVal)?pVal:null};
+    if(v===null||v==="")return{v:null};
+    const n=strictNum(v);
+    if(!Number.isFinite(n)||(incMin?n<min:n<=min)||n>max)return{error:label+"须为有效范围数字（"+min+"-"+max+"）"};
+    return{v:n}};
+  const pr=cleanRate(raw.profitRate,pv.profitRate,0,0.95,true,"利润率 profitRate");if(pr.error)return pr;
+  const pm=cleanRate(raw.priceMultiplier,pv.priceMultiplier,0,100,false,"倍率 priceMultiplier");if(pm.error)return pm;
+  const cr=cleanRate(raw.commissionRate,pv.commissionRate,0,0.9,true,"佣金率 commissionRate");if(cr.error)return cr;
+  if(raw.watermarkEnabled!==undefined&&typeof raw.watermarkEnabled!=="boolean")return{error:"watermarkEnabled 须为布尔值"};
   const now=new Date().toISOString();
   return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
-    categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
-    typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
-    price,stock:stockRaw==null||stockRaw===""?null:stock,package:pkg,
-    attributes:cleanListingAttributes(raw.attributes===undefined?pv.attributes:raw.attributes),
-    descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:raw.descriptionSuffix,1000),
-    profitRate:(()=>{const n=Number(raw.profitRate===undefined?pv.profitRate:raw.profitRate);return Number.isFinite(n)&&n>=0&&n<=0.95?n:null})(),
-    priceMultiplier:(()=>{const n=Number(raw.priceMultiplier===undefined?pv.priceMultiplier:raw.priceMultiplier);return Number.isFinite(n)&&n>0&&n<=100?n:null})(),
-    commissionRate:(()=>{const n=Number(raw.commissionRate===undefined?pv.commissionRate:raw.commissionRate);return Number.isFinite(n)&&n>=0&&n<=0.9?n:null})(),
-    offerPrefix:safe(raw.offerPrefix===undefined?pv.offerPrefix:raw.offerPrefix,40),
+    categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:(raw.categoryName||""),120),
+    typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:(raw.warehouseName||""),120),
+    price,stock,package:pkg,
+    attributes:cleanListingAttributes(raw.attributes===undefined?pv.attributes:(raw.attributes||[])),
+    descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:(raw.descriptionSuffix||""),1000),
+    profitRate:pr.v,priceMultiplier:pm.v,commissionRate:cr.v,
+    offerPrefix:safe(raw.offerPrefix===undefined?pv.offerPrefix:(raw.offerPrefix||""),40),
     watermarkEnabled:raw.watermarkEnabled===undefined?pv.watermarkEnabled!==false:raw.watermarkEnabled===true,
     createdAt:pv.createdAt||now,updatedAt:now}}}
 function applyTemplateToDraft(template,draft){
   if(!template)return draft||{};
-  const d={...(draft||{})};
+  const d={...(isPlainObj(draft)?draft:{})};
   for(const k of["store","categoryId","categoryName","typeId","warehouseId","warehouseName","descriptionSuffix"])
     if(template[k]&&!d[k])d[k]=template[k];
   if(template.stock&&!d.stock)d.stock=template.stock;
-  d.price={...(template.price||{}),...Object.fromEntries(Object.entries(d.price||{}).filter(([,v])=>v!=null&&v!==""))};
-  d.package={...(template.package||{}),...Object.fromEntries(Object.entries(d.package||{}).filter(([,v])=>v!=null&&v!==""))};
+  const pick=(obj,keys)=>{const out={};if(!isPlainObj(obj))return out;
+    for(const k of keys)if(Object.prototype.hasOwnProperty.call(obj,k)&&obj[k]!=null&&obj[k]!=="")out[k]=obj[k];return out};
+  d.price={...pick(template.price,["highest","card","old"]),...pick(d.price,["highest","card","old"])};
+  d.package={...pick(template.package,["length","width","height","weight"]),...pick(d.package,["length","width","height","weight"])};
   if((!d.attributes||!d.attributes.length)&&template.attributes)d.attributes=template.attributes;
   return d}
 function selectBatchItems(items,body){
@@ -395,35 +455,52 @@ async function submitListingBatch(items,body,opts){
     total:prev.total,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
 function cleanListingSchedule(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
-  const pv=prev||{},runAt=safe(raw.runAt===undefined?pv.runAt:raw.runAt,64);
-  const t=Date.parse(runAt);if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
-  const instruction=safe(raw.instruction===undefined?pv.instruction:raw.instruction,500);
-  const itemIds=Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):(pv.itemIds||[]);
-  if(!instruction&&!itemIds.length&&!(raw.tableText||pv.tableText))return{error:"定时上架须有口头指令、商品或表格"};
+  if(!isPlainObj(raw))return{error:"定时上架须为对象"};
+  const pv=prev||{};
+  if(prev&&raw!==prev&&(pv.status==="running"||pv.status==="done"))return{error:"运行中或已完成的定时任务不可修改"};
+  const rawRunAt=raw.runAt===undefined?pv.runAt:raw.runAt;
+  const t=parseScheduleRunAt(rawRunAt);
+  if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效 ISO 时间（2020-2100，如 2026-12-20T09:00:00+08:00）"};
+  for(const[fk,fl]of[["name","任务名称"],["instruction","口头指令"],["templateId","模板 ID"],["tableText","表格文本"]]){
+    if(raw[fk]!==undefined&&raw[fk]!==null&&typeof raw[fk]!=="string")return{error:fl+"须为字符串"}}
+  const instruction=safe(raw.instruction===undefined?pv.instruction:(raw.instruction||""),500);
+  const tableText=safe(raw.tableText===undefined?pv.tableText:(raw.tableText||""),20000);
+  if(raw.itemIds!==undefined&&raw.itemIds!==null&&!Array.isArray(raw.itemIds))return{error:"itemIds 须为数组"};
+  let itemIds=Array.isArray(pv.itemIds)?pv.itemIds.filter(x=>typeof x==="string").map(x=>safe(x,120)).filter(Boolean).slice(0,100):[];
+  if(Array.isArray(raw.itemIds)){
+    if(raw.itemIds.length>100)return{error:"定时任务最多 100 个商品 ID"};
+    const cleaned=[];
+    for(const it of raw.itemIds){
+      if(typeof it!=="string")return{error:"itemIds 每项须为非空字符串"};
+      const s=safe(it,120);if(!s)return{error:"itemIds 每项须为非空字符串"};
+      if(!cleaned.includes(s))cleaned.push(s)}
+    itemIds=cleaned}
+  else if(raw.itemIds===null)itemIds=[];
+  if(!instruction&&!itemIds.length&&!tableText)return{error:"定时上架须有口头指令、商品或表格"};
   const now=new Date().toISOString(),armed=raw.confirm===true;
   return{schedule:{id:pv.id||("sch_"+crypto.randomBytes(6).toString("hex")),
-    name:safe(raw.name===undefined?pv.name:raw.name,80)||"定时上架",runAt:new Date(t).toISOString(),
-    instruction,itemIds,templateId:safe(raw.templateId===undefined?pv.templateId:raw.templateId,80),
-    tableText:safe(raw.tableText===undefined?pv.tableText:raw.tableText,20000),
-    allowPartial:raw.allowPartial===undefined?pv.allowPartial===true:raw.allowPartial===true,
+    name:safe(raw.name===undefined?pv.name:(raw.name||""),80)||"定时上架",runAt:new Date(t).toISOString(),
+    instruction,itemIds,templateId:safe(raw.templateId===undefined?pv.templateId:(raw.templateId||""),80),
+    tableText,allowPartial:raw.allowPartial===undefined?pv.allowPartial===true:raw.allowPartial===true,
     armed,status:pv.status&&pv.status!=="pending"?pv.status:"pending",
     createdAt:pv.createdAt||now,updatedAt:now,lastRunAt:pv.lastRunAt||null,result:pv.result||null}}}
 function cleanListingRecord(raw){
-  raw=raw||{};const now=new Date().toISOString();
-  return{id:raw.id||("rec_"+crypto.randomBytes(6).toString("hex")),
-    kind:safe(raw.kind,30)||"submit",store:safe(raw.store,10),taskId:raw.taskId||null,
-    itemIds:Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):[],
-    offerIds:Array.isArray(raw.offerIds)?raw.offerIds.map(x=>safe(x,80)).slice(0,100):[],
+  raw=isPlainObj(raw)?raw:{};const now=new Date().toISOString();
+  const st=safe(raw.store,10),store=(st==="old"||st==="new")?st:"";
+  const taskId=(typeof raw.taskId==="number"&&Number.isFinite(raw.taskId))?raw.taskId:(safe(raw.taskId,80)||null);
+  return{id:safe(raw.id,80)||("rec_"+crypto.randomBytes(6).toString("hex")),
+    kind:safe(raw.kind,30)||"submit",store,taskId,
+    itemIds:Array.isArray(raw.itemIds)?raw.itemIds.filter(x=>typeof x==="string"||typeof x==="number").map(x=>safe(String(x),120)).filter(Boolean).slice(0,100):[],
+    offerIds:Array.isArray(raw.offerIds)?raw.offerIds.filter(x=>typeof x==="string"||typeof x==="number").map(x=>safe(String(x),80)).filter(Boolean).slice(0,100):[],
     status:safe(raw.status,40)||"submitted",message:safe(raw.message,500),
-    scheduleId:safe(raw.scheduleId,80),createdAt:raw.createdAt||now,updatedAt:now,
-    items:Array.isArray(raw.items)?raw.items.slice(0,100):[]}}
+    scheduleId:safe(raw.scheduleId,80),createdAt:safe(raw.createdAt,64)||now,updatedAt:now,
+    items:Array.isArray(raw.items)?raw.items.filter(isPlainObj).slice(0,100).map(stripProtoKeys):[]}}
 function normalizeListingOps(raw){
-  const o=raw&&typeof raw==="object"?raw:{};
-  const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"?o.offerNoConfigs:{};
-  return{templates:Array.isArray(o.templates)?o.templates.slice(0,100):[],
-    schedules:Array.isArray(o.schedules)?o.schedules.slice(0,100):[],
-    records:Array.isArray(o.records)?o.records.slice(0,200):[],
+  const o=isPlainObj(raw)?raw:{};
+  const oc=isPlainObj(o.offerNoConfigs)?o.offerNoConfigs:{};
+  return{templates:Array.isArray(o.templates)?o.templates.filter(isPlainObj).slice(0,100):[],
+    schedules:Array.isArray(o.schedules)?o.schedules.filter(isPlainObj).slice(0,100):[],
+    records:Array.isArray(o.records)?o.records.filter(isPlainObj).slice(0,200):[],
     offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config||defaultOfferNoConfig("old"),
       new:cleanOfferNoConfig(oc.new||{},"new").config||defaultOfferNoConfig("new")},
     watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
@@ -434,7 +511,7 @@ function normalizeListingOps(raw){
       .map(x=>cleanAutoMessageTemplate(x,x).template).filter(Boolean),
     oglPackTasks:(Array.isArray(o.oglPackTasks)?o.oglPackTasks:[]).slice(0,100)
       .map(x=>cleanOglPackTask(x,x).task).filter(Boolean),
-    aiSettings:o.aiSettings&&typeof o.aiSettings==="object"
+    aiSettings:isPlainObj(o.aiSettings)
       ?{provider:"deepseek",model:safe(o.aiSettings.model,80)||"deepseek-chat",
         apiKeyEnc:o.aiSettings.apiKeyEnc||null,updatedAt:o.aiSettings.updatedAt||null,
         updatedBy:safe(o.aiSettings.updatedBy,120)}
@@ -1017,24 +1094,30 @@ function defaultOfferNoConfig(storeName){
     ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}
     :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}}
 function cleanOfferNoConfig(raw,storeName,prev){
-  raw=raw&&typeof raw==="object"?raw:{};const name=storeName==="new"?"new":"old";
+  if(!isPlainObj(raw))return{error:"货号配置须为对象"};
+  const name=storeName==="new"?"new":"old";
   const pv=prev||defaultOfferNoConfig(name);
+  if(raw.prefix!==undefined&&typeof raw.prefix!=="string")return{error:"货号前缀须为字符串"};
   const prefix=safe(raw.prefix===undefined?pv.prefix:raw.prefix,40);
   if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -"};
+  if(raw.dateFormat!==undefined&&typeof raw.dateFormat!=="string")return{error:"日期格式须为 YYYYMMDD/YYMMDD/none"};
   const dateFormat=raw.dateFormat===undefined?pv.dateFormat:safe(raw.dateFormat,10);
   if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none"};
+  if(raw.separator!==undefined&&typeof raw.separator!=="string")return{error:"分隔符须为字符串（- . _ 或空）"};
   const separator=raw.separator===undefined?pv.separator:safe(raw.separator,3);
   if(!/^[-._]?$/.test(separator))return{error:"分隔符只许 - . _ 或空"};
-  const seqDigits=Number(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits);
+  const seqDigits=strictNum(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits);
   if(!Number.isInteger(seqDigits)||seqDigits<1||seqDigits>6)return{error:"序号位数须为 1-6 整数"};
-  const nextSeq=Number(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq);
+  const nextSeq=strictNum(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq);
   if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return{error:"下一序号须为 1-999999 整数"};
-  const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
-  if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD"};
+  if(raw.lastDate!==undefined&&raw.lastDate!==null&&typeof raw.lastDate!=="string")return{error:"lastDate 须为 YYYY-MM-DD 字符串"};
+  const lastDate=raw.lastDate===null?"":safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
+  if(lastDate&&!isValidYmd(lastDate))return{error:"lastDate 须为有效 YYYY-MM-DD 日期"};
+  if(raw.timezone!==undefined&&typeof raw.timezone!=="string")return{error:"timezone 须为有效 IANA 时区字符串"};
   const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
   if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）"};
-  return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,
-    updatedAt:raw.updatedAt||pv.updatedAt||null}}}
+  const updatedAt=typeof pv.updatedAt==="string"?safe(pv.updatedAt,64):(raw===prev&&typeof raw.updatedAt==="string"?safe(raw.updatedAt,64):null);
+  return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,updatedAt}}}
 function offerDatePart(cfg,date){
   const d=date?new Date(date):new Date();
   const ymd=zonedYmd(d,cfg.timezone||"Asia/Shanghai");
@@ -1047,9 +1130,11 @@ function generateOfferId(cfg,date,seq){
   const seqPart=String(seq).padStart(cfg.seqDigits,"0");
   return[ cfg.prefix,part,seqPart].filter(x=>x!=="").join(cfg.separator)}
 function allocateOfferIds(cfg,count,date,confirm){
-  const n=Math.min(100,Math.max(1,Math.floor(Number(count)||1)));
+  const rawN=strictNum(count);
+  const n=Number.isFinite(rawN)?Math.min(100,Math.max(1,Math.floor(rawN))):1;
   const{ymd}=offerDatePart(cfg,date);
   const start=(cfg.dateFormat!=="none"&&cfg.lastDate&&cfg.lastDate!==ymd)?1:cfg.nextSeq;
+  if(start+n>999999)return{error:"货号序号将超过上限 999999，请重置序号或调整前缀"};
   const offerIds=[];for(let i=0;i<n;i++)offerIds.push(generateOfferId(cfg,date,start+i));
   const next={...cfg,nextSeq:start+n,lastDate:cfg.dateFormat==="none"?cfg.lastDate:ymd,
     updatedAt:new Date().toISOString()};
@@ -1059,24 +1144,28 @@ function allocateOfferIds(cfg,count,date,confirm){
 /* 水印管理：只存模板参数（文字/透明度/角度/位置），打水印仍在生图流水线执行；
    默认值对齐既有双层水印可见层（斜铺 -28°、不透明度 0.12）。 */
 function cleanWatermark(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"水印模板须为对象"};
-  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!isPlainObj(raw))return{error:"水印模板须为对象"};
+  const pv=prev||{};
+  if(raw.name!==undefined&&typeof raw.name!=="string")return{error:"水印名称须为字符串"};
+  const name=safe(raw.name===undefined?pv.name:raw.name,80);
   if(!name)return{error:"水印模板须有名称"};
+  if(raw.text!==undefined&&typeof raw.text!=="string")return{error:"水印文字须为字符串"};
   const text=safe(raw.text===undefined?pv.text:raw.text,200);
   if(!text)return{error:"水印文字不能为空"};
   const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
   if(!["old","new","all"].includes(store))return{error:"水印店铺须为 old/new/all"};
-  const opacity=Number(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
+  const opacity=strictNum(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
   if(!Number.isFinite(opacity)||opacity<0||opacity>1)return{error:"不透明度须为 0-1"};
-  const angle=Number(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
+  const angle=strictNum(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
   if(!Number.isFinite(angle)||angle<-180||angle>180)return{error:"角度须为 -180 到 180"};
   const position=raw.position===undefined?(pv.position||"tile"):safe(raw.position,20);
   if(!["tile","center","top-left","top-right","bottom-left","bottom-right"].includes(position))
     return{error:"水印位置不合法"};
-  const fontSize=Number(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
+  const fontSize=strictNum(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
   if(!Number.isInteger(fontSize)||fontSize<8||fontSize>200)return{error:"字号须为 8-200 整数"};
   const color=safe(raw.color===undefined?(pv.color||"#ffffff"):raw.color,20);
   if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
+  if(raw.enabled!==undefined&&typeof raw.enabled!=="boolean")return{error:"enabled 须为布尔值"};
   const now=new Date().toISOString();
   return{watermark:{id:pv.id||("wm_"+crypto.randomBytes(6).toString("hex")),name,text,store,
     opacity:Math.round(opacity*1000)/1000,angle,position,fontSize,color,
@@ -1084,13 +1173,17 @@ function cleanWatermark(raw,prev){
     createdAt:pv.createdAt||now,updatedAt:now}}}
 /* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
 function cleanDescriptionSuffix(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"简介后缀须为对象"};
-  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  if(!isPlainObj(raw))return{error:"简介后缀须为对象"};
+  const pv=prev||{};
+  if(raw.name!==undefined&&typeof raw.name!=="string")return{error:"简介后缀名称须为字符串"};
+  const name=safe(raw.name===undefined?pv.name:raw.name,80);
   if(!name)return{error:"简介后缀须有名称"};
+  if(raw.content!==undefined&&typeof raw.content!=="string")return{error:"简介后缀内容须为字符串"};
   const content=safe(raw.content===undefined?pv.content:raw.content,2000);
   if(!content)return{error:"简介后缀内容不能为空"};
   const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
   if(!["old","new","all"].includes(store))return{error:"后缀店铺须为 old/new/all"};
+  if(raw.enabled!==undefined&&typeof raw.enabled!=="boolean")return{error:"enabled 须为布尔值"};
   const now=new Date().toISOString();
   return{suffix:{id:pv.id||("sfx_"+crypto.randomBytes(6).toString("hex")),name,content,store,
     enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
@@ -1284,7 +1377,7 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
 const AUTO_MSG_TRIGGERS=["order_created","order_shipped","order_delivered","return_created","manual"];
 const AUTO_MSG_VARS=["postingNumber","storeName","productName","offerId","deliveryDate"];
 function cleanAutoMessageTemplate(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"自动消息模板须为对象"};
+  if(!isPlainObj(raw))return{error:"自动消息模板须为对象"};
   const pv=prev||{};
   if(raw.name!==undefined&&typeof raw.name!=="string")return{error:"模板名称须为字符串"};
   const name=safe(raw.name===undefined?pv.name:raw.name,80);
@@ -1300,23 +1393,26 @@ function cleanAutoMessageTemplate(raw,prev){
   const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
   if(bad.length)return{error:"未知变量 {{"+bad[0]+"}}，可用："+AUTO_MSG_VARS.join("、")};
   const rawDelay=raw.delayMinutes===undefined?(pv.delayMinutes||0):raw.delayMinutes;
-  const delayMinutes=(typeof rawDelay==="boolean"||(typeof rawDelay==="string"&&rawDelay.trim()===""))?NaN:Number(rawDelay);
+  const delayMinutes=strictNum(rawDelay);
   if(!Number.isInteger(delayMinutes)||delayMinutes<0||delayMinutes>10080)
     return{error:"延迟分钟须为 0-10080 整数"};
+  if(raw.enabled!==undefined&&typeof raw.enabled!=="boolean")return{error:"enabled 须为布尔值"};
   const now=new Date().toISOString();
   return{template:{id:pv.id||("msg_"+crypto.randomBytes(6).toString("hex")),name,store,trigger,
     content,delayMinutes,enabled:raw.enabled===undefined?pv.enabled===true:raw.enabled===true,
     sendPolicy:"preview_only",createdAt:pv.createdAt||now,updatedAt:now}}}
 function renderAutoMessage(template,vars){
-  const vmap=(vars&&typeof vars==="object"&&!Array.isArray(vars))?vars:{};const missing=[];
+  const vmap=isPlainObj(vars)?vars:{};const missing=[];
   const text=String(template&&template.content||"").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
-    const v=vmap[k];if(v==null||v===""||typeof v==="object"){missing.push(k);return m}return safe(String(v),300)});
+    if(!Object.prototype.hasOwnProperty.call(vmap,k)){missing.push(k);return m}
+    const v=vmap[k];if(v==null||v===""||typeof v==="object"||typeof v==="function"||typeof v==="symbol"){missing.push(k);return m}
+    return safe(String(v),300)});
   return{text,missing:[...new Set(missing)],sent:false,
     message:"仅预览，未发送；真发送须口头确认"}}
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
    不冒充已提交物流；状态推进只改本地任务，提交须后续接口核实+口头确认。 */
 function cleanOglPackTask(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"组包任务须为对象"};
+  if(!isPlainObj(raw))return{error:"组包任务须为对象"};
   const pv=prev||{};
   if(prev&&raw!==prev&&(pv.status==="done"||pv.status==="cancelled"))
     return{error:"已完成或已取消的组包任务不可再编辑"};
@@ -1325,21 +1421,29 @@ function cleanOglPackTask(raw,prev){
   const rawList=raw.postingNumbers===undefined?pv.postingNumbers:raw.postingNumbers;
   if(rawList!==undefined&&rawList!==null&&!Array.isArray(rawList)&&typeof rawList!=="string")
     return{error:"订单号须为数组或字符串"};
+  if(Array.isArray(rawList)&&rawList.length>500)return{error:"订单号数组过多（最多 500 项）"};
+  if(typeof rawList==="string"&&rawList.length>20000)return{error:"订单号文本过长"};
   const list=(Array.isArray(rawList)?rawList:String(rawList||"").split(/[\s,，;；]+/))
     .map(x=>safe(x,80)).filter(Boolean);
   const postingNumbers=[...new Set(list)];
   if(!postingNumbers.length)return{error:"组包任务须至少一个订单号 postingNumber"};
   if(postingNumbers.length>100)return{error:"单组包任务最多 100 单"};
-  const warehouseId=safe(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,40);
+  if(raw.warehouseId!==undefined&&raw.warehouseId!==null&&raw.warehouseId!==""&&typeof raw.warehouseId!=="string")
+    return{error:"仓库 ID 须为数字字符串"};
+  const warehouseId=raw.warehouseId===null?"":safe(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,40);
   if(warehouseId&&!/^\d+$/.test(warehouseId))return{error:"仓库 ID 须为数字"};
+  if(raw.warehouseName!==undefined&&raw.warehouseName!==null&&typeof raw.warehouseName!=="string")
+    return{error:"仓库名称须为字符串"};
+  if(raw.note!==undefined&&raw.note!==null&&typeof raw.note!=="string")
+    return{error:"备注须为字符串"};
   const status=raw.status===undefined?(pv.status||"draft"):safe(raw.status,20);
   if(!["draft","ready","done","cancelled"].includes(status))
     return{error:"组包状态须为 draft/ready/done/cancelled"};
   const now=new Date().toISOString();
   return{task:{id:pv.id||("ogl_"+crypto.randomBytes(6).toString("hex")),store,postingNumbers,
     duplicatesRemoved:list.length-postingNumbers.length,
-    warehouseId,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
-    status,note:safe(raw.note===undefined?pv.note:raw.note,500),
+    warehouseId,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:(raw.warehouseName||""),120),
+    status,note:safe(raw.note===undefined?pv.note:(raw.note||""),500),
     submitPolicy:"local_only",createdAt:pv.createdAt||now,updatedAt:now}}}
 function oglPackEntryStatus(){return{ok:true,entry:"OGL组包",submitPolicy:"local_only",
   message:"本地组包任务入口已通；OGL 组包写接口未核实前不提交物流、不改订单状态"}}
@@ -2703,7 +2807,8 @@ function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
   return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
-const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
+const WORKBENCH_HTML_PATH=path.join(__dirname,"workbench.html");
+const HTML=fs.existsSync(WORKBENCH_HTML_PATH)?fs.readFileSync(WORKBENCH_HTML_PATH,"utf8"):"";
 const FAVICON_LIGHT="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#FAF6EF\"/><g transform=\"translate(-11.2,-11.2) scale(2.7)\"><defs><linearGradient id=\"sL\" x1=\"4\" y1=\"6\" x2=\"18\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#92400E\"/><stop offset=\"100%\" stop-color=\"#D97706\"/></linearGradient><linearGradient id=\"gL\" x1=\"12\" y1=\"6\" x2=\"28\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#F59E0B\" stop-opacity=\"0.9\"/><stop offset=\"100%\" stop-color=\"#FBBF24\" stop-opacity=\"0.45\"/></linearGradient></defs><path d=\"M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z\" fill=\"url(#sL)\"/><path d=\"M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z\" fill=\"url(#gL)\"/><path d=\"M14.5 6L19.5 26\" stroke=\"#FFFFFF\" stroke-width=\"1.2\" stroke-opacity=\"0.8\"/></g></svg>";
 const FAVICON_DARK="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#16130F\"/><g transform=\"translate(-11.2,-11.2) scale(2.7)\"><defs><linearGradient id=\"sD\" x1=\"4\" y1=\"6\" x2=\"18\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#D97706\"/><stop offset=\"100%\" stop-color=\"#F59E0B\"/></linearGradient><linearGradient id=\"gD\" x1=\"12\" y1=\"6\" x2=\"28\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#FBBF24\" stop-opacity=\"0.9\"/><stop offset=\"100%\" stop-color=\"#FDE68A\" stop-opacity=\"0.45\"/></linearGradient></defs><path d=\"M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z\" fill=\"url(#sD)\"/><path d=\"M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z\" fill=\"url(#gD)\"/><path d=\"M14.5 6L19.5 26\" stroke=\"#FFFBEB\" stroke-width=\"1.2\" stroke-opacity=\"0.8\"/></g></svg>";
 const TOUCH_ICON_PNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYyAAAEaElEQVR4nO3csYpkRRiG4erFXXAQdMFwwcCLMDb1CowEMTHxakzMTPcKTI29CAPBUFgFGWEHWQOZpbfndE+fPnW6Tn31POEEPRW8+0/9NcPuyka8vn31pvUZuNyzm+e71mcopZRmhxBwtlaBX/WbinhM14x79W8kYvatHfdqHy5kTlkr7OofKmTmqB32k5ofJmbmqt1MlX8dQqaGGtN68YQWM7XUaGlR0GKmtqVNXTTihcw1XHIFmT2hxcy1XNLarKDFzLXNbe7soMVMK3Paq/oODa2dFbTpTGvnNvho0GJmK85p8WTQYmZrHmvSHZooR4M2ndmqU21OBi1mtu5Yo64cRHkQtOlML6ZaNaGJ8k7QpjO9OWzWhCaKoInyNmjXDXq1364JTRRBE+VJKa4b9O++YROaKIImiqCJsnN/Jsl7rQ9wiR+++KT1ESZ99/Nfvxx+7e6fPz9rcZZRuXIQRdBE6TLob3/6rfURJn3/+YcPrhdP3//owTWE9XQZNBwjaKIImiiCJoqgidJt0F46mNLlbwp7dPfyxa+tz3CJp1/+/mnrM8zR7YSGKYImiqAr++arf7u8Wkzp7bpRSudBb3UxvP3xg48Pv3bz9d9/tDjLaLoOGg4JmiiCJoqgK7IQtidoonQftJcO9nUfNOwTNFEEXYmFcBsETZSIoC2G3IsIGu4JmiiCrsBCuB2CJoqgiRITtJcOSgkKGkoR9GIWwm0RNFEETZSooC2GRAUNgl7AQrg9giaKoIkiaKLEBe2lY2xxQV+LhXCbBE0UQRNF0ESJDNpiOK7IoNdmIdwuQRNF0EQRNFEETZTYoNd66Vi6EG7ppSNtISwlOGjGJGiiCJoogiZKdNC1F8NavyHcwmKYuBCWEh404xE0UQRNFEETRdBn8iejfYgP2h/7jyU+aMYiaKIImiiCPoOFsB9DBG0xHMcQQTMOQRNF0EQR9CMshH0RNFGGCdpLxxiGCZoxCJoogj7BQtgfQRNlqKAthvmGCpp8giaKoI+wEPZJ0EQRNFGGC9pLR7bhgiaboCdYCPslaKIImihDBm0xzDVk0OQS9AELYd8ETRRBE0XQRBk2aC8dmYYNeoqFsH+CJoqgiSJoogwdtMUwz9BB77MQZhA0UQRNFEETRdBE2b2+ffWm9SFau3v5YpML4dTLxtQLyL6RF8JSTGjCCJoou1JKce0gwbOb5zsTmiiCJoqgifKklP/vHq0PAkvcN2xCE0XQRHkbtGsHvdpv14QmiqCJ8k7Qrh305rBZE5ooD4I2penFVKsmNFEmgzal2bpjjR6d0KJmq0616cpBlJNBm9JszWNNPjqhRc1WnNPiWVcOUdPauQ26QxPl7KBNaVqZ096sCS1qrm1uc7OvHKLmWi5pbVGc/j8P1rBkaC5aCk1ralva1OJXDlFTS42WqsboCsIlag7Fqu/QpjVz1W5mtQBNa05Za/itPlGFzb61f4pf9Yog7jFd8yra7M4r7myt9qnNLHEC79tWHgT+AwEUjgLdvJTvAAAAAElFTkSuQmCC","base64");
