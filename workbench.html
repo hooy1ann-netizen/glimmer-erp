@@ -319,7 +319,8 @@ nav a:active{opacity:.55}
 .price,.presult,.time,.sku,.admin .codeout,.badge,.pricebadge,.num,.admin .meta,input[inputmode="numeric"],input[inputmode="decimal"],input[type="number"]{font-variant-numeric:tabular-nums}
 .head h1,.sheet h2{text-wrap:balance}
 .head p,.sheet p,.empty{text-wrap:pretty}
-::selection{background:var(--accent-selection)}
+::selection{background:var(--accent-selection);background:color-mix(in srgb,var(--sel-bg) 26%,transparent)}
+.on::selection{background:var(--sel-fg);color:var(--sel-bg)}
 .goods img{-webkit-user-drag:none;user-select:none}
 .sheet{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
 .modal{overscroll-behavior:contain}
@@ -428,7 +429,7 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 @media(prefers-reduced-motion:reduce){.chat-tab,.chat-row,.chat-back{transition:none!important}.chat-tab:active,.chat-row:active,.chat-back:active{transform:none!important}.side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active,.accent-dot:active{transform:none}.theme-btn{transition-property:opacity,color,background-color,border-color!important}.accent-dot{transition-property:box-shadow,opacity,color,background-color,border-color!important}}
 .side .sub:focus-visible,.side .solo:focus-visible,.caps .cap:focus-visible,.chat-tab:focus-visible,.chat-row:focus-visible,.seg button:focus-visible{outline:2px solid var(--sel-bg);outline-offset:2px}
 @media(pointer:coarse){input,select,textarea,.priceedit input{font-size:16px}}
-@media(forced-colors:active){.accent-dot{forced-color-adjust:none}.accent-dot::after{border-color:ButtonBorder}.accent-dot.on::after{outline:2px solid Highlight;outline-offset:2px}.caps .cap.on,.seg button.on,.side .sub.on,.side .solo.on,.chat-tab.on{outline:2px solid Highlight;outline-offset:-2px}input,textarea{caret-color:auto}}
+@media(forced-colors:active){.accent-dot{forced-color-adjust:none}.accent-dot::after{border-color:ButtonBorder}.accent-dot.on::after{outline:2px solid Highlight;outline-offset:2px}.caps .cap.on,.seg button.on,.side .sub.on,.side .solo.on,.chat-tab.on{outline:2px solid Highlight;outline-offset:-2px}input,textarea{caret-color:auto}::selection{background:Highlight;color:HighlightText}}
 button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat-row,.chat-back,.seg button,.accent-dot{touch-action:manipulation}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
