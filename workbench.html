@@ -284,7 +284,7 @@ footer{text-align:center;color:var(--text-tertiary);font-size:12px;padding:0 22p
 .seg{position:relative;display:flex;background:var(--bg-seg-track);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border:1px solid var(--border-hairline);border-radius:var(--r-ctrl);padding:3px;gap:3px;margin-top:6px}
 .seg-indicator{position:absolute;top:3px;bottom:3px;left:0;border-radius:10px;background:var(--bg-glass-pill);box-shadow:var(--glass-pill-specular),var(--shadow-seg);pointer-events:none;z-index:0;opacity:0;transition:transform var(--dur-ui) var(--ease-out),opacity 120ms var(--ease-out)}
 .seg.seg-no-anim .seg-indicator{transition:none}
-.seg button{position:relative;z-index:1;flex:1;background:transparent;color:var(--text-secondary);border-radius:10px;padding:7px 10px;font-size:13px}
+.seg button{position:relative;z-index:1;flex:1;min-height:44px;background:transparent;color:var(--text-secondary);border-radius:10px;padding:7px 10px;font-size:13px}
 .seg button.on{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;box-shadow:var(--sel-shadow)}
 @media(hover:hover) and (pointer:fine){.seg button:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 @media(prefers-reduced-motion:reduce){.seg-indicator{display:none}.seg.seg-ready button.on{background:var(--bg-glass-pill);box-shadow:var(--glass-pill-specular),var(--shadow-seg)}}
