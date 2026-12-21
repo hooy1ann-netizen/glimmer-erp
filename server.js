@@ -82,9 +82,11 @@ function cleanVideo(raw,prev){
   return{video:{url,coverUrl,durationSec,width:width?Math.round(width):null,height:height?Math.round(height):null,sizeMb,status,
     note:safe(raw.note,300)}}}
 function convertImagePublicLinks(item,confirm){
-  const d=(item&&item.listingDraft)||{},lc=(item&&item.assetLifecycle)||{};
+  const d=(item&&item.listingDraft&&typeof item.listingDraft==="object"&&!Array.isArray(item.listingDraft))?item.listingDraft:{};
+  const lc=(item&&item.assetLifecycle&&typeof item.assetLifecycle==="object"&&!Array.isArray(item.assetLifecycle))?item.assetLifecycle:{};
+  const lcAssets=Array.isArray(lc.assets)?lc.assets.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)):[];
   const refs=[...(Array.isArray(d.images)?d.images:[]),
-    ...((lc.assets||[]).filter(a=>a.status==="approved").map(a=>a.driveFileId))];
+    ...(lcAssets.filter(a=>a.status==="approved").map(a=>a.driveFileId))];
   const links=[],seen=new Set();
   for(const ref of refs){const id=driveFileIdFromRef(ref);const url=id?drivePublicUrl(id):cleanHttpsUrl(ref);
     if(url&&!seen.has(url)){seen.add(url);links.push({driveFileId:id||null,publicUrl:url,source:id?"google-drive":"https"})}}
@@ -93,7 +95,7 @@ function convertImagePublicLinks(item,confirm){
     message:"dry-run 预览，未写回；请先在 Google 网盘把图片设为“知道链接的人可查看”，确认后 confirm=true 才写公开链接"};
   const byId=new Map(links.filter(x=>x.driveFileId).map(x=>[x.driveFileId,x.publicUrl]));
   const images=(Array.isArray(d.images)?d.images:[]).map(ref=>byId.get(driveFileIdFromRef(ref))||ref);
-  const assets=(lc.assets||[]).map(a=>a.status==="approved"&&byId.has(a.driveFileId)
+  const assets=lcAssets.map(a=>a.status==="approved"&&byId.has(a.driveFileId)
     ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
   return{ok:true,dryRun:false,submitted:true,links,images,assets,
     message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
@@ -408,8 +410,8 @@ function normalizeListingOps(raw){
   return{templates:Array.isArray(o.templates)?o.templates.slice(0,100):[],
     schedules:Array.isArray(o.schedules)?o.schedules.slice(0,100):[],
     records:Array.isArray(o.records)?o.records.slice(0,200):[],
-    offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config,
-      new:cleanOfferNoConfig(oc.new||{},"new").config},
+    offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config||defaultOfferNoConfig("old"),
+      new:cleanOfferNoConfig(oc.new||{},"new").config||defaultOfferNoConfig("new")},
     watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
       .map(x=>cleanWatermark(x,x).watermark).filter(Boolean),
     descriptionSuffixes:(Array.isArray(o.descriptionSuffixes)?o.descriptionSuffixes:[]).slice(0,50)
@@ -618,33 +620,52 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   if(expectedCurrent===undefined||expectedCurrent===null)return[];
   if(!Array.isArray(expectedCurrent))return[{reason:"invalid_snapshot",message:"expectedCurrent 须为数组"}];
   if(!Array.isArray(actualCurrent))return[{reason:"invalid_snapshot",message:"actualCurrent 须为数组"}];
-  const byOffer=new Map(),byProduct=new Map();
+  const byOffer=new Map(),byProduct=new Map(),dupOffers=new Set(),dupProducts=new Set();
   for(const a of actualCurrent){
     if(!a||typeof a!=="object"||Array.isArray(a))continue;
     const oid=typeof (a.offer_id||a.offerId)==="string"?(a.offer_id||a.offerId).trim():"";
     const pid=a.product_id!=null?Number(a.product_id):(a.productId!=null?Number(a.productId):null);
-    if(oid&&!byOffer.has(oid))byOffer.set(oid,a);
-    if(Number.isInteger(pid)&&pid>0&&!byProduct.has(pid))byProduct.set(pid,a);
+    if(oid){if(byOffer.has(oid))dupOffers.add(oid);else byOffer.set(oid,a);}
+    if(Number.isInteger(pid)&&pid>0){if(byProduct.has(pid))dupProducts.add(pid);else byProduct.set(pid,a);}
   }
-  const conflicts=[];
+  const conflicts=[],seenSnapOffers=new Set(),seenSnapProducts=new Set();
   for(const snap of expectedCurrent){
     if(!snap||typeof snap!=="object"||Array.isArray(snap)){
       conflicts.push({reason:"invalid_snapshot",message:"快照条目须为对象"});continue;}
     const oid=typeof (snap.offer_id||snap.offerId)==="string"?(snap.offer_id||snap.offerId).trim():"";
     const pid=snap.product_id!=null?Number(snap.product_id):(snap.productId!=null?Number(snap.productId):null);
+    const hasPid=Number.isInteger(pid)&&pid>0;
     const key=oid?{offer_id:oid}:{product_id:pid};
-    if(!oid&&!(Number.isInteger(pid)&&pid>0)){
+    if(!oid&&!hasPid){
       conflicts.push({reason:"invalid_snapshot",message:"快照条目须有 offer_id 或 product_id"});continue;}
+    if((oid&&seenSnapOffers.has(oid))||(hasPid&&seenSnapProducts.has(pid))){
+      conflicts.push({...key,reason:"invalid_snapshot",message:"快照存在重复商品条目"});continue;}
+    if(oid)seenSnapOffers.add(oid);
+    if(hasPid)seenSnapProducts.add(pid);
     if(snap.stale===true||snap.expired===true){
       conflicts.push({...key,reason:"invalid_snapshot",message:"快照已过期"});continue;}
-    const actual=(oid&&byOffer.get(oid))||(Number.isInteger(pid)&&byProduct.get(pid))||null;
+    const expRaw=snap.expiresAt!==undefined?snap.expiresAt:(snap.expires_at!==undefined?snap.expires_at:(snap.expiredAt!==undefined?snap.expiredAt:snap.expired_at));
+    if(expRaw!==undefined&&expRaw!==null){
+      const expMs=typeof expRaw==="number"?expRaw:(typeof expRaw==="string"&&expRaw.trim()?Date.parse(expRaw):NaN);
+      if(!Number.isFinite(expMs)||expMs<=0||expMs<=Date.now()){
+        conflicts.push({...key,reason:"invalid_snapshot",message:"快照已过期或过期时间无效"});continue;}
+    }
+    if((oid&&dupOffers.has(oid))||(hasPid&&dupProducts.has(pid))){
+      conflicts.push({...key,reason:"invalid_snapshot",message:"新鲜直读存在重复商品条目"});continue;}
+    const byO=oid?byOffer.get(oid):null,byP=hasPid?byProduct.get(pid):null;
+    if(byO&&byP&&byO!==byP){
+      conflicts.push({...key,reason:"invalid_snapshot",message:"快照 offer_id 与 product_id 指向不同商品"});continue;}
+    const actual=byO||byP||null;
     if(!actual){conflicts.push({...key,reason:"missing_snapshot",message:"新鲜直读缺少该商品，无法确认线上当前价"});continue;}
     const diffs=[];
     for(const [field,snapVal,actVal] of [
       ["price",snap.price,actual.price],
       ["old_price",snap.old_price!=null?snap.old_price:snap.oldPrice,actual.old_price!=null?actual.old_price:actual.oldPrice],
       ["min_price",snap.min_price!=null?snap.min_price:snap.minPrice,actual.min_price!=null?actual.min_price:actual.minPrice]]){
-      if(snapVal==null)continue;
+      if(snapVal==null){
+        if(field==="price")diffs.push({field,reason:"invalid_snapshot",expected:null});
+        continue;
+      }
       const sc=priceToCents(snapVal),ac=priceToCents(actVal);
       if(sc===null){diffs.push({field,reason:"invalid_snapshot",expected:String(snapVal)});continue;}
       if(ac===null){diffs.push({field,reason:"invalid_snapshot",actual:actVal==null?null:String(actVal)});continue;}
@@ -699,6 +720,12 @@ async function updatePrices(storeName,raw,opts){
   }
   const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
+  const resList=r.data&&Array.isArray(r.data.result)?r.data.result:null;
+  const failedItems=resList?resList.filter(x=>x&&(x.updated===false||(Array.isArray(x.errors)&&x.errors.length>0))):[];
+  if(failedItems.length){
+    return{ok:false,dryRun:false,submitted:true,partial:true,status:502,store:name,prices:c.prices,data:r.data,failedItems,
+      message:"价格部分写入失败："+failedItems.length+"/"+c.prices.length+" 条失败"};
+  }
   return{ok:true,dryRun:false,submitted:true,store:name,prices:c.prices,data:r.data,
     message:"价格已写入 "+c.prices.length+" 条"};
 }
@@ -958,7 +985,7 @@ function generateOfferId(cfg,date,seq){
   const seqPart=String(seq).padStart(cfg.seqDigits,"0");
   return[ cfg.prefix,part,seqPart].filter(x=>x!=="").join(cfg.separator)}
 function allocateOfferIds(cfg,count,date,confirm){
-  const n=Math.min(100,Math.max(1,Number(count)||1));
+  const n=Math.min(100,Math.max(1,Math.floor(Number(count)||1)));
   const{ymd}=offerDatePart(cfg,date);
   const start=(cfg.dateFormat!=="none"&&cfg.lastDate&&cfg.lastDate!==ymd)?1:cfg.nextSeq;
   const offerIds=[];for(let i=0;i<n;i++)offerIds.push(generateOfferId(cfg,date,start+i));
@@ -3296,9 +3323,11 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,ai:publicAiSettings(await store.getListingOps())})}
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/ai-settings"){
       const body=await readBody(req)||{};
-      const apiKey=String(body.apiKey||"").trim();
-      const model=safe(body.model,80)||"deepseek-chat";
-      if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))
+      const rawKey=body.apiKey;
+      const apiKey=typeof rawKey==="string"?rawKey:"";
+      const rawModel=safe(body.model,80);
+      const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
+      if(typeof rawKey!=="string"||apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))
         return send(res,400,{ok:false,message:"DeepSeek 密钥格式不正确"});
       if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
         message:"服务端独立主密钥未设置：先设置 GLIMMER_ENCRYPTION_KEY 再保存 AI 密钥"});
@@ -3475,6 +3504,8 @@ const server=http.createServer(async(req,res)=>{try{
         oglPack:oglPackEntryStatus()})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/offer-no"){
       const body=await readBody(req)||{};
+      if(body.store!==undefined&&body.store!=="old"&&body.store!=="new")
+        return send(res,400,{ok:false,message:"店铺须为 old 或 new"});
       const storeName=body.store==="new"?"new":"old";
       const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
         const r=cleanOfferNoConfig(body,storeName,ops.offerNoConfigs[storeName]);
@@ -3486,6 +3517,8 @@ const server=http.createServer(async(req,res)=>{try{
         preview:generateOfferId(out.config,null,out.config.nextSeq),message:"货号配置已保存"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/offer-no/allocate"){
       const body=await readBody(req)||{};
+      if(body.store!==undefined&&body.store!=="old"&&body.store!=="new")
+        return send(res,400,{ok:false,message:"店铺须为 old 或 new"});
       const storeName=body.store==="new"?"new":"old";
       const confirm=body.confirm===true;
       const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
@@ -3511,7 +3544,8 @@ const server=http.createServer(async(req,res)=>{try{
         message:(isWm?"水印模板":"简介后缀")+"已保存"})}
     const om=p.match(/^\/api\/v1\/ops-config\/(watermarks|description-suffixes)\/([^/]+)$/);
     if(om&&req.method==="DELETE"){
-      const isWm=om[1]==="watermarks",id=decodeURIComponent(om[2]);
+      let id;try{id=decodeURIComponent(om[2])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
+      const isWm=om[1]==="watermarks";
       await withAuthLock(async()=>{const ops=await store.getListingOps();
         if(isWm)ops.watermarks=ops.watermarks.filter(x=>x.id!==id);
         else ops.descriptionSuffixes=ops.descriptionSuffixes.filter(x=>x.id!==id);
@@ -3678,8 +3712,8 @@ const server=http.createServer(async(req,res)=>{try{
       if(!r.ok)return send(res,r.status||422,r);
       if(r.dryRun)return send(res,200,r);
       const patch={};
-      if(it.assetLifecycle)patch.assetLifecycle={...it.assetLifecycle,assets:r.assets};
-      if(it.listingDraft)patch.listingDraft={...it.listingDraft,images:r.images};
+      if(it.assetLifecycle&&typeof it.assetLifecycle==="object"&&!Array.isArray(it.assetLifecycle))patch.assetLifecycle={...it.assetLifecycle,assets:r.assets};
+      if(it.listingDraft&&typeof it.listingDraft==="object"&&!Array.isArray(it.listingDraft))patch.listingDraft={...it.listingDraft,images:r.images};
       refreshListingDraft(it,patch,Boolean(it.listingDraft));
       const saved=await store.patch(id,patch);
       return send(res,200,{...r,item:saved});}
