@@ -247,6 +247,26 @@ td.check,th
 .note{color:var(--text-secondary)}.note.empty-note{color:var(--text-quaternary)}
 .time{min-width:118px;color:var(--text-secondary);line-height:1.6;white-space:nowrap}
 .ops{min-width:168px;white-space:nowrap}.ops button{padding:8px 16px}
+table.inbox-table{min-width:760px;table-layout:fixed}
+table.inbox-table col.col-goods{width:32%}
+table.inbox-table col.col-price{width:17%}
+table.inbox-table col.col-src{width:21%}
+table.inbox-table col.col-time{width:10%}
+table.inbox-table col.col-ops{width:20%}
+table.inbox-table thead th,table.inbox-table tbody td{padding:14px 12px}
+table.inbox-table .goods{min-width:0;gap:10px}
+table.inbox-table .goods>div{min-width:0;flex:1}
+table.inbox-table .goods img,table.inbox-table .noimg{width:56px;height:56px}
+table.inbox-table .pricecell,table.inbox-table .src,table.inbox-table .time,table.inbox-table .ops{min-width:0}
+table.inbox-table .priceedit input{width:68px;padding:6px 8px}
+table.inbox-table .sku{max-width:100%}
+table.inbox-table .pricebadge{flex-wrap:wrap;max-width:100%}
+table.inbox-table .src{overflow-wrap:anywhere}
+table.inbox-table .time{font-size:13px}
+table.inbox-table .ops{white-space:normal}
+table.inbox-table .ops-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+table.inbox-table .ops-grid button{padding:8px 6px;min-height:36px;font-size:13px;white-space:nowrap;text-align:center}
+.tablewrap{overscroll-behavior-x:contain}
 .footbar{display:flex;gap:14px;align-items:center;padding:14px 18px;color:var(--text-tertiary);font-size:13px;flex-wrap:wrap}
 .empty{text-align:center;color:var(--text-tertiary);padding:72px 20px;font-size:16px;line-height:1.7}
 .empty .big{font-size:40px;color:var(--border-default);display:block;margin-bottom:10px}
@@ -1826,7 +1846,7 @@ function render(items){
  var box=$("list"),rows=filteredItems();
  if(!allItems.length){box.innerHTML='<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
  if(!rows.length){box.innerHTML='<div class="empty"><span class="big">⌕</span>没有符合条件的商品<br>换个关键词或重置筛选</div>';return}
- box.innerHTML='<table><thead><tr>'+
+ box.innerHTML='<table class="inbox-table"><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
  '<th>商品信息</th><th>采集价 / SKU</th><th>货源与备注</th><th>采集时间</th><th>操作</th></tr></thead><tbody>'+
  rows.map(function(it){
   // 采集箱图必须是原商品主图：过滤头像/Logo/图标旧数据，商品图路径优先，加载失败依次换下一张
@@ -1855,10 +1875,10 @@ function render(items){
   '<div><span class="lab">备注</span>'+(note?'<span class="note">'+esc(note)+'</span>':'<span class="note empty-note">添加备注</span>')+
   '<button class="link" data-act="note" data-id="'+esc(it.id)+'" aria-label="编辑备注">✎</button></div></td>'+
   '<td class="time">'+esc(t.date)+(t.time?'<br>'+esc(t.time):'')+'</td>'+
-  '<td class="ops"><button class="ghost" data-act="imageplan" data-id="'+esc(it.id)+'">生图策划</button> '+
-  '<button class="ghost" data-act="pricing" data-id="'+esc(it.id)+'">定价测算</button> '+
-  '<button class="dark" data-act="list" data-id="'+esc(it.id)+'">精铺上架</button> '+
-  '<button class="danger-ghost" data-act="del" data-id="'+esc(it.id)+'">删除</button></td></tr>'}).join("")+
+  '<td class="ops"><div class="ops-grid"><button class="ghost" data-act="imageplan" data-id="'+esc(it.id)+'">生图策划</button>'+
+  '<button class="ghost" data-act="pricing" data-id="'+esc(it.id)+'">定价测算</button>'+
+  '<button class="dark" data-act="list" data-id="'+esc(it.id)+'">精铺上架</button>'+
+  '<button class="danger-ghost" data-act="del" data-id="'+esc(it.id)+'">删除</button></div></td></tr>'}).join("")+
  '</tbody></table><div class="footbar"><span>共 '+allItems.length+' 件</span><span>当前显示 '+rows.length+' 件</span></div>';
  box.querySelectorAll("img[data-fb]").forEach(function(im){im.onerror=function(){var fb=(im.getAttribute("data-fb")||"").split("|").filter(Boolean);
   if(fb.length){im.setAttribute("data-fb",fb.slice(1).join("|"));im.src=fb[0]}else{im.onerror=null;im.outerHTML='<div class="noimg">✦</div>'}}});
