@@ -1528,6 +1528,7 @@ function sanitize(raw){if(!raw||typeof raw!=="object"||Array.isArray(raw))return
   if(minPrice!==null&&maxPrice!==null&&minPrice>maxPrice){const t=minPrice;minPrice=maxPrice;maxPrice=t}
   if(price===null&&minPrice!==null)price=minPrice;
   let priceRange=safe(raw.priceRange,64);
+  if(priceRange&&!/^\d+(?:\.\d+)?(?:\s*[-~–]\s*\d+(?:\.\d+)?)?$/.test(priceRange.replace(/[¥￥,\s]/g,"")))priceRange="";
   if(!priceRange&&minPrice!==null&&maxPrice!==null)priceRange=minPrice===maxPrice?String(minPrice):(minPrice+"-"+maxPrice);
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
