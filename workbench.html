@@ -537,8 +537,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
 <div class="tokenbar authbar" id="authbar">
 <form id="authForm" class="is-hidden" autocomplete="on">
-<input id="authEmail" type="email" autocomplete="username" placeholder="邮箱" aria-label="邮箱" required>
-<input id="authPassword" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码" required>
+<input id="authEmail" type="email" autocomplete="username" enterkeyhint="next" placeholder="邮箱" aria-label="邮箱" required>
+<input id="authPassword" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="密码" aria-label="密码" required>
 <button id="authLoginBtn" type="submit">登录</button></form>
 <span id="authWho" class="is-hidden"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
@@ -615,7 +615,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <hr class="divider">
 <h2>选品数据 · 只读入口</h2>
 <p>热销产品 / 类目分析 / 关键词目前无数据源，如实标注、不编销量与搜索量；数据分析只算本店订购、金额与签收。</p>
-<div class="row"><input id="selectionKeyword" placeholder="关键词（可选，无搜索量数据源）" aria-label="选品关键词" class="f-1-220">
+<div class="row"><input id="selectionKeyword" enterkeyhint="done" placeholder="关键词（可选，无搜索量数据源）" aria-label="选品关键词" class="f-1-220">
 <button class="ghost" data-selection-store="old">TimeLife Gear选品数据</button><button class="ghost" data-selection-store="new">口袋里的纽扣选品数据</button></div>
 <div class="meta" id="selectionResult">点上方按钮加载</div>
 <hr class="divider">
@@ -710,7 +710,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 </div>
 
 <div class="panel filters" id="inboxPanel">
-<input id="search" type="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
+<input id="search" type="search" enterkeyhint="search" aria-label="搜索" placeholder="搜索商品标题、货源或备注">
 <select id="platform" aria-label="采集来源"><option value="">采集来源　全部商城</option><option value="1688">1688</option><option value="pdd">拼多多</option><option value="taobao">淘宝</option><option value="tmall">天猫</option><option value="other">其他</option></select>
 <button id="query" class="dark">查询</button><button id="reset" class="ghost">重置</button>
 <div class="sp"></div>
@@ -783,7 +783,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
 <p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
-<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类型&lt;真实typeId&gt; 仓库1020005039648100 广州捷达）</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类型ID 仓库ID 仓库名" class="flex-1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="catSearch">类目搜索（俄文关键词或类目/类型 ID，选叶子自动带 categoryId+typeId）</label><div class="row"><input id="catSearch" type="text" placeholder="如：кардиган / платье / 类目ID" class="flex-1"><button id="catSearchBtn" class="ghost">搜类目树</button></div><div id="catResults" class="presult" aria-live="polite"></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult pre-output" aria-live="polite" ></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
+<label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类型&lt;真实typeId&gt; 仓库1020005039648100 广州捷达）</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类型ID 仓库ID 仓库名" class="flex-1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="catSearch">类目搜索（俄文关键词或类目/类型 ID，选叶子自动带 categoryId+typeId）</label><div class="row"><input id="catSearch" type="text" enterkeyhint="search" placeholder="如：кардиган / платье / 类目ID" class="flex-1"><button id="catSearchBtn" class="ghost">搜类目树</button></div><div id="catResults" class="presult" aria-live="polite"></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult pre-output" aria-live="polite" ></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
 <div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><div class="sheet wide"><h2 id="batchTitle">批量 / 表格 / 定时上架</h2>
 <p>不勾选：口头指令选品（如“全部”“开衫”），或粘贴表格（TSV/CSV，表头含商品ID/标题/offerId/俄文标题/最高价/库存）。默认预览不真提交，确认才提交。</p>
 <label for="batchInstruction">口头指令</label><input id="batchInstruction" maxlength="500" placeholder="如：全部 / 开衫 / G.ice.261219.01">
@@ -792,7 +792,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
 <div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
-<div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" class="is-hidden" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
+<div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" class="is-hidden" enterkeyhint="done" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
 <div id="toastWrap" class="toast-wrap" role="status" aria-live="polite" aria-atomic="true"></div>
 <script>
 var currentUser=null,currentRole=null;
@@ -1672,6 +1672,8 @@ if($("catSearchBtn"))$("catSearchBtn").onclick=function(){
     else box.textContent=rr.j.message||"草稿保存失败"})
    .catch(function(){box.textContent="已填入 JSON，但保存连不上服务，点保存草稿重试"})}})})
  .catch(function(){box.textContent="连不上服务，稍后再试"})};
+if($("catSearch"))$("catSearch").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();if($("catSearchBtn"))$("catSearchBtn").click()}});
+if($("selectionKeyword"))$("selectionKeyword").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();this.blur()}});
 $("listingSubmit").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({})}).then(async function(r){$("listingPayload").textContent="预览（未执行）（未真提交）：\n"+JSON.stringify(r.j,null,2);if(r.j.ok&&await uiConfirm("确认真提交上架？提交后将调用 Lotmi import。",{okText:"真提交"}))api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({confirm:true})}).then(function(r2){$("listingPayload").textContent=JSON.stringify(r2.j,null,2);load()})})};
 $("listingPoll").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-import-info",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent=JSON.stringify(r.j,null,2)})};
 $("listingSave").onclick=function(){var d;try{d=JSON.parse($("listingJson").value)}catch(e){$("listingErrors").textContent="JSON 格式无效";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})}).then(function(r){if(r.j.item){listingStatus(r.j.item.listingDraft);load()}else $("listingErrors").textContent=r.j.message||"保存失败"})};
@@ -1992,6 +1994,7 @@ if($("authForm"))$("authForm").addEventListener("submit",function(e){e.preventDe
  .then(function(r){btn.disabled=false;if(r.j.ok){location.reload()}else msg(r.j.message||"登录失败，请核对邮箱和密码")})
  .catch(function(){btn.disabled=false;msg("连不上服务（部署/休眠唤醒中，稍后重试）")})});
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
+if($("search"))$("search").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();this.blur()}});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
 if($("reset"))$("reset").onclick=function(){$("search").value="";$("platform").value="";if(loaded)render()};
