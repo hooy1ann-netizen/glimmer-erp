@@ -2151,7 +2151,7 @@ var tableWrap=document.querySelector(".tablewrap");
 if(media){var mw=document.createElement("div");mw.className="sec";mw.setAttribute("data-sec","media");
   media.parentNode.insertBefore(mw,media);mw.appendChild(media);media.classList.remove("admin");}
 var shell=document.createElement("div");shell.className="shell";
-var side=document.createElement("aside");side.className="side";side.setAttribute("aria-label","功能分类");
+var side=document.createElement("aside");side.className="side";side.setAttribute("role","navigation");side.setAttribute("aria-label","功能分类");
 var content=document.createElement("div");content.className="content";
 var head=main.querySelector(".head"),msgEl=document.getElementById("msg");
 var anchor=msgEl?msgEl.nextSibling:main.firstChild;
@@ -2184,9 +2184,13 @@ function show(key){
   if(ap)ap.classList.toggle("panel-off",!inAdmin);
   if(op)op.classList.toggle("panel-off",!inPreset);
   side.querySelectorAll("[data-go]").forEach(function(b){
-    b.classList.toggle("on",b.getAttribute("data-go")===key)});
+    var on=b.getAttribute("data-go")===key;
+    b.classList.toggle("on",on);
+    if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   document.querySelectorAll(".caps .cap").forEach(function(b){
-    b.classList.toggle("on",CAP2SEC[b.getAttribute("data-cap")]===key)});
+    var on=CAP2SEC[b.getAttribute("data-cap")]===key;
+    b.classList.toggle("on",on);
+    if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   var h1=main.querySelector(".head h1"),hp=main.querySelector(".head p");
   if(h1)h1.textContent=TITLES[key][0];if(hp)hp.textContent=TITLES[key][1];
   if(location.hash!=="#/"+key)history.replaceState(null,"","#/"+key);
