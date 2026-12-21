@@ -178,6 +178,9 @@ function buildOzonImportItems(item){
   const toAttrs=list=>(list||[]).map(a=>({complex_id:a.complexId||0,id:a.id,
     values:[a.dictionaryValueId?{dictionary_value_id:a.dictionaryValueId,value:String(a.value||"")}:{value:String(a.value||"")}]}));
   if(Array.isArray(it.variants)&&it.variants.length){
+    const seenOffers=new Set(),dupOffers=[];
+    for(const v of it.variants){if(seenOffers.has(v.offerId))dupOffers.push(v.offerId);else seenOffers.add(v.offerId)}
+    if(dupOffers.length)return{dryRun:true,ok:false,errors:[{field:"variants",message:"同一批次存在重复 offer_id："+[...new Set(dupOffers)].join("、")}]};
     return{dryRun:false,ok:true,store:p.store,items:it.variants.map(v=>({offer_id:v.offerId,name:v.titleRu,
       description_category_id:it.description_category_id,type_id:it.type_id,
       price:String(v.price.highest),old_price:String(v.price.old),currency_code:"CNY",vat:"0",
@@ -193,6 +196,7 @@ function buildOzonImportItems(item){
     dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
     height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
 }
+const oralSubmitInFlight=new Set();
 /* 默认 dry-run：confirm!==true 绝不调上游。confirm=true 才 import 并回 task_id 供轮询。 */
 async function submitListing(item,opts){
   opts=opts||{};const built=buildOzonImportItems(item);
@@ -207,7 +211,7 @@ async function submitListing(item,opts){
     return{ok:false,submitted:false,duplicate:true,code:"already_submitted",taskId:item.listingSubmission.taskId||null,
       message:"该商品已提交过（task_id="+(item.listingSubmission.taskId||"未知")+"），重复确认已拦截、未再调上游；确需重提须明确 allowResubmit"};
   const r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
+  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
   const taskId=r.data&&r.data.result&&r.data.result.task_id;
   return{ok:Boolean(taskId),submitted:Boolean(taskId),dryRun:false,store:built.store,taskId:taskId||null,data:r.data,
     message:taskId?"已提交 import，task_id="+taskId+"，用轮询查结果":"上游未返回 task_id"};
@@ -218,8 +222,11 @@ async function pollListingImport(storeName,taskId,opts){
   const r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
   const res=(r.data&&r.data.result)||{};
-  return{ok:true,store:storeName==="new"?"new":"old",taskId:id,status:res.status||null,
-    items:Array.isArray(res.items)?res.items:[],data:r.data};
+  const items=Array.isArray(res.items)?res.items:[];
+  const failedItems=items.filter(x=>(Array.isArray(x&&x.errors)&&x.errors.length>0)||(x&&(x.status==="failed"||x.updated===false)));
+  return{ok:failedItems.length===0,partialFailure:failedItems.length>0&&failedItems.length<items.length,
+    failedCount:failedItems.length,store:storeName==="new"?"new":"old",taskId:id,status:res.status||null,
+    items,data:r.data};
 }
 
 /* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
@@ -461,32 +468,53 @@ async function processDueSchedules(now,deps){
   return{ok:true,ran,ops:finalOps}}
 
 /* 库存写入：/v2/products/stocks（2026-12-09 TimeLife Gear 实证）。confirm!==true 只 dry-run，绝不写上游。 */
+function parseStrictStockInt(v){
+  if(typeof v==="number")return Number.isSafeInteger(v)?v:NaN;
+  if(typeof v==="string"&&/^\d+$/.test(v)){const n=Number(v);return Number.isSafeInteger(n)?n:NaN;}
+  return NaN;
+}
 function cleanStockUpdates(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
   const out=[];
+  const seen=new Set();
   for(const x of raw){
     if(!x||typeof x!=="object"||Array.isArray(x))return{error:"stocks 每条须为对象"};
     const offerId=typeof x.offer_id==="string"?x.offer_id.trim():(typeof x.offerId==="string"?x.offerId.trim():"");
-    const productId=x.product_id!=null?Number(x.product_id):(x.productId!=null?Number(x.productId):null);
-    const warehouseId=Number(x.warehouse_id!=null?x.warehouse_id:x.warehouseId);
-    const stock=Number(x.stock);
-    if(!offerId&&!(Number.isInteger(productId)&&productId>0))return{error:"stocks 每条须有 offer_id 或 product_id"};
+    const rawPid=x.product_id!=null?x.product_id:x.productId;
+    const hasPid=rawPid!=null&&rawPid!=="";
+    const productId=hasPid?parseStrictStockInt(rawPid):null;
+    const warehouseId=parseStrictStockInt(x.warehouse_id!=null?x.warehouse_id:x.warehouseId);
+    const stock=parseStrictStockInt(x.stock);
+    if(offerId&&hasPid)return{error:"stocks 每条不可同时传 offer_id 与 product_id"};
+    if(!offerId&&!(Number.isSafeInteger(productId)&&productId>0))return{error:"stocks 每条须有 offer_id 或 product_id"};
     if(offerId.length>200)return{error:"offer_id 过长"};
-    if(!Number.isInteger(warehouseId)||warehouseId<=0)return{error:"warehouse_id 须为正整数"};
-    if(!Number.isInteger(stock)||stock<0||stock>1000000)return{error:"stock 须为 0-1000000 整数"};
-    out.push({...(offerId?{offer_id:offerId}:{}),...(Number.isInteger(productId)&&productId>0?{product_id:productId}:{}),stock,warehouse_id:warehouseId});
+    if(!Number.isSafeInteger(warehouseId)||warehouseId<=0)return{error:"warehouse_id 须为正整数"};
+    if(!Number.isSafeInteger(stock)||stock<0||stock>1000000)return{error:"stock 须为 0-1000000 整数"};
+    const key=(offerId?("o:"+offerId):("p:"+productId))+"#"+warehouseId;
+    if(seen.has(key))return{error:"stocks 存在重复的 offer_id/product_id + warehouse_id"};
+    seen.add(key);
+    out.push({...(offerId?{offer_id:offerId}:{}),...(Number.isSafeInteger(productId)&&productId>0?{product_id:productId}:{}),stock,warehouse_id:warehouseId});
   }
   return{stocks:out};
 }
 async function updateStocks(storeName,raw,opts){
-  opts=opts||{};const c=cleanStockUpdates(raw);
+  opts=opts||{};
+  if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
+  const c=cleanStockUpdates(raw);
   if(c.error)return{ok:false,status:400,submitted:false,message:c.error};
-  const name=storeName==="new"?"new":"old";
+  const name=storeName;
   if(opts.confirm!==true)return{ok:true,dryRun:true,submitted:false,store:name,stocks:c.stocks,
     message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
   const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
-  const res=(r.data&&r.data.result)||[];
+  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
+  const res=Array.isArray(r.data&&r.data.result)?r.data.result:[];
+  const failed=res.filter(x=>x&&(x.updated===false||(Array.isArray(x.errors)&&x.errors.length>0)));
+  if(failed.length>0){
+    const okCount=Math.max(0,c.stocks.length-failed.length);
+    return{ok:false,status:502,dryRun:false,submitted:true,partial:okCount>0,store:name,stocks:c.stocks,
+      updatedCount:okCount,failedCount:failed.length,result:res,data:r.data,
+      message:`库存写入部分失败：成功 ${okCount} 条，失败 ${failed.length} 条`};
+  }
   return{ok:true,dryRun:false,submitted:true,store:name,stocks:c.stocks,result:res,data:r.data,
     message:"库存已写入 "+c.stocks.length+" 条"};
 }
@@ -501,29 +529,37 @@ function normalizeOnlineProducts(data){
 }
 
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
+function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
+function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
+function _ordQty(v){const n=typeof v==="number"?v:(typeof v==="string"&&v.trim()?Number(v):NaN);return Number.isFinite(n)&&n>=0?Math.floor(n):0}
+function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"&&v.trim()){const n=Number(v);return Number.isFinite(n)&&n>=0?safe(v.trim(),40):null}return null}
+function _ordDate(v){return typeof v==="string"&&v.trim()&&!Number.isNaN(Date.parse(v))?safe(v.trim(),64):null}
 function normalizeOrders(data){
-  const list=Array.isArray(data&&data.postings)?data.postings
+  const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
-  return{total:list.length,hasNext:Boolean(data&&data.has_next),cursor:(data&&data.cursor)||"",
-    items:list.slice(0,100).map(x=>({postingNumber:x.posting_number||"",orderId:x.order_id||null,
-      status:x.status||"",substatus:x.substatus||"",
-      inProcessAt:x.in_process_at||null,shipmentDate:x.shipment_date||null,
-      deliveringDate:(x.analytics_data&&x.analytics_data.delivery_date_end)||x.delivering_date||null,
-      products:(Array.isArray(x.products)?x.products:[]).slice(0,20).map(pr=>({
-        offerId:pr.offer_id||"",sku:pr.sku||null,name:safe(pr.name,200),
-        quantity:pr.quantity||0,price:pr.price||null,currency:pr.currency_code||""}))}))};
+  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  return{total:list.length,hasNext:Boolean(data&&data.has_next),cursor:_ordStr(data&&data.cursor,500),
+    items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
+      status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
+      inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date),
+      deliveringDate:_ordDate((x.analytics_data&&typeof x.analytics_data==="object"&&x.analytics_data.delivery_date_end)||x.delivering_date),
+      products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
+        offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
+        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)}))}))};
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
 function normalizeReturns(data){
-  const res=(data&&data.result)||data||{};
-  const list=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
+  const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
+  const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
+  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   return{total:list.length,hasNext:Boolean(res.has_next),
-    items:list.slice(0,100).map(x=>{const pr=x.product||{};
-      return{returnId:x.return_id||x.id||null,postingNumber:x.posting_number||"",
-        status:x.status||(x.state&&x.state.state)||"",reason:safe(x.return_reason_name||x.reason||"",200),
-        createdAt:x.created_at||x.creation_date||null,
-        product:{offerId:pr.offer_id||x.offer_id||"",sku:pr.sku||x.sku||null,name:safe(pr.name||x.name||"",200)}}})};
+    items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
+      const st=x.state&&typeof x.state==="object"?x.state.state:"";
+      return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
+        status:_ordStr(x.status||st,60),reason:_ordStr(x.return_reason_name||x.reason,200),
+        createdAt:_ordDate(x.created_at||x.creation_date),
+        product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}}})};
 }
 /* 价格维护：读 /v5/product/info/prices；写 /v1/product/import/prices，
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
@@ -620,9 +656,11 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   return conflicts;
 }
 async function updatePrices(storeName,raw,opts){
-  opts=opts||{};const c=cleanPriceUpdates(raw);
+  opts=opts||{};
+  if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
+  const c=cleanPriceUpdates(raw);
   if(c.error)return{ok:false,status:400,submitted:false,message:c.error};
-  const name=storeName==="new"?"new":"old";
+  const name=storeName;
   const hasSnapshot=opts.expectedCurrent!==undefined&&opts.expectedCurrent!==null;
   let conflicts=[];
   if(hasSnapshot){
@@ -637,7 +675,7 @@ async function updatePrices(storeName,raw,opts){
       const cur=await lotmiRequest(name,"/v5/product/info/prices",
         {limit:100,cursor:"",filter},opts.fetchFn,opts.configOverride);
       if(!cur.ok)return{ok:false,submitted:false,status:cur.status||502,code:cur.code,
-        message:"防回写新鲜直读失败，未改价："+(cur.message||"")};
+        message:"防回写新鲜直读失败，未改价："+stripSecret(String(cur.message||""))};
       const actual=normalizePrices(cur.data).items;
       /* 快照须覆盖每个拟写商品，缺一条即无法确认该商品未被改动 */
       const covered=new Set(opts.expectedCurrent.map(x=>x&&typeof x==="object"
@@ -660,7 +698,7 @@ async function updatePrices(storeName,raw,opts){
       message:"存在价格回写冲突，已拦截写入"};
   }
   const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:r.message};
+  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
   return{ok:true,dryRun:false,submitted:true,store:name,prices:c.prices,data:r.data,
     message:"价格已写入 "+c.prices.length+" 条"};
 }
@@ -989,9 +1027,9 @@ function normalizeChats(data){
     const unreadCount=Number.isFinite(uc)&&uc>0?Math.floor(uc):0;
     return{
       chatId:safe(c.chat_id||row.chat_id||"",200),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
-      createdAt:c.created_at||null,unreadCount,
-      lastMessageId:row.last_message_id||null}});
-  return{total:list.length,cursor:res.cursor||"",
+      createdAt:typeof c.created_at==="string"?(safe(c.created_at,80)||null):null,unreadCount,
+      lastMessageId:(typeof row.last_message_id==="string"||typeof row.last_message_id==="number")?row.last_message_id:null}});
+  return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items}}
 function normalizeChatHistory(data){
@@ -1004,8 +1042,8 @@ function normalizeChatHistory(data){
   return{total:list.length,hasNext:Boolean(res.has_next),
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
-      return{messageId:row.message_id||row.id||null,
-        createdAt:row.created_at||null,
+      return{messageId:(typeof row.message_id==="string"||typeof row.message_id==="number")?row.message_id:((typeof row.id==="string"||typeof row.id==="number")?row.id:null),
+        createdAt:typeof row.created_at==="string"?(safe(row.created_at,80)||null):null,
         authorType:safe((row.user&&typeof row.user==="object"?row.user.type:"")||row.author_type||"",80),
         text:safe(textOf(row),1000)}})}}
 async function fetchChats(storeName,opts){opts=opts||{};
@@ -1020,7 +1058,9 @@ async function fetchChats(storeName,opts){opts=opts||{};
   return{ok:true,store:name,readOnly:true,...normalizeChats(r.data)}}
 async function fetchChatHistory(storeName,chatId,opts){opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
-  const id=safe(chatId,200);if(!id)return{ok:false,status:400,message:"chatId 不能为空"};
+  if(typeof chatId!=="string")return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 须为字符串"};
+  const id=safe(chatId,200);if(!id)return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 不能为空"};
+  if(/[\/\\?#]|\.\./.test(id))return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 含非法字符"};
   const name=storeName;
   const r=await lotmiRequest(name,"/v3/chat/history",
     {chat_id:id,limit:clampLimit(opts.limit,50),direction:"Backward"},
@@ -1051,7 +1091,8 @@ function normalizeDiscountTasks(data){
         price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price||row.discount_price),
         quantity:Number.isFinite(q)&&q>0?Math.floor(q):null,
         currency:safe(row.currency_code||(row.price&&typeof row.price==="object"?row.price.currency:"")||"",20),
-        createdAt:row.created_at||null,expiresAt:row.expired_at||row.expires_at||null}})}}
+        createdAt:typeof row.created_at==="string"?(safe(row.created_at,80)||null):null,
+        expiresAt:typeof(row.expired_at||row.expires_at)==="string"?(safe(row.expired_at||row.expires_at,80)||null):null}})}}
 async function fetchDiscountTasks(storeName,opts){opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName;
@@ -1439,7 +1480,7 @@ function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);con
   const id=u.searchParams.get("id");if((host==="item.taobao.com"||host==="detail.tmall.com")&&id&&/^\d+$/.test(id))return"https://"+host+"/item.htm?id="+id;
   u.hash="";const keep=[];u.searchParams.forEach((v,k)=>{if(!/^(utm_|spm|scm|pvid|tracelog|bxsign|ali_trackid|clickid|_t|timestamp|skuId)/i.test(k))keep.push([k,v])});
   keep.sort();const q=keep.map(x=>encodeURIComponent(x[0])+"="+encodeURIComponent(x[1])).join("&");
-  return u.protocol+"//"+host+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
+  return (u.protocol.toLowerCase()==="http:"?"https:":u.protocol.toLowerCase())+"//"+host+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
 function dedupeKey(url){const c=normalizeUrl(url);try{const u=new URL(c),h=u.hostname.toLowerCase(),m=u.pathname.match(/\/offer\/(\d+)\.html/i);
   if(h.endsWith("1688.com")&&m)return"1688:"+m[1];const g=u.searchParams.get("goods_id");if(h.endsWith("yangkeduo.com")&&g)return"pdd:"+g;
   const id=u.searchParams.get("id");if(h==="item.taobao.com"&&id)return"taobao:"+id;if(h==="detail.tmall.com"&&id)return"tmall:"+id;}catch(_e){}
@@ -1771,14 +1812,14 @@ const IMAGE_GENERATION_RULES=[
  "内容评级强制 >80：所有上架商品评分必须 80 分以上，预览估算 ≤80 拦截提交并补分，上架后直读核分。",
  "多变体合并：同商品多变体自动带同合并键（属性 8292 Название модели 同值）并成一卡。"];
 function imageRulesForColors(colors){
-  const list=[...new Set((colors||[]).map(c=>String(c||"").trim()).filter(Boolean))];
+  const list=[...new Set((Array.isArray(colors)?colors:[]).filter(c=>typeof c==="string"||typeof c==="number").map(c=>String(c).trim()).filter(Boolean))];
   const rules=[...IMAGE_GENERATION_RULES];
   if(list.length===1)rules[3]="单色上架（本次只上「"+list[0]+"」）：全部图片（主图/详情/场景/特写）都用"+list[0]+"，不混其他颜色规格图，采集图里其他颜色一律不用。";
   else if(list.length>1)rules[3]="多色上架（本次颜色："+list.join("、")+"）：每规格专属主图，详情/场景/特写图按对应颜色生成，不得串色、不得混其他未上架颜色。";
   return rules}
 function buildImagePlanPrompt(plan,colors){
-  plan=plan||{};
-  const shots=(plan.shots||[]).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
+  plan=plan&&typeof plan==="object"&&!Array.isArray(plan)?plan:{};
+  const shots=(Array.isArray(plan.shots)?plan.shots:[]).filter(s=>s&&typeof s==="object"&&!Array.isArray(s)).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
     imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r).join("\n")+
     (plan.designLanguage?"\n原商品设计语言（按原图读懂后填写）："+plan.designLanguage:"")+
@@ -3287,26 +3328,6 @@ const server=http.createServer(async(req,res)=>{try{
     const body=await readBody(req)||{};
     const r=await updatePrices(body.store,body.prices,{confirm:body.confirm===true,expectedCurrent:body.expectedCurrent});
     return send(res,r.ok?200:(r.status||502),r);}
-  if(p==="/api/v1/translate"&&req.method==="POST"){
-    const body=await readBody(req)||{};
-    const texts=(Array.isArray(body.texts)?body.texts:[]).slice(0,50).map(t=>safe(t,2000));
-    if(!texts.length)return send(res,400,{ok:false,message:"无待翻译文本"});
-    const ops=await store.getListingOps();const ai=ops&&ops.aiSettings;
-    if(!ai||!ai.apiKeyEnc)return send(res,200,{ok:false,configured:false,message:"未配置 DeepSeek，中文翻译待接入（俄语原文已保留）",translations:texts.map(()=>null)});
-    const dec=decryptSecretResult(ai.apiKeyEnc);
-    if(!dec.ok)return send(res,200,{ok:false,configured:false,message:"DeepSeek 密钥解密失败，中文翻译待接入",translations:texts.map(()=>null)});
-    try{
-      const r=await fetch("https://api.deepseek.com/chat/completions",{method:"POST",
-        headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
-        body:JSON.stringify({model:ai.model||"deepseek-chat",temperature:0.2,
-          messages:[{role:"user",content:"把下列俄语客服消息逐条翻译成简体中文，只翻译不增删信息。输出 JSON：{\"translations\":[\"译文\",...]}，条数与输入一致。输入："+JSON.stringify(texts)}],
-          response_format:{type:"json_object"}}),signal:AbortSignal.timeout(30000)});
-      const data=await r.json().catch(()=>null);
-      if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
-      const j=JSON.parse(data.choices[0].message.content||"{}");
-      const tr=Array.isArray(j.translations)?j.translations:[];
-      return send(res,200,{ok:true,configured:true,source:"DeepSeek 机翻",translations:texts.map((_,i)=>typeof tr[i]==="string"?safe(tr[i],2000):null)});
-    }catch(e){return send(res,200,{ok:false,configured:true,message:"翻译失败："+safe(e.message,120),translations:texts.map(()=>null)})}}
   if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
     if(info.role!=="superadmin")return deny(res);
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
@@ -3354,8 +3375,10 @@ const server=http.createServer(async(req,res)=>{try{
       if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
       return send(res,200,{ok:true,store:storeName,readOnly:true,...normalizeOnlineProducts(r.data)});}
     if(p==="/api/v1/lotmi/orders"){
-      const days=Math.min(90,Math.max(1,Number(u.searchParams.get("days"))||30));
-      const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
+      const days=Math.min(90,Math.max(1,Math.floor(Number(u.searchParams.get("days")))||30));
+      const limit=Math.min(100,Math.max(1,Math.floor(Number(u.searchParams.get("limit")))||50));
       const status=safe(u.searchParams.get("status")||"",60);
       const cursor=safe(u.searchParams.get("cursor")||"",500);
       const to=new Date(),from=new Date(Date.now()-days*86400000);
@@ -3363,24 +3386,28 @@ const server=http.createServer(async(req,res)=>{try{
       if(status)filter.status=status;
       const body={dir:"DESC",filter,limit,with:{analytics_data:true,financial_data:false}};
       if(cursor)body.cursor=cursor;
-      const r=await lotmiRequest(storeName,"/v4/posting/fbs/list",body);
-      if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:storeName,readOnly:true,days,...normalizeOrders(r.data)});}
+      const r=await lotmiRequest(rawStore,"/v4/posting/fbs/list",body);
+      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,days,...normalizeOrders(r.data)});}
     if(p==="/api/v1/lotmi/returns"){
-      const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
+      const limit=Math.min(100,Math.max(1,Math.floor(Number(u.searchParams.get("limit")))||50));
       const lastRaw=u.searchParams.get("lastId");
       if(lastRaw&&!/^\d+$/.test(lastRaw))return send(res,400,{ok:false,message:"lastId 须为数字"});
       const body={limit};if(lastRaw)body.last_id=Number(lastRaw);
-      const r=await lotmiRequest(storeName,"/v2/returns/rfbs/list",body);
-      if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:storeName,readOnly:true,...normalizeReturns(r.data)});}
+      const r=await lotmiRequest(rawStore,"/v2/returns/rfbs/list",body);
+      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,...normalizeReturns(r.data)});}
     if(p==="/api/v1/lotmi/prices"){
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
       const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
       const offerId=safe(u.searchParams.get("offerId")||"",200);
       const filter={visibility:"ALL"};if(offerId)filter.offer_id=[offerId];
-      const r=await lotmiRequest(storeName,"/v5/product/info/prices",{limit,cursor:"",filter});
-      if(!r.ok)return send(res,r.status,{ok:false,store:storeName,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:storeName,readOnly:true,...normalizePrices(r.data)});}
+      const r=await lotmiRequest(rawStore,"/v5/product/info/prices",{limit,cursor:"",filter});
+      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,...normalizePrices(r.data)});}
     if(p==="/api/v1/lotmi/promotions"){
       const r=await fetchPromotions(storeName);
       return send(res,r.ok?200:(r.status||502),r);}
@@ -3389,25 +3416,29 @@ const server=http.createServer(async(req,res)=>{try{
         u.searchParams.get("limit"),u.searchParams.get("lastId"));
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/overview"){
-      const r=await fetchOverview(storeName,u.searchParams.get("days"));
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
+      const r=await fetchOverview(rawStore,u.searchParams.get("days"));
       return send(res,200,r);}
     if(p==="/api/v1/lotmi/store-health"){
-      const r=await fetchStoreHealth(storeName);
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
+      const r=await fetchStoreHealth(rawStore);
       return send(res,200,r);}
     if(p==="/api/v1/lotmi/chats"){
       const rawStore=u.searchParams.get("store");
-      const r=await fetchChats(rawStore===null?"old":rawStore,{limit:u.searchParams.get("limit"),
+      const r=await fetchChats(rawStore,{limit:u.searchParams.get("limit"),
         cursor:u.searchParams.get("cursor"),unreadOnly:u.searchParams.get("unreadOnly")==="1",
         chatStatus:u.searchParams.get("chatStatus")});
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/chat-history"){
       const rawStore=u.searchParams.get("store");
-      const r=await fetchChatHistory(rawStore===null?"old":rawStore,u.searchParams.get("chatId"),
+      const r=await fetchChatHistory(rawStore,u.searchParams.get("chatId"),
         {limit:u.searchParams.get("limit")});
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/discount-tasks"){
       const rawStore=u.searchParams.get("store");
-      const r=await fetchDiscountTasks(rawStore===null?"old":rawStore,{status:u.searchParams.get("status"),
+      const r=await fetchDiscountTasks(rawStore,{status:u.searchParams.get("status"),
         limit:u.searchParams.get("limit"),lastId:u.searchParams.get("lastId")});
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/ads-status"&&req.method==="GET"){
@@ -3567,19 +3598,24 @@ const server=http.createServer(async(req,res)=>{try{
       if(body.confirm!==true){
         const r=await submitListing(it,{confirm:false});
         return send(res,r.ok?200:422,{...r,message:r.ok?"dry-run 预览，未真提交；预览弹窗确认后才提交":r.message||"草稿未就绪"})}
-      const r=await submitListing(it,{confirm:true});
-      if(r.submitted){
-        await store.patch(it.id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",
-          submittedAt:new Date().toISOString(),submittedBy:info.email}});
-        const ops2=await store.getListingOps();
-        const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
-        const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
-        ops2.offerNoConfigs[r.store]=alloc.config;
-        ops2.records.unshift(cleanListingRecord({kind:"oral",store:r.store,taskId:r.taskId,
-          itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
-          status:"submitted",message:r.message}));
-        ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}
-      return send(res,r.ok?200:422,r)}
+      if(oralSubmitInFlight.has(it.id))
+        return send(res,409,{ok:false,submitted:false,duplicate:true,code:"submit_in_flight",message:"该商品正在提交中，请勿重复点击"});
+      oralSubmitInFlight.add(it.id);
+      try{
+        const r=await submitListing(it,{confirm:true});
+        if(r.submitted){
+          await store.patch(it.id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",
+            submittedAt:new Date().toISOString(),submittedBy:info.email}});
+          const ops2=await store.getListingOps();
+          const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
+          const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
+          ops2.offerNoConfigs[r.store]=alloc.config;
+          ops2.records.unshift(cleanListingRecord({kind:"oral",store:r.store,taskId:r.taskId,
+            itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
+            status:"submitted",message:r.message}));
+          ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}
+        return send(res,r.ok?200:422,r);
+      }finally{oralSubmitInFlight.delete(it.id)}}
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
     if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:ops.schedules});
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
