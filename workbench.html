@@ -751,7 +751,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div><label for="prWid">包装宽（cm）</label><input id="prWid" type="number" step="0.1" min="0" placeholder="25"></div>
 <div><label for="prHei">包装高（cm）</label><input id="prHei" type="number" step="0.1" min="0" placeholder="4"></div>
 <div class="full"><label>测算方式</label><div class="seg" role="group" aria-label="测算方式">
-<button type="button" id="prModeCard" class="on" aria-pressed="true">按目标卡价</button><button type="button" id="prModeRate" aria-pressed="false">按目标纯利润率</button></div></div>
+<button type="button" id="prModeCard" class="on" aria-pressed="true" tabindex="0">按目标卡价</button><button type="button" id="prModeRate" aria-pressed="false" tabindex="-1">按目标纯利润率</button></div></div>
 <div id="prCardWrap"><label for="prTargetCard">目标卡价（元，买家实付）</label><input id="prTargetCard" type="number" step="0.01" min="0" placeholder="如 248"></div>
 <div id="prRateWrap" class="is-hidden"><label for="prTargetRate">目标纯利润率 %（÷到手）</label><input id="prTargetRate" type="number" step="0.5" min="0" max="95" value="25"></div>
 <div><label for="prRatio">卡价比 %（卡价÷最高价）</label><input id="prRatio" type="number" step="0.5" min="10" max="100" value="88"></div>
@@ -766,7 +766,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label for="imShots">分镜（每行一张：类型 | 画面 | 俄文文案 | 备注，最多 12 张；单色全图同色、多生活场景抓拍、卖点单独特写）</label><textarea id="imShots" rows="6" placeholder="主图 | 俄模特生活场景抓拍，姿势自然，无Logo无徽章干净原图 | 100% хлопок | 单色全图同色，徽章右上Logo原图贴右下&#10;特写 | 刺绣花朵放大特写，按原图特写参考样式 | ручная вышивка | 详情图单独一张&#10;场景 | 放学路/窗边看书/幼儿园/早餐 | мягкий трикотаж | 不生硬摆拍"></textarea>
 <label for="imInstruction">口头指令（也可直接在聊天里告诉小胖娃儿）</label><input id="imInstruction" maxlength="500" placeholder="如：只做白色和粉色，模特姿势每张不同">
 <label>状态</label><div class="seg" role="group" aria-label="生图策划状态">
-<button type="button" data-imstatus="draft" aria-pressed="true">草案</button><button type="button" data-imstatus="approved" aria-pressed="false">已批图</button><button type="button" data-imstatus="done" aria-pressed="false">已完成</button></div>
+<button type="button" data-imstatus="draft" aria-pressed="true" tabindex="0">草案</button><button type="button" data-imstatus="approved" aria-pressed="false" tabindex="-1">已批图</button><button type="button" data-imstatus="done" aria-pressed="false" tabindex="-1">已完成</button></div>
 <label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imAssets">网盘原图（每行17字段，旧6/15字段兼容；含|请写\|：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享yes/no | 干净底稿ID | 贴标badge,logo,watermark | 实物QC yes/no | 颜色QC yes/no | 期望元素数 | 实际元素数 | 参考来源 | 提示词版本 | QC备注 | 分镜类型 | 版本）</label><textarea id="imAssets" rows="3" placeholder="file1 | 主图-白色 | approved | desktop-gpt | https://… | yes | master1 | badge | yes | yes | 6 | 6 | ref-01 | v1 | 绣花6朵对齐 | 主图 | 1"></textarea>
 <label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" placeholder="https://…/video.mp4" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -776,13 +776,13 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
-<button type="button" data-evstatus="pending" aria-pressed="true">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false">证据就绪</button></div>
+<button type="button" data-evstatus="pending" aria-pressed="true" tabindex="0">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false" tabindex="-1">证据就绪</button></div>
 <div id="imLifecycle" class="presult" aria-live="polite"></div>
 <div class="row"><button id="imagePublicLinks" class="ghost">图片转公开链接（确认才写）</button><button id="imageArchive" class="ghost">商品归档并清理网盘原图</button><button id="imageCancel" class="ghost">取消</button><button id="imageSave">保存策划</button></div>
 </div></div>
 
 <div class="modal" id="listingModal" role="dialog" aria-modal="true" aria-labelledby="listingTitle"><div class="sheet wide"><h2 id="listingTitle">上架草稿校验</h2>
-<p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false">可准备</button></div>
+<p id="listingSummary"></p><div class="seg" role="group" aria-label="草稿状态"><button type="button" data-lstatus="draft" aria-pressed="true" tabindex="-1">草稿</button><button type="button" data-lstatus="invalid" aria-pressed="false" tabindex="-1">未通过</button><button type="button" data-lstatus="ready_to_submit" aria-pressed="false" tabindex="-1">可准备</button></div>
 <label for="listingInstruction">口头指令选店/类目/仓库（不勾选，如：口袋里的纽扣 类目&lt;真实类目ID&gt; 类型&lt;真实typeId&gt; 仓库1020005039648100 广州捷达）</label><div class="row"><input id="listingInstruction" type="text" placeholder="口袋里的纽扣 类目ID 类型ID 仓库ID 仓库名" class="flex-1"><button id="listingApply" class="ghost">应用口头指令</button></div><label for="catSearch">类目搜索（俄文关键词或类目/类型 ID，选叶子自动带 categoryId+typeId）</label><div class="row"><input id="catSearch" type="text" enterkeyhint="search" placeholder="如：кардиган / платье / 类目ID" class="flex-1"><button id="catSearchBtn" class="ghost">搜类目树</button></div><div id="catResults" class="presult" aria-live="polite"></div><label for="listingJson">草稿内容（JSON；图片仅填网盘文件 ID）</label><textarea id="listingJson" rows="14"></textarea><div id="listingErrors" class="presult" aria-live="polite"></div><pre id="listingPayload" class="presult pre-output" aria-live="polite" ></pre><div class="row"><button id="listingCancel" class="ghost">关闭</button><button id="listingPreview" class="ghost">预览提交包（不真上架）</button><button id="listingAttrs" class="ghost">拉类目属性填草稿</button><button id="listingSubmit" class="ghost">提交上架（需确认）</button><button id="listingPoll" class="ghost">查提交结果</button><button id="listingSave">保存草稿并校验</button></div></div></div>
 <div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><div class="sheet wide"><h2 id="batchTitle">批量 / 表格 / 定时上架</h2>
 <p>不勾选：口头指令选品（如“全部”“开衫”），或粘贴表格（TSV/CSV，表头含商品ID/标题/offerId/俄文标题/最高价/库存）。默认预览不真提交，确认才提交。</p>
@@ -953,6 +953,20 @@ function initSegIndicators(){
   ind.style.transform="translateX("+on.offsetLeft+"px)";
   ind.style.opacity="1";
  }
+ function syncSegTabindex(seg){
+  var btns=Array.prototype.slice.call(seg.querySelectorAll("button"));
+  if(!btns.length)return;
+  if(seg.querySelector("[data-lstatus]")){
+   btns.forEach(function(b){b.setAttribute("tabindex","-1")});
+   return;
+  }
+  var active=null;
+  for(var i=0;i<btns.length;i++){
+   if(btns[i].getAttribute("aria-pressed")==="true"||btns[i].classList.contains("on")){active=btns[i];break}
+  }
+  if(!active)active=btns[0];
+  btns.forEach(function(b){b.setAttribute("tabindex",b===active?"0":"-1")});
+ }
  function positionAll(){segs.forEach(positionSeg)}
  segs.forEach(function(seg){
   if(!seg.querySelector(".seg-indicator")){
@@ -961,9 +975,33 @@ function initSegIndicators(){
   }
   seg.classList.add("seg-no-anim","seg-ready");
   positionSeg(seg);
+  syncSegTabindex(seg);
   requestAnimationFrame(function(){seg.classList.remove("seg-no-anim")});
-  new MutationObserver(function(){positionSeg(seg)}).observe(seg,{subtree:true,attributes:true,attributeFilter:["class"]});
+  new MutationObserver(function(){positionSeg(seg);syncSegTabindex(seg)}).observe(seg,{subtree:true,attributes:true,attributeFilter:["class","aria-pressed"]});
   if(typeof ResizeObserver!=="undefined"){new ResizeObserver(function(){positionSeg(seg)}).observe(seg)}
+  if(!seg.querySelector("[data-lstatus]")){
+   seg.addEventListener("keydown",function(e){
+    var k=e.key;
+    if(k!=="ArrowRight"&&k!=="ArrowDown"&&k!=="ArrowLeft"&&k!=="ArrowUp"&&k!=="Home"&&k!=="End")return;
+    var btns=Array.prototype.slice.call(seg.querySelectorAll("button"));
+    if(!btns.length)return;
+    var cur=e.target&&e.target.closest?e.target.closest("button"):e.target;
+    var idx=btns.indexOf(cur);
+    if(idx<0)return;
+    var next=idx;
+    if(k==="ArrowRight"||k==="ArrowDown")next=(idx+1)%btns.length;
+    else if(k==="ArrowLeft"||k==="ArrowUp")next=(idx-1+btns.length)%btns.length;
+    else if(k==="Home")next=0;
+    else if(k==="End")next=btns.length-1;
+    e.preventDefault();
+    var target=btns[next];
+    if(target){target.focus();target.click()}
+   });
+   seg.addEventListener("click",function(e){
+    var btn=e.target&&e.target.closest?e.target.closest("button"):e.target;
+    if(btn&&seg.contains(btn))btn.focus();
+   });
+  }
  });
  var rTimer=null;
  window.addEventListener("resize",function(){clearTimeout(rTimer);rTimer=setTimeout(positionAll,60)});
