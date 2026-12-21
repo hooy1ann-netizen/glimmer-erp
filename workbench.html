@@ -560,7 +560,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>AI 设置 · DeepSeek</h2>
 <p>聊天上架文案生成：配了密钥走 DeepSeek 改写，未配置用规则模板。密钥加密保存在服务端，保存后不回显。</p>
 <div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="DeepSeek 密钥" aria-label="DeepSeek 密钥" class="f-1-240">
-<input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180">
+<input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <button id="aiSaveBtn">保存 AI 设置</button><button id="aiClearBtn" class="danger-ghost">清除密钥</button></div>
 <div class="meta" id="aiStatus"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <div class="row accent-row"><span class="meta">强调色</span><div class="accent-dots" id="accentPicker" role="radiogroup" aria-label="强调色"><button type="button" class="accent-dot" data-accent="blue" aria-label="系统蓝" title="系统蓝"></button><button type="button" class="accent-dot" data-accent="amber" aria-label="琥珀" title="琥珀"></button><button type="button" class="accent-dot" data-accent="purple" aria-label="薰衣草紫" title="薰衣草紫"></button><button type="button" class="accent-dot" data-accent="green" aria-label="森林绿" title="森林绿"></button></div></div>
@@ -583,7 +583,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>库存写入 · 确认才写</h2>
 <p>填店铺、offer_id、仓库 ID 与库存数。先 预览（未执行），弹窗确认后才真正写入 Lotmi。</p>
 <div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="stockOffer" placeholder="offer_id" aria-label="offer_id" class="f-1-180">
+<input id="stockOffer" placeholder="offer_id" aria-label="offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="stockWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="仓库 ID" class="f-1-160">
 <input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" class="f-0-110">
 <button id="stockWriteBtn">预览并确认写入</button></div>
@@ -602,7 +602,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2 id="pricePanel">价格维护 · 预览确认才写</h2>
 <p>填店铺、offer_id、最高价与划线价。先 预览（未执行），弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
 <div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180">
+<input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="priceHighest" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" class="f-0-120">
 <input id="priceOld" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" class="f-0-140">
 <button id="priceWriteBtn">预览并确认改价</button></div>
@@ -665,9 +665,9 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>货号配置</h2>
 <p>默认 TimeLife Gear hooy1ann-YYYYMMDD-NN、口袋里的纽扣 G.ice.YYMMDD.NN，按 Asia/Shanghai 过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
 <div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" class="f-1-140">
+<input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" class="f-1-140" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
-<input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" class="f-0-90">
+<input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" class="f-0-90" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="offerSeqDigits" inputmode="numeric" placeholder="序号位数" aria-label="序号位数" class="f-0-110">
 <input id="offerNextSeq" inputmode="numeric" placeholder="下一序号" aria-label="下一序号" class="f-0-110">
 <button id="offerSaveBtn" class="ghost">保存货号配置</button><button id="offerAllocBtn">预览/分配货号</button></div>
@@ -702,7 +702,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <input id="presetStock" inputmode="numeric" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
 <input id="presetProfit" inputmode="decimal" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
 <input id="presetMultiplier" inputmode="decimal" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
-<input id="presetOfferPrefix" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120">
+<input id="presetOfferPrefix" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
 <textarea id="presetSuffix" rows="2" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="presetSaveBtn" class="ghost">保存预设</button></div>
@@ -734,7 +734,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="modal" id="manualModal" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
 <div class="sheet"><h2 id="manualTitle">手动新建</h2><p>填货源链接和标题即可加入采集箱，价格、备注可后补。</p>
 <label for="mTitle">商品标题</label><input id="mTitle" maxlength="300" placeholder="商品标题">
-<label for="mUrl">货源链接</label><input id="mUrl" placeholder="https://detail.1688.com/offer/…">
+<label for="mUrl">货源链接</label><input id="mUrl" placeholder="https://detail.1688.com/offer/…" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="mPrice">采集价（元，可选）</label><input id="mPrice" type="number" step="0.01" min="0" placeholder="例如 34.90">
 <label for="mShop">店铺（可选）</label><input id="mShop" maxlength="120" placeholder="供应商店铺">
 <label for="mNote">备注（可选）</label><textarea id="mNote" rows="2" maxlength="500" placeholder="备注"></textarea>
@@ -767,13 +767,13 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label for="imInstruction">口头指令（也可直接在聊天里告诉小胖娃儿）</label><input id="imInstruction" maxlength="500" placeholder="如：只做白色和粉色，模特姿势每张不同">
 <label>状态</label><div class="seg" role="group" aria-label="生图策划状态">
 <button type="button" data-imstatus="draft" aria-pressed="true">草案</button><button type="button" data-imstatus="approved" aria-pressed="false">已批图</button><button type="button" data-imstatus="done" aria-pressed="false">已完成</button></div>
-<label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID">
+<label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imAssets">网盘原图（每行17字段，旧6/15字段兼容；含|请写\|：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享yes/no | 干净底稿ID | 贴标badge,logo,watermark | 实物QC yes/no | 颜色QC yes/no | 期望元素数 | 实际元素数 | 参考来源 | 提示词版本 | QC备注 | 分镜类型 | 版本）</label><textarea id="imAssets" rows="3" placeholder="file1 | 主图-白色 | approved | desktop-gpt | https://… | yes | master1 | badge | yes | yes | 6 | 6 | ref-01 | v1 | 绣花6朵对齐 | 主图 | 1"></textarea>
-<label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" placeholder="https://…/video.mp4">
-<label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID">
+<label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" placeholder="https://…/video.mp4" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <div class="pgrid"><div><label for="imVideoDuration">视频时长（秒）</label><input id="imVideoDuration" type="number" min="0" step="0.1" placeholder="如 25"></div>
 <div><label for="imVideoSize">视频大小（MB）</label><input id="imVideoSize" type="number" min="0" step="0.1" placeholder="如 12"></div></div>
-<label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375">
+<label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
 <button type="button" data-evstatus="pending" aria-pressed="true">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false">证据就绪</button></div>
@@ -1014,7 +1014,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    '<span class="tag">'+(st.configured?"已授权":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
    (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
    (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
-   '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id">'+
+   '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false">'+
    '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
    '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
    (st.clientIdMasked?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
