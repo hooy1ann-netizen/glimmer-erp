@@ -193,7 +193,7 @@ html[data-theme="dark"]{
   --shadow-sheet:0 24px 68px rgba(0,0,0,.68),0 2px 8px rgba(0,0,0,.35);
   --shadow-seg:0 2px 8px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.25);--r-group:16px;--r-ctrl:12px;--chart-1:#4285f4;--chart-2:#9b72cb;--chart-3:#30d158;--chart-4:#ff9f0a;--chart-5:#ff453a;;--r-panel:22px;}}
 *{box-sizing:border-box}html{color-scheme:light dark;background:var(--bg-page)}html[data-theme="light"]{color-scheme:light}html[data-theme="dark"]{color-scheme:dark}html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;scroll-padding-top:68px}
-body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;font-optical-sizing:auto;font-size:15px;line-height:1.5;margin:0;color:var(--text-primary);background:transparent;min-height:100vh;position:relative}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;font-optical-sizing:auto;font-size:15px;line-height:1.5;margin:0;color:var(--text-primary);background:transparent;min-height:100vh;min-height:100dvh;position:relative}
 body::before{content:"";position:fixed;inset:-12%;z-index:-1;pointer-events:none;background:var(--bg-gradient-mesh);filter:blur(64px) saturate(1.12);transform:translateZ(0)}
 nav{position:sticky;top:0;z-index:20;background:var(--bg-nav);backdrop-filter:saturate(190%) blur(24px);-webkit-backdrop-filter:saturate(190%) blur(24px);border-bottom:1px solid var(--border-hairline);box-shadow:var(--glass-specular),var(--shadow-seg)}
 nav .in{max-width:1280px;margin:0 auto;padding:0 24px;height:52px;display:flex;align-items:center;gap:24px;font-size:13px}
@@ -342,7 +342,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 .caps .cap.on{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;box-shadow:var(--sel-shadow)}
 @media(hover:hover) and (pointer:fine){.caps .cap:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 .shell{display:grid;grid-template-columns:252px minmax(0,1fr);gap:24px;align-items:start}
-.side{position:sticky;top:64px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 76px);overflow-y:auto;padding-right:2px;scrollbar-width:none}
+.side{position:sticky;top:64px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 76px);max-height:calc(100dvh - 76px);overflow-y:auto;padding-right:2px;scrollbar-width:none}
 .side::-webkit-scrollbar{display:none}
 .side .grp{background:var(--bg-glass);backdrop-filter:saturate(190%) blur(24px);-webkit-backdrop-filter:saturate(190%) blur(24px);border:1px solid var(--border-hairline);border-radius:var(--r-group);box-shadow:var(--glass-specular),var(--shadow-panel);padding:7px 8px}
 .side .grp h3{margin:0 4px 4px;font-size:12px;line-height:1.25;font-weight:600;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:6px;color:var(--text-secondary)}
@@ -355,7 +355,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 .side .solo.on{background:var(--sel-bg);color:var(--sel-fg);border-color:transparent;box-shadow:var(--sel-shadow)}
 @media(hover:hover) and (pointer:fine){.side .solo:not(.on):hover{background:var(--sel-hover);color:var(--text-primary)}}
 .side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active{transform:scale(.97)}
-@media(max-height:1100px){main{padding-top:12px}.head{margin-bottom:10px}.head h1{font-size:25px}.head p{font-size:13px;margin-top:3px}.side{top:56px;gap:2px;max-height:calc(100vh - 64px)}.side .grp{padding:4px 7px}.side .grp h3{margin:0 4px 2px;line-height:1.15}.side .subs{gap:2px}.side .sub{padding:3px 7px;font-size:12.5px;line-height:1.2}.side .solo{padding:4px 10px;font-size:12.5px;line-height:1.2}}
+@media(max-height:1100px){main{padding-top:12px}.head{margin-bottom:10px}.head h1{font-size:25px}.head p{font-size:13px;margin-top:3px}.side{top:56px;gap:2px;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px)}.side .grp{padding:4px 7px}.side .grp h3{margin:0 4px 2px;line-height:1.15}.side .subs{gap:2px}.side .sub{padding:3px 7px;font-size:12.5px;line-height:1.2}.side .solo{padding:4px 10px;font-size:12.5px;line-height:1.2}}
 .content{min-width:0}
 .content .panel{margin-bottom:18px}
 .sec{display:none}.sec.on{display:block;animation:sec-in 100ms var(--ease-out)}.panel-off{display:none!important}
