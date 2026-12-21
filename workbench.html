@@ -796,6 +796,13 @@ var allItems=[],loaded=false;
 function $(id){return document.getElementById(id)}
 
 var confirmResolve=null,confirmPrevFocus=null,confirmAnchor=null;
+function _syncModalInert(){
+ var hasOpen=!!document.querySelector(".modal.open");
+ ["nav","main"].forEach(function(sel){
+  var el=document.querySelector(sel);
+  if(el&&"inert" in el)el.inert=hasOpen;
+ });
+}
 document.addEventListener("pointerdown",function(e){confirmAnchor={x:e.clientX,y:e.clientY}},true);
 function uiDialog(message,opts){
  opts=opts||{};
@@ -814,6 +821,7 @@ function uiDialog(message,opts){
   if(a){var r=sheet.getBoundingClientRect();
    sheet.style.transformOrigin=Math.max(0,Math.min(100,(a.x-(innerWidth-r.width)/2)/Math.max(1,r.width)*100))+"% "+Math.max(0,Math.min(100,(a.y-(innerHeight-r.height)/2)/Math.max(1,r.height)*100))+"%"}
   m.classList.add("open");
+  _syncModalInert();
   setTimeout(function(){(opts.prompt?inp:$("confirmCancel")).focus()},30);
  });
 }
@@ -822,6 +830,7 @@ function uiPrompt(message,value){return uiDialog(message,{prompt:true,value:valu
 function closeConfirm(val){
  var m=$("confirmModal");if(!m.classList.contains("open"))return;
  m.classList.remove("open");
+ _syncModalInert();
  var r=confirmResolve;confirmResolve=null;
  if(confirmPrevFocus&&confirmPrevFocus.focus)confirmPrevFocus.focus();
  if(r)r(val);
@@ -890,6 +899,7 @@ if(typeof MutationObserver!=="undefined"){
    if(!modal||modal.id==="confirmModal")return;
    var isOpen=modal.classList.contains("open");
    var wasOpen=typeof mu.oldValue==="string"&&/(?:^|\s)open(?:\s|$)/.test(mu.oldValue);
+   if(isOpen!==wasOpen)_syncModalInert();
    if(isOpen&&!wasOpen){
     var active=document.activeElement;
     var prev=(active&&!modal.contains(active))?active:_lastOutsideFocus;
