@@ -206,6 +206,7 @@ main{max-width:1440px;margin:0 auto;padding:32px max(28px,env(safe-area-inset-ri
 .head p{color:var(--text-secondary);font-size:15px;margin:6px 0 0}
 .tokenbar{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 input,select,textarea{font:inherit;font-size:14px;color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--border-default);border-radius:var(--r-ctrl);padding:10px 14px;min-height:44px;outline:none;transition:border-color .2s var(--ease-out),box-shadow .2s var(--ease-out)}
+input,textarea{caret-color:var(--sel-bg)}
 input::placeholder,textarea::placeholder{color:var(--text-quaternary);opacity:1}
 input:focus,select:focus,textarea:focus{border-color:var(--sel-bg);box-shadow:0 0 0 4px color-mix(in srgb,var(--sel-bg) 18%,transparent)}
 .authbar input{width:190px;border-radius:var(--r-ctrl);padding:9px 14px}.authbar #authForm{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}.authbar .who{font-size:14px;font-weight:600;color:var(--text-primary)}
@@ -424,7 +425,7 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 @media(prefers-reduced-motion:reduce){.chat-tab,.chat-row,.chat-back{transition:none!important}.chat-tab:active,.chat-row:active,.chat-back:active{transform:none!important}.side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active,.accent-dot:active{transform:none}.theme-btn{transition-property:opacity,color,background-color,border-color!important}.accent-dot{transition-property:box-shadow,opacity,color,background-color,border-color!important}}
 .side .sub:focus-visible,.side .solo:focus-visible,.caps .cap:focus-visible,.chat-tab:focus-visible,.chat-row:focus-visible,.seg button:focus-visible{outline:2px solid var(--sel-bg);outline-offset:2px}
 @media(pointer:coarse){input,select,textarea,.priceedit input{font-size:16px}}
-@media(forced-colors:active){.accent-dot{forced-color-adjust:none}.accent-dot::after{border-color:ButtonBorder}.accent-dot.on::after{outline:2px solid Highlight;outline-offset:2px}.caps .cap.on,.seg button.on,.side .sub.on,.side .solo.on,.chat-tab.on{outline:2px solid Highlight;outline-offset:-2px}}
+@media(forced-colors:active){.accent-dot{forced-color-adjust:none}.accent-dot::after{border-color:ButtonBorder}.accent-dot.on::after{outline:2px solid Highlight;outline-offset:2px}.caps .cap.on,.seg button.on,.side .sub.on,.side .solo.on,.chat-tab.on{outline:2px solid Highlight;outline-offset:-2px}input,textarea{caret-color:auto}}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
   <g transform="translate(4, 6) scale(1.625)">
