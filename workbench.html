@@ -811,6 +811,7 @@ function _syncModalInert(){
 }
 (function(){var sl=document.querySelector(".skip-link");if(sl)sl.addEventListener("click",function(e){e.preventDefault();var m=document.getElementById("mainContent");if(m)m.focus();});})();
 document.addEventListener("pointerdown",function(e){confirmAnchor={x:e.clientX,y:e.clientY}},true);
+document.addEventListener("wheel",function(e){var t=e.target;if(t&&t.tagName==="INPUT"&&t.type==="number"&&document.activeElement===t)t.blur()},{passive:true});
 function uiDialog(message,opts){
  opts=opts||{};
  return new Promise(function(resolve){
