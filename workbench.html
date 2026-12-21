@@ -307,11 +307,11 @@ button.danger-ghost{background:var(--bg-surface);color:var(--danger-strong);bord
 hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0}
 .is-hidden{display:none!important}
 .panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.mt-8{margin-top:8px}.mt-10{margin-top:10px}.mt-14{margin-top:14px}.my-14{margin:14px 0}.w-full{width:100%}
-.text-muted{color:var(--text-tertiary)}.text-danger{color:var(--danger-strong)}
+.mt-8{margin-top:8px}.mt-14{margin-top:14px}.my-14{margin:14px 0}.w-full{width:100%}
+.text-muted{color:var(--text-tertiary)}
 .pre-output{white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto}
 .flex-1{flex:1}
-.f-1-130{flex:1 1 130px;min-width:0}.f-1-140{flex:1 1 140px;min-width:0}.f-1-160{flex:1 1 160px;min-width:0}.f-1-170{flex:1 1 170px;min-width:0}.f-1-180{flex:1 1 180px;min-width:0}.f-1-220{flex:1 1 220px;min-width:0}.f-1-240{flex:1 1 240px;min-width:0}.f-1-320{flex:1 1 320px;min-width:0}.f-1-420{flex:1 1 420px;min-width:0}.f-2-200{flex:2 1 200px;min-width:0}
+.f-1-130{flex:1 1 130px;min-width:0}.f-1-140{flex:1 1 140px;min-width:0}.f-1-160{flex:1 1 160px;min-width:0}.f-1-170{flex:1 1 170px;min-width:0}.f-1-180{flex:1 1 180px;min-width:0}.f-1-220{flex:1 1 220px;min-width:0}.f-1-240{flex:1 1 240px;min-width:0}.f-1-320{flex:1 1 320px;min-width:0}.f-2-200{flex:2 1 200px;min-width:0}
 .f-0-90{flex:0 1 90px;min-width:0}.f-0-100{flex:0 1 100px;min-width:0}.f-0-110{flex:0 1 110px;min-width:0}.f-0-120{flex:0 1 120px;min-width:0}.f-0-140{flex:0 1 140px;min-width:0}.f-0-180{flex:0 1 180px;min-width:0}
 @media(prefers-reduced-motion:reduce){.confirmSheet{transform:none}}
 
@@ -342,7 +342,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 @keyframes spin{to{transform:rotate(360deg)}}
 .spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--border-subtle);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
 @media(prefers-reduced-motion:reduce){.sec.on{animation:none}.spinner{animation:none}}
-#oralPanel{padding:24px 26px}#oralPanel h2{font-size:21px;font-weight:700;margin:0 0 6px;letter-spacing:-.02em}#oralPanel p{color:var(--text-tertiary);font-size:14px;margin:0 0 16px;line-height:1.5}
+#presetPanel{padding:24px 26px}#presetPanel h2{font-size:21px;font-weight:700;margin:0 0 6px;letter-spacing:-.02em}#presetPanel p{color:var(--text-tertiary);font-size:14px;margin:0 0 16px;line-height:1.5}
 .badge,.pricebadge{letter-spacing:.01em}
 @media(prefers-reduced-transparency:reduce){body::before{display:none}nav,.side .grp,.side .solo,.caps,.caps .cap.on,.seg,.seg-indicator,.seg button.on,.sheet,.toast{background:var(--bg-surface);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:var(--shadow-panel)}.modal{backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(prefers-contrast:more){:root{--border-hairline:rgba(0,0,0,.25);--border-default:#8e8e93}html[data-theme="dark"]{--border-hairline:rgba(255,255,255,.35);--border-default:#98989d}@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--border-hairline:rgba(255,255,255,.35);--border-default:#98989d}}nav{background:var(--bg-surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom-width:2px}}
@@ -493,7 +493,7 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
   <circle cx="122" cy="45.8" r="1.6" fill="#F59E0B"/>
   </g>
 </svg></div>
-<span class="caps" role="navigation" aria-label="快捷导航"><button type="button" class="cap" data-cap="overview">总览</button><button type="button" class="cap on" data-cap="inbox">采集</button><button type="button" class="cap" data-cap="oral">上架</button><button type="button" class="cap" data-cap="orders">订单</button><button type="button" class="cap" data-cap="online">商品</button><button type="button" class="cap" data-cap="stores">店铺</button></span>
+<span class="caps" role="navigation" aria-label="快捷导航"><button type="button" class="cap" data-cap="overview">总览</button><button type="button" class="cap on" data-cap="inbox">采集</button><button type="button" class="cap" data-cap="orders">订单</button><button type="button" class="cap" data-cap="online">商品</button><button type="button" class="cap" data-cap="stores">店铺</button></span>
 <div class="sp"></div><button type="button" id="themeToggle" class="theme-btn" aria-label="切换主题模式，当前：自动（按日出日落）">自动</button><span class="text-muted"><span class="dot" id="dot"></span><span id="conn">未连接</span></span></div></nav>
 <main>
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
@@ -520,7 +520,7 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 <div id="lotmiStores"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <hr class="divider">
 <h2>AI 设置 · DeepSeek</h2>
-<p>口头上架文案生成：配了密钥走 DeepSeek 改写，未配置用规则模板。密钥加密保存在服务端，保存后不回显。</p>
+<p>聊天上架文案生成：配了密钥走 DeepSeek 改写，未配置用规则模板。密钥加密保存在服务端，保存后不回显。</p>
 <div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="DeepSeek 密钥" aria-label="DeepSeek 密钥" class="f-1-240">
 <input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180">
 <button id="aiSaveBtn">保存 AI 设置</button><button id="aiClearBtn" class="danger-ghost">清除密钥</button></div>
@@ -655,15 +655,9 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 <div class="meta" id="sfxList"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 </div>
 
-<div class="panel" id="oralPanel">
-<h2>口头上架</h2>
-<p>采集后直接说上架什么：标题、标签、简介、类目属性、货号、定价自动补齐，预览确认后才真提交。不勾选。</p>
-<div class="row"><input id="oralInstruction" maxlength="500" placeholder="如：上架最新采集的开衫到口袋里的纽扣，只上白色粉色 110 120 130 140" aria-label="口头上架指令" class="f-1-420">
-<button id="oralPreviewBtn">生成预览</button></div>
-<div class="meta" id="oralResult" aria-live="polite"></div>
-<hr class="divider">
+<div class="panel" id="presetPanel">
 <h2>上架配置预设</h2>
-<p>口头上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。指令里说了的覆盖预设。</p>
+<p>聊天上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。上架直接在聊天里告诉小胖娃儿，聊天里说了的覆盖预设。</p>
 <div class="row"><input id="presetName" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
 <input id="presetWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
@@ -760,10 +754,6 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 <label for="batchRunAt">定时时间（可选，如 2026-12-20T09:00）</label><input id="batchRunAt" type="datetime-local">
 <div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
-<div class="modal" id="oralModal" role="dialog" aria-modal="true" aria-labelledby="oralTitle"><div class="sheet wide"><h2 id="oralTitle">口头上架预览</h2>
-<p>全部生成字段如下，缺项补齐前不能真提交；不确认不提交。默认规则（所有用户直接生效、不可关闭）：先读懂原商品图、细节卖点裁特写参考按特写生成数量样式写死、刺绣类卖点详情单独特写、Logo 原图贴入不重绘（徽章右上 Logo 右下）、单色全图同色不混色、多生活场景抓拍、评级 &gt;80、多变体同合并键并卡，详见下方说明。</p>
-<div id="oralBody" class="presult" aria-live="polite"></div>
-<div class="row"><button id="oralCancel" class="ghost">取消</button><button id="oralSubmitBtn">确认真提交上架</button></div></div></div>
 <div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" class="is-hidden" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
 <div id="toastWrap" class="toast-wrap" role="status" aria-live="polite" aria-atomic="true"></div>
 <script>
@@ -2042,9 +2032,7 @@ var btn=document.getElementById("themeToggle");
 if(btn)btn.onclick=function(){var p=getPref(),next=MODES[(MODES.indexOf(p)+1)%MODES.length];setPref(next);applyTheme(true);};
 setInterval(function(){if(getPref()==="auto")applyTheme(true);},60000);
 })();
-/* 口头上架主流程：指令 -> 预览弹窗（全部生成字段+缺项）-> 确认才真提交 */
-var oralItemId=null;
-function oralLine(k,v){return "<div><b>"+esc(k)+"：</b>"+esc(v==null||v===""?"—":v)+"</div>"}
+/* 上架配置预设（口头上架输入框已删，上架走聊天对话；后端门禁保留） */
 function loadPresets(){api("/api/v1/listing-templates").then(function(r){
  var box=$("presetList");if(!box)return;
  if(!r.j.ok){box.textContent=r.j.message||"预设加载失败";return}
@@ -2053,7 +2041,7 @@ function loadPresets(){api("/api/v1/listing-templates").then(function(r){
    " · 库存 "+esc(t.stock||"默认")+" · "+(t.priceMultiplier?"倍率 "+esc(t.priceMultiplier):
    "利润率 "+esc(Math.round((t.profitRate==null?0.25:t.profitRate)*100))+"%")+
    " · 前缀 "+esc(t.offerPrefix||"默认")+" · 水印"+(t.watermarkEnabled===false?"关":"开")+"</div>"}).join("")
-  :"暂无预设，保存一份后口头上架自动套用"})}
+  :"暂无预设，保存一份后聊天上架自动套用"})}
 if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
  var name=$("presetName").value.trim();if(!name){msg("先填预设名");return}
  var payload={name:name,store:$("presetStore").value,
@@ -2066,64 +2054,7 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   watermarkEnabled:$("presetWatermark").value==="on"};
  api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(payload)})
   .then(function(r){msg(r.j.message||"预设已保存");loadPresets()})};
-function openOralPreview(pv){
- oralItemId=pv.itemId;
- var calc=pv.calc||{};
- $("oralBody").innerHTML=
-  oralLine("商品",pv.itemTitle)+oralLine("店铺",pv.storeNameZh)+
-  oralLine("预设",pv.template?pv.template.name:"无（用默认）")+
-  oralLine("变体","选中 "+pv.selectedSkuCount+" 个 SKU")+
-  oralLine("俄文标题",pv.copy.titleRu)+oralLine("主题标签",pv.copy.hashtags.join(" "))+
-  oralLine("俄文简介",pv.copy.descriptionRu)+
-  oralLine("文案来源",pv.copy.source==="deepseek"?"DeepSeek AI":"规则模板"+(pv.aiNote?"（"+pv.aiNote+"）":""))+
-  oralLine("类目",(pv.category.categoryName||"")+" "+pv.category.categoryId+" / 类型 "+pv.category.typeId)+
-  oralLine("仓库",pv.warehouse.warehouseName+" "+pv.warehouse.warehouseId)+
-  oralLine("定价","最高价 ¥"+(calc.maxPrice||"—")+" · 卡价 ¥"+(calc.cardPrice||"—")+
-   " · 划线价 ¥"+(calc.listPrice||"—")+" · 纯利润 ¥"+(calc.profit||"—")+
-   "（纯利润率 "+(calc.profitRate!=null?Math.round(calc.profitRate*1000)/10+"%":"—")+"，÷到手，定版公式保25%）")+
-  oralLine("定价明细","采购价 ¥"+((pv.pricing||{}).purchasePrice||"—")+" · 运费 ¥"+(calc.freight||"—")+
-   "（"+esc(calc.tier||"")+" "+(calc.freightP||"—")+"+"+(calc.freightQ||"—")+"/kg×"+
-   ((calc.billWeightG||0)/1000)+"kg）· 佣金 ¥"+(calc.commission||"—")+
-   "（max(最高价×"+Math.round(((pv.pricing||{}).commissionRate||0)*1000)/10+"%−折扣"+
-   (calc.discount||"—")+","+(calc.commissionFloor||"—")+")) · 电子服务费 ¥"+(calc.eService||"—")+
-   " · 收单 ¥"+(calc.acquiring||"—")+" · 到手 ¥"+(calc.proceeds||"—"))+
-  oralLine("包装",pv.package.length+"×"+pv.package.width+"×"+pv.package.height+"cm / "+pv.package.weight+"g"+
-   (pv.packageBorrowed?"（借用假设值，未实测）":""))+
-  oralLine("主图","采集图第一张作主图，共 "+pv.images.length+" 张，各变体共用兜底")+
-  ((pv.notes&&pv.notes.length)?pv.notes.map(function(n){return oralLine("说明",n)}).join(""):"")+
-  oralLine("水印",pv.watermarkEnabled?"开":"关")+
-  "<div class='mt-10'><b>字典属性</b></div>"+
-  ((pv.attributeDetails&&pv.attributeDetails.length)?pv.attributeDetails.map(function(a){
-   return "<div>"+(a.missing?"<span class='text-danger'>⚠ 缺项</span> ":"✓ ")+esc(a.name)+
-    "："+esc(a.value||"—")+(a.scope==="variant"?"（逐变体）":"")+
-    (a.missing&&a.message?" · "+esc(a.message):"")+"</div>"}).join("")
-   :"<div>暂无字典属性明细</div>")+
-  "<div class='mt-10'><b>变体明细</b></div>"+
-  (pv.variants||[]).map(function(v){return "<div>"+esc(v.offerId)+" · "+esc(v.color||"")+" "+
-   esc(v.size||"")+" · 库存 "+esc(v.stock)+" · "+esc(v.titleRu)+"</div>"}).join("")+
-  (pv.missing&&pv.missing.length?"<div class='mt-10 text-danger'><b>缺项（补齐前不能真提交）</b></div>"+
-   pv.missing.map(function(m){return "<div>· "+esc(m)+"</div>"}).join(""):"");
- $("oralSubmitBtn").disabled=!pv.ready;
- $("oralSubmitBtn").textContent=pv.ready?"确认真提交上架":"缺项未补齐，不能提交";
- $("oralModal").classList.add("open")}
-if($("oralPreviewBtn"))$("oralPreviewBtn").onclick=function(){
- var t=$("oralInstruction").value.trim();
- if(!t){msg("先说上架什么，如：上架最新采集的开衫到口袋里的纽扣");return}
- $("oralResult").textContent="自动补齐中…";
- api("/api/v1/listing-oral/preview",{method:"POST",body:JSON.stringify({instruction:t})})
-  .then(function(r){
-   if(r.j.ok&&r.j.preview){$("oralResult").textContent=r.j.message||"";openOralPreview(r.j.preview);load()}
-   else $("oralResult").textContent=(r.j.message||"预览失败")+
-    ((r.j.candidates||[]).length?" 候选："+r.j.candidates.map(function(c){return c.title}).join("；"):"")})
-  .catch(function(){$("oralResult").textContent="连不上服务，稍后再试"})};
-if($("oralCancel"))$("oralCancel").onclick=function(){$("oralModal").classList.remove("open")};
-if($("oralSubmitBtn"))$("oralSubmitBtn").onclick=async function(){
- if(!oralItemId)return;
- if(!await uiConfirm("确认真提交上架？提交后将调用 Lotmi import，货号序号推进。",{okText:"真提交"}))return;
- api("/api/v1/listing-oral/submit",{method:"POST",body:JSON.stringify({itemId:oralItemId,confirm:true})})
-  .then(function(r){$("oralResult").textContent=r.j.message||JSON.stringify(r.j);
-   if(r.j.submitted){$("oralModal").classList.remove("open");load()}})};
-/* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置口头上架用规则模板 */
+/* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
 function loadAiSettings(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/ai-settings").then(function(r){
   if(r.j.ok)$("aiStatus").textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})}
@@ -2133,7 +2064,7 @@ if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
   body:JSON.stringify({apiKey:key,model:$("aiModel").value.trim()||"deepseek-chat"})})
   .then(function(r){$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})};
 if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
- if(!await uiConfirm("清除 DeepSeek 密钥？口头上架将回落规则模板。",{danger:true,okText:"清除"}))return;
+ if(!await uiConfirm("清除 DeepSeek 密钥？聊天上架将回落规则模板。",{danger:true,okText:"清除"}))return;
  api("/api/v1/admin/ai-settings",{method:"DELETE"})
   .then(function(r){msg(r.j.message||"已清除");loadAiSettings()})};
 
@@ -2144,16 +2075,15 @@ if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
 (function(){
 var GROUPS=[
  {solo:"overview",label:"经营总览",icon:"◎"},
- {label:"智能上架",icon:"⬆",subs:[["inbox","采集箱"],["oral","口头上架"],["media","图片视频"],["online","线上商品"],["stock","库存写入"],["preset","上架配置"],["suffix","简介后缀"]]},
+ {label:"智能上架",icon:"⬆",subs:[["inbox","采集箱"],["media","图片视频"],["online","线上商品"],["stock","库存写入"],["preset","上架配置"],["suffix","简介后缀"]]},
  {label:"订单履约",icon:"▤",subs:[["orders","我的订单"],["profit","利润日报"],["returns","退货申请"],["chats","客服工作台"],["ogl","OGL组包"],["automsg","自动消息"]]},
  {label:"店铺中心",icon:"⌂",subs:[["stores","店铺授权"],["health","店铺健康"],["admin","超管后台"]]},
  {label:"定价利润",icon:"¥",subs:[["price","价格维护"]]},
  {label:"辅助工具",icon:"⚒",subs:[["offer","货号配置"],["watermark","水印管理"],["ai","AI设置"]]}
 ];
-var TITLES={overview:["经营总览","近 7 天经营数据，只读。"],inbox:["采集箱","在 1688 点一下「采集到微光」，商品直达这里。"],
- oral:["口头上架","采集后直接说上架什么，预览确认后才真提交。"],media:["图片 / 视频","生图策划、网盘原图、视频与证据状态。"],
+var TITLES={overview:["经营总览","近 7 天经营数据，只读。"],inbox:["采集箱","在 1688 点一下「采集到微光」，商品直达这里。"],media:["图片 / 视频","生图策划、网盘原图、视频与证据状态。"],
  online:["线上商品","两店线上商品只读列表。"],stock:["库存写入","预览（未执行），确认才写。"],
- preset:["上架配置","口头上架默认预设。"],suffix:["简介后缀","上架时拼到俄文简介末尾。"],
+ preset:["上架配置","聊天上架默认预设，上架在聊天里告诉小胖娃儿。"],suffix:["简介后缀","上架时拼到俄文简介末尾。"],
  orders:["我的订单","近 30 天 FBS 订单，只读。"],profit:["每日利润日报","平台应计，不含采购成本。"],
  returns:["退货申请","rFBS 退货，只读。"],chats:["客服工作台","会话与消息，只读。"],
  ogl:["OGL组包","本地组包任务。"],automsg:["自动消息","模板仅预览不发送。"],
@@ -2164,7 +2094,7 @@ var TITLES={overview:["经营总览","近 7 天经营数据，只读。"],inbox:
 var MAP={"超管后台":"admin","店铺授权":"stores","AI 设置":"ai","经营总览":"overview","店铺健康":"health",
  "线上商品维护":"online","库存写入":"stock","订单":"orders","退货":"returns","价格维护":"price",
  "客服":"chats","每日利润日报":"profit","自动消息模板":"automsg","OGL组包":"ogl","货号配置":"offer",
- "水印管理":"watermark","简介后缀":"suffix","口头上架":"oral","上架配置预设":"preset"};
+ "水印管理":"watermark","简介后缀":"suffix","上架配置预设":"preset"};
 function splitPanel(panel){
   if(!panel)return;
   var kids=Array.prototype.slice.call(panel.childNodes),cur=null;
@@ -2182,7 +2112,7 @@ function splitPanel(panel){
 }
 var main=document.querySelector("main");if(!main)return;
 splitPanel(document.getElementById("adminPanel"));
-splitPanel(document.getElementById("oralPanel"));
+splitPanel(document.getElementById("presetPanel"));
 var inbox=document.getElementById("inboxPanel"),media=document.getElementById("mediaPanel");
 var tableWrap=document.querySelector(".tablewrap");
 [inbox,tableWrap].forEach(function(el){if(el){el.classList.add("sec");el.setAttribute("data-sec","inbox")}});
@@ -2194,7 +2124,7 @@ var content=document.createElement("div");content.className="content";
 var head=main.querySelector(".head"),msgEl=document.getElementById("msg");
 var anchor=msgEl?msgEl.nextSibling:main.firstChild;
 main.insertBefore(shell,anchor);shell.appendChild(side);shell.appendChild(content);
-["adminPanel","oralPanel","inboxPanel"].forEach(function(id){var el=document.getElementById(id);if(el)content.appendChild(el)});
+["adminPanel","presetPanel","inboxPanel"].forEach(function(id){var el=document.getElementById(id);if(el)content.appendChild(el)});
 if(tableWrap)content.appendChild(tableWrap);
 if(mw)content.appendChild(mw);
 GROUPS.forEach(function(g){
@@ -2208,7 +2138,7 @@ GROUPS.forEach(function(g){
     b.setAttribute("data-go",pair[0]);b.textContent=pair[1];subs.appendChild(b)});
   card.appendChild(subs);side.appendChild(card);
 });
-var CAP2SEC={overview:"overview",inbox:"inbox",oral:"oral",orders:"orders",online:"online",stores:"stores"};
+var CAP2SEC={overview:"overview",inbox:"inbox",orders:"orders",online:"online",stores:"stores"};
 var SEC2CAP={};for(var c in CAP2SEC)SEC2CAP[CAP2SEC[c]]=c;
 function show(key){
   if(!TITLES[key])key="inbox";
@@ -2217,10 +2147,10 @@ function show(key){
     if(typeof currentRole!=="undefined"&&currentRole&&typeof msg==="function")msg("该板块仅超管可见");key="inbox"}
   document.querySelectorAll(".sec").forEach(function(el){
     el.classList.toggle("on",el.getAttribute("data-sec")===key)});
-  var ap=document.getElementById("adminPanel"),op=document.getElementById("oralPanel");
-  var inAdmin=ap&&ap.querySelector('.sec.on'),inOral=op&&op.querySelector('.sec.on');
+  var ap=document.getElementById("adminPanel"),op=document.getElementById("presetPanel");
+  var inAdmin=ap&&ap.querySelector('.sec.on'),inPreset=op&&op.querySelector('.sec.on');
   if(ap)ap.classList.toggle("panel-off",!inAdmin);
-  if(op)op.classList.toggle("panel-off",!inOral);
+  if(op)op.classList.toggle("panel-off",!inPreset);
   side.querySelectorAll("[data-go]").forEach(function(b){
     b.classList.toggle("on",b.getAttribute("data-go")===key)});
   document.querySelectorAll(".caps .cap").forEach(function(b){
