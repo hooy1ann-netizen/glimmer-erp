@@ -310,6 +310,7 @@ input:focus-visible,textarea:focus-visible{outline:none;border-color:var(--sel-b
 .skip-link{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip-link:focus,.skip-link:focus-visible{position:fixed;top:12px;left:12px;z-index:35;width:auto;height:auto;margin:0;overflow:visible;clip:auto;padding:10px 16px;min-height:44px;display:inline-flex;align-items:center;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-hairline);border-radius:12px;box-shadow:var(--shadow-sheet);text-decoration:none;font-size:14px;font-weight:600;outline:2px solid var(--sel-bg);outline-offset:2px}
 main:focus{outline:none}main[tabindex]:focus-visible{outline:none}
+.tablewrap:focus-visible{outline:2px solid var(--sel-bg);outline-offset:-2px}
 .toast-wrap{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));z-index:110;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;max-width:min(380px,calc(100vw - 28px))}
 /* exit faster than enter: toast */
 .toast{pointer-events:auto;background:var(--bg-glass-sheet);backdrop-filter:saturate(190%) blur(24px);-webkit-backdrop-filter:saturate(190%) blur(24px);color:var(--text-primary);border:1px solid var(--border-hairline);border-radius:var(--r-group);padding:10px 14px;font-size:13px;line-height:1.45;box-shadow:var(--glass-specular),var(--shadow-sheet);opacity:0;transform:translateY(100%);transition:opacity var(--dur-toast-out) var(--ease-out),transform var(--dur-toast-out) var(--ease-out);word-break:break-word}
@@ -720,7 +721,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <button id="tableList" class="ghost">批量/表格上架</button><button id="scheduleList" class="ghost">定时上架</button><button id="recordList" class="ghost">上架记录</button><button id="templateList" class="ghost">配置模板</button><button id="manualNew" class="ghost">手动新建</button><button id="refresh" class="ghost">刷新同步</button>
 </div>
 
-<div class="panel tablewrap"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
+<div class="panel tablewrap" tabindex="0" role="region" aria-label="采集箱商品列表，可横向滚动"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
 
 <div class="panel admin mt-14" id="mediaPanel" >
 <h2>图片 / 视频</h2>
@@ -2000,8 +2001,8 @@ function render(items){
  var box=$("list"),rows=filteredItems();
  if(!allItems.length){box.innerHTML='<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
  if(!rows.length){box.innerHTML='<div class="empty"><span class="big">⌕</span>没有符合条件的商品<br>换个关键词或重置筛选</div>';return}
- box.innerHTML='<table class="inbox-table"><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
- '<th>商品信息</th><th>采集价 / SKU</th><th>货源与备注</th><th>采集时间</th><th>操作</th></tr></thead><tbody>'+
+ box.innerHTML='<table class="inbox-table"><caption class="sr-only">采集箱商品列表</caption><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
+ '<th scope="col">商品信息</th><th scope="col">采集价 / SKU</th><th scope="col">货源与备注</th><th scope="col">采集时间</th><th scope="col">操作</th></tr></thead><tbody>'+
  rows.map(function(it,idx){
   // 采集箱图必须是原商品主图：过滤头像/Logo/图标旧数据，商品图路径优先，加载失败依次换下一张
   var cands=[];
