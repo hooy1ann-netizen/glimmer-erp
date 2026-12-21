@@ -273,8 +273,8 @@ footer{text-align:center;color:var(--text-tertiary);font-size:12px;padding:0 22p
 /* exit faster than enter: modal/sheet */
 .modal{position:fixed;inset:0;background:var(--overlay);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--dur-exit) var(--ease-out),visibility 0s linear var(--dur-exit)}
 .modal.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity var(--dur-enter) var(--ease-out),visibility 0s}
-.sheet{background:var(--bg-glass-sheet);backdrop-filter:saturate(190%) blur(28px);-webkit-backdrop-filter:saturate(190%) blur(28px);border:1px solid var(--border-hairline);border-radius:var(--r-panel);box-shadow:var(--glass-specular),var(--shadow-sheet);width:100%;max-width:460px;padding:28px;opacity:0;filter:blur(4px);transform:scale(0.96);transform-origin:center;transition:transform var(--dur-exit) var(--ease-out),opacity var(--dur-exit) var(--ease-out),filter var(--dur-exit) var(--ease-out)}
-.modal.open .sheet{opacity:1;filter:blur(0);transform:scale(1);transition:transform var(--dur-enter) var(--ease-out),opacity var(--dur-enter) var(--ease-out),filter var(--dur-enter) var(--ease-out)}
+.sheet{background:var(--bg-glass-sheet);backdrop-filter:saturate(190%) blur(28px);-webkit-backdrop-filter:saturate(190%) blur(28px);border:1px solid var(--border-hairline);border-radius:var(--r-panel);box-shadow:var(--glass-specular),var(--shadow-sheet);width:100%;max-width:460px;padding:28px;opacity:0;transform:scale(0.96);transform-origin:center;transition:transform var(--dur-exit) var(--ease-out),opacity var(--dur-exit) var(--ease-out)}
+.modal.open .sheet{opacity:1;transform:scale(1);transition:transform var(--dur-enter) var(--ease-out),opacity var(--dur-enter) var(--ease-out)}
 .sheet h2{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}.sheet p{color:var(--text-secondary);font-size:14px;margin:0 0 20px;line-height:1.5}
 .sheet label{display:block;font-size:13px;font-weight:600;color:var(--text-secondary);margin:14px 0 6px}
 .sheet input,.sheet textarea{width:100%}.sheet .row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px;flex-wrap:wrap}.sheet .row input{min-width:0}.sheet .row button{flex:0 1 auto;max-width:100%}#listingModal .row button{flex:1 1 150px}@media(max-width:560px){#listingModal .row button{flex:1 1 100%}.modal{padding:12px}.sheet{padding:20px}}
@@ -318,7 +318,7 @@ nav a:active{opacity:.55}
 .goods img{-webkit-user-drag:none;user-select:none}
 .sheet{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
 .modal{overscroll-behavior:contain}
-@media(prefers-reduced-motion:reduce){button:active{transform:none}.sheet{transform:none;filter:none}}
+@media(prefers-reduced-motion:reduce){button:active{transform:none}.sheet{transform:none}}
 
 .confirmModal{z-index:90}.confirmSheet{max-width:400px;padding:24px}.confirmSheet h2{font-size:19px}.confirmSheet p{margin:0;white-space:pre-wrap;word-break:break-word}.confirmSheet .row{margin-top:20px}.confirmSheet input{margin-top:14px}
 button.danger{background:var(--danger);color:var(--bg-surface);border-color:transparent}@media(hover:hover) and (pointer:fine){button.danger:hover{background:var(--danger-strong)}}
