@@ -585,13 +585,14 @@ function normalizeReturns(data){
 /* 价格维护：读 /v5/product/info/prices；写 /v1/product/import/prices，
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
 function normalizePrices(data){
-  const res=(data&&data.result)||{};
-  const list=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
-  return{total:list.length,cursor:res.cursor||"",
-    items:list.slice(0,100).map(x=>{const pr=x.price||{};
-      return{productId:x.product_id||null,offerId:x.offer_id||"",
+  const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result)&&data.result)||{};
+  const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
+  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  return{total:list.length,cursor:typeof res.cursor==="string"?res.cursor:"",
+    items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
+      return{productId:x.product_id||null,offerId:typeof x.offer_id==="string"?x.offer_id:"",
         price:pr.price!=null?String(pr.price):null,oldPrice:pr.old_price!=null?String(pr.old_price):null,
-        minPrice:pr.min_price!=null?String(pr.min_price):null,currency:pr.currency_code||"",
+        minPrice:pr.min_price!=null?String(pr.min_price):null,currency:typeof pr.currency_code==="string"?pr.currency_code:"",
         marketingPrice:pr.marketing_price!=null?String(pr.marketing_price):null,
         autoActionEnabled:pr.auto_action_enabled||null}})};
 }
@@ -3504,7 +3505,8 @@ const server=http.createServer(async(req,res)=>{try{
     if(p==="/api/v1/lotmi/prices"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
-      const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
+      const rawLim=Number(u.searchParams.get("limit"));
+      const limit=Number.isFinite(rawLim)&&rawLim>0?Math.min(100,Math.max(1,Math.trunc(rawLim))):50;
       const offerId=safe(u.searchParams.get("offerId")||"",200);
       const filter={visibility:"ALL"};if(offerId)filter.offer_id=[offerId];
       const r=await lotmiRequest(rawStore,"/v5/product/info/prices",{limit,cursor:"",filter});
