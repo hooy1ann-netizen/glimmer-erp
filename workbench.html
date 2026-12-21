@@ -542,7 +542,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <button id="authLoginBtn" type="submit">登录</button></form>
 <span id="authWho" class="is-hidden"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
-<div id="msg" class="sr-only" aria-live="polite"></div>
+<div id="msg" class="sr-only" aria-live="polite" aria-atomic="true"></div><div id="msgAlert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
 
 <div class="panel admin is-hidden" id="adminPanel" >
 <h2>超管后台 · 注册验证码</h2>
@@ -793,7 +793,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div id="batchResult" class="presult" aria-live="polite"></div><div id="batchList" class="presult" aria-live="polite"></div>
 <div class="row"><button id="batchCancel" class="ghost">关闭</button><button id="batchTplSave" class="ghost">保存模板</button><button id="batchDrafts" class="ghost">保存表格草稿</button><button id="batchPreview" class="ghost">批量预览（不真上架）</button><button id="batchSchedule" class="ghost">保存定时（确认武装）</button><button id="batchRecords" class="ghost">看上架记录</button><button id="batchSubmit">确认批量提交</button></div></div></div>
 <div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" class="is-hidden" enterkeyhint="done" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
-<div id="toastWrap" class="toast-wrap" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="toastWrap" class="toast-wrap" aria-hidden="true"></div>
 <script>
 var currentUser=null,currentRole=null;
 var allItems=[],loaded=false;
@@ -928,13 +928,16 @@ if(typeof MutationObserver!=="undefined"){
  });
 }
 
-var _toastTimer=null,_toastEl=null,_toastMsg="",_toastRemain=3500,_toastStart=0,_toastHover=false;
+var _toastTimer=null,_toastEl=null,_toastMsg="",_toastRemain=3500,_toastStart=0,_toastHover=false,_msgSeq=0;
 function _hideToast(){if(!_toastEl)return;var el=_toastEl;_toastEl=null;_toastMsg="";_toastHover=false;el.classList.remove("show");setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el)},200)}
 function _startToastTimer(ms){clearTimeout(_toastTimer);_toastRemain=ms;_toastStart=Date.now();_toastTimer=setTimeout(_hideToast,ms)}
-function msg(t){var text=t==null?"":String(t).trim();var m=$("msg");if(m)m.textContent=text;
- if(!text){clearTimeout(_toastTimer);_hideToast();return}
- var wrap=$("toastWrap");if(!wrap||typeof document.createElement!=="function")return;
+function msg(t){var seq=++_msgSeq,text=t==null?"":String(t).trim();var m=$("msg"),ma=$("msgAlert");
+ if(!text){if(m)m.textContent="";if(ma)ma.textContent="";clearTimeout(_toastTimer);_hideToast();return}
  var isErr=/失败|连不上|请填写|已失效|错误|无效|超时|拒绝|无权/.test(text);
+ var target=isErr?ma:m,other=isErr?m:ma;
+ if(other)other.textContent="";
+ if(target){target.textContent="";var _sched=typeof requestAnimationFrame==="function"?requestAnimationFrame:function(fn){return setTimeout(fn,0)};_sched(function(){if(seq===_msgSeq)target.textContent=text})}
+ var wrap=$("toastWrap");if(!wrap||typeof document.createElement!=="function")return;
  if(_toastEl){clearTimeout(_toastTimer);_toastEl.textContent=text;_toastEl.className="toast show"+(isErr?" toast-danger":"");_toastMsg=text;if(_toastHover){_toastRemain=3500}else{_startToastTimer(3500)}return}
  var el=document.createElement("div");el.className="toast"+(isErr?" toast-danger":"");el.textContent=text;
  el.addEventListener("mouseenter",function(){_toastHover=true;clearTimeout(_toastTimer);_toastRemain=Math.max(400,_toastRemain-(Date.now()-_toastStart))});
