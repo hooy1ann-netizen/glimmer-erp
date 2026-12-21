@@ -209,6 +209,8 @@ input,select,textarea{font:inherit;font-size:14px;color:var(--text-primary);back
 input,textarea{caret-color:var(--sel-bg)}
 input::placeholder,textarea::placeholder{color:var(--text-quaternary);opacity:1}
 input:focus,select:focus,textarea:focus{border-color:var(--sel-bg);box-shadow:0 0 0 4px color-mix(in srgb,var(--sel-bg) 18%,transparent)}
+input:-webkit-autofill,input:-webkit-autofill:hover{-webkit-text-fill-color:var(--text-primary);box-shadow:0 0 0 1000px var(--bg-surface) inset;caret-color:var(--sel-bg);transition:background-color 9999s ease-out 0s}
+input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text-primary);border-color:var(--sel-bg);box-shadow:0 0 0 1000px var(--bg-surface) inset,0 0 0 4px color-mix(in srgb,var(--sel-bg) 18%,transparent);caret-color:var(--sel-bg)}
 .authbar input{width:190px;border-radius:var(--r-ctrl);padding:9px 14px}.authbar #authForm{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}.authbar .who{font-size:14px;font-weight:600;color:var(--text-primary)}
 .admin{padding:24px 26px;margin-bottom:18px}.admin h2{font-size:21px;font-weight:700;margin:0 0 6px;letter-spacing:-.02em}.admin p{color:var(--text-tertiary);font-size:14px;margin:0 0 16px;line-height:1.5}
 .admin .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.admin select{padding:9px 12px;border-radius:var(--r-ctrl)}
