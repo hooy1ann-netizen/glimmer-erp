@@ -396,14 +396,15 @@ html[data-accent="amber"]{--sel-bg:var(--dot-amber)}
 html[data-accent="purple"]{--sel-bg:var(--dot-purple)}
 html[data-accent="green"]{--sel-bg:var(--dot-green)}
 .accent-row{align-items:center;gap:10px;margin-top:8px}
-.accent-dots{display:inline-flex;align-items:center;gap:8px}
-.accent-dot{width:18px;height:18px;min-width:18px;padding:0;border-radius:980px;border:2px solid var(--border-hairline);cursor:pointer;transition:transform var(--dur-press) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out)}
+.accent-dots{display:inline-flex;align-items:center;gap:4px}
+.accent-dot{position:relative;box-sizing:border-box;width:44px;height:44px;min-width:44px;padding:13px;border-radius:980px;border:0;background-clip:content-box;cursor:pointer;transition:transform var(--dur-press) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out)}
+.accent-dot::after{content:"";position:absolute;inset:13px;border-radius:980px;border:2px solid var(--border-hairline);pointer-events:none;transition:box-shadow var(--dur-ui) var(--ease-out),border-color var(--dur-ui) var(--ease-out)}
 .accent-dot:active{transform:scale(.97)}
-.accent-dot.on{box-shadow:0 0 0 2px var(--bg-surface),0 0 0 4px var(--sel-bg);border-color:transparent}
-.accent-dot[data-accent="blue"]{background:var(--dot-blue)}
-.accent-dot[data-accent="amber"]{background:var(--dot-amber)}
-.accent-dot[data-accent="purple"]{background:var(--dot-purple)}
-.accent-dot[data-accent="green"]{background:var(--dot-green)}
+.accent-dot.on::after{box-shadow:0 0 0 2px var(--bg-surface),0 0 0 4px var(--sel-bg);border-color:transparent}
+.accent-dot[data-accent="blue"]{background-color:var(--dot-blue)}
+.accent-dot[data-accent="amber"]{background-color:var(--dot-amber)}
+.accent-dot[data-accent="purple"]{background-color:var(--dot-purple)}
+.accent-dot[data-accent="green"]{background-color:var(--dot-green)}
 .chat-tab:active,.chat-row:active,.chat-back:active{transform:scale(.97)}
 .chat-tab-unread{display:inline-block;padding:1px 6px;border-radius:980px;background:var(--accent);color:var(--bg-surface);font-size:11px;font-weight:600}
 .chat-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
@@ -416,7 +417,7 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 .chat-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border-hairline)}
 .chat-detail-title{font-weight:600;font-size:14px;color:var(--text-primary)}
 .chat-empty{padding:20px 12px;text-align:center;color:var(--text-secondary);font-size:13px;border:1px dashed var(--border-hairline);border-radius:14px;margin-top:8px}
-@media(prefers-reduced-motion:reduce){.chat-tab,.chat-row,.chat-back{transition:none!important}.chat-tab:active,.chat-row:active,.chat-back:active{transform:none!important}.side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active{transform:none}}
+@media(prefers-reduced-motion:reduce){.chat-tab,.chat-row,.chat-back{transition:none!important}.chat-tab:active,.chat-row:active,.chat-back:active{transform:none!important}.side .sub:active,.side .solo:active,.caps .cap:active,.seg button:active,.accent-dot:active{transform:none}.theme-btn{transition-property:opacity,color,background-color,border-color!important}.accent-dot{transition-property:box-shadow,opacity,color,background-color,border-color!important}}
 .side .sub:focus-visible,.side .solo:focus-visible,.caps .cap:focus-visible,.chat-tab:focus-visible,.chat-row:focus-visible,.seg button:focus-visible{outline:2px solid var(--sel-bg);outline-offset:2px}
 </style></head><body>
 <nav><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
