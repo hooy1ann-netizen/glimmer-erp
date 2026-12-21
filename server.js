@@ -3553,7 +3553,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,r.ok?200:(r.status||400),r);}
     if(p==="/api/v1/lotmi/daily-profit"){
       const rawStore=u.searchParams.get("store");
-      const r=await fetchDailyProfit(rawStore===null?"old":rawStore,u.searchParams.get("days"));
+      const r=await fetchDailyProfit(rawStore,u.searchParams.get("days"));
       return send(res,r.ok?200:(r.status||502),{readOnly:true,...r});}
     if(p==="/api/v1/lotmi/selection-data"){
       const rawStore=u.searchParams.get("store");
@@ -3562,7 +3562,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,r.ok?200:(r.status||502),r);}
     if(p==="/api/v1/lotmi/market"){
       const rawStore=u.searchParams.get("store");
-      const r=await fetchMarket(rawStore===null?"old":rawStore,u.searchParams.get("days"));
+      const r=await fetchMarket(rawStore,u.searchParams.get("days"));
       return send(res,r.ok?200:(r.status||502),{readOnly:true,...r});}
     if(p==="/api/v1/lotmi/categories"){
       const rawStore=u.searchParams.get("store");
@@ -3574,10 +3574,14 @@ const server=http.createServer(async(req,res)=>{try{
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
       const r=await lotmiRequest(rawStore,"/v2/warehouse/list",{});
       return send(res,r.status,{ok:r.ok,store:rawStore,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
-    const routes={"/api/v1/lotmi/products":["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||20))}]};
-    const route=routes[p];if(!route)return deny(res);
-    const r=await lotmiRequest(storeName,route[0],route[1]);
-    return send(res,r.status,{ok:r.ok,store:storeName,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
+    if(p==="/api/v1/lotmi/products"){
+      const rawStore=u.searchParams.get("store");
+      if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
+      const rawLim=Number(u.searchParams.get("limit"));
+      const limit=Number.isFinite(rawLim)&&rawLim>0?Math.min(100,Math.max(1,Math.trunc(rawLim))):20;
+      const r=await lotmiRequest(rawStore,"/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit});
+      return send(res,r.status,{ok:r.ok,store:rawStore,...(r.ok?{data:r.data}:{code:r.code,message:r.message})});}
+    return deny(res);}
 
   if(p.startsWith("/api/v1/ops-config")){
     if(info.role!=="superadmin")return deny(res);
