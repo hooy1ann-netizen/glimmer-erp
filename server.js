@@ -1350,9 +1350,31 @@ function cleanListingRecord(raw){
     status,message,
     scheduleId,createdAt,updatedAt:now,
     items:cleanListingItems(raw.items)}}
+function cleanAiSettings(raw){
+  const def=()=>({provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""});
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return def();
+  if(raw.provider!==undefined&&(typeof raw.provider!=="string"||raw.provider.trim()!=="deepseek"))return def();
+  const rawModel=typeof raw.model==="string"?raw.model.trim():"";
+  const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
+  const isStrictB64=(s,minB,maxB)=>{
+    if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
+    const buf=Buffer.from(s,"base64");
+    return buf.length>=minB&&buf.length<=maxB&&buf.toString("base64")===s;
+  };
+  const enc=raw.apiKeyEnc;
+  const validEnc=enc&&typeof enc==="object"&&!Array.isArray(enc)&&enc.v===1&&enc.alg==="aes-256-gcm"
+    &&isStrictB64(enc.iv,12,12)&&isStrictB64(enc.tag,16,16)&&isStrictB64(enc.data,16,1536)
+    ?{v:1,alg:"aes-256-gcm",iv:enc.iv,tag:enc.tag,data:enc.data}:null;
+  if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
+  const updatedAt=strictOrigUpdatedAt(raw.updatedAt)||null;
+  return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:cleanInviteEmail(raw.updatedBy)||""};
+}
 function normalizeListingOps(raw){
-  const o=raw&&typeof raw==="object"?raw:{};
-  const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"&&!Array.isArray(o.offerNoConfigs)?o.offerNoConfigs:{};
+  const o=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
+  let rawOc=null,rawAi=null;
+  try{rawOc=o.offerNoConfigs}catch(_e){}
+  try{rawAi=o.aiSettings}catch(_e){}
+  const oc=rawOc&&typeof rawOc==="object"&&!Array.isArray(rawOc)?rawOc:{};
   const cleanOfferNoSlot=(slotRaw,storeName)=>{
     const def=()=>({...defaultOfferNoConfig(storeName),updatedAt:null});
     if(!slotRaw||typeof slotRaw!=="object"||Array.isArray(slotRaw))return def();
@@ -1390,26 +1412,7 @@ function normalizeListingOps(raw){
     descriptionSuffixes:cleanList(o.descriptionSuffixes,50,x=>cleanDescriptionSuffix(x,x).suffix),
     autoMessageTemplates:cleanList(o.autoMessageTemplates,50,x=>cleanAutoMessageTemplate(x,x).template),
     oglPackTasks:cleanList(o.oglPackTasks,100,x=>cleanOglPackTask(x,x).task),
-    aiSettings:(()=>{
-      const def=()=>({provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""});
-      const raw=o.aiSettings;
-      if(!raw||typeof raw!=="object"||Array.isArray(raw))return def();
-      if(raw.provider!==undefined&&(typeof raw.provider!=="string"||raw.provider.trim()!=="deepseek"))return def();
-      const rawModel=typeof raw.model==="string"?raw.model.trim():"";
-      const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
-      const isStrictB64=(s,minB,maxB)=>{
-        if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
-        const buf=Buffer.from(s,"base64");
-        return buf.length>=minB&&buf.length<=maxB&&buf.toString("base64")===s;
-      };
-      const enc=raw.apiKeyEnc;
-      const validEnc=enc&&typeof enc==="object"&&!Array.isArray(enc)&&enc.v===1&&enc.alg==="aes-256-gcm"
-        &&isStrictB64(enc.iv,12,12)&&isStrictB64(enc.tag,16,16)&&isStrictB64(enc.data,16,1536)
-        ?{v:1,alg:"aes-256-gcm",iv:enc.iv,tag:enc.tag,data:enc.data}:null;
-      if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
-      const updatedAt=strictOrigUpdatedAt(raw.updatedAt)||null;
-      return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:safe(raw.updatedBy,120)};
-    })()}}
+    aiSettings:cleanAiSettings(rawAi)}}
 async function processDueSchedules(now,deps){
   deps=deps||{};const at=now?new Date(now).getTime():Date.now();
   const claimDue=async()=>{
@@ -3594,13 +3597,15 @@ function mapRequiredAttributes(schema,item,copy,selSkus){
     dictionaryPending:attrs.filter(a=>a.dictionaryPending)
       .map(a=>({id:a.id,name:a.name,value:a.value,dictionaryId:a.dictionaryId}))}}
 function publicAiSettings(ops){
-  const ai=(ops&&ops.aiSettings)||{};const dec=ai.apiKeyEnc?decryptSecretResult(ai.apiKeyEnc):{ok:false};
-  return{provider:"deepseek",model:ai.model||"deepseek-chat",configured:Boolean(ai.apiKeyEnc&&dec.ok),
+  let rawAi=null;try{rawAi=ops&&typeof ops==="object"&&!Array.isArray(ops)?ops.aiSettings:null}catch(_e){}
+  const ai=cleanAiSettings(rawAi);const dec=ai.apiKeyEnc?decryptSecretResult(ai.apiKeyEnc):{ok:false};
+  return{provider:"deepseek",model:ai.model,configured:Boolean(ai.apiKeyEnc&&dec.ok),
     updatedAt:ai.updatedAt||null,updatedBy:ai.updatedBy||null,
     message:ai.apiKeyEnc&&dec.ok?"DeepSeek 已配置（密钥加密存储，不回显）":
       ai.apiKeyEnc?"已保存密钥解密失败，请重新填写":"未配置，口头上架用规则模板生成"}}
 async function deepseekCopy(item,copy,ops,fetchFn){
-  const ai=ops&&ops.aiSettings;if(!ai||!ai.apiKeyEnc)return null;
+  let rawAi=null;try{rawAi=ops&&typeof ops==="object"&&!Array.isArray(ops)?ops.aiSettings:null}catch(_e){}
+  const ai=cleanAiSettings(rawAi);if(!ai.apiKeyEnc)return null;
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
@@ -5016,11 +5021,18 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="GET"&&p==="/api/v1/admin/ai-settings"){
       return send(res,200,{ok:true,ai:publicAiSettings(await store.getListingOps())})}
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/ai-settings"){
-      const body=await readBody(req)||{};
+      const body=await readBody(req);
+      if(!body||typeof body!=="object"||Array.isArray(body))
+        return send(res,400,{ok:false,message:"请求体格式不正确"});
       const rawKey=body.apiKey;
       const apiKey=typeof rawKey==="string"?rawKey:"";
-      const rawModel=safe(body.model,80);
-      const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
+      let model="deepseek-chat";
+      if(body.model!==undefined&&body.model!==null&&body.model!==""){
+        if(typeof body.model!=="string")return send(res,400,{ok:false,message:"模型名称格式不正确"});
+        const m=body.model.trim();
+        if(!/^[a-zA-Z0-9._:/-]{1,80}$/.test(m))return send(res,400,{ok:false,message:"模型名称格式不正确"});
+        model=m;
+      }
       if(typeof rawKey!=="string"||apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))
         return send(res,400,{ok:false,message:"DeepSeek 密钥格式不正确"});
       if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
@@ -6804,4 +6816,4 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
