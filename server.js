@@ -2896,11 +2896,12 @@ function specAxesOf(item){const axes={};
   return{axes,order}}
 /* 与前端采集箱 specInfo/skuBadge 同口径：规格轴组合数 → skus 明细数 → skuCount 计数。
    采集可能只回计数/规格文本而无明细，此时返回已知数量而非 0。 */
-function skuCountOf(item){if(!item||typeof item!=="object")return 0;
+function skuCountOf(item){if(!item||typeof item!=="object"||Array.isArray(item))return 0;
   const{axes,order}=specAxesOf(item);
   if(order.length)return order.reduce((n,a)=>n*axes[a].length,1);
   if(Array.isArray(item.skus)&&item.skus.length)return item.skus.length;
-  const n=Number(item.skuCount);return Number.isInteger(n)&&n>0?n:0}
+  const v=item.skuCount,n=typeof v==="number"?(Number.isSafeInteger(v)?v:0):(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):0);
+  return n>0?Math.min(n,10000):0}
 function selectedSkus(item,selection){const sel=selection!==undefined?selection:(item&&item.specSelection);
   if(!item||!Array.isArray(item.skus)||!item.skus.length)return[];
   if(sel==null)return item.skus.slice();
