@@ -495,8 +495,17 @@ function cleanListingTemplate(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
   const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
   if(!name)return{error:"模板须有名称"};
-  const store=raw.store===undefined?(pv.store||""):safe(raw.store,10);
-  if(store&&!["old","new"].includes(store))return{error:"模板店铺须为 old/new"};
+  const storeRaw=raw.store===undefined?pv.store:raw.store;
+  let store="";
+  if(storeRaw===undefined||storeRaw===null){
+    store="";
+  }else if(typeof storeRaw==="string"){
+    const s=storeRaw.trim();
+    if(s&&!["old","new"].includes(s))return{error:"模板店铺须为 old/new"};
+    store=s;
+  }else{
+    return{error:"模板店铺须为 old/new"};
+  }
   const numId=(v,label)=>{
     if(v===undefined||v===null)return{t:""};
     if(typeof v==="number"){
@@ -608,6 +617,15 @@ function cleanListingTemplate(raw,prev){
   const attrMeta=cleanListingAttributesMeta(raw.attributes===undefined?pv.attributes:raw.attributes);
   if(attrMeta.invalid>0)return{error:"模板属性(attributes)含无效条目"};
   if(attrMeta.truncated)return{error:"模板属性(attributes)一次最多 80 条（本次 "+attrMeta.total+" 条），请精简属性"};
+  const wmRaw=raw.watermarkEnabled===undefined?pv.watermarkEnabled:raw.watermarkEnabled;
+  let watermarkEnabled=true;
+  if(wmRaw===undefined){
+    watermarkEnabled=true;
+  }else if(typeof wmRaw==="boolean"){
+    watermarkEnabled=wmRaw;
+  }else{
+    return{error:"模板水印开关(watermarkEnabled)须为布尔值"};
+  }
   const now=new Date().toISOString();
   return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
     categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
@@ -619,7 +637,7 @@ function cleanListingTemplate(raw,prev){
     priceMultiplier:multParsed.v,
     commissionRate:commParsed.v,
     offerPrefix:safe(raw.offerPrefix===undefined?pv.offerPrefix:raw.offerPrefix,40),
-    watermarkEnabled:raw.watermarkEnabled===undefined?pv.watermarkEnabled!==false:raw.watermarkEnabled===true,
+    watermarkEnabled,
     createdAt:pv.createdAt||now,updatedAt:now}}}
 function applyTemplateToDraft(template,draft){
   if(!template)return draft||{};
