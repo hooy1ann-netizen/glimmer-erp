@@ -2453,9 +2453,10 @@ function safeMoneyText(v){
   if(v==null||typeof v==="boolean"||Array.isArray(v))return null;
   const raw=typeof v==="object"?v.amount:v;
   if(typeof raw==="boolean"||Array.isArray(raw)||(raw!=null&&typeof raw==="object"))return null;
-  if(typeof raw==="string"&&!raw.trim())return null;
-  const n=Number(raw);
-  return Number.isFinite(n)&&n>=0?String(raw).trim():null}
+  if(typeof raw==="number")return Number.isFinite(raw)&&raw>=0&&raw<1e9?String(raw):null;
+  if(typeof raw!=="string")return null;
+  const t=raw.trim();
+  return /^\d+(\.\d+)?$/.test(t)&&Number(t)<1e9?t:null}
 /* 单页上限 100（全量拉取由 fetchAllDiscountTasks 按 last_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
 function normalizeDiscountTasks(data){
   const res=(data&&data.result)||data||{};
@@ -2464,10 +2465,10 @@ function normalizeDiscountTasks(data){
   const items=list.slice(0,100).map(x=>{
       const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
       const dt=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&s.length<=80&&!Number.isNaN(Date.parse(s))?s:null};
-      return{taskId:msgId(row.id)??msgId(row.task_id),status:safe(row.status||"",80),
-        productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:safe(row.offer_id||"",200),
+      return{taskId:msgId(row.id)??msgId(row.task_id),status:(v=>typeof v==="string"&&["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"].includes(v.trim().toUpperCase())?v.trim().toUpperCase():"")(row.status),
+        productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:(v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(v.trim())?v.trim():"")(row.offer_id),
         name:safe(row.name||row.product_name||"",200),
-        price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price||row.discount_price),
+        price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price)??safeMoneyText(row.discount_price),
         quantity:posSafeInt(row.quantity)??posSafeInt(row.requested_quantity),
         currency:safe(row.currency_code||(row.price&&typeof row.price==="object"?row.price.currency:"")||"",20),
         createdAt:dt(row.created_at),
