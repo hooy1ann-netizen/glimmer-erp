@@ -1802,6 +1802,7 @@ async function fetchStoreHealth(storeName,opts){opts=opts||{};
   if(warehouses.ok&&warehouses.active===0)deduct(15,"无可用仓库（created 状态为 0）");
   if(warehouses.ok&&warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非 created 状态");
   if(products.ok&&products.total===0)deduct(10,"线上商品为 0");
+  if(products.ok&&products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
   if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
     "有 "+orders.overdue+" 单已过发货截止未发出");
   if(orders.ok&&orders.truncated)risks.push({points:0,message:"订单分页被截断（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
@@ -1809,11 +1810,12 @@ async function fetchStoreHealth(storeName,opts){opts=opts||{};
   if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
   if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
   if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
+  const truncated=Boolean((products.ok&&products.truncated)||(orders.ok&&orders.truncated)||(returns.ok&&returns.truncated)||(chats.ok&&chats.truncated));
   score=Math.max(0,score);
   return{ok:true,store:name,readOnly:true,authorized,score,
     level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
     scoreNote:"微光自算分（非平台官方），扣分项见 risks",
-    risks,sections,generatedAt:new Date().toISOString()}}
+    truncated,risks,sections,generatedAt:new Date().toISOString()}}
 function refreshListingDraft(cur,patch,hasDraft){
   const raw=hasDraft?patch.listingDraft:cur.listingDraft;
   if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
