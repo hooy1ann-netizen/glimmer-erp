@@ -189,14 +189,31 @@ function cleanVideo(raw,prev){
   const coverUrl=cleanHttpsUrl(coverRaw)&&!coverId?coverRaw:(coverId?drivePublicUrl(coverId):"");
   if(!url)return{error:"视频链接须为 https 公开链接"};
   if(coverRaw&&!coverUrl)return{error:"视频封面须为 https 链接或 Google 网盘文件 ID/分享链接"};
-  const num=(v,max)=>{if(v===undefined||v===null||v===""||typeof v==="boolean")return null;const n=Number(v);return Number.isFinite(n)&&n>0&&n<=max?Math.round(n*100)/100:null};
-  const durationSec=num(raw.durationSec,3600),width=num(raw.width,10000),height=num(raw.height,10000),sizeMb=num(raw.sizeMb,1024);
+  const num=(v,max)=>{
+    if(v===undefined||v===null||v==="")return null;
+    let n;
+    if(typeof v==="number"){if(!Number.isFinite(v))return null;n=v;}
+    else if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;n=Number(t);if(!Number.isFinite(n))return null;}
+    else return null;
+    if(!(n>0&&n<=max))return null;
+    const r=Math.round(n*100)/100;
+    return r>0?r:null;
+  };
+  const intNum=(v,max)=>{
+    if(v===undefined||v===null||v==="")return null;
+    let n;
+    if(typeof v==="number"){if(!Number.isInteger(v))return null;n=v;}
+    else if(typeof v==="string"){const t=v.trim();if(!/^\d+$/.test(t))return null;n=Number(t);if(!Number.isInteger(n))return null;}
+    else return null;
+    return n>0&&n<=max?n:null;
+  };
+  const durationSec=num(raw.durationSec,3600),width=intNum(raw.width,10000),height=intNum(raw.height,10000),sizeMb=num(raw.sizeMb,1024);
   if((raw.durationSec!=null&&raw.durationSec!==""&&durationSec===null)||(raw.width!=null&&raw.width!==""&&width===null)||
      (raw.height!=null&&raw.height!==""&&height===null)||(raw.sizeMb!=null&&raw.sizeMb!==""&&sizeMb===null))
     return{error:"视频时长/宽高/大小须为有效正数"};
   const status=safe(raw.status||"ready",20);
   if(!["draft","ready","approved"].includes(status))return{error:"视频状态须为 draft/ready/approved"};
-  return{video:{url,coverUrl,durationSec,width:width?Math.round(width):null,height:height?Math.round(height):null,sizeMb,status,
+  return{video:{url,coverUrl,durationSec,width,height,sizeMb,status,
     note:safe(raw.note,300)}}}
 function convertImagePublicLinks(item,confirm){
   const d=(item&&item.listingDraft&&typeof item.listingDraft==="object"&&!Array.isArray(item.listingDraft))?item.listingDraft:{};
