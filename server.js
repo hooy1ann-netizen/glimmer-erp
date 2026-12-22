@@ -697,13 +697,15 @@ function applyTemplateToDraft(template,draft){
   if((!d.attributes||!d.attributes.length)&&template.attributes)d.attributes=template.attributes;
   return d}
 function selectBatchItems(items,body){
-  body=body||{};const list=Array.isArray(items)?items:[];
+  body=body&&typeof body==="object"&&!Array.isArray(body)?body:{};
+  const list=Array.isArray(items)?items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
   if(Array.isArray(body.itemIds)&&body.itemIds.length){
-    const ids=new Set(body.itemIds.map(x=>typeof x==="string"?x.trim():String(x)).filter(Boolean));return list.filter(x=>ids.has(String(x.id)))}
+    const ids=new Set(body.itemIds.map(x=>typeof x==="string"?x.trim():(typeof x==="number"&&Number.isFinite(x)?String(x):"")).filter(Boolean));
+    return list.filter(x=>x.id!=null&&ids.has(String(x.id)))}
   const text=safe(body.instruction,500);
   if(/全部|所有|全店|采集箱/.test(text))return list.slice();
   if(text){
-    const hits=list.filter(x=>text.includes(x.id)||(x.title&&text.includes(x.title))||
+    const hits=list.filter(x=>(x.id!=null&&x.id!==""&&text.includes(String(x.id)))||(x.title&&text.includes(x.title))||
       (x.listingDraft&&x.listingDraft.offerId&&text.includes(x.listingDraft.offerId)));
     if(hits.length)return hits;
     const kw=text.replace(/上架|批量|表格|定时|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|提交|草稿/gi,"").trim();
@@ -947,14 +949,19 @@ function cleanListingSchedule(raw,prev){
     armed:armedR.v,status,
     createdAt:ca.createdAt,updatedAt:now,lastRunAt,result}}}
 function cleanListingRecord(raw){
-  raw=raw||{};const now=new Date().toISOString();
-  return{id:raw.id||("rec_"+crypto.randomBytes(6).toString("hex")),
-    kind:safe(raw.kind,30)||"submit",store:safe(raw.store,10),taskId:raw.taskId||null,
-    itemIds:Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):[],
-    offerIds:Array.isArray(raw.offerIds)?raw.offerIds.map(x=>safe(x,80)).slice(0,100):[],
+  raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};const now=new Date().toISOString();
+  const id=(typeof raw.id==="string"&&raw.id.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
+  const taskId=typeof raw.taskId==="string"?(raw.taskId.trim().slice(0,80)||null):(typeof raw.taskId==="number"&&Number.isFinite(raw.taskId)?raw.taskId:null);
+  const cleanIdArr=(arr,maxLen)=>Array.isArray(arr)?arr.map(x=>typeof x==="string"?x.trim().slice(0,maxLen):(typeof x==="number"&&Number.isFinite(x)?String(x):"")).filter(Boolean).slice(0,100):[];
+  const caStr=typeof raw.createdAt==="string"?raw.createdAt.trim():"";
+  const createdAt=caStr&&!Number.isNaN(Date.parse(caStr))?caStr:now;
+  return{id,
+    kind:safe(raw.kind,30)||"submit",store:safe(raw.store,10),taskId,
+    itemIds:cleanIdArr(raw.itemIds,80),
+    offerIds:cleanIdArr(raw.offerIds,80),
     status:safe(raw.status,40)||"submitted",message:safe(raw.message,500),
-    scheduleId:safe(raw.scheduleId,80),createdAt:raw.createdAt||now,updatedAt:now,
-    items:Array.isArray(raw.items)?raw.items.slice(0,100):[]}}
+    scheduleId:safe(raw.scheduleId,80),createdAt,updatedAt:now,
+    items:Array.isArray(raw.items)?raw.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100):[]}}
 function normalizeListingOps(raw){
   const o=raw&&typeof raw==="object"?raw:{};
   const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"?o.offerNoConfigs:{};
@@ -2247,8 +2254,13 @@ function cleanAutoMessageTemplate(raw,prev){
   const vars=[...content.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)].map(m=>m[1]);
   const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
   if(bad.length)return{error:"未知变量 {{"+bad[0]+"}}，可用："+AUTO_MSG_VARS.join("、")};
-  const rawDelay=raw.delayMinutes===undefined?(pv.delayMinutes||0):raw.delayMinutes;
-  const delayMinutes=(typeof rawDelay==="boolean"||(typeof rawDelay==="string"&&rawDelay.trim()===""))?NaN:Number(rawDelay);
+  const rawDelay=raw.delayMinutes===undefined?pv.delayMinutes:raw.delayMinutes;
+  let delayMinutes=0;
+  if(rawDelay!==undefined){
+    if(typeof rawDelay==="number")delayMinutes=rawDelay;
+    else if(typeof rawDelay==="string"&&/^\d+$/.test(rawDelay.trim()))delayMinutes=Number(rawDelay.trim());
+    else delayMinutes=NaN;
+  }
   if(!Number.isInteger(delayMinutes)||delayMinutes<0||delayMinutes>10080)
     return{error:"延迟分钟须为 0-10080 整数"};
   const enabledR=resolveBoolField(raw,pv,"enabled","自动消息模板",false);if(enabledR.error)return enabledR;
