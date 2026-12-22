@@ -1350,52 +1350,66 @@ function cleanListingRecord(raw){
     status,message,
     scheduleId,createdAt,updatedAt:now,
     items:cleanListingItems(raw.items)}}
+function isStrictB64(s,minB,maxB){
+  if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
+  const buf=Buffer.from(s,"base64");
+  return buf.length>=minB&&buf.length<=maxB&&buf.toString("base64")===s;
+}
+function isObjSafe(v){try{return Boolean(v&&typeof v==="object"&&!Array.isArray(v))}catch(_e){return false}}
+function cleanSecretEnc(rawEnc){
+  if(!isObjSafe(rawEnc))return null;
+  let proto;try{proto=Object.getPrototypeOf(rawEnc)}catch(_e){return null}
+  if(proto!==Object.prototype&&proto!==null)return null;
+  const get=k=>{try{return rawEnc[k]}catch(_e){return undefined}};
+  const v=get("v"),alg=get("alg"),iv=get("iv"),tag=get("tag"),data=get("data");
+  return v===1&&alg==="aes-256-gcm"&&isStrictB64(iv,12,12)&&isStrictB64(tag,16,16)&&isStrictB64(data,16,1536)
+    ?{v:1,alg:"aes-256-gcm",iv,tag,data}:null;
+}
 function cleanAiSettings(raw){
   const def=()=>({provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""});
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return def();
-  if(raw.provider!==undefined&&(typeof raw.provider!=="string"||raw.provider.trim()!=="deepseek"))return def();
-  const rawModel=typeof raw.model==="string"?raw.model.trim():"";
+  if(!isObjSafe(raw))return def();
+  const get=k=>{try{return raw[k]}catch(_e){return undefined}};
+  const prov=get("provider");
+  if(prov!==undefined&&(typeof prov!=="string"||prov.trim()!=="deepseek"))return def();
+  const rawModelVal=get("model");
+  const rawModel=typeof rawModelVal==="string"?rawModelVal.trim():"";
   const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
-  const isStrictB64=(s,minB,maxB)=>{
-    if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
-    const buf=Buffer.from(s,"base64");
-    return buf.length>=minB&&buf.length<=maxB&&buf.toString("base64")===s;
-  };
-  const enc=raw.apiKeyEnc;
-  const validEnc=enc&&typeof enc==="object"&&!Array.isArray(enc)&&enc.v===1&&enc.alg==="aes-256-gcm"
-    &&isStrictB64(enc.iv,12,12)&&isStrictB64(enc.tag,16,16)&&isStrictB64(enc.data,16,1536)
-    ?{v:1,alg:"aes-256-gcm",iv:enc.iv,tag:enc.tag,data:enc.data}:null;
+  const validEnc=cleanSecretEnc(get("apiKeyEnc"));
   if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
-  const updatedAt=strictOrigUpdatedAt(raw.updatedAt)||null;
-  return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:cleanInviteEmail(raw.updatedBy)||""};
+  const updatedAt=strictOrigUpdatedAt(get("updatedAt"))||null;
+  return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:cleanInviteEmail(get("updatedBy"))||""};
 }
 function normalizeListingOps(raw){
-  const o=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
-  let rawOc=null,rawAi=null;
-  try{rawOc=o.offerNoConfigs}catch(_e){}
-  try{rawAi=o.aiSettings}catch(_e){}
-  const oc=rawOc&&typeof rawOc==="object"&&!Array.isArray(rawOc)?rawOc:{};
+  const o=isObjSafe(raw)?raw:{};
+  const get=(obj,k)=>{try{return obj[k]}catch(_e){return undefined}};
+  const rawOc=get(o,"offerNoConfigs"),rawAi=get(o,"aiSettings");
+  const oc=isObjSafe(rawOc)?rawOc:{};
   const cleanOfferNoSlot=(slotRaw,storeName)=>{
     const def=()=>({...defaultOfferNoConfig(storeName),updatedAt:null});
-    if(!slotRaw||typeof slotRaw!=="object"||Array.isArray(slotRaw))return def();
+    if(!isObjSafe(slotRaw))return def();
     const errFields=["prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone"];
-    let cur={...slotRaw};
+    const cur={};
+    for(const k of ["store",...errFields,"updatedAt"]){const v=get(slotRaw,k);if(v!==undefined)cur[k]=v;}
     for(let i=0;i<=errFields.length;i++){
-      const r=cleanOfferNoConfig(cur,storeName);
-      if(r.config)return r.config;
-      if(!errFields.includes(r.field)||cur[r.field]===undefined)return def();
+      let r;try{r=cleanOfferNoConfig(cur,storeName)}catch(_e){return def()}
+      if(r&&r.config)return r.config;
+      if(!r||!errFields.includes(r.field)||cur[r.field]===undefined)return def();
       delete cur[r.field];
     }
     return def();
   };
   const cleanList=(arr,limit,cleanOne)=>{
-    if(!Array.isArray(arr))return[];
+    let isArr=false;try{isArr=Array.isArray(arr)}catch(_e){return[]}
+    if(!isArr)return[];
     const out=[],seen=new Set();
-    for(const x of arr){
-      if(!x||typeof x!=="object"||Array.isArray(x))continue;
-      const item=cleanOne(x);
+    let len=0;try{len=arr.length}catch(_e){return[]}
+    for(let i=0;i<len;i++){
+      let x;try{x=arr[i]}catch(_e){continue}
+      if(!isObjSafe(x))continue;
+      let item;try{item=cleanOne(x)}catch(_e){continue}
       if(!item||seen.has(item.id))continue;
-      const ua=strictOrigUpdatedAt(x.updatedAt);
+      let rawUa;try{rawUa=x.updatedAt}catch(_e){rawUa=undefined}
+      const ua=strictOrigUpdatedAt(rawUa);
       if(ua)item.updatedAt=ua;
       seen.add(item.id);
       out.push(item);
@@ -1403,15 +1417,15 @@ function normalizeListingOps(raw){
     }
     return out;
   };
-  return{templates:cleanList(o.templates,100,x=>cleanListingTemplate(x,x).template),
-    schedules:cleanList(o.schedules,100,x=>cleanListingSchedule({...x,confirm:x.armed},x).schedule),
-    records:cleanList(o.records,200,x=>cleanListingRecord(x)),
-    offerNoConfigs:{old:cleanOfferNoSlot(oc.old,"old"),
-      new:cleanOfferNoSlot(oc.new,"new")},
-    watermarks:cleanList(o.watermarks,50,x=>cleanWatermark(x,x).watermark),
-    descriptionSuffixes:cleanList(o.descriptionSuffixes,50,x=>cleanDescriptionSuffix(x,x).suffix),
-    autoMessageTemplates:cleanList(o.autoMessageTemplates,50,x=>cleanAutoMessageTemplate(x,x).template),
-    oglPackTasks:cleanList(o.oglPackTasks,100,x=>cleanOglPackTask(x,x).task),
+  return{templates:cleanList(get(o,"templates"),100,x=>cleanListingTemplate(x,x).template),
+    schedules:cleanList(get(o,"schedules"),100,x=>cleanListingSchedule({...x,confirm:x.armed},x).schedule),
+    records:cleanList(get(o,"records"),200,x=>cleanListingRecord(x)),
+    offerNoConfigs:{old:cleanOfferNoSlot(get(oc,"old"),"old"),
+      new:cleanOfferNoSlot(get(oc,"new"),"new")},
+    watermarks:cleanList(get(o,"watermarks"),50,x=>cleanWatermark(x,x).watermark),
+    descriptionSuffixes:cleanList(get(o,"descriptionSuffixes"),50,x=>cleanDescriptionSuffix(x,x).suffix),
+    autoMessageTemplates:cleanList(get(o,"autoMessageTemplates"),50,x=>cleanAutoMessageTemplate(x,x).template),
+    oglPackTasks:cleanList(get(o,"oglPackTasks"),100,x=>cleanOglPackTask(x,x).task),
     aiSettings:cleanAiSettings(rawAi)}}
 async function processDueSchedules(now,deps){
   deps=deps||{};const at=now?new Date(now).getTime():Date.now();
@@ -4929,8 +4943,37 @@ function decryptSecretResult(rec){
     return value.length>=16?{ok:true,code:"ok",value}:{ok:false,code:"lotmi_decrypt_failed",value:""}}
   catch(_e){return{ok:false,code:"lotmi_decrypt_failed",value:""}}}
 function decryptSecret(rec){return decryptSecretResult(rec).value}
+function cleanLotmiStoreEntry(rec){
+  if(!isObjSafe(rec))return null;
+  let proto;try{proto=Object.getPrototypeOf(rec)}catch(_e){return null}
+  if(proto!==Object.prototype&&proto!==null)return null;
+  const get=k=>{try{return rec[k]}catch(_e){return undefined}};
+  const rawCid=get("clientId");
+  const clientId=typeof rawCid==="string"?rawCid.trim():"";
+  if(!/^\d{3,32}$/.test(clientId))return null;
+  const rawEnc=get("apiKeyEnc");
+  // 密文存在但形状损坏：保留哨兵报解密失败，不误报未授权（Codex互查）；无密文才整条丢弃
+  const apiKeyEnc=rawEnc==="invalid"?"invalid":(cleanSecretEnc(rawEnc)||(rawEnc?"invalid":null));
+  if(!apiKeyEnc)return null;
+  const out={clientId,apiKeyEnc};
+  const updatedAt=strictOrigUpdatedAt(get("updatedAt"));
+  if(updatedAt)out.updatedAt=updatedAt;
+  const updatedBy=cleanInviteEmail(get("updatedBy"));
+  if(updatedBy)out.updatedBy=updatedBy;
+  return out}
 function cleanLotmiStoresContainer(raw){
-  return raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}}
+  if(!isObjSafe(raw))return{};
+  let proto;try{proto=Object.getPrototypeOf(raw)}catch(_e){return{}}
+  if(proto!==Object.prototype&&proto!==null)return{};
+  const out={};
+  for(const k of ["old","new"]){
+    let has=false;try{has=Object.prototype.hasOwnProperty.call(raw,k)}catch(_e){has=false}
+    if(!has)continue;
+    let entryRaw;try{entryRaw=raw[k]}catch(_e){continue}
+    const clean=cleanLotmiStoreEntry(entryRaw);
+    if(clean)out[k]=clean;
+  }
+  return out}
 function cleanLotmiCredential(body){
   if(!body||typeof body!=="object"||Array.isArray(body))return{error:"请求体格式不正确"};
   const storeName=body.store==="new"?"new":body.store==="old"?"old":"";
@@ -4941,27 +4984,25 @@ function cleanLotmiCredential(body){
   if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
   return{store:storeName,clientId,apiKey}}
 function publicLotmiStore(storeName,rec){
-  const isObj=Boolean(rec&&typeof rec==="object"&&!Array.isArray(rec));
-  const cid=isObj&&typeof rec.clientId==="string"?rec.clientId.trim():"";
-  const hasRec=Boolean(isObj&&/^\d{3,32}$/.test(cid)&&rec.apiKeyEnc);
-  const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured"};
+  const clean=cleanLotmiStoreEntry(rec);
+  const hasRec=Boolean(clean);
+  const dec=!hasRec?{ok:false,code:"lotmi_not_configured"}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed"}:decryptSecretResult(clean.apiKeyEnc);
   const configured=hasRec&&dec.ok;
   const status=configured?"configured":hasRec?dec.code:"not_configured";
   return{store:storeName,configured,authorized:configured,status,
     errorCode:configured?null:status,
     message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
-    clientIdMasked:hasRec?("••"+cid.slice(-4)):null,
-    updatedAt:isObj?(strictOrigUpdatedAt(rec.updatedAt)||null):null,
-    updatedBy:isObj?cleanInviteEmail(rec.updatedBy):null}}
+    clientIdMasked:hasRec?("••"+clean.clientId.slice(-4)):null,
+    updatedAt:hasRec?(clean.updatedAt||null):null,
+    updatedBy:hasRec?(clean.updatedBy||null):null}}
 async function lotmiConfig(storeName){
   const name=storeName==="new"?"new":"old";
-  const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
-  const rawRec=Object.prototype.hasOwnProperty.call(stores,name)?stores[name]:null;
-  const isObj=Boolean(rawRec&&typeof rawRec==="object"&&!Array.isArray(rawRec));
-  const clientId=isObj&&typeof rawRec.clientId==="string"&&/^\d{3,32}$/.test(rawRec.clientId.trim())?rawRec.clientId.trim():"";
-  const hasRec=Boolean(isObj&&clientId&&rawRec.apiKeyEnc);
-  const dec=hasRec?decryptSecretResult(rawRec.apiKeyEnc):{ok:false,code:"lotmi_not_configured",value:""};
+  let stores={};try{stores=cleanLotmiStoresContainer(await store.getLotmiStores())}catch(_e){stores={}}
+  const clean=Object.prototype.hasOwnProperty.call(stores,name)?cleanLotmiStoreEntry(stores[name]):null;
+  const hasRec=Boolean(clean);
+  const clientId=hasRec?clean.clientId:"";
+  const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
   return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
   const cfg=configOverride||await lotmiConfig(storeName);
