@@ -3770,8 +3770,9 @@ const server=http.createServer(async(req,res)=>{try{
       try{
         const r=await submitListing(it,{confirm:true});
         if(r.submitted){
+          const pw=priceWatchFromItem(it,r.store);
           await store.patch(it.id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",
-            submittedAt:new Date().toISOString(),submittedBy:info.email}});
+            submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw}});
           const ops2=await store.getListingOps();
           const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
           const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
@@ -3833,7 +3834,7 @@ const server=http.createServer(async(req,res)=>{try{
           status:res.ok?"submitted":"failed",message:res.message}));
           ops.records=ops.records.slice(0,200);await store.putListingOps(ops);
           for(const e of r.entries.filter(x=>x.ready)){const res=(r.results||[]).find(x=>x.itemIds.includes(e.itemId));
-            if(res&&res.taskId)await store.patch(e.itemId,{listingSubmission:{taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}})}}
+            if(res&&res.taskId){const batchIt=items.find(x=>x.id===e.itemId);await store.patch(e.itemId,{listingSubmission:{taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(batchIt,res.store)}})}}}
         return send(res,r.ok?200:(r.status||422),r)
       }finally{if(isConfirmSubmit)batchSubmitInFlight=false}}
     return deny(res)}
@@ -3876,15 +3877,32 @@ const server=http.createServer(async(req,res)=>{try{
     if(ms[2]==="listing-import-info"){
       const storeName=body.store==="new"?"new":(it.listingDraft&&it.listingDraft.store==="new"?"new":"old");
       const r=await pollListingImport(storeName,body.taskId||(it.listingSubmission&&it.listingSubmission.taskId));
-      if(r.ok){await store.patch(id,{listingSubmission:{...(it.listingSubmission||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items}});
+      let verification=null;
+      if(r.ok){
+        try{
+          const lr=await lotmiRequest(storeName,"/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:100});
+          if(lr.ok){
+            const onlineRows=normalizeOnlineProducts(lr.data).items;
+            const draftOffers=it.listingDraft&&Array.isArray(it.listingDraft.variants)&&it.listingDraft.variants.length
+              ?it.listingDraft.variants.map(v=>v&&v.offerId).filter(Boolean)
+              :(it.listingDraft&&it.listingDraft.offerId?[it.listingDraft.offerId]:undefined);
+            verification=verifyListingLive({importItems:r.items,onlineRows,expectedOfferIds:body.expectedOfferIds||draftOffers,
+              expectedCount:body.expectedCount,minRating:body.minRating});
+          }else{
+            verification={ok:false,ready:false,unverified:true,reason:"/v3/product/list 拉取失败："+(lr.message||lr.status||"unknown")};
+          }
+        }catch(e){
+          verification={ok:false,ready:false,unverified:true,reason:"/v3/product/list 异常："+(e&&e.message||String(e))};
+        }
+        await store.patch(id,{listingSubmission:{...(it.listingSubmission||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification}});
         const ops=await store.getListingOps();const rec=ops.records.find(x=>String(x.taskId)===String(r.taskId));
         if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
         else ops.records.unshift(cleanListingRecord({kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items}));
         await store.putListingOps(ops)}
-      return send(res,r.ok?200:(r.status||502),r);
+      return send(res,r.ok?200:(r.status||502),verification?{...r,verification}:r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
-    if(r.submitted){await store.patch(id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email}});
+    if(r.submitted){await store.patch(id,{listingSubmission:{taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(it,r.store)}});
       const ops=await store.getListingOps();ops.records.unshift(cleanListingRecord({kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message}));
       ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
     return send(res,r.ok?200:422,r);
@@ -4032,4 +4050,242 @@ function buildSetMergePreview(components){
   const ready=incomplete.length===0;
   return{ok:true,ready,variants,dropped,incomplete,message:ready?"":"部分尺码缺少成本或毛重，请补齐后再上架"};
 }
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt};
+
+/* ---------- G4: 提交后直读验证 verifyListingLive（纯函数，只读） ---------- */
+function verifyListingLive(input){
+  const cfg=(input&&typeof input==="object")?input:{};
+  const importItems=Array.isArray(cfg.importItems)?cfg.importItems:(Array.isArray(cfg.items)?cfg.items:[]);
+  const rows=Array.isArray(cfg.onlineRows)?cfg.onlineRows:(Array.isArray(cfg.rows)?cfg.rows:(Array.isArray(cfg.products)?cfg.products:[]));
+  const threshold=Number.isFinite(Number(cfg.minRating))?Number(cfg.minRating):(Number.isFinite(Number(cfg.ratingThreshold))?Number(cfg.ratingThreshold):80);
+  const expectedCountRaw=cfg.expectedCount!=null?cfg.expectedCount:(cfg.expectedModelCount!=null?cfg.expectedModelCount:cfg.modelCount);
+  const expectedCount=(expectedCountRaw!=null&&expectedCountRaw!==""&&Number.isFinite(Number(expectedCountRaw))&&Number(expectedCountRaw)>0)?Math.floor(Number(expectedCountRaw)):null;
+
+  const getOfferId=o=>{
+    if(!o||typeof o!=="object")return"";
+    const v=o.offerId!=null?o.offerId:(o.offer_id!=null?o.offer_id:o.offer);
+    return v==null?"":String(v).trim();
+  };
+  const posId=v=>{
+    if(v==null||v==="")return null;
+    const n=Number(v);
+    return Number.isSafeInteger(n)&&n>0?n:null;
+  };
+  const getProductId=o=>{
+    if(!o||typeof o!=="object")return null;
+    return posId(o.productId)||posId(o.product_id)||posId(o.sku)||posId(o.id);
+  };
+  const getRating=o=>{
+    if(!o||typeof o!=="object")return null;
+    for(const k of["rating","contentRating","content_rating","content_rating_value","rating_value","score"]){
+      if(o[k]!=null&&o[k]!==""&&Number.isFinite(Number(o[k])))return Number(o[k]);
+    }
+    return null;
+  };
+  const getCount=o=>{
+    if(!o||typeof o!=="object")return null;
+    for(const k of["modelCount","model_count","count","mergeCount","merge_count","variantsCount","variants_count"]){
+      if(o[k]!=null&&o[k]!==""&&Number.isFinite(Number(o[k]))&&Number(o[k])>0)return Math.floor(Number(o[k]));
+    }
+    return null;
+  };
+
+  const importMap=new Map();
+  for(const it of importItems){const oid=getOfferId(it);if(oid)importMap.set(oid,it)}
+  const rowMap=new Map();
+  for(const r of rows){const oid=getOfferId(r);if(oid)rowMap.set(oid,r)}
+
+  let offerIds=[];
+  const rawExpected=Array.isArray(cfg.expectedOfferIds)?cfg.expectedOfferIds:(Array.isArray(cfg.offerIds)?cfg.offerIds:null);
+  if(rawExpected&&rawExpected.length){
+    offerIds=Array.from(new Set(rawExpected.map(x=>String(x==null?"":x).trim()).filter(Boolean)));
+  }else if(importMap.size){
+    offerIds=Array.from(importMap.keys());
+  }else{
+    offerIds=Array.from(rowMap.keys());
+  }
+
+  const verified=[],missing=[],failed=[],ratingBelow=[],countMismatch=[],ratingUnknown=[];
+  let anyRowHasCount=false;
+
+  for(const offerId of offerIds){
+    const imp=importMap.get(offerId);
+    const impErrors=imp&&Array.isArray(imp.errors)?imp.errors.filter(Boolean):[];
+    const impFailed=Boolean(imp&&(impErrors.length>0||imp.status==="failed"||imp.updated===false));
+    if(impFailed){
+      failed.push({offerId,reason:"import_failed",status:imp.status||null,errors:impErrors});
+      continue;
+    }
+    const row=rowMap.get(offerId);
+    if(!row){
+      missing.push(offerId);
+      continue;
+    }
+    const productId=getProductId(row);
+    const archived=Boolean(row.is_archived===true||row.archived===true||row.isArchived===true);
+    const rating=getRating(row);
+    const count=getCount(row);
+    if(count!==null)anyRowHasCount=true;
+
+    if(!productId){
+      failed.push({offerId,reason:"no_product_id"});
+      continue;
+    }
+    if(archived){
+      failed.push({offerId,productId,reason:"archived"});
+      continue;
+    }
+    const entry={offerId,productId,archived:false,rating,count};
+    if(rating===null){
+      entry.ratingUnknown=true;
+      ratingUnknown.push(offerId);
+    }else if(rating<=threshold){
+      ratingBelow.push({offerId,productId,rating,threshold});
+    }
+    if(expectedCount!==null&&count!==null&&count!==expectedCount){
+      countMismatch.push({offerId,productId,actual:count,expected:expectedCount});
+    }
+    verified.push(entry);
+  }
+
+  if(expectedCount!==null&&!anyRowHasCount&&verified.length>0&&verified.length!==expectedCount){
+    countMismatch.push({offerId:"*",actual:verified.length,expected:expectedCount});
+  }
+
+  const ok=verified.length>0&&missing.length===0&&failed.length===0&&ratingBelow.length===0&&countMismatch.length===0;
+  return{ok,verified,missing,failed,ratingBelow,countMismatch,ratingUnknown,ready:ok};
+}
+
+/* ---------- G5: 弹性加入复算守线 elasticJoinCheck（绝不自动加入，只复算拦截） ---------- */
+function elasticJoinCheck(input){
+  const cfg=(input&&typeof input==="object")?input:{};
+  const num=v=>{if(v==null||v==="")return null;const n=Number(v);return Number.isFinite(n)?n:null};
+  const joinMaxPrice=num(cfg.joinMaxPrice!=null?cfg.joinMaxPrice:(cfg.actionMaxPrice!=null?cfg.actionMaxPrice:(cfg.promoMaxPrice!=null?cfg.promoMaxPrice:cfg.requiredMaxPrice)));
+  const currentMaxPrice=num(cfg.currentMaxPrice!=null?cfg.currentMaxPrice:cfg.maxPrice);
+  const purchasePrice=num(cfg.purchasePrice);
+  const commissionRate=num(cfg.commissionRate);
+  const cardRatio=num(cfg.cardRatio)!=null?num(cfg.cardRatio):0.88;
+  const freightOverride=num(cfg.freight);
+  const weightG=num(cfg.weightG)!=null?num(cfg.weightG):100;
+  const tier=cfg.tier==="vat20"?"vat20":"now25";
+  const minProfit=num(cfg.minProfit!=null?cfg.minProfit:cfg.minNetProfit);
+
+  const blockers=[];
+  if(joinMaxPrice===null||joinMaxPrice<=0)blockers.push("缺少有效的活动要求价 joinMaxPrice");
+  if(purchasePrice===null||purchasePrice<=0)blockers.push("缺少有效的采购价 purchasePrice");
+  if(commissionRate===null||commissionRate<0||commissionRate>0.9)blockers.push("缺少有效的佣金率 commissionRate");
+  if(freightOverride===null&&num(cfg.weightG)===null)blockers.push("缺少配送费 freight 或毛重 weightG");
+  if(blockers.length){
+    return{ok:false,tier,currentMaxPrice,joinMaxPrice,cardPrice:null,profit:null,rate:null,
+      profitAfterVat:null,rateAfterVat:null,blockers,autoJoin:false};
+  }
+
+  const baseRes=calcAtMax({
+    purchasePrice,weightG,
+    lenCm:num(cfg.lenCm),widCm:num(cfg.widCm),heiCm:num(cfg.heiCm),
+    commissionRate,cardRatio
+  },joinMaxPrice);
+
+  const freight=freightOverride!==null?r2(freightOverride):baseRes.freight;
+  const profit=freightOverride!==null?r2(baseRes.proceeds-purchasePrice-freight):baseRes.profit;
+  const rate=baseRes.proceeds>0?Math.round(profit/baseRes.proceeds*10000)/10000:null;
+  const profitAfterVat=freightOverride!==null?r2(profit-baseRes.vat2027):baseRes.profitAfterVat;
+  const rateAfterVat=baseRes.proceedsAfterVat>0?Math.round(profitAfterVat/baseRes.proceedsAfterVat*10000)/10000:null;
+
+  const pct=v=>v===null?"N/A":(v*100).toFixed(2)+"%";
+  if(tier==="now25"){
+    if(rate===null||rate<0.25){
+      const diff=rate===null?null:r2((0.25-rate)*100);
+      blockers.push("纯利润率 "+pct(rate)+" 低于 now25 守线 25.00%"+(diff!==null?"（差 "+diff.toFixed(2)+"%）":""));
+    }
+  }else{
+    if(rateAfterVat===null||rateAfterVat<0.20){
+      const diff=rateAfterVat===null?null:r2((0.20-rateAfterVat)*100);
+      blockers.push("税后利润率 "+pct(rateAfterVat)+" 低于 vat20 守线 20.00%"+(diff!==null?"（差 "+diff.toFixed(2)+"%）":""));
+    }
+  }
+  if(minProfit!==null){
+    const netProfit=tier==="vat20"?profitAfterVat:profit;
+    if(netProfit<minProfit){
+      const diff=r2(minProfit-netProfit);
+      blockers.push("每件净利润 ¥"+netProfit.toFixed(2)+" 低于下限 ¥"+minProfit.toFixed(2)+"（差 ¥"+diff.toFixed(2)+"）");
+    }
+  }
+
+  return{
+    ok:blockers.length===0,
+    tier,
+    currentMaxPrice,
+    joinMaxPrice:baseRes.maxPrice,
+    cardPrice:baseRes.cardPrice,
+    freight,
+    profit,
+    rate,
+    profitAfterVat,
+    rateAfterVat,
+    blockers,
+    autoJoin:false
+  };
+}
+
+/* ---------- G6: 价守望登记 buildPriceWatchEntry ---------- */
+function normalizeWatchStoreName(raw){
+  const s=String(raw==null?"":raw).trim();
+  if(!s)return"";
+  if(s==="old"||s==="老店"||/^TimeLife\s*Gear$/i.test(s))return"TimeLife Gear";
+  if(s==="new"||s==="新店"||s==="口袋里的纽扣"||s==="Пуговка в кармашке")return"口袋里的纽扣";
+  return"";
+}
+function buildPriceWatchEntry(input){
+  const cfg=(input&&typeof input==="object")?input:{};
+  const num=v=>{if(v==null||v==="")return null;const n=Number(v);return Number.isFinite(n)?n:null};
+  const offerId=String(cfg.offerId!=null?cfg.offerId:(cfg.offer_id!=null?cfg.offer_id:"")).trim();
+  const store=normalizeWatchStoreName(cfg.store);
+  const purchasePrice=num(cfg.purchasePrice);
+  const freight=num(cfg.freight);
+  const commissionRate=num(cfg.commissionRate);
+  const maxPrice=num(cfg.maxPrice);
+  const stockRaw=num(cfg.stock);
+  const stock=stockRaw!==null&&stockRaw>=0?Math.floor(stockRaw):null;
+
+  const missing=[];
+  if(!offerId)missing.push("offerId");
+  if(!store)missing.push("store");
+  if(purchasePrice===null||purchasePrice<=0)missing.push("purchasePrice");
+  if(freight===null||freight<0)missing.push("freight");
+  if(commissionRate===null||commissionRate<0)missing.push("commissionRate");
+  if(maxPrice===null||maxPrice<=0)missing.push("maxPrice");
+
+  const complete=missing.length===0;
+  const excludedZeroStock=stock===0;
+  return{
+    offerId,
+    store,
+    purchasePrice:purchasePrice!==null&&purchasePrice>0?r2(purchasePrice):null,
+    freight:freight!==null&&freight>=0?r2(freight):null,
+    commissionRate:commissionRate!==null&&commissionRate>=0?commissionRate:null,
+    maxPrice:maxPrice!==null&&maxPrice>0?r2(maxPrice):null,
+    stock,
+    registeredAt:cfg.registeredAt||new Date().toISOString(),
+    complete,
+    missing,
+    excludedZeroStock
+  };
+}
+function priceWatchFromItem(it,storeCode){
+  const d=(it&&it.listingDraft&&typeof it.listingDraft==="object")?it.listingDraft:{};
+  const p=(it&&it.pricing&&typeof it.pricing==="object")?it.pricing:{};
+  const pc=(it&&it.pricingCalc&&typeof it.pricingCalc==="object")?it.pricingCalc:{};
+  const offerId=d.offerId||(Array.isArray(d.variants)&&d.variants[0]&&d.variants[0].offerId)||"";
+  const maxPrice=(d.price&&d.price.highest!=null)?d.price.highest:(pc.maxPrice!=null?pc.maxPrice:null);
+  return buildPriceWatchEntry({
+    offerId,
+    store:storeCode||d.store||"",
+    purchasePrice:p.purchasePrice!=null?p.purchasePrice:null,
+    freight:pc.freight!=null?pc.freight:null,
+    commissionRate:p.commissionRate!=null?p.commissionRate:null,
+    maxPrice,
+    stock:d.stock!=null?d.stock:null
+  });
+}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,elasticJoinCheck,buildPriceWatchEntry};
