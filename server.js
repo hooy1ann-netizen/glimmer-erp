@@ -1089,6 +1089,12 @@ function publicInboxItem(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={...item};
   if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
+  if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
+    const d=item.listingDraft;
+    /* 读路径兜底：单条坏草稿清洗抛错只置 null，不拖垮整个 inbox/export 列表 */
+    try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft(d,item):null;}
+    catch{out.listingDraft=null;}
+  }
   return out;
 }
 function cleanListingRecord(raw){
