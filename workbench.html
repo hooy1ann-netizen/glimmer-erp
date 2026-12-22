@@ -2037,23 +2037,41 @@ function calcAtMax(p,maxPrice){var card=maxPrice*p.cardRatio,disc=maxPrice-card,
  var eRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02)),eSvc=eRub/FX_RUB,acq=card*0.019;
  var comm=Math.max(maxPrice*p.commissionRate-disc,maxPrice*p.commissionRate*0.01,1/FX_RUB);
  var proceeds=card-eSvc-acq-comm,profit=proceeds-p.purchasePrice-fr.freight;
+ var vat2027=card*22/122,proceedsAfterVat=proceeds-vat2027,profitAfterVat=profit-vat2027;
  return{maxPrice:r2(maxPrice),cardPrice:r2(card),listPrice:r2(maxPrice*2),tier:fr.tier,valueRub:fr.valueRub,
   billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
   eService:r2(eSvc),eServiceRub:r2(eRub),eServiceRawRub:r2(maxPrice*FX_RUB*0.02),
   acquiring:r2(acq),commission:r2(comm),discount:r2(disc),commissionGross:r2(maxPrice*p.commissionRate),
   commissionFloor:r2(Math.max(maxPrice*p.commissionRate*0.01,1/FX_RUB)),
-  proceeds:r2(proceeds),profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null}}
-function calcPricing(p){if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
+  proceeds:r2(proceeds),profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null,
+  vat2027:r2(vat2027),proceedsAfterVat:r2(proceedsAfterVat),profitAfterVat:r2(profitAfterVat),
+  profitRateAfterVat:proceedsAfterVat>0?Math.round(profitAfterVat/proceedsAfterVat*10000)/10000:null}}
+function calcPricingByRate(p,targetRate,rateKey){
  var b1=Math.floor(1500/FX_RUB*100)/100,b2=Math.floor(7000/FX_RUB*100)/100;
  var segs=[[0.01,b1],[r2(b1+0.01),b2],[r2(b2+0.01),1e6]];
  for(var s=0;s<segs.length;s++){var segLo=segs[s][0],segHi=segs[s][1],hiRes=calcAtMax(p,segHi);
-  if(hiRes.profitRate===null||hiRes.profitRate<p.targetRate)continue;
+  if(hiRes[rateKey]===null||hiRes[rateKey]<targetRate)continue;
   var lo=segLo,hi=segHi;
-  for(var i=0;i<60;i++){var mid=(lo+hi)/2,mr=calcAtMax(p,mid).profitRate;if(mr!==null&&mr>=p.targetRate)hi=mid;else lo=mid}
+  for(var i=0;i<60;i++){var mid=(lo+hi)/2,mr=calcAtMax(p,mid)[rateKey];if(mr!==null&&mr>=targetRate)hi=mid;else lo=mid}
   var cand=Math.min(segHi,Math.ceil(hi*100)/100),res=calcAtMax(p,cand);
-  if((res.profitRate===null||res.profitRate<p.targetRate)&&cand+0.01<=segHi)res=calcAtMax(p,r2(cand+0.01));
-  if(res.profitRate!==null&&res.profitRate>=p.targetRate)return res}
+  if((res[rateKey]===null||res[rateKey]<targetRate)&&cand+0.01<=segHi)res=calcAtMax(p,r2(cand+0.01));
+  if(res[rateKey]!==null&&res[rateKey]>=targetRate)return res}
  return null}
+function calcPricing(p){if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
+ return calcPricingByRate(p,p.targetRate,"profitRate")}
+function calcPricingTiers(p){if(!p||!p.purchasePrice||!p.weightG)return null;
+ var base=Object.assign({},p,{cardRatio:p.cardRatio!=null?p.cardRatio:0.88});
+ return{now25:calcPricingByRate(base,0.25,"profitRate"),vat20:calcPricingByRate(base,0.20,"profitRateAfterVat")}}
+function renderPricingTiersRow(tiers,selectedTier){
+ if(!tiers||(!tiers.now25&&!tiers.vat20))return"";
+ var n=tiers.now25,v=tiers.vat20,parts=[];
+ if(n&&!n.error&&typeof n.maxPrice==="number"&&typeof n.cardPrice==="number")
+  parts.push("现在25%：最高价 <b>"+money(n.maxPrice)+"</b> / 卡价 <b>"+money(n.cardPrice)+"</b>");
+ if(v&&!v.error&&typeof v.maxPrice==="number"&&typeof v.cardPrice==="number")
+  parts.push("含2027税20%：最高价 <b>"+money(v.maxPrice)+"</b> / 卡价 <b>"+money(v.cardPrice)+"</b>");
+ if(!parts.length)return"";
+ var sel=selectedTier==="vat20"?"含2027税20%（vat20）":"现在25%（now25）";
+ return'<div class="basis" data-pricing-tiers="1">双档定价：'+parts.join(" · ")+' · 所选档：<b>'+esc(sel)+'</b></div>'}
 function readPricingForm(){function raw(id){return $(id).value.trim()}
  function num(v,min,max){if(v==="")return null;var x=Number(v);return isFinite(x)&&x>=min&&x<=max?x:null}
  var pp=num(raw("prPurchase"),0.01,1e7),wg=num(raw("prWeight"),1,200000);
@@ -2090,7 +2108,8 @@ function renderPricing(){var r=readPricingForm(),box=$("prResult");
  '收单=卡价 '+money(c.cardPrice)+'×1.9%='+money(c.acquiring)+'；'+
  '运费='+esc(c.tier)+' 档 P ¥'+c.freightP+' + Q ¥'+c.freightQ+'/kg×计费重 '+(c.billWeightG/1000).toFixed(3)+'kg='+money(c.freight)+'。</div>'+
  '到手 <b>'+money(c.proceeds)+'</b> · 纯利润 <b>'+money(c.profit)+'</b> · 纯利润率 <span class="'+cls+'">'+(hasRate?rate.toFixed(1)+'%':'—（到手≤0）')+'</span>'+(hasRate&&rate<25?'（低于 25% 底线）':'')+
- '<div class="basis">口径：到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；不含 2027 增值税、广告、type122 中介费（基数未明）。卡价=最高价×'+(r.p.cardRatio*100).toFixed(0)+'% 为促销/助推假设，上架后以直读卡价与佣金率回填复核。</div>';
+ renderPricingTiersRow(calcPricingTiers(r.p),r.p.priceTier)+
+ '<div class="basis">口径：到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；含2027增值税字段：vat2027=卡价×22/122，税后到手=到手−vat2027，税后纯利润=纯利润−vat2027，税后利润率=税后纯利润÷税后到手；不含广告、type122 中介费（基数未明）。卡价=最高价×'+(r.p.cardRatio*100).toFixed(0)+'% 为促销/助推假设，上架后以直读卡价与佣金率回填复核。</div>';
  return{p:r.p,c:c}}
 function pricingBadge(it){var p=it.pricing;if(!p)return"";
  var c=calcPricing(p);if(!c)return"";
