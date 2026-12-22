@@ -1623,12 +1623,15 @@ function loadOpsConfig(){if(currentRole!=="superadmin")return;
 $("offerStore").onchange=function(){offerStoreSel=$("offerStore").value;renderOpsConfig();
  if(!opsConfigCache)$("offerResult").textContent=storeNameZh(offerStoreSel)+"货号配置加载中…"};
 $("offerSaveBtn").onclick=function(){
+ var btn=$("offerSaveBtn");if(btn.disabled)return;btn.disabled=true;
  var payload={store:offerStoreSel,prefix:$("offerPrefix").value.trim(),
   dateFormat:$("offerDateFormat").value,separator:$("offerSeparator").value,
   seqDigits:Number($("offerSeqDigits").value),nextSeq:Number($("offerNextSeq").value)};
  api("/api/v1/ops-config/offer-no",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  $("offerResult").textContent=r.j.ok?("已保存，下一货号预览 "+r.j.preview):(r.j.message||"保存失败");
-  if(r.j.ok)loadOpsConfig()}).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
+  btn.disabled=false;
+  if(r.j.ok){$("offerResult").textContent="已保存，下一货号预览 "+r.j.preview;loadOpsConfig()}
+  else{var m=r.j.message||"保存失败";$("offerResult").textContent=m;msg(m,true)}})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("offerResult").textContent=m;msg(m,true)})};
 $("offerAllocBtn").onclick=async function(){
  var btn=$("offerAllocBtn");if(btn.disabled)return;
  var storeName=offerStoreSel;
@@ -1648,25 +1651,34 @@ $("offerAllocBtn").onclick=async function(){
   $("offerResult").textContent=(err&&err.message)||"连不上服务，稍后再试";
  }finally{btn.disabled=false}};
 $("wmSaveBtn").onclick=function(){
+ var btn=$("wmSaveBtn");if(btn.disabled)return;btn.disabled=true;
  var payload={name:$("wmName").value.trim(),text:$("wmText").value.trim(),store:$("wmStore").value,
   opacity:$("wmOpacity").value.trim()===""?0.12:Number($("wmOpacity").value),
   angle:$("wmAngle").value.trim()===""?-28:Number($("wmAngle").value),
   position:$("wmPosition").value};
  api("/api/v1/ops-config/watermarks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("wmList").textContent=r.j.message||"保存失败"})
- .catch(function(){$("wmList").textContent="连不上服务，稍后再试"})};
+  btn.disabled=false;
+  if(r.j.ok){msg(r.j.message||"");loadOpsConfig()}
+  else{var m=r.j.message||"保存失败";msg(m,true);$("wmList").textContent=m}})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("wmList").textContent=m;msg(m,true)})};
 $("sfxSaveBtn").onclick=function(){
+ var btn=$("sfxSaveBtn");if(btn.disabled)return;btn.disabled=true;
  var payload={name:$("sfxName").value.trim(),store:$("sfxStore").value,
   content:$("sfxContent").value.trim()};
  api("/api/v1/ops-config/description-suffixes",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("sfxList").textContent=r.j.message||"保存失败"})
- .catch(function(){$("sfxList").textContent="连不上服务，稍后再试"})};
+  btn.disabled=false;
+  if(r.j.ok){msg(r.j.message||"");loadOpsConfig()}
+  else{var m=r.j.message||"保存失败";msg(m,true);$("sfxList").textContent=m}})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("sfxList").textContent=m;msg(m,true)})};
 $("msgSaveBtn").onclick=function(){
+ var btn=$("msgSaveBtn");if(btn.disabled)return;btn.disabled=true;
  var payload={name:$("msgName").value.trim(),store:$("msgStore").value,
   trigger:$("msgTrigger").value,content:$("msgContent").value.trim()};
  api("/api/v1/ops-config/auto-message-templates",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  msg(r.j.message||"");if(r.j.ok)loadOpsConfig();else $("msgList").textContent=r.j.message||"保存失败"})
- .catch(function(){$("msgList").textContent="连不上服务，稍后再试"})};
+  btn.disabled=false;
+  if(r.j.ok){msg(r.j.message||"");loadOpsConfig()}
+  else{var m=r.j.message||"保存失败";msg(m,true);$("msgList").textContent=m}})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("msgList").textContent=m;msg(m,true)})};
 $("msgPreviewBtn").onclick=function(){
  var payload={name:$("msgName").value.trim()||"预览",store:$("msgStore").value,
   trigger:$("msgTrigger").value,content:$("msgContent").value.trim(),
@@ -1679,8 +1691,10 @@ $("oglSaveBtn").onclick=function(){
  var payload={store:$("oglStore").value,warehouseId:$("oglWarehouse").value.trim(),
   status:$("oglStatus").value,postingNumbers:$("oglPostings").value.trim()};
  api("/api/v1/ops-config/ogl-pack-tasks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
-  btn.disabled=false;msg(r.j.message||(r.j.ok?"已保存":"保存失败"));if(r.j.ok)loadOpsConfig();else $("oglList").textContent=r.j.message||"保存失败"})
- .catch(function(){btn.disabled=false;$("oglList").textContent="连不上服务，稍后再试"})};
+  btn.disabled=false;
+  if(r.j.ok){msg(r.j.message||"已保存");loadOpsConfig()}
+  else{var m=r.j.message||"保存失败";msg(m,true);$("oglList").textContent=m}})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("oglList").textContent=m;msg(m,true)})};
 function genInvite(){var btn=$("genInviteBtn");if(btn.disabled)return;btn.disabled=true;
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:Number($("inviteDays").value)||7})})
  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败");return}
