@@ -4188,6 +4188,9 @@ function cleanConn(raw){let s=String(raw||"").trim().replace(/^psql\s+/i,"").tri
   if((s.startsWith("'")&&s.endsWith("'"))||(s.startsWith('"')&&s.endsWith('"')))s=s.slice(1,-1).trim();
   try{const u=new URL(s);if(u.searchParams.has("channel_binding")){u.searchParams.delete("channel_binding");return u.href}}catch(_e){}
   return s}
+function neonRows(r){return Array.isArray(r)?r:[]}
+function neonItem(r){const row=neonRows(r)[0];try{return cleanItemsContainer([row&&typeof row==="object"?row.data:null])[0]||null}catch(_e){return null}}
+function neonTotal(r){const row=neonRows(r)[0];try{const n=row&&typeof row==="object"?row.n:null;return Number.isSafeInteger(n)&&n>=0?n:0}catch(_e){return 0}}
 class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
     const host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);
     this.altEndpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,u.hostname+(u.port?":"+u.port:""));this.conn=cleaned;}
@@ -4199,9 +4202,9 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
     const j=await r.json().catch(()=>({}));
     if(!r.ok){if(r.status===400&&!_retried&&this.altEndpoint&&this.altEndpoint!==this.endpoint){const t=this.endpoint;this.endpoint=this.altEndpoint;this.altEndpoint=t;
         console.error("[glimmer-db] status=400 retry alternate endpoint");return this.sql(query,params,true)}
-      let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret(j.message||j.error||r.statusText||"http_error",this.conn);
+      let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret((j&&j.message)||(j&&j.error)||r.statusText||"http_error",this.conn);
       console.error(`[glimmer-db] status=${r.status} code=${code||"-"} message=${msg}`);throw new Error("db_error_"+r.status)}
-    this.lastError=null;return j.rows||[]}
+    this.lastError=null;return j&&Array.isArray(j.rows)?j.rows:[]}
   init(){if(!this.ready){const p=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
       await this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())");
       await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
@@ -4225,24 +4228,35 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
   async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");
     return cleanDeletedKeysContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.dedupe_key:null}catch(_e){return null}}):[])}
   async add(item){await this.init();const ex=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
-    if(ex[0]){const cur=ex[0].data;const updated=mergeDuplicate(cur,item);
+    if(neonRows(ex)[0]){const cur=neonItem(ex);
+      if(!cur){await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(item)]);
+        const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated:true,item,total:neonTotal(c)}}
+      const updated=mergeDuplicate(cur,item);
       if(updated)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur)]);
-      const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated,item:cur,total:c[0].n}}
+      const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated,item:cur,total:neonTotal(c)}}
     const ins=await this.sql("INSERT INTO glimmer_items(id,dedupe_key,data) VALUES($1,$2,$3) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id",[item.id,item.dedupeKey,JSON.stringify(item)]);
     const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
-    if(!ins[0]){const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
-      if(again[0]){const cur2=again[0].data;const upd2=mergeDuplicate(cur2,item);
+    if(!neonRows(ins)[0]){const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+      if(neonRows(again)[0]){const cur2=neonItem(again);
+        if(!cur2){await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(item)]);
+          return{duplicate:true,updated:true,item,total:neonTotal(c)}}
+        const upd2=mergeDuplicate(cur2,item);
         if(upd2)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur2)]);
-        return{duplicate:true,updated:upd2,item:cur2,total:c[0].n}}
-      return{duplicate:true,updated:false,item,total:c[0].n}}
+        return{duplicate:true,updated:upd2,item:cur2,total:neonTotal(c)}}
+      return{duplicate:true,updated:false,item,total:neonTotal(c)}}
     await this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]);
-    return{duplicate:false,item,total:c[0].n}}
-  async patch(id,p){await this.init();const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);if(!r[0])return null;
-    const it=r[0].data;it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(p)])];
-    Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});
+    return{duplicate:false,item,total:neonTotal(c)}}
+  async patch(id,p){await this.init();const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);
+    const it=neonItem(r);if(!it)return null;
+    const pp=p&&typeof p==="object"&&!Array.isArray(p)?p:{};
+    it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(pp)])];
+    Object.assign(it,pp,{userEdited:true,updatedAt:new Date().toISOString()});
     await this.sql("UPDATE glimmer_items SET data=$2 WHERE id=$1",[id,JSON.stringify(it)]);return it}
-  async remove(id){await this.init();const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data",[id]);if(!r[0])return null;
-    await this.sql("INSERT INTO glimmer_deleted(dedupe_key) VALUES($1) ON CONFLICT(dedupe_key) DO NOTHING",[r[0].data.dedupeKey]);return r[0].data}}
+  async remove(id){await this.init();const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data,dedupe_key",[id]);
+    const row=neonRows(r)[0];if(!row)return null;
+    const it=neonItem(r);let key="";try{key=row&&typeof row==="object"&&typeof row.dedupe_key==="string"&&row.dedupe_key?row.dedupe_key:(it?it.dedupeKey:"")}catch(_e){key=it?it.dedupeKey:""}
+    if(key)await this.sql("INSERT INTO glimmer_deleted(dedupe_key) VALUES($1) ON CONFLICT(dedupe_key) DO NOTHING",[key]);
+    return it||{id,dedupeKey:key}}}
 if(!DB_URL&&(process.env.RENDER||process.env.RENDER_SERVICE_ID||process.env.RENDER_EXTERNAL_URL||process.env.REQUIRE_DB==="1"||process.env.REQUIRE_DB==="true")){console.error("[glimmer-erp] 云端必须配置 DATABASE_URL，拒绝以临时文件存储启动（防休眠丢数据）");process.exit(1)}
 const store=DB_URL?new NeonStore(DB_URL):new FileStore();
 const storageMode=DB_URL?"neon-postgres":"file";
