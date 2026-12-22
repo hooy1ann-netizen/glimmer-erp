@@ -1123,7 +1123,19 @@ function cleanListingSubmission(raw){
 }
 function cleanAssetLifecycleForRead(lc){
   if(!lc||typeof lc!=="object"||Array.isArray(lc))return null;
-  const validDate=v=>typeof v==="string"&&v.trim()&&!Number.isNaN(Date.parse(v.trim()))?v.trim():null;
+  const validDate=v=>{
+    if(typeof v!=="string")return null;
+    const s=v.trim();
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/.exec(s);
+    if(!m)return null;
+    const [Y,Mo,D,h,mi,se]=m.slice(1,7).map(Number);
+    if(Mo<1||Mo>12||D<1||h>23||mi>59||se>59)return null;
+    if(m[7]!=="Z"&&(Number(m[9])>23||Number(m[10])>59))return null;
+    if(D>new Date(Date.UTC(Y,Mo,0)).getUTCDate())return null;
+    const t=Date.parse(s);
+    if(Number.isNaN(t)||t<Date.UTC(2020,0,1)||t>Date.now()+300000)return null;
+    return new Date(t).toISOString();
+  };
   const origUpdatedAt=validDate(lc.updatedAt);
   const origListingStatus=lc.listingStatus;
   const origListedAt=validDate(lc.listedAt);
@@ -1153,9 +1165,9 @@ function cleanAssetLifecycleForRead(lc){
   }
   delete base.evidenceSource;
   delete base.originalsSource;
-  if(base.listedAt!==undefined&&!validDate(base.listedAt))delete base.listedAt;
-  if(base.archivedAt!==undefined&&!validDate(base.archivedAt))delete base.archivedAt;
-  if(base.updatedAt!==undefined&&!validDate(base.updatedAt))delete base.updatedAt;
+  if(base.listedAt!==undefined){const d=validDate(base.listedAt);if(d)base.listedAt=d;else delete base.listedAt;}
+  if(base.archivedAt!==undefined){const d=validDate(base.archivedAt);if(d)base.archivedAt=d;else delete base.archivedAt;}
+  if(base.updatedAt!==undefined){const d=validDate(base.updatedAt);if(d)base.updatedAt=d;else delete base.updatedAt;}
   const CLEANUP_ST=["none","pending","done","failed"];
   if(base.cleanup!==undefined){
     const c=base.cleanup;
