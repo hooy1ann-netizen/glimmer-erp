@@ -1654,11 +1654,11 @@ function normalizePrices(data){
     if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
   return{total:list.length,cursor,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
-      return{productId:posSafeInt(x.product_id),offerId:typeof x.offer_id==="string"?x.offer_id:"",
+      return{productId:posSafeInt(x.product_id),offerId:(typeof x.offer_id==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(x.offer_id.trim()))?x.offer_id.trim():"",
         price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
         minPrice:priceStr(pr.min_price),currency:(typeof pr.currency_code==="string"&&/^[A-Za-z]{3}$/.test(pr.currency_code.trim()))?pr.currency_code.trim().toUpperCase():"",
         marketingPrice:priceStr(pr.marketing_price),
-        autoActionEnabled:pr.auto_action_enabled||null}})};
+        autoActionEnabled:typeof pr.auto_action_enabled==="boolean"?pr.auto_action_enabled:(typeof pr.auto_action_enabled==="string"&&/^(ENABLED|DISABLED)$/.test(pr.auto_action_enabled.trim().toUpperCase()))?pr.auto_action_enabled.trim().toUpperCase():null}})};
 }
 /* 线上价格全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 productId/offerId，
    防死循环（空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
