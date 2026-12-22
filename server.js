@@ -536,6 +536,77 @@ function cleanStockUpdates(raw){
   }
   return{stocks:out};
 }
+function evaluateWriteResult(requestedItems,rawResult,opts){
+  const requested=Array.isArray(requestedItems)?requestedItems.length:0;
+  if(!Array.isArray(rawResult)){
+    return{requested,updatedCount:0,failedCount:0,missingCount:requested,ambiguousCount:0,
+      unverifiedCount:requested,extraCount:0,complete:false,partial:false,failedItems:[],
+      allOk:false};
+  }
+  const withWarehouse=Boolean(opts&&opts.withWarehouse);
+  const matched=new Array(requested).fill(false);
+  let nextUnmatched=0;
+  let updatedCount=0,failedCount=0,ambiguousCount=0,extraCount=0;
+  const failedItems=[];
+  const normId=v=>(v!==undefined&&v!==null&&String(v)!=="")?String(v):null;
+  for(const item of rawResult){
+    const isObj=Boolean(item&&typeof item==="object"&&!Array.isArray(item));
+    const offer=isObj?normId(item.offer_id!==undefined?item.offer_id:item.offerId):null;
+    const product=isObj?normId(item.product_id!==undefined?item.product_id:item.productId):null;
+    const warehouse=(isObj&&withWarehouse)?normId(item.warehouse_id!==undefined?item.warehouse_id:item.warehouseId):null;
+    const hasProductId=offer!==null||product!==null;
+    let matchIdx=-1;
+    if(hasProductId){
+      const candidates=[];
+      for(let i=0;i<requested;i++){
+        if(matched[i])continue;
+        const req=requestedItems[i]||{};
+        const reqOffer=normId(req.offer_id);
+        const reqProduct=normId(req.product_id);
+        const reqWarehouse=withWarehouse?normId(req.warehouse_id):null;
+        const anyMatch=(offer!==null&&reqOffer===offer)||(product!==null&&reqProduct===product);
+        if(!anyMatch)continue;
+        if(offer!==null&&reqOffer!==null&&reqOffer!==offer)continue;
+        if(product!==null&&reqProduct!==null&&reqProduct!==product)continue;
+        if(warehouse!==null&&reqWarehouse!==null&&reqWarehouse!==warehouse)continue;
+        candidates.push(i);
+      }
+      if(candidates.length===1)matchIdx=candidates[0];
+    }else if(warehouse===null){
+      while(nextUnmatched<requested&&matched[nextUnmatched])nextUnmatched++;
+      if(nextUnmatched<requested)matchIdx=nextUnmatched;
+    }
+    if(matchIdx===-1){
+      extraCount++;
+      continue;
+    }
+    matched[matchIdx]=true;
+    const isNonEmptyError=v=>{
+      if(v===undefined||v===null||v===false||v===0)return false;
+      if(typeof v==="string")return v.trim()!=="";
+      if(Array.isArray(v))return v.length>0;
+      if(typeof v==="object")return Object.keys(v).length>0;
+      return Boolean(v);
+    };
+    const hasErrors=isObj&&(isNonEmptyError(item.errors)||isNonEmptyError(item.error));
+    if(isObj&&(item.updated===false||hasErrors)){
+      failedCount++;
+      failedItems.push(item);
+    }else if(isObj&&item.updated===true&&!hasErrors){
+      updatedCount++;
+    }else{
+      ambiguousCount++;
+    }
+  }
+  const matchedCount=updatedCount+failedCount+ambiguousCount;
+  const missingCount=requested-matchedCount;
+  const unverifiedCount=missingCount+ambiguousCount;
+  const complete=missingCount===0&&ambiguousCount===0;
+  const allOk=updatedCount===requested&&failedCount===0&&unverifiedCount===0;
+  const partial=updatedCount>0&&!allOk;
+  return{requested,updatedCount,failedCount,missingCount,ambiguousCount,unverifiedCount,
+    extraCount,complete,partial,failedItems,allOk};
+}
 async function updateStocks(storeName,raw,opts){
   opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
@@ -546,15 +617,19 @@ async function updateStocks(storeName,raw,opts){
     message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
   const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
-  const res=Array.isArray(r.data&&r.data.result)?r.data.result:[];
-  const failed=res.filter(x=>x&&(x.updated===false||(Array.isArray(x.errors)&&x.errors.length>0)));
-  if(failed.length>0){
-    const okCount=Math.max(0,c.stocks.length-failed.length);
-    return{ok:false,status:502,dryRun:false,submitted:true,partial:okCount>0,store:name,stocks:c.stocks,
-      updatedCount:okCount,failedCount:failed.length,result:res,data:r.data,
-      message:`库存写入部分失败：成功 ${okCount} 条，失败 ${failed.length} 条`};
+  const rawRes=r.data?r.data.result:undefined;
+  const res=Array.isArray(rawRes)?rawRes:[];
+  const ev=evaluateWriteResult(c.stocks,rawRes,{withWarehouse:true});
+  const stats={requested:ev.requested,updatedCount:ev.updatedCount,failedCount:ev.failedCount,
+    missingCount:ev.missingCount,unverifiedCount:ev.unverifiedCount,extraCount:ev.extraCount,
+    complete:ev.complete,partial:ev.partial,failedItems:ev.failedItems};
+  if(!ev.allOk){
+    const tail=ev.unverifiedCount>0?"（上游未逐条确认，需直读核实）":"";
+    return{ok:false,status:502,code:"write_result_incomplete",dryRun:false,submitted:true,
+      store:name,stocks:c.stocks,...stats,result:res,data:r.data,
+      message:`库存写入未完全确认：成功 ${ev.updatedCount} 条，失败 ${ev.failedCount} 条，未核实 ${ev.unverifiedCount} 条${tail}`};
   }
-  return{ok:true,dryRun:false,submitted:true,store:name,stocks:c.stocks,result:res,data:r.data,
+  return{ok:true,dryRun:false,submitted:true,store:name,stocks:c.stocks,...stats,result:res,data:r.data,
     message:"库存已写入 "+c.stocks.length+" 条"};
 }
 /* 线上商品维护只读列表：/v3/product/list 归一化，不写任何字段。 */
@@ -872,13 +947,18 @@ async function updatePrices(storeName,raw,opts){
   }
   const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
-  const resList=r.data&&Array.isArray(r.data.result)?r.data.result:null;
-  const failedItems=resList?resList.filter(x=>x&&(x.updated===false||(Array.isArray(x.errors)&&x.errors.length>0))):[];
-  if(failedItems.length){
-    return{ok:false,dryRun:false,submitted:true,partial:true,status:502,store:name,prices:c.prices,data:r.data,failedItems,
-      message:"价格部分写入失败："+failedItems.length+"/"+c.prices.length+" 条失败"};
+  const rawRes=r.data?r.data.result:undefined;
+  const ev=evaluateWriteResult(c.prices,rawRes,{withWarehouse:false});
+  const stats={requested:ev.requested,updatedCount:ev.updatedCount,failedCount:ev.failedCount,
+    missingCount:ev.missingCount,unverifiedCount:ev.unverifiedCount,extraCount:ev.extraCount,
+    complete:ev.complete,partial:ev.partial,failedItems:ev.failedItems};
+  if(!ev.allOk){
+    const tail=ev.unverifiedCount>0?"（上游未逐条确认，需直读核实）":"";
+    return{ok:false,status:502,code:"write_result_incomplete",dryRun:false,submitted:true,
+      store:name,prices:c.prices,...stats,data:r.data,
+      message:`价格写入未完全确认：成功 ${ev.updatedCount} 条，失败 ${ev.failedCount} 条，未核实 ${ev.unverifiedCount} 条${tail}`};
   }
-  return{ok:true,dryRun:false,submitted:true,store:name,prices:c.prices,data:r.data,
+  return{ok:true,dryRun:false,submitted:true,store:name,prices:c.prices,...stats,data:r.data,
     message:"价格已写入 "+c.prices.length+" 条"};
 }
 /* 时区日期：服务器在 Render 为 UTC，业务日期一律按 Asia/Shanghai（货号/日报/市场），
