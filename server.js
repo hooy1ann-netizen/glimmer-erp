@@ -459,6 +459,7 @@ function batchPreview(items,body,templates){
     if(!selected.length)return{ok:false,status:422,message:"表格行未匹配到采集箱商品（按商品ID/标题/offerId 匹配）",tableRows}}
   else if(tpl)selected=selected.map(it=>({...it,listingDraft:cleanListingDraft(applyTemplateToDraft(tpl,it.listingDraft),it)}));
   if(!selected.length)return{ok:false,status:422,message:"口头指令未选中商品：说“全部”或商品标题/offerId，或粘贴表格"};
+  const selectedTotal=selected.length,truncated=selectedTotal>100,omittedCount=Math.max(0,selectedTotal-100);
   const entries=selected.slice(0,100).map(it=>{
     const built=buildOzonImportItems(it);
     const offerIds=[...(built.ok?built.items.map(x=>x&&x.offer_id):[]),
@@ -477,13 +478,19 @@ function batchPreview(items,body,templates){
     if(dups.length){
       e.ready=false;
       e.errors=[...(e.errors||[]),{field:"offerId",message:"同店铺批内存在重复 offer_id: "+dups.join(", ")}]}}
-  return{ok:true,dryRun:true,submitted:false,total:entries.length,
-    ready:entries.filter(e=>e.ready).length,entries,tableRows,
-    message:"批量预览："+entries.filter(e=>e.ready).length+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
+  const readyCount=entries.filter(e=>e.ready).length;
+  return{ok:true,dryRun:true,submitted:false,total:entries.length,selectedTotal,truncated,omittedCount,
+    ready:readyCount,entries,tableRows,
+    message:truncated
+      ?"批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+omittedCount+" 件，须分批）；前100中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"
+      :"批量预览："+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
 async function submitListingBatch(items,body,opts){
   opts=opts||{};const prev=batchPreview(items,body,opts.templates||[]);
   if(!prev.ok)return{...prev,submitted:false};
   if(opts.confirm!==true)return prev;
+  if(prev.truncated&&opts.allowTruncated!==true)
+    return{ok:false,submitted:false,status:422,truncated:true,selectedTotal:prev.selectedTotal,omittedCount:prev.omittedCount,entries:prev.entries,
+      message:"共选中 "+prev.selectedTotal+" 件，仅支持单批最多 100 件（漏 "+prev.omittedCount+" 件），整批已拦截未提交；请分批提交，或明确 allowTruncated=true 仅提交前 100 件"};
   const ready=prev.entries.filter(e=>e.ready);
   if(!ready.length)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"没有可提交商品，先修草稿错误"};
   if(ready.length!==prev.entries.length&&opts.allowPartial!==true)
@@ -497,7 +504,7 @@ async function submitListingBatch(items,body,opts){
     results.push({store:storeName,ok:Boolean(taskId),taskId,itemIds:es.map(e=>e.itemId),
       offerIds:es.map(e=>e.offerId),message:taskId?"已提交 import task_id="+taskId:(r.message||"上游未返回 task_id")})}
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
-    total:prev.total,ready:ready.length,entries:prev.entries,results,
+    total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
 function cleanListingSchedule(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
@@ -4370,7 +4377,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(isConfirmSubmit)batchSubmitInFlight=true;
       try{
         const r=await submitListingBatch(items,body,{confirm:isConfirmSubmit,
-          allowPartial:body.allowPartial===true,templates:ops.templates});
+          allowPartial:body.allowPartial===true,allowTruncated:body.allowTruncated===true,templates:ops.templates});
         if(r.submitted){for(const res of(r.results||[]))ops.records.unshift(cleanListingRecord({kind:"batch",
           store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
           status:res.ok?"submitted":"failed",message:res.message}));
