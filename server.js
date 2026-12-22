@@ -2467,10 +2467,10 @@ function normalizeDiscountTasks(data){
       const dt=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&s.length<=80&&!Number.isNaN(Date.parse(s))?s:null};
       return{taskId:msgId(row.id)??msgId(row.task_id),status:(v=>typeof v==="string"&&["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"].includes(v.trim().toUpperCase())?v.trim().toUpperCase():"")(row.status),
         productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:(v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(v.trim())?v.trim():"")(row.offer_id),
-        name:safe(row.name||row.product_name||"",200),
+        name:(v=>typeof v==="string"?safe(v,200):"")(row.name)||(v=>typeof v==="string"?safe(v,200):"")(row.product_name),
         price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price)??safeMoneyText(row.discount_price),
         quantity:posSafeInt(row.quantity)??posSafeInt(row.requested_quantity),
-        currency:safe(row.currency_code||(row.price&&typeof row.price==="object"?row.price.currency:"")||"",20),
+        currency:(cc=>cc(row.currency_code)||cc(row.price&&typeof row.price==="object"&&!Array.isArray(row.price)?row.price.currency:""))(v=>typeof v==="string"&&/^[A-Za-z]{3}$/.test(v.trim())?v.trim().toUpperCase():""),
         createdAt:dt(row.created_at),
         expiresAt:dt(row.expired_at)??dt(row.expires_at)}});
   const rawLast=res.last_id!=null?res.last_id:(res.lastId!=null?res.lastId:
