@@ -3564,11 +3564,12 @@ async function deepseekCopy(item,copy,ops,fetchFn){
 function estimateContentRating(input){
   input=input||{};
   const imageCount=Math.max(0,Number(input.imageCount)||0);
-  const hasVideo=Boolean(input.hasVideo);
+  const hasVideo=input.hasVideo===true;
+  const hasRich=input.hasRich===true;
   const mediaImg=imageCount>=8?60:imageCount>=5?50:imageCount>=3?30:imageCount>=1?10:0;
   const media=Math.min(100,mediaImg+(hasVideo?40:0));
   const annLen=String(input.descriptionRu||"").length;
-  const text=Math.min(100,(annLen>500?50:annLen>100?100:0)+(input.hasRich?50:0));
+  const text=Math.min(100,(annLen>500?50:annLen>100?100:0)+(hasRich?50:0));
   const total=Math.max(0,Number(input.attributeTotal)||0);
   const filled=Math.max(0,Number(input.attributeFilled)||0);
   const fillRate=total?filled/total:0;
@@ -3578,12 +3579,12 @@ function estimateContentRating(input){
   if(!hasVideo)improve.push("挂视频/视频封面（媒体+40，折合总分+18）");
   if(imageCount<8)improve.push("图片补到8张以上（现"+imageCount+"张，媒体图分"+mediaImg+"→60）");
   if(annLen<=100)improve.push("简介写到100-500字（现"+annLen+"字，文本组满分）");
-  else if(annLen>500&&!input.hasRich)improve.push("简介超500字须补Rich内容，或缩到100-500字（文本组满分）");
+  else if(annLen>500&&!hasRich)improve.push("简介超500字须补Rich内容，或缩到100-500字（文本组满分）");
   if(fillRate<0.7)improve.push("其他属性填充率提到70%以上（现"+Math.round(fillRate*100)+"% "+filled+"/"+total+"，其他组"+other+"→100）；至少50%得50分");
   if(!(input.hashtags||[]).length)improve.push("补#Хештеги标签属性23171（计入其他属性填充）");
   return{rating,pass:rating>80,threshold:80,
     groups:{media:{rating:media,weight:45,imageCount,hasVideo},
-      text:{rating:text,weight:25,annotationLength:annLen,hasRich:Boolean(input.hasRich)},
+      text:{rating:text,weight:25,annotationLength:annLen,hasRich},
       otherAttributes:{rating:other,weight:30,filled,total,fillRate:Math.round(fillRate*1000)/1000}},
     improve}}
 async function fetchContentRating(storeName,skus,opts){
