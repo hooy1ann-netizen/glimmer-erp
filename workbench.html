@@ -1078,13 +1078,14 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
    (st.clientIdMasked?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
   box.querySelectorAll("button[data-lotmi-save]").forEach(function(b){b.onclick=function(){
+   if(b.disabled)return;
    var storeName=b.getAttribute("data-lotmi-save");
    var clientId=$("lotmiClient-"+storeName).value.trim(),apiKey=$("lotmiKey-"+storeName).value.trim();
    if(!clientId||!apiKey){msg("请填写 Client-Id 与 Api-Key");return}
    b.disabled=true;
    api("/api/v1/admin/lotmi-stores",{method:"POST",body:JSON.stringify({store:storeName,clientId:clientId,apiKey:apiKey})})
-    .then(function(rr){b.disabled=false;$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
-    .catch(function(){b.disabled=false;msg("连不上服务，稍后再试")})}});
+    .then(function(rr){b.disabled=false;if(!rr||!rr.j||!rr.j.ok){msg((rr&&rr.j&&rr.j.message)||"保存失败",true);return}$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
+    .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
   box.querySelectorAll("button[data-lotmi-clear]").forEach(function(b){b.onclick=async function(){
    if(b.disabled)return;
    var stKey=b.getAttribute("data-lotmi-clear"),stLabel=confirmLabel(names[stKey]||stKey,60);
@@ -1687,8 +1688,10 @@ function renderOpsConfig(){
    .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
    .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})}}
 function loadOpsConfig(){if(currentRole!=="superadmin")return;
- api("/api/v1/ops-config").then(function(r){if(!r.j.ok)return;
-  opsConfigCache=r.j;renderOpsConfig()}).catch(function(){})}
+ api("/api/v1/ops-config").then(function(r){
+  if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"运营配置加载失败";if(!opsConfigCache&&$("offerResult"))$("offerResult").textContent=m;msg(m,true);return}
+  opsConfigCache=r.j;renderOpsConfig()})
+ .catch(function(err){var m=(err&&err.message)||"运营配置连不上服务，稍后刷新";if(!opsConfigCache&&$("offerResult"))$("offerResult").textContent=m;msg(m,true)})}
 $("offerStore").onchange=function(){offerStoreSel=$("offerStore").value;renderOpsConfig();
  if(!opsConfigCache)$("offerResult").textContent=storeNameZh(offerStoreSel)+"货号配置加载中…"};
 $("offerSaveBtn").onclick=function(){
@@ -2412,8 +2415,10 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   .catch(function(err){btn.disabled=false;msg((err&&err.message)||"预设保存失败，请稍后重试",true)})};
 /* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
 function loadAiSettings(){if(currentRole!=="superadmin")return;
- api("/api/v1/admin/ai-settings").then(function(r){
-  if(r.j.ok)$("aiStatus").textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})}
+ api("/api/v1/admin/ai-settings").then(function(r){var el=$("aiStatus");
+  if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"AI 设置加载失败";if(el)el.textContent=m;msg(m,true);return}
+  if(el)el.textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})
+ .catch(function(err){var el=$("aiStatus"),m=(err&&err.message)||"AI 设置连不上服务，稍后刷新";if(el)el.textContent=m;msg(m,true)})}
 if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
  var btn=$("aiSaveBtn");if(btn.disabled)return;
  var key=$("aiKey").value.trim();if(!key){msg("先填 DeepSeek 密钥");return}
