@@ -4952,4 +4952,617 @@ function buildDesktopImageJobPacket(itemOrPlan,opts){
   };
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,buildDesktopImageJobPacket};
+/* ---------- 微光快速上架全链 17 步纯函数 buildFastLanePlan（绝不自动提交、绝不自动加入弹性） ---------- */
+function buildFastLanePlan(input){
+  const inp=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const num=v=>{
+    if(v===null||v===undefined||v===""||typeof v==="boolean")return null;
+    const n=Number(v);
+    return Number.isFinite(n)?n:null;
+  };
+  const vLabel=(v,idx)=>[v&&v.style,v&&v.color,v&&v.size]
+    .filter(x=>x!==undefined&&x!==null&&String(x).trim()!=="")
+    .join("/")||("变体#"+(idx+1));
+
+  // 店铺识别
+  const rawStore=typeof inp.store==="string"?inp.store.trim():"";
+  let store="",storeName="";
+  if(rawStore==="old"||/^TimeLife\s*Gear$/i.test(rawStore)){store="old";storeName="TimeLife Gear"}
+  else if(rawStore==="new"||rawStore==="口袋里的纽扣"){store="new";storeName="口袋里的纽扣"}
+
+  const date=(typeof inp.date==="string"&&inp.date.trim())?inp.date.trim():new Date().toISOString();
+  const steps=[];
+  const makeStep=(id,title,applicable,blockers,warnings,inputs,outputs,failureAction)=>({
+    id,title,
+    gate:(!applicable||blockers.length===0)?"ready":"blocked",
+    applicable:Boolean(applicable),
+    blockers,warnings,inputs,outputs,failureAction
+  });
+
+  // 1. collect_box_verify
+  {
+    const blockers=[];
+    const verified=inp.collectBoxVerified===true;
+    if(!verified)blockers.push("采集箱未核箱（collectBoxVerified !== true），须与原商品页逐项核对款/色/码/图/价");
+    steps.push(makeStep(
+      "collect_box_verify","采集箱核箱",true,blockers,[],
+      {collectBoxVerified:verified},
+      {verified},
+      "停：先核箱（款/色/码/图/价与原商品页逐项对），不进下一步"
+    ));
+  }
+
+  // 2. variant_selection
+  const selectedVariants=[];
+  const droppedVariants=[];
+  {
+    const blockers=[],warnings=[];
+    const sel=(inp.selection&&typeof inp.selection==="object"&&!Array.isArray(inp.selection))?inp.selection:{};
+    const normArr=a=>Array.isArray(a)?a.map(x=>String(x==null?"":x).trim()).filter(Boolean):[];
+    const selStyles=normArr(sel.styles),selColors=normArr(sel.colors),selSizes=normArr(sel.sizes);
+    const rawVariants=Array.isArray(inp.variants)?inp.variants.filter(v=>v&&typeof v==="object"&&!Array.isArray(v)):[];
+
+    rawVariants.forEach((v,idx)=>{
+      const label=vLabel(v,idx);
+      const stStyle=v.style!=null?String(v.style).trim():"";
+      const stColor=v.color!=null?String(v.color).trim():"";
+      const stSize=v.size!=null?String(v.size).trim():"";
+      if((selStyles.length&&!selStyles.includes(stStyle))||
+         (selColors.length&&!selColors.includes(stColor))||
+         (selSizes.length&&!selSizes.includes(stSize))){
+        droppedVariants.push({...v,reason:"selection_filtered"});
+        return;
+      }
+      const st=num(v.stock);
+      if(st===0){
+        droppedVariants.push({...v,reason:"zero_stock"});
+        warnings.push("变体 "+label+" 库存为 0，已剔除");
+        return;
+      }
+      if(st===null||st<0){
+        blockers.push("变体 "+label+" 库存未核实（stock 为空或无效），绝不编造库存");
+      }
+      selectedVariants.push(v);
+    });
+
+    if(selectedVariants.length===0){
+      blockers.push("无入选变体（请检查 variants 与 selection 筛选条件）");
+    }
+    steps.push(makeStep(
+      "variant_selection","变体筛选",true,blockers,warnings,
+      {selection:{styles:selStyles,colors:selColors,sizes:selSizes},totalInputVariants:rawVariants.length},
+      {selectedCount:selectedVariants.length,droppedCount:droppedVariants.length,selectedVariants,droppedVariants},
+      "只上指定款/色/码；库存 0 剔除并警告，库存未知 blocked 待核实，绝不编库存"
+    ));
+  }
+
+  // 3. set_merge
+  {
+    const hasSet=Array.isArray(inp.setComponents)&&inp.setComponents.length>0;
+    if(!hasSet){
+      steps.push(makeStep(
+        "set_merge","套装合并",false,[],[],
+        {setComponentsCount:0},
+        {note:"非套装，不适用"},
+        "尺码交集凑不齐的码不上（dropped 明示）；缺成本/毛重补齐再上；非套装标 notApplicable"
+      ));
+    }else{
+      const blockers=[],warnings=[];
+      const mergeRes=buildSetMergePreview(inp.setComponents);
+      if(!mergeRes.ok||!mergeRes.ready){
+        if(mergeRes.message)blockers.push(mergeRes.message);
+        else blockers.push("套装合并预览未就绪");
+        if(Array.isArray(mergeRes.dropped)&&mergeRes.dropped.length){
+          blockers.push("尺码交集凑不齐已剔除："+mergeRes.dropped.map(d=>d.size+"(缺:"+d.missingIn.join(",")+")").join("、"));
+        }
+        if(Array.isArray(mergeRes.incomplete)&&mergeRes.incomplete.length){
+          blockers.push("部分尺码缺成本或毛重："+mergeRes.incomplete.map(x=>x.size+"("+x.missing.join(",")+")").join("、"));
+        }
+      }else if(Array.isArray(mergeRes.dropped)&&mergeRes.dropped.length){
+        warnings.push("尺码交集凑不齐已剔除："+mergeRes.dropped.map(d=>d.size+"(缺:"+d.missingIn.join(",")+")").join("、"));
+      }
+      steps.push(makeStep(
+        "set_merge","套装合并",true,blockers,warnings,
+        {setComponentsCount:inp.setComponents.length},
+        mergeRes,
+        "尺码交集凑不齐的码不上（dropped 明示）；缺成本/毛重补齐再上；非套装标 notApplicable"
+      ));
+    }
+  }
+
+  // 4. purchase_price_confirm
+  {
+    const blockers=[];
+    let confirmedCount=0;
+    if(selectedVariants.length===0){
+      blockers.push("无入选变体，无法核对采购价");
+    }else{
+      selectedVariants.forEach((v,idx)=>{
+        const label=vLabel(v,idx);
+        const pp=num(v.purchasePrice);
+        if(v.purchaseConfirmed===true&&pp!==null&&pp>0){
+          confirmedCount++;
+        }else{
+          blockers.push("变体 "+label+" 采购价未确认或无效（purchaseConfirmed="+Boolean(v.purchaseConfirmed)+", purchasePrice="+(v.purchasePrice??"空")+"）");
+        }
+      });
+    }
+    steps.push(makeStep(
+      "purchase_price_confirm","采购价逐项确认",true,blockers,[],
+      {variantCount:selectedVariants.length},
+      {confirmedCount,totalCount:selectedVariants.length},
+      "停：采购价逐项经用户确认才进定价；旧测算价被判定不对时以用户核实价为准"
+    ));
+  }
+
+  // 5. weight_packaging
+  {
+    const blockers=[],warnings=[];
+    if(selectedVariants.length===0){
+      blockers.push("无入选变体，无法核对毛重/包装");
+    }else{
+      selectedVariants.forEach((v,idx)=>{
+        const label=vLabel(v,idx);
+        const wg=num(v.weightG);
+        if(wg===null||wg<=1){
+          blockers.push("变体 "+label+" 毛重缺失或为 ≤1g 占位假数（weightG="+(v.weightG??"空")+"）");
+        }
+        if(v.weightSource==="borrowed"){
+          const note=typeof v.weightNote==="string"?v.weightNote.trim():"";
+          if(!note){
+            blockers.push("变体 "+label+" 毛重为借同类估（borrowed），须注明来源 weightNote");
+          }else{
+            warnings.push("变体 "+label+" 毛重为借同类估："+note);
+          }
+        }
+      });
+    }
+    steps.push(makeStep(
+      "weight_packaging","毛重/包装",true,blockers,warnings,
+      {variantCount:selectedVariants.length},
+      {weights:selectedVariants.map((v,idx)=>({variant:vLabel(v,idx),weightG:num(v.weightG),weightSource:v.weightSource||"",weightNote:v.weightNote||""}))},
+      "1g 占位拦截；借 Ozon 同类高销量款估须注明来源（borrowed+note），量级摸不准问用户不瞎编"
+    ));
+  }
+
+  // 6. claims_evidence
+  {
+    const blockers=[];
+    const claims=(inp.claims&&typeof inp.claims==="object"&&!Array.isArray(inp.claims))?inp.claims:{};
+    for(const [k,item] of Object.entries(claims)){
+      if(!item||typeof item!=="object")continue;
+      const hasVal=item.value!==undefined&&item.value!==null&&String(item.value).trim()!=="";
+      const hasEv=item.evidence===true||(typeof item.evidence==="string"&&item.evidence.trim()!=="");
+      if(hasVal&&!hasEv){
+        blockers.push("宣称项 "+k+" 有值（"+String(item.value).trim()+"）但无证据，无证据不编");
+      }
+    }
+    steps.push(makeStep(
+      "claims_evidence","成分/电流/医疗认证",true,blockers,[],
+      {claimKeys:Object.keys(claims)},
+      {claims},
+      "无证据不编：宣称留空或补证据；标题/标签/简介同此，无证据工艺词不写"
+    ));
+  }
+
+  // 7. dual_tier_pricing
+  const planVariants=[];
+  {
+    const blockers=[],warnings=[];
+    if(selectedVariants.length===0){
+      blockers.push("无入选变体，无法测算定价");
+    }else{
+      selectedVariants.forEach((v,idx)=>{
+        const label=vLabel(v,idx);
+        const rawRatio=num(v.elasticLimitRatio);
+        const ratioValid=rawRatio!==null&&rawRatio>0&&rawRatio<=1;
+        const ratio=ratioValid?rawRatio:0.9246;
+        const ratioSource=ratioValid?"live_candidate":"measured_default";
+        if(ratioSource==="measured_default"){
+          warnings.push("变体 "+label+" 使用实测默认弹性限价比例 0.9246，直读候选限价后须复核");
+        }
+        const cand=num(v.candidateLimitPrice);
+        const target=num(v.targetCardPrice);
+        let submitMaxPrice=null,joinMaxPrice=null,expectedCardPrice=null;
+        if(cand!==null&&cand>0){
+          joinMaxPrice=r2(cand);
+          submitMaxPrice=r2(joinMaxPrice/ratio);
+          expectedCardPrice=r2(joinMaxPrice*0.88);
+        }else if(target!==null&&target>0){
+          const rawSubmit=target/(ratio*0.88);
+          const rawJoin=rawSubmit*ratio;
+          submitMaxPrice=r2(rawSubmit);
+          joinMaxPrice=r2(rawJoin);
+          expectedCardPrice=r2(rawJoin*0.88);
+        }else{
+          blockers.push("变体 "+label+" 缺少有效的 targetCardPrice 或 candidateLimitPrice，无法反推三价");
+        }
+
+        const pp=num(v.purchasePrice),wg=num(v.weightG),cr=num(v.commissionRate);
+        let tiers=null;
+        if(pp!==null&&pp>0&&wg!==null&&wg>0&&cr!==null&&cr>=0&&cr<=0.9){
+          const rawTiers=calcPricingTiers({
+            purchasePrice:pp,weightG:wg,
+            lenCm:num(v.lenCm),widCm:num(v.widCm),heiCm:num(v.heiCm),
+            commissionRate:cr,cardRatio:0.88
+          });
+          if(rawTiers&&rawTiers.now25&&!rawTiers.now25.error&&rawTiers.vat20&&!rawTiers.vat20.error){
+            tiers={
+              now25:{
+                joinMaxPrice:r2(rawTiers.now25.maxPrice),
+                submitMaxPrice:r2(rawTiers.now25.maxPrice/ratio),
+                cardPrice:r2(rawTiers.now25.cardPrice)
+              },
+              vat20:{
+                joinMaxPrice:r2(rawTiers.vat20.maxPrice),
+                submitMaxPrice:r2(rawTiers.vat20.maxPrice/ratio),
+                cardPrice:r2(rawTiers.vat20.cardPrice)
+              }
+            };
+          }else{
+            blockers.push("变体 "+label+" 双档定价求解失败");
+          }
+        }else{
+          blockers.push("变体 "+label+" 缺少采购价/毛重/佣金率，无法测算双档定价");
+        }
+
+        planVariants.push({
+          ...v,
+          offerId:"",
+          pricing:{
+            ratio,ratioSource,
+            submitMaxPrice,joinMaxPrice,expectedCardPrice,
+            tiers
+          }
+        });
+      });
+    }
+    steps.push(makeStep(
+      "dual_tier_pricing","双档定价+反推提交价",true,blockers,warnings,
+      {variantCount:selectedVariants.length},
+      {variants:planVariants.map((pv,idx)=>({variant:vLabel(pv,idx),pricing:pv.pricing}))},
+      "补齐参数重算；佣金率上架后直读回填复核（类目表不可信）"
+    ));
+  }
+
+  // 8. offer_id_allocation
+  const offerIds=[];
+  const skippedOfferIds=[];
+  {
+    const blockers=[];
+    if(!store){
+      blockers.push("店铺无法识别（store 须为 old/new/TimeLife Gear/口袋里的纽扣）");
+    }else{
+      const cfg=defaultOfferNoConfig(store);
+      const ns=num(inp.nextSeq);
+      cfg.nextSeq=(ns!==null&&Number.isInteger(ns)&&ns>=1&&ns<=999999)?ns:1;
+      const usedSet=new Set((Array.isArray(inp.usedOfferIds)?inp.usedOfferIds:[]).map(x=>String(x==null?"":x).trim()).filter(Boolean));
+      let seq=cfg.nextSeq;
+      for(let i=0;i<planVariants.length;i++){
+        let allocated="";
+        while(seq<=999999){
+          const candId=generateOfferId(cfg,date,seq);
+          seq++;
+          if(usedSet.has(candId)){skippedOfferIds.push(candId);continue}
+          allocated=candId;
+          usedSet.add(candId);
+          break;
+        }
+        if(!allocated){
+          blockers.push("货号序号溢出，无法为变体 "+vLabel(planVariants[i],i)+" 分配货号");
+        }else{
+          planVariants[i].offerId=allocated;
+          offerIds.push(allocated);
+        }
+      }
+    }
+    steps.push(makeStep(
+      "offer_id_allocation","货号顺延防冲突",true,blockers,[],
+      {store,storeName,date,nextSeq:inp.nextSeq??1,usedCount:Array.isArray(inp.usedOfferIds)?inp.usedOfferIds.length:0},
+      {offerIds,skippedOfferIds,consumed:false},
+      "TimeLife Gear hooy1ann-YYYYMMDD-NN、口袋里的纽扣 G.ice.YYMMDD.NN，提交前核已用号避让跳过，纯预览不消费序号"
+    ));
+  }
+
+  // 9. sample_approval
+  {
+    const blockers=[];
+    const approved=inp.sampleApproved===true;
+    if(!approved)blockers.push("样张未批图（sampleApproved !== true），未批不批量、不提交");
+    steps.push(makeStep(
+      "sample_approval","样张批图拦截",true,blockers,[],
+      {sampleApproved:approved},
+      {sampleApproved:approved},
+      "未批不批量、不提交；简短批准只覆盖当时展示内容"
+    ));
+  }
+
+  // 10. images_8
+  {
+    const imgGate=validateImageGate(inp.images,{
+      imageApproved:inp.sampleApproved===true,
+      cleanMasterSaved:inp.cleanMasterSaved===true
+    });
+    const blockers=imgGate.ok?[]:imgGate.reasons.slice();
+    steps.push(makeStep(
+      "images_8","8 图实物/徽章 Logo/底稿/双层水印",true,blockers,[],
+      {imageCount:Array.isArray(inp.images)?inp.images.length:0,cleanMasterSaved:inp.cleanMasterSaved===true,imageApproved:inp.sampleApproved===true},
+      imgGate,
+      "按实物原则重生：原商品是啥样就啥样、无证据不添工艺；先留干净底稿；QC 后上传前打双层水印"
+    ));
+  }
+
+  // 11. video_ru
+  let videoTask=null;
+  {
+    const blockers=[],warnings=[];
+    const vid=(inp.video&&typeof inp.video==="object"&&!Array.isArray(inp.video))?inp.video:{};
+    const requiresInstall=vid.requiresInstallVideo===true;
+    const hasSource=vid.hasSourceVideo===true;
+    const vidApproved=vid.sampleApproved===true;
+    videoTask={
+      required:requiresInstall,
+      reason:requiresInstall?"必须带安装视频（俄文化字幕/语音）":(hasSource?"有源视频，可按俄文化规范处理":"非必须且无源视频"),
+      sourceLang:typeof vid.sourceLang==="string"?vid.sourceLang:"",
+      targetLang:"ru",
+      keepRealMotion:true,
+      subtitleRu:true,
+      voiceRu:true,
+      sampleApprovalRequired:true,
+      sampleApproved:vidApproved,
+      preventSourceVideoHijack:true,
+      hijackCheck:"提交后查评级视频子项与视频URL，不得为源视频（防偷挂）",
+      specs:{durationSec:"20-30",maxMb:20,aspect:"3:4"}
+    };
+    if(requiresInstall&&!hasSource){
+      blockers.push("必须带安装视频但无源视频（hasSourceVideo !== true）");
+    }else if(requiresInstall&&!vidApproved){
+      blockers.push("安装视频样片未批（video.sampleApproved !== true），样片批后才挂");
+    }else if(!requiresInstall&&!hasSource){
+      warnings.push("非必须带安装视频且无源视频，可后续补充俄文化视频提升评级");
+    }
+    steps.push(makeStep(
+      "video_ru","视频俄文化",true,blockers,warnings,
+      {hasSourceVideo:hasSource,requiresInstallVideo:requiresInstall,sampleApproved:vidApproved,sourceLang:videoTask.sourceLang},
+      {videoTask},
+      "原中文安装视频换俄文字幕/语音、保留真实动作不扭曲不换零件；样片批后才挂；提交后查视频子项防偷挂源视频"
+    ));
+  }
+
+  // 12. evidence_yandex
+  {
+    const blockers=[],warnings=[];
+    const ev=(inp.evidence&&typeof inp.evidence==="object"&&!Array.isArray(inp.evidence))?inp.evidence:{};
+    const reqKeys=["psd","layerShot","sideBySide","firstPublishPage","claimLetter","timeline"];
+    const items={};
+    for(const k of reqKeys){
+      items[k]=ev[k]===true;
+      if(!items[k])blockers.push("证据缺件："+k);
+    }
+    const sigAuth=ev.signatureAuthorized===true;
+    if(!sigAuth)warnings.push("签名未授权不贴，未签版先传、授权后补签");
+    steps.push(makeStep(
+      "evidence_yandex","证据 Yandex 五件套",true,blockers,warnings,
+      {signatureAuthorized:sigAuth},
+      {items,signatureStatus:sigAuth?"authorized":"pending_authorization"},
+      "分层 PSD+图层截图、并排对比、先发证明页、索赔函、创作时间线存 Yandex；签名未授权不贴"
+    ));
+  }
+
+  // 13. submit
+  {
+    const blockers=[];
+    const blockedPrior=steps.filter(s=>s.applicable&&s.gate==="blocked").map(s=>s.id);
+    if(blockedPrior.length){
+      blockers.push("前置步骤未就绪："+blockedPrior.join(", "));
+    }
+    if(inp.submitConfirm!==true){
+      blockers.push("提交预览待确认（submitConfirm !== true）");
+    }
+    if(inp.penguinPrice!==undefined&&inp.penguinPrice!==null){
+      if(planVariants.length===1){
+        const expected=planVariants[0].pricing.submitMaxPrice;
+        let pv=null,shapeOk=true;
+        if(Array.isArray(inp.penguinPrice)){
+          if(inp.penguinPrice.length!==1)shapeOk=false;
+          else pv=num(inp.penguinPrice[0]);
+        }else{
+          pv=num(inp.penguinPrice);
+        }
+        if(!shapeOk||pv===null||expected===null||Math.abs(pv-expected)>0.01){
+          blockers.push("企鹅 price（"+JSON.stringify(inp.penguinPrice)+"）与提交最高价（"+expected+"）不一致（企鹅 price=最高价语义防翻倍）");
+        }
+      }else if(planVariants.length>1){
+        if(!Array.isArray(inp.penguinPrice)||inp.penguinPrice.length!==planVariants.length){
+          blockers.push("多变体时 penguinPrice 须为与入选变体等长的数组（企鹅 price=最高价语义防翻倍）");
+        }else{
+          planVariants.forEach((v,idx)=>{
+            const pv=num(inp.penguinPrice[idx]);
+            const expected=v.pricing.submitMaxPrice;
+            if(pv===null||expected===null||Math.abs(pv-expected)>0.01){
+              blockers.push("变体 "+vLabel(v,idx)+" 企鹅 price（"+inp.penguinPrice[idx]+"）与提交最高价（"+expected+"）不一致（企鹅 price=最高价语义防翻倍）");
+            }
+          });
+        }
+      }
+    }
+    steps.push(makeStep(
+      "submit","提交",true,blockers,[],
+      {submitConfirm:inp.submitConfirm===true,penguinPrice:inp.penguinPrice??null},
+      {autoSubmit:false,confirmed:inp.submitConfirm===true},
+      "微光 confirm 门禁：预览确认后才 import；企鹅 price = 最高价语义，填卡价会翻倍须拦截核对"
+    ));
+  }
+
+  // 14. verify_live
+  {
+    const blockers=[];
+    let outputs={ok:false,pending:true};
+    if(Array.isArray(inp.onlineRows)&&inp.onlineRows.length>0){
+      const vRes=verifyListingLive({
+        importItems:inp.importItems,
+        onlineRows:inp.onlineRows,
+        expectedOfferIds:offerIds,
+        expectedCount:inp.expectedCount
+      });
+      outputs=vRes;
+      if(!vRes.ok){
+        if(vRes.missing.length)blockers.push("线上缺失货号："+vRes.missing.join(", "));
+        if(vRes.failed.length)blockers.push("线上失败/归档："+vRes.failed.map(f=>f.offerId+"("+f.reason+")").join(", "));
+        if(vRes.ratingBelow.length)blockers.push("评级未达标（须 >80）："+vRes.ratingBelow.map(r=>r.offerId+"="+r.rating).join(", "));
+        if(vRes.countMismatch.length)blockers.push("合并 count 不符："+vRes.countMismatch.map(c=>c.offerId+"("+c.actual+"!="+c.expected+")").join(", "));
+        if(!blockers.length)blockers.push("直读验证未通过");
+      }
+    }else{
+      blockers.push("待提交后直读验证（评级>80+合并count），未直读不报通过");
+    }
+    steps.push(makeStep(
+      "verify_live","评级>80 直读+合并 count 验证",true,blockers,[],
+      {onlineRowsCount:Array.isArray(inp.onlineRows)?inp.onlineRows.length:0,expectedCount:inp.expectedCount??null},
+      outputs,
+      "评级 ≤80 按公式补（挂视频+属性填 50–70%）；合并 count 不符查合并键；未直读不报通过"
+    ));
+  }
+
+  // 15. elastic_join_check
+  const elasticResults=[];
+  {
+    const blockers=[],warnings=[];
+    const tier=inp.tier==="vat20"?"vat20":"now25";
+    const joinedMap=(inp.elasticJoinedMaxPrices&&typeof inp.elasticJoinedMaxPrices==="object"&&!Array.isArray(inp.elasticJoinedMaxPrices))?inp.elasticJoinedMaxPrices:{};
+    if(planVariants.length===0){
+      blockers.push("无入选变体，无法复算弹性守线");
+    }else{
+      planVariants.forEach((pv,idx)=>{
+        const label=vLabel(pv,idx);
+        const liveJoin=pv.offerId?num(joinedMap[pv.offerId]):null;
+        const effectiveJoin=(liveJoin!==null&&liveJoin>0)?liveJoin:pv.pricing.joinMaxPrice;
+        const ej=elasticJoinCheck({
+          joinMaxPrice:effectiveJoin,
+          purchasePrice:pv.purchasePrice,
+          commissionRate:pv.commissionRate,
+          weightG:pv.weightG,
+          lenCm:pv.lenCm,widCm:pv.widCm,heiCm:pv.heiCm,
+          freight:pv.freight,
+          tier
+        });
+        elasticResults.push({offerId:pv.offerId,variant:label,...ej});
+        if(!ej.ok){
+          if(inp.profitOverrideConfirmed===true){
+            warnings.push("变体 "+label+" 弹性守线未过，已按用户 profitOverrideConfirmed=true 放行："+ej.blockers.join("；"));
+          }else{
+            blockers.push("变体 "+label+"："+ej.blockers.join("；"));
+          }
+        }
+      });
+    }
+    steps.push(makeStep(
+      "elastic_join_check","弹性加入后卡价验证守利润线",true,blockers,warnings,
+      {tier,profitOverrideConfirmed:inp.profitOverrideConfirmed===true},
+      {autoJoin:false,tier,profitOverrideConfirmed:inp.profitOverrideConfirmed===true,results:elasticResults},
+      "只复算拦截、绝不自动加入；加入后直读卡价复核，跌破利润线告警待用户决定（退出/抬价/接受）"
+    ));
+  }
+
+  // 16. price_writeback_watch
+  const watchItems=planVariants.map(pv=>({
+    offerId:pv.offerId,
+    expectedMaxPrice:pv.pricing.submitMaxPrice,
+    alertOnMismatch:true,
+    action:"最高价被顶回旧价即告警，只告警不自动改价"
+  }));
+  {
+    const blockers=[],warnings=[];
+    let conflicts=[];
+    const observed=Array.isArray(inp.writebackObserved)?inp.writebackObserved:[];
+    if(observed.length>0){
+      const obsIds=new Set(observed.map(o=>o&&typeof o==="object"?String(o.offer_id||o.offerId||"").trim():"").filter(Boolean));
+      const expectedCurrent=[];
+      for(const w of watchItems){
+        if(w.offerId&&obsIds.has(w.offerId)){
+          expectedCurrent.push({offer_id:w.offerId,price:w.expectedMaxPrice});
+        }else if(w.offerId){
+          warnings.push("货号 "+w.offerId+" 未在回写直读中覆盖，待巡查");
+        }
+      }
+      conflicts=detectPriceWritebackConflicts(expectedCurrent,observed);
+      if(conflicts.length){
+        for(const c of conflicts){
+          blockers.push((c.offer_id||"unknown")+"："+(c.message||c.reason));
+        }
+      }
+    }else{
+      warnings.push("尚无提交后回写直读数据，盯防项已生成待巡查");
+    }
+    steps.push(makeStep(
+      "price_writeback_watch","企鹅价格回写盯防",true,blockers,warnings,
+      {observedCount:observed.length},
+      {watchItems,conflicts,observedCount:observed.length},
+      "提交后巡查最高价被企鹅价格同步顶回即告警；只告警不自动改价，改价经用户确认"
+    ));
+  }
+
+  // 17. price_watch_register
+  const priceWatchEntries=[];
+  {
+    const blockers=[];
+    if(planVariants.length===0){
+      blockers.push("无入选变体，无法生成价守望条目");
+    }else{
+      planVariants.forEach((pv,idx)=>{
+        const label=vLabel(pv,idx);
+        const ej=elasticResults[idx];
+        const freightVal=(ej&&ej.freight!=null)?ej.freight:pv.freight;
+        const entry=buildPriceWatchEntry({
+          offerId:pv.offerId,
+          store:storeName||store,
+          purchasePrice:pv.purchasePrice,
+          freight:freightVal,
+          commissionRate:pv.commissionRate,
+          maxPrice:pv.pricing.joinMaxPrice,
+          stock:pv.stock
+        });
+        priceWatchEntries.push(entry);
+        if(!entry.complete){
+          blockers.push("变体 "+label+" 价守望登记缺字段："+entry.missing.join(", "));
+        }
+      });
+    }
+    steps.push(makeStep(
+      "price_watch_register","价守望登记",true,blockers,[],
+      {variantCount:planVariants.length},
+      {entries:priceWatchEntries},
+      "登记进全店价守望每日巡查；零库存排除不报；跌破 25% 才报"
+    ));
+  }
+
+  const previewReady=steps.slice(0,12).every(s=>!s.applicable||s.gate==="ready");
+  const submitReady=steps.slice(0,13).every(s=>!s.applicable||s.gate==="ready");
+  const ready=steps.every(s=>!s.applicable||s.gate==="ready");
+  const blockers=[];
+  for(const s of steps){
+    for(const b of s.blockers)blockers.push(s.id+": "+b);
+  }
+
+  return{
+    ok:ready,
+    ready,
+    previewReady,
+    submitReady,
+    autoSubmit:false,
+    autoJoinElastic:false,
+    store,
+    storeName,
+    steps,
+    variants:planVariants,
+    droppedVariants,
+    offerIds,
+    skippedOfferIds,
+    videoTask,
+    writebackWatch:watchItems,
+    priceWatchEntries,
+    blockers
+  };
+}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,buildDesktopImageJobPacket,buildFastLanePlan};
