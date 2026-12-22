@@ -2335,11 +2335,13 @@ function normalizeChats(data){
     const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
     const c=row.chat&&typeof row.chat==="object"&&!Array.isArray(row.chat)?row.chat:row;
     const rawUc=row.unread_count;
-    const uc=(typeof rawUc==="boolean"||Array.isArray(rawUc))?0:Number(rawUc);
-    const unreadCount=Number.isFinite(uc)&&uc>0?Math.floor(uc):0;
+    const ucn=typeof rawUc==="number"?rawUc:(typeof rawUc==="string"&&/^\d+$/.test(rawUc.trim())?Number(rawUc.trim()):0);
+    const unreadCount=Number.isSafeInteger(ucn)&&ucn>0?ucn:0;
+    const cid=msgId(c.chat_id)??msgId(row.chat_id);
+    const ca=typeof c.created_at==="string"?c.created_at.trim():"";
     return{
-      chatId:safe(c.chat_id||row.chat_id||"",200),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
-      createdAt:typeof c.created_at==="string"?(safe(c.created_at,80)||null):null,unreadCount,
+      chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
+      createdAt:(ca&&ca.length<=80&&!Number.isNaN(Date.parse(ca)))?ca:null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
   return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
