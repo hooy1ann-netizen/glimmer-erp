@@ -2091,12 +2091,14 @@ function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
  box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+esc(x.runAt)+' · '+(x.armed?"已武装":"草稿未武装")+' · '+esc(statusZh(x.status))+
   ' <button class="link danger-link" data-sch-del="'+esc(x.id)+'">删除</button></div>'}).join("");
  box.querySelectorAll("button[data-sch-del]").forEach(function(b){b.onclick=async function(){
+  if(b.disabled)return;
   var sid=b.getAttribute("data-sch-del"),sch=list.filter(function(x){return String(x.id)===String(sid)})[0]||{};
   var _sn=confirmLabel(sch.name,60),_sr=confirmLabel(sch.runAt,40);
   var _sm=_sn?"删除定时上架「"+_sn+"」"+(_sr?"（"+_sr+"）":"")+"？":(_sr?"删除定时上架（"+_sr+"）？":"删除这个定时上架？");
   if(!await uiConfirm(_sm,{danger:true,okText:"删除"}))return;
+  b.disabled=true;
   api("/api/v1/listing-schedules/"+encodeURIComponent(sid),{method:"DELETE"})
-  .then(function(rr){batchShow(rr.j.message||"删除失败");loadSchedules()}).catch(batchFail)}})}).catch(batchFail)}
+  .then(function(rr){batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadSchedules()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(batchFail)}
 if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();loadSchedules()};
 if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
 function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
@@ -2111,21 +2113,28 @@ function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
   batchTemplateId=t.id;$("batchTemplate").value=JSON.stringify(t,null,2);
   batchShow("已应用模板「"+t.name+"」，批量预览/定时将带此模板")}});
  box.querySelectorAll("button[data-tpl-del]").forEach(function(b){b.onclick=async function(){
+  if(b.disabled)return;
   var tid=b.getAttribute("data-tpl-del"),tpl=list.filter(function(x){return String(x.id)===String(tid)})[0]||{};
   var _tn=confirmLabel(tpl.name,60);
   if(!await uiConfirm(_tn?"删除配置模板「"+_tn+"」？":"删除这个配置模板？",{danger:true,okText:"删除"}))return;
+  b.disabled=true;
   api("/api/v1/listing-templates/"+encodeURIComponent(tid),{method:"DELETE"})
   .then(function(rr){if(batchTemplateId===tid)batchTemplateId="";
-   batchShow(rr.j.message||"删除失败");loadTemplates()}).catch(batchFail)}})}).catch(batchFail)}
+   batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadTemplates()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(batchFail)}
 if($("templateList"))$("templateList").onclick=function(){openBatch();loadTemplates()};
 function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+kindZh(x.kind)+" · "+storeNameZh(x.store)+" · 任务 "+(x.taskId||"—")+" · "+statusZh(x.status)+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")}).catch(batchFail)}
 if($("batchRecords"))$("batchRecords").onclick=loadRecords;
-function saveBatchTemplate(){var v=$("batchTemplate").value.trim();if(!v){batchShow("先填模板 JSON");return}
+var batchTplSaving=false;
+function saveBatchTemplate(){if(batchTplSaving)return;
+ var btn=$("batchTplSave");if(btn&&btn.disabled)return;
+ var v=$("batchTemplate").value.trim();if(!v){batchShow("先填模板 JSON");return}
  var t;try{t=JSON.parse(v)}catch(e){batchShow("模板 JSON 无效");return}
+ batchTplSaving=true;if(btn)btn.disabled=true;
  batchShow("模板保存中…");
  api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(t)}).then(function(r){
   batchShow(r.j.message||"模板保存失败");
-  if(r.j.ok&&r.j.template){batchTemplateId=r.j.template.id;loadTemplates()}}).catch(batchFail)}
+  if(r.j.ok&&r.j.template){batchTemplateId=r.j.template.id;loadTemplates()}
+  batchTplSaving=false;if(btn)btn.disabled=false}).catch(function(e){batchFail(e);batchTplSaving=false;if(btn)btn.disabled=false})}
 $("batchTemplate").addEventListener("change",function(){if($("batchTemplate").value.trim())saveBatchTemplate()});
 if($("batchTplSave"))$("batchTplSave").onclick=saveBatchTemplate;
 function closeBatch(){var m=$("batchModal");if(m&&m.classList)m.classList.remove("open")}
@@ -2133,9 +2142,9 @@ if($("batchCancel"))$("batchCancel").onclick=closeBatch;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeBatch();md=null})})($("batchModal"));
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("batchModal");if(m&&m.classList&&m.classList.contains("open"))closeBatch()}});
 if($("batchPreview"))$("batchPreview").onclick=function(){batchShow("预览中…");api("/api/v1/listing-batch/preview",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow((r.j.message||"预览失败")+"\n"+(r.j.entries||[]).map(function(e){return (e.ready?"可提交 ":"未就绪 ")+e.offerId+" "+e.title+" "+(e.errors||[]).map(function(x){return x.field+":"+x.message}).join("；")}).join("\n"))}).catch(batchFail)};
-if($("batchDrafts"))$("batchDrafts").onclick=function(){batchShow("保存中…");api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load()}).catch(batchFail)};
-if($("batchSubmit"))$("batchSubmit").onclick=async function(){if(!await uiConfirm("确认批量真提交？先预览核对就绪件。",{okText:"真提交"}))return;var b=batchBody();b.confirm=true;batchShow("提交中…");api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()}).catch(batchFail)};
-if($("batchSchedule"))$("batchSchedule").onclick=async function(){var t=$("batchRunAt").value;
+if($("batchDrafts"))$("batchDrafts").onclick=function(){var btn=$("batchDrafts");if(btn.disabled)return;btn.disabled=true;batchShow("保存中…");api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load();btn.disabled=false}).catch(function(e){batchFail(e);btn.disabled=false})};
+if($("batchSubmit"))$("batchSubmit").onclick=async function(){var btn=$("batchSubmit");if(btn.disabled)return;btn.disabled=true;try{if(!await uiConfirm("确认批量真提交？先预览核对就绪件。",{okText:"真提交"}))return;var b=batchBody();b.confirm=true;batchShow("提交中…");var r=await api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)});batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()}catch(e){batchFail(e)}finally{btn.disabled=false}};
+if($("batchSchedule"))$("batchSchedule").onclick=async function(){var btn=$("batchSchedule");if(btn.disabled)return;btn.disabled=true;try{var t=$("batchRunAt").value;
  if(!t){batchShow("先填定时时间");return}
  var runDate=new Date(t);
  if(isNaN(runDate.getTime())||runDate.getTime()<=Date.now()){batchShow("定时时间已过去，请选未来的时间");$("batchRunAt").focus();return}
@@ -2144,8 +2153,8 @@ if($("batchSchedule"))$("batchSchedule").onclick=async function(){var t=$("batch
  if(!await uiConfirm("确认保存定时上架？当前可提交件到点将真提交，未就绪将降为草稿定时并说明原因。"))return;
  if(runDate.getTime()<=Date.now()){batchShow("定时时间已过去，请选未来的时间");$("batchRunAt").focus();return}
  b.runAt=runDate.toISOString();b.confirm=true;batchShow("定时保存中…");
- api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)}).then(function(r){
-  batchShow(r.j.message||"定时保存失败");loadSchedules()}).catch(batchFail)};
+ var r=await api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)});
+ batchShow(r.j.message||"定时保存失败");loadSchedules()}catch(e){batchFail(e)}finally{btn.disabled=false}};
 
 function closeManual(){var m=$("manualModal");if(m&&m.classList)m.classList.remove("open")}
 if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open")};
