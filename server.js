@@ -1593,10 +1593,14 @@ function cleanOfferNoConfig(raw,storeName,prev){
   if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none"};
   const separator=raw.separator===undefined?pv.separator:safe(raw.separator,3);
   if(!/^[-._]?$/.test(separator))return{error:"分隔符只许 - . _ 或空"};
-  const seqDigits=Number(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits);
-  if(!Number.isInteger(seqDigits)||seqDigits<1||seqDigits>6)return{error:"序号位数须为 1-6 整数"};
-  const nextSeq=Number(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq);
-  if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return{error:"下一序号须为 1-999999 整数"};
+  const parsePosInt=(v,min,max)=>{
+    if(typeof v==="number")return Number.isInteger(v)&&v>=min&&v<=max?v:null;
+    if(typeof v==="string"){const t=v.trim();if(/^\d+$/.test(t)){const n=Number(t);if(Number.isInteger(n)&&n>=min&&n<=max)return n}}
+    return null};
+  const seqDigits=parsePosInt(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits,1,6);
+  if(seqDigits===null)return{error:"序号位数须为 1-6 整数"};
+  const nextSeq=parsePosInt(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq,1,999999);
+  if(nextSeq===null)return{error:"下一序号须为 1-999999 整数"};
   const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
   if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD"};
   const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
