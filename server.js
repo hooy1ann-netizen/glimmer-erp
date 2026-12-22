@@ -250,7 +250,10 @@ function cleanListingDraft(raw,item){
   const descriptionRu=safe(raw.descriptionRu,5000);
   const hashtags=(Array.isArray(raw.hashtags)?raw.hashtags:String(raw.hashtags||"").split(/\s+/))
     .map(x=>safe(x,40)).filter(x=>/^#[A-Za-zА-Яа-яЁё0-9_]{1,30}$/.test(x)).slice(0,30);
-  const variants=(Array.isArray(raw.variants)?raw.variants:[]).slice(0,100).map(v=>({
+  const rawVariants=Array.isArray(raw.variants)?raw.variants:[];
+  const variantsTruncated=rawVariants.length>100;
+  if(variantsTruncated)add("variants","变体一次最多 100 个（本次 "+rawVariants.length+" 个），请拆分上架");
+  const variants=rawVariants.slice(0,100).map(v=>({
     offerId:safe(v&&v.offerId,80),titleRu:safe(v&&v.titleRu,300),
     color:safe(v&&v.color,80),size:safe(v&&v.size,80),
     price:{highest:optPrice(v&&v.price&&v.price.highest),card:optPrice(v&&v.price&&v.price.card),old:optPrice(v&&v.price&&v.price.old)},
@@ -264,7 +267,7 @@ function cleanListingDraft(raw,item){
   const crRating=crRaw?Number(crRaw.rating):NaN;
   const contentRating=Number.isFinite(crRating)?{rating:crRating,pass:crRating>80,threshold:80}:null;
   if(contentRating&&!contentRating.pass)add("contentRating","内容评级估算 "+crRating+" 分 ≤80，强制拦截提交（须 >80）");
-  return {store,offerId,titleRu,descriptionRu,hashtags,variants,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,variants,variantsTruncated,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
