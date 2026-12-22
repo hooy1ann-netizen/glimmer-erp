@@ -864,6 +864,12 @@ function resolveTextField(raw,pv,key,label,max){
   if(typeof v!=="string")return{error:label+"文本字段 "+key+" 须为字符串"};
   return{t:safe(v,max)};
 }
+function resolveBoolField(raw,pv,key,label,def){
+  const v=raw[key]===undefined?pv[key]:raw[key];
+  if(v===undefined)return{v:def};
+  if(typeof v==="boolean")return{v};
+  return{error:label+"布尔字段 "+key+" 须为布尔值"};
+}
 function cleanListingSchedule(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
   const pi=resolvePrevAndId(raw,prev,"定时上架","sch_");if(pi.error)return pi;
@@ -877,19 +883,69 @@ function cleanListingSchedule(raw,prev){
   const templateIdR=resolveTextField(raw,pv,"templateId","定时上架",80);if(templateIdR.error)return templateIdR;
   const tableTextR=resolveTextField(raw,pv,"tableText","定时上架",20000);if(tableTextR.error)return tableTextR;
   const tableText=tableTextR.t;
-  const rawItemIds=Array.isArray(raw.itemIds)?raw.itemIds:(Array.isArray(pv.itemIds)?pv.itemIds:[]);
+  const rawItemIdsVal=raw.itemIds===undefined?pv.itemIds:raw.itemIds;
+  let rawItemIds=[];
+  if(rawItemIdsVal===undefined||rawItemIdsVal===null){
+    rawItemIds=[];
+  }else if(Array.isArray(rawItemIdsVal)){
+    rawItemIds=rawItemIdsVal;
+  }else{
+    return{error:"定时上架商品 itemIds 须为数组"};
+  }
   if(rawItemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+rawItemIds.length+" 件），请拆成多个定时任务"};
-  const itemIds=rawItemIds.map(x=>typeof x==="string"?x.trim():String(x)).filter(Boolean);
+  const itemIds=[];
+  for(const x of rawItemIds){
+    if(typeof x==="string"){
+      const s=x.trim();
+      if(s)itemIds.push(s);
+    }else if(typeof x==="number"&&Number.isFinite(x)){
+      itemIds.push(String(x));
+    }else{
+      return{error:"定时上架商品 itemIds 元素须为字符串"};
+    }
+  }
   if(!instruction&&!itemIds.length&&!tableText)return{error:"定时上架须有口头指令、商品或表格"};
-  const now=new Date().toISOString(),armed=raw.confirm===true;
+  const allowPartialR=resolveBoolField(raw,pv,"allowPartial","定时上架",false);if(allowPartialR.error)return allowPartialR;
+  const armedR=resolveBoolField(raw,{},"confirm","定时上架",false);if(armedR.error)return armedR;
+  let status="pending";
+  if(pv.status===undefined||pv.status===null){
+    status="pending";
+  }else if(typeof pv.status==="string"){
+    const st=pv.status.trim();
+    if(!st){status="pending";}
+    else if(["pending","running","done","failed"].includes(st)){status=st;}
+    else{return{error:"定时上架状态 status 不合法"};}
+  }else{
+    return{error:"定时上架状态 status 不合法"};
+  }
+  let lastRunAt=null;
+  if(pv.lastRunAt===undefined||pv.lastRunAt===null){
+    lastRunAt=null;
+  }else if(typeof pv.lastRunAt==="string"){
+    const lr=pv.lastRunAt.trim();
+    if(!lr){lastRunAt=null;}
+    else if(Number.isNaN(Date.parse(lr))){return{error:"定时上架lastRunAt须为合法日期字符串"};}
+    else{lastRunAt=lr;}
+  }else{
+    return{error:"定时上架lastRunAt须为合法日期字符串"};
+  }
+  let result=null;
+  if(pv.result===undefined||pv.result===null){
+    result=null;
+  }else if(typeof pv.result==="object"&&!Array.isArray(pv.result)){
+    result=pv.result;
+  }else{
+    return{error:"定时上架result须为对象"};
+  }
+  const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"定时上架",now);if(ca.error)return ca;
   return{schedule:{id:pi.id,
     name:nameR.t||"定时上架",runAt:new Date(t).toISOString(),
     instruction,itemIds,templateId:templateIdR.t,
     tableText,
-    allowPartial:raw.allowPartial===undefined?pv.allowPartial===true:raw.allowPartial===true,
-    armed,status:pv.status&&pv.status!=="pending"?pv.status:"pending",
-    createdAt:ca.createdAt,updatedAt:now,lastRunAt:pv.lastRunAt||null,result:pv.result||null}}}
+    allowPartial:allowPartialR.v,
+    armed:armedR.v,status,
+    createdAt:ca.createdAt,updatedAt:now,lastRunAt,result}}}
 function cleanListingRecord(raw){
   raw=raw||{};const now=new Date().toISOString();
   return{id:raw.id||("rec_"+crypto.randomBytes(6).toString("hex")),
@@ -1846,11 +1902,12 @@ function cleanWatermark(raw,prev){
   const colorR=resolveTextField(raw,pv,"color","水印模板",20);if(colorR.error)return colorR;
   const color=raw.color===undefined?(colorR.t||"#ffffff"):colorR.t;
   if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
+  const enabledR=resolveBoolField(raw,pv,"enabled","水印模板",true);if(enabledR.error)return enabledR;
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"水印模板",now);if(ca.error)return ca;
   return{watermark:{id:pi.id,name,text,store,
     opacity:Math.round(opacity*1000)/1000,angle,position,fontSize,color,
-    enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
+    enabled:enabledR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
 /* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
 function cleanDescriptionSuffix(raw,prev){
@@ -1866,10 +1923,11 @@ function cleanDescriptionSuffix(raw,prev){
   const storeR=resolveTextField(raw,pv,"store","简介后缀",10);if(storeR.error)return storeR;
   const store=raw.store===undefined?(storeR.t||"all"):storeR.t;
   if(!["old","new","all"].includes(store))return{error:"后缀店铺须为 old/new/all"};
+  const enabledR=resolveBoolField(raw,pv,"enabled","简介后缀",true);if(enabledR.error)return enabledR;
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"简介后缀",now);if(ca.error)return ca;
   return{suffix:{id:pi.id,name,content,store,
-    enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
+    enabled:enabledR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
 function appendDescriptionSuffix(description,suffix){
   const desc=safe(description,10000),content=safe(suffix&&suffix.content,2000);
@@ -2193,10 +2251,11 @@ function cleanAutoMessageTemplate(raw,prev){
   const delayMinutes=(typeof rawDelay==="boolean"||(typeof rawDelay==="string"&&rawDelay.trim()===""))?NaN:Number(rawDelay);
   if(!Number.isInteger(delayMinutes)||delayMinutes<0||delayMinutes>10080)
     return{error:"延迟分钟须为 0-10080 整数"};
+  const enabledR=resolveBoolField(raw,pv,"enabled","自动消息模板",false);if(enabledR.error)return enabledR;
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"自动消息模板",now);if(ca.error)return ca;
   return{template:{id:pi.id,name,store,trigger,
-    content,delayMinutes,enabled:raw.enabled===undefined?pv.enabled===true:raw.enabled===true,
+    content,delayMinutes,enabled:enabledR.v,
     sendPolicy:"preview_only",createdAt:ca.createdAt,updatedAt:now}}}
 function renderAutoMessage(template,vars){
   const vmap=(vars&&typeof vars==="object"&&!Array.isArray(vars))?vars:{};const missing=[];
