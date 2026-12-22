@@ -477,9 +477,9 @@ async function submitListing(item,opts){
       message:"该商品已提交过（task_id="+(sub.taskId||"未知")+"），重复确认已拦截、未再调上游；确需重提须明确 allowResubmit"};
   const r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
-  const taskId=r.data&&r.data.result&&r.data.result.task_id;
-  return{ok:Boolean(taskId),submitted:Boolean(taskId),dryRun:false,store:built.store,taskId:taskId||null,data:r.data,
-    message:taskId?"已提交 import，task_id="+taskId+"，用轮询查结果":"上游未返回 task_id"};
+  const taskId=posSafeInt(r.data&&r.data.result&&r.data.result.task_id);
+  return{ok:taskId!==null,submitted:taskId!==null,dryRun:false,store:built.store,taskId,data:r.data,
+    message:taskId!==null?"已提交 import，task_id="+taskId+"，用轮询查结果":"上游未返回有效 task_id"};
 }
 async function pollListingImport(storeName,taskId,opts){
   opts=opts||{};const id=posSafeInt(taskId);
@@ -828,9 +828,9 @@ async function submitListingBatch(items,body,opts){
   const results=[];
   for(const[storeName,es]of Object.entries(byStore)){
     const r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},opts.fetchFn,opts.configOverride);
-    const taskId=r.ok&&r.data&&r.data.result&&r.data.result.task_id||null;
-    results.push({store:storeName,ok:Boolean(taskId),taskId,itemIds:es.map(e=>e.itemId),
-      offerIds:es.map(e=>e.offerId),message:taskId?"已提交 import task_id="+taskId:(r.message||"上游未返回 task_id")})}
+    const taskId=r.ok?posSafeInt(r.data&&r.data.result&&r.data.result.task_id):null;
+    results.push({store:storeName,ok:taskId!==null,taskId,itemIds:es.map(e=>e.itemId),
+      offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:((!r.ok&&r.message)||"上游未返回有效 task_id")})}
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
