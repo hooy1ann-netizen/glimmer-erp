@@ -971,11 +971,14 @@ function cleanIdArray(arr,maxLen,limit){
 }
 function cleanListingItemErrors(arr){
   if(!Array.isArray(arr))return[];
-  return arr.filter(e=>e&&typeof e==="object"&&!Array.isArray(e)).slice(0,20).map(e=>({
-    code:typeof e.code==="string"?safe(e.code,80):(typeof e.code==="number"&&Number.isFinite(e.code)?safe(String(e.code),80):""),
-    message:typeof e.message==="string"?safe(e.message,500):"",
-    attribute_id:posSafeInt(e.attribute_id)
-  }));
+  return arr.filter(e=>e&&typeof e==="object"&&!Array.isArray(e)).slice(0,20).map(e=>{
+    const c=typeof e.code==="string"?e.code.trim():(typeof e.code==="number"&&Number.isSafeInteger(e.code)&&e.code>=0?String(e.code):"");
+    return{
+      code:/^[A-Za-z0-9._-]{1,80}$/.test(c)?c:"",
+      message:typeof e.message==="string"?safe(e.message,500):"",
+      attribute_id:posSafeInt(e.attribute_id)
+    };
+  });
 }
 function cleanListingItems(arr){
   if(!Array.isArray(arr))return[];
