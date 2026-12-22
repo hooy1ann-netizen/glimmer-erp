@@ -3563,15 +3563,16 @@ async function deepseekCopy(item,copy,ops,fetchFn){
    预览估算 ≤80 列缺项拦截提交并给补分项；>80 才可确认。上架后用 fetchContentRating 直读核分。 */
 function estimateContentRating(input){
   input=input||{};
-  const imageCount=Math.max(0,Number(input.imageCount)||0);
+  const sint=v=>{const n=typeof v==="number"?v:typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN;return Number.isSafeInteger(n)&&n>=0?n:0};
+  const imageCount=sint(input.imageCount);
   const hasVideo=input.hasVideo===true;
   const hasRich=input.hasRich===true;
   const mediaImg=imageCount>=8?60:imageCount>=5?50:imageCount>=3?30:imageCount>=1?10:0;
   const media=Math.min(100,mediaImg+(hasVideo?40:0));
   const annLen=String(input.descriptionRu||"").length;
   const text=Math.min(100,(annLen>500?50:annLen>100?100:0)+(hasRich?50:0));
-  const total=Math.max(0,Number(input.attributeTotal)||0);
-  const filled=Math.max(0,Number(input.attributeFilled)||0);
+  const total=sint(input.attributeTotal);
+  const filled=Math.min(sint(input.attributeFilled),total);
   const fillRate=total?filled/total:0;
   const other=fillRate>=0.7?100:fillRate>=0.5?50:fillRate>=0.15?25:0;
   const rating=Math.round((media*0.45+text*0.25+other*0.30)*10)/10;
