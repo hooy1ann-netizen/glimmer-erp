@@ -993,11 +993,27 @@ function normalizeListingOps(raw){
       .map(x=>cleanAutoMessageTemplate(x,x).template).filter(Boolean),
     oglPackTasks:(Array.isArray(o.oglPackTasks)?o.oglPackTasks:[]).slice(0,100)
       .map(x=>cleanOglPackTask(x,x).task).filter(Boolean),
-    aiSettings:o.aiSettings&&typeof o.aiSettings==="object"
-      ?{provider:"deepseek",model:safe(o.aiSettings.model,80)||"deepseek-chat",
-        apiKeyEnc:o.aiSettings.apiKeyEnc||null,updatedAt:o.aiSettings.updatedAt||null,
-        updatedBy:safe(o.aiSettings.updatedBy,120)}
-      :{provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""}}}
+    aiSettings:(()=>{
+      const def=()=>({provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""});
+      const raw=o.aiSettings;
+      if(!raw||typeof raw!=="object"||Array.isArray(raw))return def();
+      if(raw.provider!==undefined&&(typeof raw.provider!=="string"||raw.provider.trim()!=="deepseek"))return def();
+      const rawModel=typeof raw.model==="string"?raw.model.trim():"";
+      const model=/^[a-zA-Z0-9._:/-]{1,80}$/.test(rawModel)?rawModel:"deepseek-chat";
+      const isStrictB64=(s,minB,maxB)=>{
+        if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
+        const buf=Buffer.from(s,"base64");
+        return buf.length>=minB&&buf.length<=maxB&&buf.toString("base64")===s;
+      };
+      const enc=raw.apiKeyEnc;
+      const validEnc=enc&&typeof enc==="object"&&!Array.isArray(enc)&&enc.v===1&&enc.alg==="aes-256-gcm"
+        &&isStrictB64(enc.iv,12,12)&&isStrictB64(enc.tag,16,16)&&isStrictB64(enc.data,16,1536)
+        ?{v:1,alg:"aes-256-gcm",iv:enc.iv,tag:enc.tag,data:enc.data}:null;
+      if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
+      const ua=typeof raw.updatedAt==="string"?raw.updatedAt.trim():"";
+      const updatedAt=ua&&!Number.isNaN(Date.parse(ua))?ua:null;
+      return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:safe(raw.updatedBy,120)};
+    })()}}
 async function processDueSchedules(now,deps){
   deps=deps||{};const at=now?new Date(now).getTime():Date.now();
   const claimDue=async()=>{
