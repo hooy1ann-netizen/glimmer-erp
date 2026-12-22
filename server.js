@@ -2327,6 +2327,7 @@ function clampLimit(v,def=50){
   if(typeof v==="boolean"||Array.isArray(v))return def;
   const n=Number(v);
   return Number.isFinite(n)&&n>0?Math.min(100,Math.max(1,Math.floor(n))):def}
+function msgId(v){if(typeof v==="number")return(Number.isSafeInteger(v)&&v>0)?v:null;if(typeof v==="string"){const t=v.trim();return(t&&t.length<=200&&/^\S+$/.test(t))?t:null}return null}
 function normalizeChats(data){
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
@@ -2339,7 +2340,7 @@ function normalizeChats(data){
     return{
       chatId:safe(c.chat_id||row.chat_id||"",200),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:typeof c.created_at==="string"?(safe(c.created_at,80)||null):null,unreadCount,
-      lastMessageId:(typeof row.last_message_id==="string"||typeof row.last_message_id==="number")?row.last_message_id:null}});
+      lastMessageId:msgId(row.last_message_id)}});
   return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items}}
@@ -2354,7 +2355,7 @@ function normalizeChatHistory(data){
   return{total:list.length,hasNext:Boolean(res.has_next),truncated:list.length>100,
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
-      return{messageId:(typeof row.message_id==="string"||typeof row.message_id==="number")?row.message_id:((typeof row.id==="string"||typeof row.id==="number")?row.id:null),
+      return{messageId:msgId(row.message_id)??msgId(row.id),
         createdAt:typeof row.created_at==="string"?(safe(row.created_at,80)||null):null,
         authorType:safe((row.user&&typeof row.user==="object"?row.user.type:"")||row.author_type||"",80),
         text:safe(textOf(row),1000)}})}}
