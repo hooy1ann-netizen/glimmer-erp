@@ -965,8 +965,8 @@ function normalizeOnlineProducts(data){
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
 function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
 function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
-function _ordQty(v){const n=typeof v==="number"?v:(typeof v==="string"&&v.trim()?Number(v):NaN);return Number.isFinite(n)&&n>=0?Math.floor(n):0}
-function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"&&v.trim()){const n=Number(v);return Number.isFinite(n)&&n>=0?safe(v.trim(),40):null}return null}
+function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?Math.floor(v):0;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return 0;const n=Number(t);return Number.isFinite(n)&&n>=0?Math.floor(n):0}return 0}
+function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
 function _ordDate(v){return typeof v==="string"&&v.trim()&&!Number.isNaN(Date.parse(v))?safe(v.trim(),64):null}
 function normalizeOrders(data){
   const rawList=Array.isArray(data&&data.postings)?data.postings
