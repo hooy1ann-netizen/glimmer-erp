@@ -4305,9 +4305,7 @@ function cookieVal(req,name){const c=String(req.headers.cookie||"");for(const pa
 const SESSION_MS=180*24*3600*1000;
 async function issueSession(username,role){
   if(!username||cleanInviteEmail(username)!==username)throw new Error("invalid_session_username");
-  const token=crypto.randomBytes(32).toString("hex");const raw=await store.getSessions(),now=Date.now();
-  const src=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{},sessions={};
-  for(const k of Object.keys(src))if(/^[0-9a-f]{64}$/.test(k)&&cleanAuthSession(src[k],{username:src[k]&&src[k].username},now))sessions[k]=src[k];
+  const token=crypto.randomBytes(32).toString("hex");const now=Date.now(),sessions=cleanSessionsContainer(await store.getSessions(),now);
   sessions[sha(token)]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};await store.putSessions(sessions);
   return{token,expiresAt:new Date(now+SESSION_MS).toISOString()}}
 function cleanAuthSession(sess,acct,nowMs=Date.now()){
@@ -5066,7 +5064,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).map(c=>publicInvite(c||{})),
         accounts:Object.values(auth.accounts).sort((a,b)=>String(a&&a.createdAt).localeCompare(String(b&&b.createdAt))).map(publicAccount)})}
     if(req.method==="GET"&&p==="/api/v1/admin/credit-records"){
-      return send(res,200,creditRecords(await store.getAuth()))}
+      return send(res,200,creditRecords(cleanAuthContainer(await store.getAuth())))}
     if(req.method==="POST"&&p==="/api/v1/admin/invite-codes"){
       const body=await readBody(req);
       if(body!==null&&body!==undefined&&(typeof body!=="object"||Array.isArray(body)))
