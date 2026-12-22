@@ -4146,6 +4146,19 @@ function cleanAssetLifecycle(raw,prev){
     archived,archivedAt:archived?(pv.archivedAt||now):null,cleanup,evidenceCleanup,stage,updatedAt:now}}}
 
 /* ---------- 存储层 ---------- */
+/* 旧 account 迁移门禁：仅规范小写邮箱 username + 合法 salt/hash 才迁移为超管；
+   email 恒等于 username（脏/异邮箱不让迁移账号变无效），只白名单字段、extra 一律丢弃，
+   createdAt 过严格日期清洗、脏值省略；坏 salt/hash 不迁移占位（首注册引导不被堵死） */
+function migrateLegacyAccount(old){
+  try{
+    if(!old||typeof old!=="object"||Array.isArray(old))return null;
+    const username=old.username;
+    if(!username||cleanInviteEmail(username)!==username)return null;
+    const salt=old.salt,hash=old.hash;
+    if(typeof salt!=="string"||!/^[0-9a-f]{32}$/.test(salt)||typeof hash!=="string"||!/^[0-9a-f]{128}$/.test(hash))return null;
+    const acct={username,email:username,role:"superadmin",salt,hash};
+    const createdAt=strictOrigUpdatedAt(old.createdAt);if(createdAt)acct.createdAt=createdAt;
+    return acct}catch(_e){return null}}
 function cleanFileState(raw){
   const out={account:null,sessions:{},items:[],deletedKeys:[]};
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return out;
@@ -4164,9 +4177,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   save(){fs.mkdirSync(DATA_DIR,{recursive:true});const t=this.file+".tmp";fs.writeFileSync(t,JSON.stringify(this.state,null,2),{mode:0o600});fs.renameSync(t,this.file);}
   async getAuth(){if(this.state.auth!==undefined&&this.state.auth!==null)return cleanAuthContainer(this.state.auth);
     const auth={accounts:{},inviteCodes:{}};
-    const old=this.state.account;
-    if(old&&typeof old==="object"&&!Array.isArray(old)&&old.username&&cleanInviteEmail(old.username)===old.username)
-      auth.accounts[old.username]={...old,email:old.email||old.username,role:"superadmin"};
+    const migrated=migrateLegacyAccount(this.state.account);
+    if(migrated)auth.accounts[migrated.username]=migrated;
     return auth}
   async putAuth(auth){this.state.auth=cleanAuthContainer(auth);delete this.state.account;this.save()}
   async getLotmiStores(){return cleanLotmiStoresContainer(this.state.lotmiStores)}
@@ -4231,8 +4243,8 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
   async getAuth(){await this.init();const s=neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='auth'"));
     if(s.present)return cleanAuthContainer(s.value);
     const o=neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='account'"));const auth={accounts:{},inviteCodes:{}};const a=o.value;
-    if(a&&typeof a==="object"&&!Array.isArray(a)&&a.username&&cleanInviteEmail(a.username)===a.username)
-      auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"};
+    const migrated=migrateLegacyAccount(a);
+    if(migrated)auth.accounts[migrated.username]=migrated;
     return auth}
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanAuthContainer(auth))])}
   async getLotmiStores(){await this.init();return cleanLotmiStoresContainer(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'")).value)}
@@ -6874,4 +6886,4 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
