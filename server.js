@@ -2858,7 +2858,7 @@ function parseListingInstruction(text){
 }
 /* 规格筛选：不做手动勾选，用户口头指令（如“只上架藏青色和灰色的110、120、150尺码”）
    由助手解析后经 PATCH specInstruction 落库，上架阶段只取 selectedSkus 命中的组合。 */
-const splitSpecParts=v=>String(v||"").split(/\s*\/\s*/).map(s=>safe(s,80)).filter(Boolean);
+const splitSpecParts=v=>{const s=typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v)?String(v):"");return s?s.split(/\s*\/\s*/).map(x=>safe(x,80)).filter(Boolean):[]};
 /* 原商品排列：颜色一行、尺码一行。价格/库存/展开售罄等页面杂项不是规格值，一律过滤；
    轴名归一（颜色分类→颜色，适合身高/尺寸→尺码），尺码按数值升序，颜色保持原顺序。 */
 const SPEC_JUNK=/^(?:[¥￥]\s*[\d.]+|[\d.]+\s*元|库存\s*\d+\s*件?|\d+\s*件|已售罄|售罄|展开.*|收起.*|颜色分类|颜色|尺码|尺寸|适合身高|身高|规格组合|规格|请选择.*|价格|库存|\.\.\.|…)$/;
@@ -3261,15 +3261,16 @@ function cleanHashtags(list){
     if(t.length>1&&!out.includes(t))out.push(t);if(out.length>=8)break}
   return out}
 function generateListingCopy(item,selSkus,opts){
-  opts=opts||{};const f=itemFacts(item),missing=[];
+  opts=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};const f=itemFacts(item),missing=[];
   if(!f.category)missing.push("品类词未识别（标题里没找到已知品类），俄文标题待人工补");
   if(!f.materialKnown)missing.push("材质成分采集未明写，未编造，简介/属性留空待拿样确认");
-  const variants=(selSkus&&selSkus.length?selSkus:[null]).map(sku=>{
+  const variants=(Array.isArray(selSkus)&&selSkus.length?selSkus:[null]).map(raw=>{
+    const sku=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:null;
     const vals=sku?skuAxisValues(sku):{};
     const colorCn=vals["颜色"]||"",size=vals["尺码"]||"";
     const colorRu=ruColorOf(colorCn);
     return{color:colorCn,size,titleRu:penguinTitle(f,colorRu,size),
-      purchasePrice:sku&&sku.price?sku.price:null,
+      purchasePrice:sku?optPrice(sku.price):null,
       stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
   const hashtags=penguinHashtags(f);
   const base=[f.category||"Товар",f.audience].filter(Boolean).join(" ");
