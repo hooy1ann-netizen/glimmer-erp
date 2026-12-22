@@ -1262,12 +1262,13 @@ function moneyText(v){
 function normalizePromotions(data){
   const raw=Array.isArray(data&&data.result)?data.result:(Array.isArray(data&&data.actions)?data.actions:(Array.isArray(data)?data:[]));
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,items:list.slice(0,100).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
+  const items=list.slice(0,1000).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
     title:cleanPromoStr(x.title!=null?x.title:x.name,200),actionType:cleanPromoStr(x.action_type!=null?x.action_type:x.type,80),
     dateStart:cleanPromoDate(x.date_start!=null?x.date_start:x.start_date),dateEnd:cleanPromoDate(x.date_end!=null?x.date_end:x.end_date),
     discountType:cleanPromoStr(x.discount_type,80),discountValue:moneyText(x.discount_value),
     participatingProductsCount:cleanPromoInt(x.participating_products_count),
-    potentialProductsCount:cleanPromoInt(x.potential_products_count)}))}}
+    potentialProductsCount:cleanPromoInt(x.potential_products_count)}));
+  return{total:list.length,truncated:list.length>items.length,items}}
 function normalizePromotionProducts(data){
   const res=(data&&typeof data==="object"&&!Array.isArray(data)&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))
     ?data.result:(data&&typeof data==="object"&&!Array.isArray(data)?data:{});
