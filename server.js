@@ -1143,14 +1143,22 @@ function flattenCategoryTree(data,query,limit){
   const q=safe(query,120).toLowerCase();
   const rawLim=(limit===null||limit===undefined||limit===""||typeof limit==="boolean")?NaN:Number(limit);
   const max=Number.isFinite(rawLim)?Math.min(100,Math.max(1,Math.trunc(rawLim)||50)):50;
-  const out=[];let scanned=0;
+  const out=[];let scanned=0,truncatedReason=null;
+  const mark=(reason)=>{if(!truncatedReason)truncatedReason=reason};
   const parsePosId=(v)=>{if(typeof v==="boolean"||Array.isArray(v)||(v&&typeof v==="object"))return null;
     const s=typeof v==="number"?(Number.isSafeInteger(v)&&v>0?String(v):null):
       (typeof v==="string"&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>0?v:null);
     return s};
   const walk=(nodes,path,catId,catName,depth)=>{
-    if(depth>32)return;
-    for(const n of nodes||[]){if(out.length>=max||scanned>200000)return;scanned++;
+    const list=Array.isArray(nodes)?nodes:[];
+    if(!list.length)return;
+    if(out.length>=max){mark("limit");return}
+    if(scanned>=200000){mark("scanned");return}
+    if(depth>32){mark("depth");return}
+    for(const n of list){
+      if(out.length>=max){mark("limit");return}
+      if(scanned>=200000){mark("scanned");return}
+      scanned++;
       if(!n||typeof n!=="object"||Array.isArray(n))continue;
       const name=safe(n.category_name||n.type_name||n.name,160);
       const parsedCat=parsePosId(n.description_category_id);
@@ -1165,8 +1173,11 @@ function flattenCategoryTree(data,query,limit){
         if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}
       if(kids.length)walk(kids,myPath,myCat,myCatName,depth+1)}};
   walk(roots,[],"","",0);
-  return{ok:true,total:out.length,entries:out,
-    message:out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"}}
+  const truncated=Boolean(truncatedReason);
+  const message=truncated
+    ?(out.length?"结果已截断，可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树扫描截断未搜完，请缩小关键词或改用类目/类型 ID 再搜")
+    :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜");
+  return{ok:true,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,message}}
 async function fetchCategorySearch(storeName,query,limit,opts){opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
@@ -1182,6 +1193,7 @@ async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
   const q=cat||typ;if(!q)return null;
   const r=await fetchCategorySearch(storeName,q,100,{fetchFn:opts.fetchFn,configOverride:opts.configOverride});
   if(!r.ok||!r.entries||!r.entries.length)return null;
+  if(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"))return null;
   let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
   if(!pool.length)pool=r.entries;
   if(pool.length>1&&hint){const h=String(hint).toLowerCase();
