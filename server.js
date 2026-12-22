@@ -5864,7 +5864,7 @@ function buildPriceWatchEntry(input){
     commissionRate,
     maxPrice,
     stock,
-    registeredAt:(()=>{const s=typeof cfg.registeredAt==="string"?cfg.registeredAt.trim():"";return s&&!Number.isNaN(Date.parse(s))?s:new Date().toISOString();})(),
+    registeredAt:(()=>{const now=Date.now(),s=typeof cfg.registeredAt==="string"?cfg.registeredAt.trim():"",m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);if(m){const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),c=new Date(Date.UTC(y,mo-1,d,h,mi,se));if(c.getUTCFullYear()===y&&c.getUTCMonth()===mo-1&&c.getUTCDate()===d&&h<24&&mi<60&&se<60&&(m[7]==="Z"||(+m[8]<24&&+m[9]<60))){const t=Date.parse(s);if(!Number.isNaN(t)&&t>=Date.UTC(2020,0,1)&&t<=now+300000)return new Date(t).toISOString();}}return new Date(now).toISOString();})(),
     complete,
     missing,
     excludedZeroStock
