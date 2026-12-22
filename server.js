@@ -322,7 +322,7 @@ function cleanListingDraft(raw,item){
   if(variantsTruncated)add("variants","变体一次最多 100 个（本次 "+rawVariants.length+" 个），请拆分上架");
   let maxVariantAttrTotal=0;
   const rawVariantsSlice=rawVariants.slice(0,100);
-  const vStockOk=x=>(typeof x==="number"&&Number.isInteger(x)&&x>0)||(typeof x==="string"&&/^\d+$/.test(x.trim())&&Number(x.trim())>0);
+  const vStockOk=x=>(typeof x==="number"&&Number.isInteger(x)&&x>0)||(typeof x==="string"&&/^\d+$/.test(x.trim())&&Number.isFinite(Number(x.trim()))&&Number(x.trim())>0);
   const variantsWithMeta=rawVariantsSlice.map(v=>{
     const vm=cleanListingAttributesMeta(v&&v.attributes);
     if(vm.truncated&&vm.total>maxVariantAttrTotal)maxVariantAttrTotal=vm.total;
@@ -331,7 +331,7 @@ function cleanListingDraft(raw,item){
     offerId:safe(v&&v.offerId,80),titleRu:safe(v&&v.titleRu,300),
     color:safe(v&&v.color,80),size:safe(v&&v.size,80),
     price:{highest:optPrice(v&&v.price&&v.price.highest),card:optPrice(v&&v.price&&v.price.card),old:optPrice(v&&v.price&&v.price.old)},
-    stock:Number.isInteger(Number(v&&v.stock))&&Number(v.stock)>0?Number(v.stock):null,
+    stock:v&&vStockOk(v.stock)?(typeof v.stock==="number"?v.stock:Number(v.stock.trim())):null,
     images:[...new Set(rawVImgs.filter(imgOk))],
     primaryImage:imgOk(v&&v.primaryImage)?v.primaryImage:(rawVImgs.find(imgOk)||""),
     attributes:vm.attributes,
