@@ -2021,7 +2021,7 @@ function render(items){
   var priceNum=typeof it.price==="number"&&isFinite(it.price)?it.price:null;
   var sid=sourceId(it),t=fmtTime(it),note=String(it.note||""),meta=metaSummary(it);
   return '<tr>'+
-  '<td><div class="goods">'+img+'<div><div class="gtitle">'+esc(it.title)+'</div>'+
+  '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(it.title)+'">'+esc(it.title)+'</div>'+
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
