@@ -4837,6 +4837,7 @@ function buildSetMergePreview(components){
     if(na&&nb)return Number(a)-Number(b);
     return a.localeCompare(b);
   });
+  const posNum=v=>typeof v==="number"?(Number.isFinite(v)&&v>0?v:null):(typeof v==="string"&&/^\d+(\.\d+)?$/.test(v.trim())&&Number.isFinite(Number(v.trim()))&&Number(v.trim())>0?Number(v.trim()):null);
   const variants=[],dropped=[],incomplete=[];
   for(const size of allSizes){
     const missingIn=comps.filter(c=>!c.map.has(size)).map(c=>c.title);
@@ -4846,10 +4847,10 @@ function buildSetMergePreview(components){
     let costSum=0,weightSum=0,costValid=true,weightValid=true,stockValid=true;
     const stocks=[];
     for(const cv of compVariants){
-      const cost=Number(cv.cost),weightG=Number(cv.weightG);
-      if(!Number.isFinite(cost)||cost<=0){costValid=false;missing.push(cv.title+"缺成本")}
+      const cost=posNum(cv.cost),weightG=posNum(cv.weightG);
+      if(cost===null){costValid=false;missing.push(cv.title+"缺成本")}
       else costSum+=cost;
-      if(!Number.isFinite(weightG)||weightG<=0){weightValid=false;missing.push(cv.title+"缺毛重")}
+      if(weightG===null){weightValid=false;missing.push(cv.title+"缺毛重")}
       else weightSum+=weightG;
       const st=parseStrictStock(cv.stock);
       if(st===null){stockValid=false;missing.push(cv.title+"缺库存")}
