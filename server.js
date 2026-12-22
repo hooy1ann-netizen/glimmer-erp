@@ -1017,14 +1017,15 @@ function cleanScheduleResult(raw){
 function cleanListingSubmission(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
   const cleanDate=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&!Number.isNaN(Date.parse(s))?s:null;};
-  const cleanOffer=v=>typeof v==="string"?safe(v,200):(typeof v==="number"&&Number.isFinite(v)?safe(String(v),200):"");
+  const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
+  const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
   const cleanStatus=v=>{const s=typeof v==="string"?safe(v,40):"";return s&&/^[a-z0-9_-]+$/i.test(s)?s:"";};
   const storeTrim=typeof raw.store==="string"?raw.store.trim():"";
   const store=storeTrim==="old"||storeTrim==="new"?storeTrim:"";
   let verification=null;
   if(raw.verification&&typeof raw.verification==="object"&&!Array.isArray(raw.verification)){
     const v=raw.verification;
-    const cleanStrArr=arr=>Array.isArray(arr)?arr.filter(x=>typeof x==="string").map(x=>safe(x,200)).filter(Boolean).slice(0,100):[];
+    const cleanStrArr=arr=>Array.isArray(arr)?arr.map(x=>cleanOffer(x)).filter(Boolean).slice(0,100):[];
     const pages=nonNegSafeInt(v.pages,true);
     verification={
       ok:typeof v.ok==="boolean"?v.ok:null,
@@ -1037,7 +1038,7 @@ function cleanListingSubmission(raw){
         offerId:cleanOffer(x.offerId),
         productId:posSafeInt(x.productId),
         archived:x.archived===true,
-        rating:typeof x.rating==="number"&&Number.isFinite(x.rating)?x.rating:null,
+        rating:cleanRate(x.rating),
         count:nonNegSafeInt(x.count,false),
         ratingUnknown:x.ratingUnknown===true
       })):[],
@@ -1053,11 +1054,11 @@ function cleanListingSubmission(raw){
       ratingBelow:Array.isArray(v.ratingBelow)?v.ratingBelow.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
         offerId:cleanOffer(x.offerId),
         productId:posSafeInt(x.productId),
-        rating:typeof x.rating==="number"&&Number.isFinite(x.rating)?x.rating:null,
-        threshold:typeof x.threshold==="number"&&Number.isFinite(x.threshold)?x.threshold:null
+        rating:cleanRate(x.rating),
+        threshold:cleanRate(x.threshold)
       })):[],
       countMismatch:Array.isArray(v.countMismatch)?v.countMismatch.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
-        offerId:cleanOffer(x.offerId),
+        offerId:cleanOffer(x.offerId,true),
         productId:posSafeInt(x.productId),
         actual:nonNegSafeInt(x.actual,false),
         expected:nonNegSafeInt(x.expected,false)
