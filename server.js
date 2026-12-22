@@ -699,7 +699,7 @@ function applyTemplateToDraft(template,draft){
 function selectBatchItems(items,body){
   body=body||{};const list=Array.isArray(items)?items:[];
   if(Array.isArray(body.itemIds)&&body.itemIds.length){
-    const ids=new Set(body.itemIds.map(String));return list.filter(x=>ids.has(String(x.id)))}
+    const ids=new Set(body.itemIds.map(x=>typeof x==="string"?x.trim():String(x)).filter(Boolean));return list.filter(x=>ids.has(String(x.id)))}
   const text=safe(body.instruction,500);
   if(/全部|所有|全店|采集箱/.test(text))return list.slice();
   if(text){
@@ -767,7 +767,7 @@ function tableRowToDraft(row,template,item){
   if(draftHighest!==null&&!has(d.price.old))d.price.old=draftHighest*2;
   return d}
 function batchPreview(items,body,templates){
-  const tpl=(templates||[]).find(t=>t.id===(body&&body.templateId))||null;
+  const tpl=findPrevByBodyId(templates,body&&body.templateId)||null;
   let selected=selectBatchItems(items,body),tableRows=null;
   if(body&&(body.tableText||body.tableRows)){
     const parsed=Array.isArray(body.tableRows)?{rows:body.tableRows}:parseTableRows(body.tableText);
@@ -834,7 +834,7 @@ function cleanListingSchedule(raw,prev){
   const instruction=safe(raw.instruction===undefined?pv.instruction:raw.instruction,500);
   const rawItemIds=Array.isArray(raw.itemIds)?raw.itemIds:(Array.isArray(pv.itemIds)?pv.itemIds:[]);
   if(rawItemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+rawItemIds.length+" 件），请拆成多个定时任务"};
-  const itemIds=rawItemIds.map(String);
+  const itemIds=rawItemIds.map(x=>typeof x==="string"?x.trim():String(x)).filter(Boolean);
   if(!instruction&&!itemIds.length&&!(raw.tableText||pv.tableText))return{error:"定时上架须有口头指令、商品或表格"};
   const now=new Date().toISOString(),armed=raw.confirm===true;
   return{schedule:{id:pv.id||("sch_"+crypto.randomBytes(6).toString("hex")),
@@ -3085,7 +3085,7 @@ async function fetchContentRating(storeName,skus,opts){
 async function buildOralListing(item,parsed,ops,opts){
   opts=opts||{};const missing=[],notes=[];
   const templates=(ops&&ops.templates)||[];
-  const tpl=(opts.templateId&&templates.find(t=>t.id===opts.templateId))||
+  const tpl=(opts.templateId&&findPrevByBodyId(templates,opts.templateId))||
     (parsed.templateName&&templates.find(t=>t.name.includes(parsed.templateName)))||
     templates.find(t=>t.store===(parsed.store||t.store))||null;
   const storeName=parsed.store||(tpl&&tpl.store)||(item.listingDraft&&item.listingDraft.store)||"new";
@@ -4625,7 +4625,7 @@ const server=http.createServer(async(req,res)=>{try{
         message:isMsg?"自动消息模板已保存（仅预览，不自动发送）":"OGL组包任务已保存（本地任务，未提交物流）"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/auto-message-templates/preview"){
       const body=await readBody(req)||{};const ops=await store.getListingOps();
-      const tpl=body.templateId?ops.autoMessageTemplates.find(x=>x.id===body.templateId):null;
+      const tpl=body.templateId?findPrevByBodyId(ops.autoMessageTemplates,body.templateId):null;
       const r=tpl?{template:tpl}:cleanAutoMessageTemplate(body);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       if(body.templateId&&!tpl)return send(res,404,{ok:false,message:"未找到自动消息模板"});
@@ -4642,7 +4642,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
       const body=await readBody(req)||{};const ops=await store.getListingOps();
       const storeName=body.store==="new"?"new":"old";
-      const suffix=body.suffixId?ops.descriptionSuffixes.find(x=>x.id===body.suffixId)
+      const suffix=body.suffixId?findPrevByBodyId(ops.descriptionSuffixes,body.suffixId)
         :ops.descriptionSuffixes.find(x=>x.enabled&&(x.store==="all"||x.store===storeName));
       if(!suffix)return send(res,404,{ok:false,message:"未找到可用简介后缀"});
       return send(res,200,{ok:true,suffix,
@@ -4678,7 +4678,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,preview,message:preview.message})}
     if(req.method==="POST"&&p==="/api/v1/listing-oral/submit"){
       const body=await readBody(req)||{};const items=await store.list();
-      const it=items.find(x=>x.id===body.itemId);
+      const it=findPrevByBodyId(items,body.itemId);
       if(!it)return send(res,404,{ok:false,message:"未找到该商品，先口头预览生成草稿"});
       if(body.confirm!==true){
         const r=await submitListing(it,{confirm:false});
@@ -4734,7 +4734,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(p.endsWith("/drafts")){
         const prev=batchPreview(items,body,ops.templates);
         if(!prev.ok)return send(res,prev.status||422,prev);
-        const tpl=ops.templates.find(t=>t.id===body.templateId)||null;let saved=0;
+        const tpl=findPrevByBodyId(ops.templates,body.templateId)||null;let saved=0;
         for(const e of prev.entries){const it=items.find(x=>x.id===e.itemId);if(!it)continue;
           const row=(prev.tableRows||[]).find(r=>r.itemId===it.id||r.title===it.title||
             (r.offerId&&it.listingDraft&&it.listingDraft.offerId===r.offerId));
