@@ -1020,10 +1020,17 @@ function initSegIndicators(){
 }
 initSegIndicators();
 function conn(ok){if(ok&&typeof navigator!=="undefined"&&navigator.onLine===false)ok=false;$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
+var API_TIMEOUT_READ_MS=90000,API_TIMEOUT_WRITE_MS=120000;
 function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
+ var method=String(opt.method||"GET").toUpperCase(),isWrite=!(method==="GET"||method==="HEAD"),timeoutMs=isWrite?API_TIMEOUT_WRITE_MS:API_TIMEOUT_READ_MS;
+ var ctrl=null,timer=null,timedOut=false;
+ if(!opt.signal&&typeof AbortController!=="undefined"){ctrl=new AbortController();opt.signal=ctrl.signal;timer=setTimeout(function(){timedOut=true;ctrl.abort()},timeoutMs)}
+ function clear(){if(timer!==null){clearTimeout(timer);timer=null}}
+ function mkTimeoutErr(){var te=new Error(isWrite?("请求超时（"+Math.round(timeoutMs/1000)+"秒），结果未知，请先刷新核对，不要重复提交"):("请求超时（"+Math.round(timeoutMs/1000)+"秒）"));te.name="TimeoutError";te.code="TIMEOUT";te.timeoutMs=timeoutMs;te.isWrite=isWrite;return te}
  return fetch(path,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
+  clear();if(timedOut)throw mkTimeoutErr();
   if(r.status===401&&path.indexOf("/api/v1/auth/")!==0){currentUser=null;currentRole=null;showAuth();msg("登录已失效，请重新登录")}
-  return{status:r.status,j:j||{}}})})}
+  return{status:r.status,j:j||{}}})},function(err){clear();if(timedOut)throw mkTimeoutErr();throw err})}
 function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!currentUser);
  var f=$("authForm");if(f)f.classList.toggle("is-hidden",Boolean(currentUser));
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
