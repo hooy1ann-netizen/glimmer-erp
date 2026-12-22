@@ -848,24 +848,48 @@ function resolvePrevAndId(raw,prev,label,prefix){
   }
   return{hasPrev,pv,id:prevId||(prefix+crypto.randomBytes(6).toString("hex"))};
 }
+function resolveCreatedAt(pv,label,now){
+  if(pv.createdAt===undefined||pv.createdAt===null)return{createdAt:now};
+  if(typeof pv.createdAt==="string"){
+    const t=pv.createdAt.trim();
+    if(!t)return{createdAt:now};
+    if(Number.isNaN(Date.parse(t)))return{error:label+"createdAt须为合法日期字符串"};
+    return{createdAt:t};
+  }
+  return{error:label+"createdAt须为合法日期字符串"};
+}
+function resolveTextField(raw,pv,key,label,max){
+  const v=raw[key]===undefined?pv[key]:raw[key];
+  if(v===undefined||v===null)return{t:""};
+  if(typeof v!=="string")return{error:label+"文本字段 "+key+" 须为字符串"};
+  return{t:safe(v,max)};
+}
 function cleanListingSchedule(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
   const pi=resolvePrevAndId(raw,prev,"定时上架","sch_");if(pi.error)return pi;
-  const pv=pi.pv,runAt=safe(raw.runAt===undefined?pv.runAt:raw.runAt,64);
+  const pv=pi.pv;
+  const runAtR=resolveTextField(raw,pv,"runAt","定时上架",64);if(runAtR.error)return runAtR;
+  const runAt=runAtR.t;
   const t=Date.parse(runAt);if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
-  const instruction=safe(raw.instruction===undefined?pv.instruction:raw.instruction,500);
+  const instructionR=resolveTextField(raw,pv,"instruction","定时上架",500);if(instructionR.error)return instructionR;
+  const instruction=instructionR.t;
+  const nameR=resolveTextField(raw,pv,"name","定时上架",80);if(nameR.error)return nameR;
+  const templateIdR=resolveTextField(raw,pv,"templateId","定时上架",80);if(templateIdR.error)return templateIdR;
+  const tableTextR=resolveTextField(raw,pv,"tableText","定时上架",20000);if(tableTextR.error)return tableTextR;
+  const tableText=tableTextR.t;
   const rawItemIds=Array.isArray(raw.itemIds)?raw.itemIds:(Array.isArray(pv.itemIds)?pv.itemIds:[]);
   if(rawItemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+rawItemIds.length+" 件），请拆成多个定时任务"};
   const itemIds=rawItemIds.map(x=>typeof x==="string"?x.trim():String(x)).filter(Boolean);
-  if(!instruction&&!itemIds.length&&!(raw.tableText||pv.tableText))return{error:"定时上架须有口头指令、商品或表格"};
+  if(!instruction&&!itemIds.length&&!tableText)return{error:"定时上架须有口头指令、商品或表格"};
   const now=new Date().toISOString(),armed=raw.confirm===true;
+  const ca=resolveCreatedAt(pv,"定时上架",now);if(ca.error)return ca;
   return{schedule:{id:pi.id,
-    name:safe(raw.name===undefined?pv.name:raw.name,80)||"定时上架",runAt:new Date(t).toISOString(),
-    instruction,itemIds,templateId:safe(raw.templateId===undefined?pv.templateId:raw.templateId,80),
-    tableText:safe(raw.tableText===undefined?pv.tableText:raw.tableText,20000),
+    name:nameR.t||"定时上架",runAt:new Date(t).toISOString(),
+    instruction,itemIds,templateId:templateIdR.t,
+    tableText,
     allowPartial:raw.allowPartial===undefined?pv.allowPartial===true:raw.allowPartial===true,
     armed,status:pv.status&&pv.status!=="pending"?pv.status:"pending",
-    createdAt:pv.createdAt||now,updatedAt:now,lastRunAt:pv.lastRunAt||null,result:pv.result||null}}}
+    createdAt:ca.createdAt,updatedAt:now,lastRunAt:pv.lastRunAt||null,result:pv.result||null}}}
 function cleanListingRecord(raw){
   raw=raw||{};const now=new Date().toISOString();
   return{id:raw.id||("rec_"+crypto.randomBytes(6).toString("hex")),
@@ -1791,11 +1815,15 @@ function allocateOfferIds(cfg,count,date,confirm){
 function cleanWatermark(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"水印模板须为对象"};
   const pi=resolvePrevAndId(raw,prev,"水印模板","wm_");if(pi.error)return pi;
-  const pv=pi.pv,name=safe(raw.name===undefined?pv.name:raw.name,80);
+  const pv=pi.pv;
+  const nameR=resolveTextField(raw,pv,"name","水印模板",80);if(nameR.error)return nameR;
+  const name=nameR.t;
   if(!name)return{error:"水印模板须有名称"};
-  const text=safe(raw.text===undefined?pv.text:raw.text,200);
+  const textR=resolveTextField(raw,pv,"text","水印模板",200);if(textR.error)return textR;
+  const text=textR.t;
   if(!text)return{error:"水印文字不能为空"};
-  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
+  const storeR=resolveTextField(raw,pv,"store","水印模板",10);if(storeR.error)return storeR;
+  const store=raw.store===undefined?(storeR.t||"all"):storeR.t;
   if(!["old","new","all"].includes(store))return{error:"水印店铺须为 old/new/all"};
   const parseDec=v=>{
     if(typeof v==="number")return Number.isFinite(v)?v:NaN;
@@ -1809,32 +1837,40 @@ function cleanWatermark(raw,prev){
   if(!Number.isFinite(opacity)||opacity<0||opacity>1)return{error:"不透明度须为 0-1"};
   const angle=parseDec(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
   if(!Number.isFinite(angle)||angle<-180||angle>180)return{error:"角度须为 -180 到 180"};
-  const position=raw.position===undefined?(pv.position||"tile"):safe(raw.position,20);
+  const positionR=resolveTextField(raw,pv,"position","水印模板",20);if(positionR.error)return positionR;
+  const position=raw.position===undefined?(positionR.t||"tile"):positionR.t;
   if(!["tile","center","top-left","top-right","bottom-left","bottom-right"].includes(position))
     return{error:"水印位置不合法"};
   const fontSize=parseIntStrict(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
   if(!Number.isInteger(fontSize)||fontSize<8||fontSize>200)return{error:"字号须为 8-200 整数"};
-  const color=safe(raw.color===undefined?(pv.color||"#ffffff"):raw.color,20);
+  const colorR=resolveTextField(raw,pv,"color","水印模板",20);if(colorR.error)return colorR;
+  const color=raw.color===undefined?(colorR.t||"#ffffff"):colorR.t;
   if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
   const now=new Date().toISOString();
+  const ca=resolveCreatedAt(pv,"水印模板",now);if(ca.error)return ca;
   return{watermark:{id:pi.id,name,text,store,
     opacity:Math.round(opacity*1000)/1000,angle,position,fontSize,color,
     enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
-    createdAt:pv.createdAt||now,updatedAt:now}}}
+    createdAt:ca.createdAt,updatedAt:now}}}
 /* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
 function cleanDescriptionSuffix(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"简介后缀须为对象"};
   const pi=resolvePrevAndId(raw,prev,"简介后缀","sfx_");if(pi.error)return pi;
-  const pv=pi.pv,name=safe(raw.name===undefined?pv.name:raw.name,80);
+  const pv=pi.pv;
+  const nameR=resolveTextField(raw,pv,"name","简介后缀",80);if(nameR.error)return nameR;
+  const name=nameR.t;
   if(!name)return{error:"简介后缀须有名称"};
-  const content=safe(raw.content===undefined?pv.content:raw.content,2000);
+  const contentR=resolveTextField(raw,pv,"content","简介后缀",2000);if(contentR.error)return contentR;
+  const content=contentR.t;
   if(!content)return{error:"简介后缀内容不能为空"};
-  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
+  const storeR=resolveTextField(raw,pv,"store","简介后缀",10);if(storeR.error)return storeR;
+  const store=raw.store===undefined?(storeR.t||"all"):storeR.t;
   if(!["old","new","all"].includes(store))return{error:"后缀店铺须为 old/new/all"};
   const now=new Date().toISOString();
+  const ca=resolveCreatedAt(pv,"简介后缀",now);if(ca.error)return ca;
   return{suffix:{id:pi.id,name,content,store,
     enabled:raw.enabled===undefined?pv.enabled!==false:raw.enabled===true,
-    createdAt:pv.createdAt||now,updatedAt:now}}}
+    createdAt:ca.createdAt,updatedAt:now}}}
 function appendDescriptionSuffix(description,suffix){
   const desc=safe(description,10000),content=safe(suffix&&suffix.content,2000);
   if(!content)return desc;if(desc.includes(content))return desc;
@@ -2138,15 +2174,17 @@ function cleanAutoMessageTemplate(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"自动消息模板须为对象"};
   const pi=resolvePrevAndId(raw,prev,"自动消息模板","msg_");if(pi.error)return pi;
   const pv=pi.pv;
-  if(raw.name!==undefined&&typeof raw.name!=="string")return{error:"模板名称须为字符串"};
-  const name=safe(raw.name===undefined?pv.name:raw.name,80);
+  const nameR=resolveTextField(raw,pv,"name","自动消息模板",80);if(nameR.error)return nameR;
+  const name=nameR.t;
   if(!name)return{error:"自动消息模板须有名称"};
-  const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10).toLowerCase();
+  const storeR=resolveTextField(raw,pv,"store","自动消息模板",10);if(storeR.error)return storeR;
+  const store=raw.store===undefined?(storeR.t||"all"):storeR.t.toLowerCase();
   if(!["old","new","all"].includes(store))return{error:"模板店铺须为 old/new/all"};
-  const trigger=raw.trigger===undefined?(pv.trigger||"manual"):safe(raw.trigger,40).toLowerCase();
+  const triggerR=resolveTextField(raw,pv,"trigger","自动消息模板",40);if(triggerR.error)return triggerR;
+  const trigger=raw.trigger===undefined?(triggerR.t||"manual"):triggerR.t.toLowerCase();
   if(!AUTO_MSG_TRIGGERS.includes(trigger))return{error:"触发条件须为 "+AUTO_MSG_TRIGGERS.join("/")};
-  if(raw.content!==undefined&&typeof raw.content!=="string")return{error:"模板内容须为字符串"};
-  const content=safe(raw.content===undefined?pv.content:raw.content,2000);
+  const contentR=resolveTextField(raw,pv,"content","自动消息模板",2000);if(contentR.error)return contentR;
+  const content=contentR.t;
   if(!content)return{error:"模板内容不能为空（建议俄文）"};
   const vars=[...content.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)].map(m=>m[1]);
   const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
@@ -2156,9 +2194,10 @@ function cleanAutoMessageTemplate(raw,prev){
   if(!Number.isInteger(delayMinutes)||delayMinutes<0||delayMinutes>10080)
     return{error:"延迟分钟须为 0-10080 整数"};
   const now=new Date().toISOString();
+  const ca=resolveCreatedAt(pv,"自动消息模板",now);if(ca.error)return ca;
   return{template:{id:pi.id,name,store,trigger,
     content,delayMinutes,enabled:raw.enabled===undefined?pv.enabled===true:raw.enabled===true,
-    sendPolicy:"preview_only",createdAt:pv.createdAt||now,updatedAt:now}}}
+    sendPolicy:"preview_only",createdAt:ca.createdAt,updatedAt:now}}}
 function renderAutoMessage(template,vars){
   const vmap=(vars&&typeof vars==="object"&&!Array.isArray(vars))?vars:{};const missing=[];
   const text=String(template&&template.content||"").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
@@ -2173,27 +2212,35 @@ function cleanOglPackTask(raw,prev){
   const pv=pi.pv;
   if(prev&&raw!==prev&&(pv.status==="done"||pv.status==="cancelled"))
     return{error:"已完成或已取消的组包任务不可再编辑"};
-  const store=raw.store===undefined?(pv.store||"old"):safe(raw.store,10);
+  const storeR=resolveTextField(raw,pv,"store","组包任务",10);if(storeR.error)return storeR;
+  const store=raw.store===undefined?(storeR.t||"old"):storeR.t;
   if(!["old","new"].includes(store))return{error:"组包店铺须为 old/new"};
   const rawList=raw.postingNumbers===undefined?pv.postingNumbers:raw.postingNumbers;
   if(rawList!==undefined&&rawList!==null&&!Array.isArray(rawList)&&typeof rawList!=="string")
     return{error:"订单号须为数组或字符串"};
+  if(Array.isArray(rawList)&&rawList.some(x=>typeof x!=="string"))
+    return{error:"组包任务订单号 postingNumbers 元素须为字符串"};
   const list=(Array.isArray(rawList)?rawList:String(rawList||"").split(/[\s,，;；]+/))
     .map(x=>safe(x,80)).filter(Boolean);
   const postingNumbers=[...new Set(list)];
   if(!postingNumbers.length)return{error:"组包任务须至少一个订单号 postingNumber"};
   if(postingNumbers.length>100)return{error:"单组包任务最多 100 单"};
-  const warehouseId=safe(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,40);
+  const whIdR=resolveTextField(raw,pv,"warehouseId","组包任务",40);if(whIdR.error)return whIdR;
+  const warehouseId=whIdR.t;
   if(warehouseId&&!/^\d+$/.test(warehouseId))return{error:"仓库 ID 须为数字"};
-  const status=raw.status===undefined?(pv.status||"draft"):safe(raw.status,20);
+  const statusR=resolveTextField(raw,pv,"status","组包任务",20);if(statusR.error)return statusR;
+  const status=raw.status===undefined?(statusR.t||"draft"):statusR.t;
   if(!["draft","ready","done","cancelled"].includes(status))
     return{error:"组包状态须为 draft/ready/done/cancelled"};
+  const whNameR=resolveTextField(raw,pv,"warehouseName","组包任务",120);if(whNameR.error)return whNameR;
+  const noteR=resolveTextField(raw,pv,"note","组包任务",500);if(noteR.error)return noteR;
   const now=new Date().toISOString();
+  const ca=resolveCreatedAt(pv,"组包任务",now);if(ca.error)return ca;
   return{task:{id:pi.id,store,postingNumbers,
     duplicatesRemoved:list.length-postingNumbers.length,
-    warehouseId,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
-    status,note:safe(raw.note===undefined?pv.note:raw.note,500),
-    submitPolicy:"local_only",createdAt:pv.createdAt||now,updatedAt:now}}}
+    warehouseId,warehouseName:whNameR.t,
+    status,note:noteR.t,
+    submitPolicy:"local_only",createdAt:ca.createdAt,updatedAt:now}}}
 function oglPackEntryStatus(){return{ok:true,entry:"OGL组包",submitPolicy:"local_only",
   message:"本地组包任务入口已通；OGL 组包写接口未核实前不提交物流、不改订单状态"}}
 /* 经营总览：聚合线上商品/近N天订单/退货/市场数据，单项失败只标该项，不整页挂。
