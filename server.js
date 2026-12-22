@@ -741,7 +741,7 @@ function normalizeOrders(data){
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:Boolean(data&&data.has_next),cursor:_ordStr(data&&data.cursor,500),
+  return{total:list.length,hasNext:Boolean(data&&data.has_next),cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
       inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date),
@@ -756,7 +756,7 @@ function normalizeReturns(data){
   const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
   const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:Boolean(res.has_next),
+  return{total:list.length,hasNext:Boolean(res.has_next),truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
       const st=x.state&&typeof x.state==="object"?x.state.state:"";
       return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
@@ -788,6 +788,7 @@ async function fetchAllOrders(storeName,opts){opts=opts||{};
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeOrders(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.postingNumber?"pn:"+x.postingNumber:null;
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -816,6 +817,7 @@ async function fetchAllReturns(storeName,opts){opts=opts||{};
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeReturns(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.returnId!=null?"r:"+String(x.returnId):null;
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -839,7 +841,7 @@ function normalizePrices(data){
   const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const cursor=typeof res.cursor==="string"?res.cursor:(typeof (data&&data.cursor)==="string"?data.cursor:"");
-  return{total:list.length,cursor,
+  return{total:list.length,cursor,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
       return{productId:x.product_id||null,offerId:typeof x.offer_id==="string"?x.offer_id:"",
         price:pr.price!=null?String(pr.price):null,oldPrice:pr.old_price!=null?String(pr.old_price):null,
@@ -871,6 +873,7 @@ async function fetchAllPrices(storeName,opts){opts=opts||{};
     const rawTotal=rawRes&&typeof rawRes.total==="number"?rawRes.total:(r.data&&typeof r.data.total==="number"?r.data.total:null);
     if(rawTotal!==null&&Number.isFinite(rawTotal)&&rawTotal>=0)upstreamTotal=Math.floor(rawTotal);
     const n=normalizePrices(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -1456,7 +1459,7 @@ function normalizeChats(data){
       chatId:safe(c.chat_id||row.chat_id||"",200),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:typeof c.created_at==="string"?(safe(c.created_at,80)||null):null,unreadCount,
       lastMessageId:(typeof row.last_message_id==="string"||typeof row.last_message_id==="number")?row.last_message_id:null}});
-  return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",
+  return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items}}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
@@ -1467,7 +1470,7 @@ function normalizeChatHistory(data){
     if(typeof m.data==="string")return m.data;
     if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&typeof d==="object"&&typeof d.text==="string"?d.text:"")).filter(Boolean).join(" ");
     return (m.data&&typeof m.data==="object"&&typeof m.data.text==="string")?m.data.text:""};
-  return{total:list.length,hasNext:Boolean(res.has_next),
+  return{total:list.length,hasNext:Boolean(res.has_next),truncated:list.length>100,
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
       return{messageId:(typeof row.message_id==="string"||typeof row.message_id==="number")?row.message_id:((typeof row.id==="string"||typeof row.id==="number")?row.id:null),
@@ -1501,6 +1504,7 @@ async function fetchAllChats(storeName,opts){opts=opts||{};
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeChats(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       if(x.chatId){if(seenIds.has(x.chatId))continue;seenIds.add(x.chatId);}
       items.push(x);}
@@ -1544,6 +1548,7 @@ async function fetchAllChatHistory(storeName,chatId,opts){opts=opts||{};
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,chatId:id,pages,total:0};
     pages+=1;
     const n=normalizeChatHistory(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       if(x.messageId!=null){const key=String(x.messageId);if(seenIds.has(key))continue;seenIds.add(key);}
       items.push(x);}
@@ -1592,7 +1597,7 @@ function normalizeDiscountTasks(data){
   if(!lastId&&items.length>0&&items[items.length-1].taskId!=null){
     lastId=cleanPromoStr(String(items[items.length-1].taskId),200);
   }
-  return{total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0)}}
+  return{total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100}}
 async function fetchDiscountTasks(storeName,opts){opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName;
@@ -1621,6 +1626,7 @@ async function fetchAllDiscountTasks(storeName,opts){opts=opts||{};
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeDiscountTasks(r.data);
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       if(x.taskId!=null){const key=String(x.taskId);if(seenIds.has(key))continue;seenIds.add(key);}
       items.push(x);}
