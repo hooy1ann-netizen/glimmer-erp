@@ -1098,19 +1098,25 @@ function loadOnlineProducts(storeName){
  }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
  b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
-$("stockWriteBtn").onclick=function(){
+$("stockWriteBtn").onclick=async function(){
+ var btn=$("stockWriteBtn");if(btn.disabled)return;
  var storeName=$("stockStore").value,offerId=$("stockOffer").value.trim(),
   warehouseId=$("stockWarehouse").value.trim(),stock=$("stockCount").value.trim();
  if(!offerId||!/^\d+$/.test(warehouseId)||!/^\d+$/.test(stock)){$("stockResult").textContent="请填 offer_id、数字仓库 ID 与数字库存数";return}
  var payload={store:storeName,stocks:[{offer_id:offerId,warehouse_id:Number(warehouseId),stock:Number(stock)}]};
- api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(async function(r){
+ btn.disabled=true;
+ try{
+  var r=await api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)});
   if(!r.j.ok){$("stockResult").textContent=r.j.message||"预览失败";return}
   $("stockResult").textContent="预览（未执行）（未写入）："+JSON.stringify(r.j.stocks);
   if(!await uiConfirm("确认写入库存？"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+" "+offerId+" 仓库 "+warehouseId+" 库存改为 "+stock))return;
   payload.confirm=true;
-  api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
-   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")});
- }).catch(function(){$("stockResult").textContent="连不上服务，稍后再试"})};
+  await api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
+   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")}).catch(function(err){
+   var m=(err&&err.message)||"连不上服务，稍后再试";$("stockResult").textContent=m;msg(m,true)});
+ }catch(err){
+  $("stockResult").textContent=(err&&err.message)||"连不上服务，稍后再试";
+ }finally{btn.disabled=false}};
 function storeNameZh(n){return n==="new"?"口袋里的纽扣":"TimeLife Gear"}
 var FX_RUB_CNY=10.4;
 function cnyOf(v,cur){var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").toUpperCase();if(cur==="CNY"||cur==="RMB"||cur==="¥")return n;if(cur==="RUB"||cur==="₽"||cur==="")return n/FX_RUB_CNY;return null}
@@ -1591,18 +1597,24 @@ $("offerSaveBtn").onclick=function(){
  api("/api/v1/ops-config/offer-no",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   $("offerResult").textContent=r.j.ok?("已保存，下一货号预览 "+r.j.preview):(r.j.message||"保存失败");
   if(r.j.ok)loadOpsConfig()}).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
-$("offerAllocBtn").onclick=function(){
+$("offerAllocBtn").onclick=async function(){
+ var btn=$("offerAllocBtn");if(btn.disabled)return;
  var storeName=offerStoreSel;
- api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
-  body:JSON.stringify({store:storeName,count:1})}).then(async function(r){
+ btn.disabled=true;
+ try{
+  var r=await api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
+   body:JSON.stringify({store:storeName,count:1})});
   if(!r.j.ok){$("offerResult").textContent=r.j.message||"预览失败";return}
   $("offerResult").textContent=storeNameZh(storeName)+"预览货号（未消费）："+(r.j.offerIds||[]).join("、");
   if(!await uiConfirm("确认分配货号 "+(r.j.offerIds||[]).join("、")+"？分配后序号推进"))return;
-  api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
+  await api("/api/v1/ops-config/offer-no/allocate",{method:"POST",
    body:JSON.stringify({store:storeName,count:1,confirm:true})}).then(function(r2){
    $("offerResult").textContent=r2.j.ok?("已分配 "+(r2.j.offerIds||[]).join("、")):(r2.j.message||"分配失败");
-   if(r2.j.ok)loadOpsConfig()});
- }).catch(function(){$("offerResult").textContent="连不上服务，稍后再试"})};
+   if(r2.j.ok)loadOpsConfig()}).catch(function(err){
+   var m=(err&&err.message)||"连不上服务，稍后再试";$("offerResult").textContent=m;msg(m,true)});
+ }catch(err){
+  $("offerResult").textContent=(err&&err.message)||"连不上服务，稍后再试";
+ }finally{btn.disabled=false}};
 $("wmSaveBtn").onclick=function(){
  var payload={name:$("wmName").value.trim(),text:$("wmText").value.trim(),store:$("wmStore").value,
   opacity:$("wmOpacity").value.trim()===""?0.12:Number($("wmOpacity").value),
