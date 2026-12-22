@@ -40,16 +40,28 @@ function cleanAttributes(raw){const out=[],seen=new Set();
 function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
   if(raw===null||raw===undefined)return {attributes:out,truncated:false,total:0,invalid:0};
   if(!Array.isArray(raw))return {attributes:out,truncated:false,total:0,invalid:1};
+  const parsePosSafeInt=v=>{
+    if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
+    if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null;}
+    return null;
+  };
+  const parseOptPosSafeInt=v=>{
+    if(v===undefined||v===null)return {provided:false,val:null};
+    if(typeof v==="string"&&v.trim()==="")return {provided:false,val:null};
+    return {provided:true,val:parsePosSafeInt(v)};
+  };
   let total=0,invalid=0;
   for(const it of raw){if(!it||typeof it!=="object"||Array.isArray(it)){invalid++;continue;}
-    const id=Number(it.id),name=safe(it.name,120),value=safe(typeof it.value==="number"?String(it.value):it.value,500);
-    const dv=Number(it.dictionaryValueId??it.dictionary_value_id);
-    if(!Number.isInteger(id)||id<=0||(!value&&!(Number.isInteger(dv)&&dv>0))){invalid++;continue;}
-    const sig=id+"\u0001"+value+"\u0001"+(Number.isInteger(dv)?dv:"");if(seen.has(sig))continue;seen.add(sig);
+    const id=parsePosSafeInt(it.id),name=safe(it.name,120),value=safe(typeof it.value==="number"?String(it.value):it.value,500);
+    const dvRes=parseOptPosSafeInt(it.dictionaryValueId??it.dictionary_value_id);
+    const cxRes=parseOptPosSafeInt(it.complexId??it.complex_id);
+    if(id===null||(dvRes.provided&&dvRes.val===null)||(cxRes.provided&&cxRes.val===null)||(!value&&dvRes.val===null)){invalid++;continue;}
+    const dv=dvRes.val,cx=cxRes.val;
+    const sig=id+"\u0001"+value+"\u0001"+(dv!==null?dv:"");if(seen.has(sig))continue;seen.add(sig);
     total++;
     if(out.length<80){
-      const rec={id,name,value};if(Number.isInteger(dv)&&dv>0)rec.dictionaryValueId=dv;
-      const cx=Number(it.complexId??it.complex_id);if(Number.isInteger(cx)&&cx>0)rec.complexId=cx;
+      const rec={id,name,value};if(dv!==null)rec.dictionaryValueId=dv;
+      if(cx!==null)rec.complexId=cx;
       out.push(rec)}}
   return {attributes:out,truncated:total>80,total,invalid}}
 function cleanListingAttributes(raw){return cleanListingAttributesMeta(raw).attributes}
