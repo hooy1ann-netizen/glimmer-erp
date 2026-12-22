@@ -5099,20 +5099,20 @@ const server=http.createServer(async(req,res)=>{try{
       if(!result)return send(res,404,{ok:false,status:"not_found",message:"未找到该验证码"});
       return send(res,200,{ok:true,status:"revoked",invite:publicInvite(result),message:"验证码已作废"})}
     if(req.method==="GET"&&p==="/api/v1/admin/lotmi-stores"){
-      const stores=await store.getLotmiStores();
+      const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/lotmi-stores"){
       const body=await readBody(req);const c=cleanLotmiCredential(body);
       if(c.error)return send(res,400,{ok:false,message:c.error});
       if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
         message:"服务端独立主密钥未设置：请先在 Render 环境变量设置 GLIMMER_ENCRYPTION_KEY（32 字节 base64），再保存店铺授权"});
-      const saved=await withAuthLock(async()=>{const stores=await store.getLotmiStores();
+      const saved=await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
         stores[c.store]={clientId:c.clientId,apiKeyEnc:encryptSecret(c.apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
         await store.putLotmiStores(stores);return stores[c.store]});
       return send(res,200,{ok:true,store:publicLotmiStore(c.store,saved),message:"店铺授权已保存（密钥加密存储，不回显）"})}
     if(req.method==="GET"&&p==="/api/v1/admin/ai-settings"){
-      return send(res,200,{ok:true,ai:publicAiSettings(await store.getListingOps())})}
+      return send(res,200,{ok:true,ai:publicAiSettings(normalizeListingOps(await store.getListingOps()))})}
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/ai-settings"){
       const body=await readBody(req);
       if(!body||typeof body!=="object"||Array.isArray(body))
@@ -5130,19 +5130,19 @@ const server=http.createServer(async(req,res)=>{try{
         return send(res,400,{ok:false,message:"DeepSeek 密钥格式不正确"});
       if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
         message:"服务端独立主密钥未设置：先设置 GLIMMER_ENCRYPTION_KEY 再保存 AI 密钥"});
-      const ops=await withAuthLock(async()=>{const o=await store.getListingOps();
+      const ops=await withAuthLock(async()=>{const o=normalizeListingOps(await store.getListingOps());
         o.aiSettings={provider:"deepseek",model,apiKeyEnc:encryptSecret(apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
         await store.putListingOps(o);return o});
       return send(res,200,{ok:true,ai:publicAiSettings(ops),message:"AI 设置已保存（密钥加密存储，不回显）"})}
     if(req.method==="DELETE"&&p==="/api/v1/admin/ai-settings"){
-      const ops=await withAuthLock(async()=>{const o=await store.getListingOps();
+      const ops=await withAuthLock(async()=>{const o=normalizeListingOps(await store.getListingOps());
         o.aiSettings={provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""};
         await store.putListingOps(o);return o});
       return send(res,200,{ok:true,ai:publicAiSettings(ops),message:"AI 密钥已清除，口头上架回落规则模板"})}
     const lm=p.match(/^\/api\/v1\/admin\/lotmi-stores\/(old|new)$/);
     if(lm&&req.method==="DELETE"){
-      await withAuthLock(async()=>{const stores=await store.getLotmiStores();delete stores[lm[1]];await store.putLotmiStores(stores)});
+      await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());delete stores[lm[1]];await store.putLotmiStores(stores)});
       return send(res,200,{ok:true,store:publicLotmiStore(lm[1],null),message:"店铺授权已清除"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
@@ -5159,7 +5159,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==="GET"&&p.startsWith("/api/v1/lotmi/")){
     if(info.role!=="superadmin")return deny(res);
     const storeName=u.searchParams.get("store")==="new"?"new":"old";
-    if(p==="/api/v1/lotmi/status"){const stores=await store.getLotmiStores();
+    if(p==="/api/v1/lotmi/status"){const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
       return send(res,200,{ok:true,stores:["old","new"].map(n=>publicLotmiStore(n,stores[n]))})}
     if(p==="/api/v1/lotmi/category-search"){
       const rawStore=u.searchParams.get("store");
@@ -5324,7 +5324,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(p.startsWith("/api/v1/ops-config")){
     if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/ops-config"){
-      const ops=await store.getListingOps();
+      const ops=normalizeListingOps(await store.getListingOps());
       return send(res,200,{ok:true,offerNoConfigs:ops.offerNoConfigs,
         watermarks:ops.watermarks,descriptionSuffixes:ops.descriptionSuffixes,
         autoMessageTemplates:ops.autoMessageTemplates,oglPackTasks:ops.oglPackTasks,
@@ -5334,7 +5334,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(body.store!==undefined&&body.store!=="old"&&body.store!=="new")
         return send(res,400,{ok:false,message:"店铺须为 old 或 new"});
       const storeName=body.store==="new"?"new":"old";
-      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+      const out=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         const r=cleanOfferNoConfig(body,storeName,ops.offerNoConfigs[storeName]);
         if(r.error)return r;
         r.config.updatedAt=new Date().toISOString();
@@ -5348,7 +5348,7 @@ const server=http.createServer(async(req,res)=>{try{
         return send(res,400,{ok:false,message:"店铺须为 old 或 new"});
       const storeName=body.store==="new"?"new":"old";
       const confirm=body.confirm===true;
-      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+      const out=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         const r=allocateOfferIds(ops.offerNoConfigs[storeName],body.count,null,confirm);
         if(r.error)return r;
         if(confirm){ops.offerNoConfigs[storeName]=r.config;await store.putListingOps(ops)}
@@ -5359,7 +5359,7 @@ const server=http.createServer(async(req,res)=>{try{
         p==="/api/v1/ops-config/description-suffixes")){
       const isWm=p.endsWith("watermarks");
       const body=await readBody(req)||{};
-      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+      const out=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         const list=isWm?ops.watermarks:ops.descriptionSuffixes;
         const prev=findPrevByBodyId(list,body.id);
         const r=isWm?cleanWatermark(body,prev):cleanDescriptionSuffix(body,prev);
@@ -5375,7 +5375,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(om&&req.method==="DELETE"){
       let id;try{id=decodeURIComponent(om[2])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
       const isWm=om[1]==="watermarks";
-      await withAuthLock(async()=>{const ops=await store.getListingOps();
+      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         if(isWm)ops.watermarks=ops.watermarks.filter(x=>x.id!==id);
         else ops.descriptionSuffixes=ops.descriptionSuffixes.filter(x=>x.id!==id);
         await store.putListingOps(ops)});
@@ -5384,7 +5384,7 @@ const server=http.createServer(async(req,res)=>{try{
         p==="/api/v1/ops-config/ogl-pack-tasks")){
       const isMsg=p.endsWith("auto-message-templates");
       const body=await readBody(req)||{};
-      const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
+      const out=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         const list=isMsg?ops.autoMessageTemplates:ops.oglPackTasks;
         const prev=findPrevByBodyId(list,body.id);
         const r=isMsg?cleanAutoMessageTemplate(body,prev):cleanOglPackTask(body,prev);
@@ -5402,7 +5402,7 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,{ok:true,[isMsg?"template":"task"]:out.rec,
         message:isMsg?"自动消息模板已保存（仅预览，不自动发送）":"OGL组包任务已保存（本地任务，未提交物流）"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/auto-message-templates/preview"){
-      const body=await readBody(req)||{};const ops=await store.getListingOps();
+      const body=await readBody(req)||{};const ops=normalizeListingOps(await store.getListingOps());
       const tpl=body.templateId?findPrevByBodyId(ops.autoMessageTemplates,body.templateId):null;
       const r=tpl?{template:tpl}:cleanAutoMessageTemplate(body);
       if(r.error)return send(res,400,{ok:false,message:r.error});
@@ -5412,13 +5412,13 @@ const server=http.createServer(async(req,res)=>{try{
     const nm=p.match(/^\/api\/v1\/ops-config\/(auto-message-templates|ogl-pack-tasks)\/([^/]+)$/);
     if(nm&&req.method==="DELETE"){
       const isMsg=nm[1]==="auto-message-templates",id=decodeURIComponent(nm[2]);
-      await withAuthLock(async()=>{const ops=await store.getListingOps();
+      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
         if(isMsg)ops.autoMessageTemplates=ops.autoMessageTemplates.filter(x=>x.id!==id);
         else ops.oglPackTasks=ops.oglPackTasks.filter(x=>x.id!==id);
         await store.putListingOps(ops)});
       return send(res,200,{ok:true,message:(isMsg?"自动消息模板":"OGL组包任务")+"已删除"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
-      const body=await readBody(req)||{};const ops=await store.getListingOps();
+      const body=await readBody(req)||{};const ops=normalizeListingOps(await store.getListingOps());
       const storeName=body.store==="new"?"new":"old";
       const suffix=body.suffixId?findPrevByBodyId(ops.descriptionSuffixes,body.suffixId)
         :ops.descriptionSuffixes.find(x=>x.enabled&&(x.store==="all"||x.store===storeName));
@@ -5429,7 +5429,7 @@ const server=http.createServer(async(req,res)=>{try{
     return deny(res)}
   if(p.startsWith("/api/v1/listing-")){
     if(info.role!=="superadmin")return deny(res);
-    const ops=await store.getListingOps();
+    const ops=normalizeListingOps(await store.getListingOps());
     if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:ops.templates});
     if(req.method==="POST"&&p==="/api/v1/listing-templates"){
       const body=await readBody(req)||{};const prev=findPrevByBodyId(ops.templates,body.id);
@@ -5470,7 +5470,7 @@ const server=http.createServer(async(req,res)=>{try{
           const pw=priceWatchFromItem(it,r.store);
           await store.patch(it.id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",
             submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw})});
-          const ops2=await store.getListingOps();
+          const ops2=normalizeListingOps(await store.getListingOps());
           const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
           const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
           ops2.offerNoConfigs[r.store]=alloc.config;
@@ -5583,7 +5583,7 @@ const server=http.createServer(async(req,res)=>{try{
         verification=await verifyListingImportOnline(storeName,{importItems:r.items,expectedOfferIds:body.expectedOfferIds||draftOffers,
           expectedCount:body.expectedCount,minRating:body.minRating});
         await store.patch(id,{listingSubmission:cleanListingSubmission({...(prevSub||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification})});
-        const ops=await store.getListingOps();const rec=ops.records.find(x=>String(x.taskId)===String(r.taskId));
+        const ops=normalizeListingOps(await store.getListingOps());const rec=ops.records.find(x=>String(x.taskId)===String(r.taskId));
         if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
         else ops.records.unshift(cleanListingRecord({kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items}));
         await store.putListingOps(ops)}
@@ -5591,7 +5591,7 @@ const server=http.createServer(async(req,res)=>{try{
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
     if(r.submitted){await store.patch(id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(it,r.store)})});
-      const ops=await store.getListingOps();ops.records.unshift(cleanListingRecord({kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message}));
+      const ops=normalizeListingOps(await store.getListingOps());ops.records.unshift(cleanListingRecord({kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message}));
       ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
     return send(res,r.ok?200:422,r);
   }
