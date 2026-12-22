@@ -1233,6 +1233,19 @@ function isValidStoredImagePlanRules(rules){
   if(IMAGE_PLAN_MULTI_COLOR_RULE_RE.test(r3))return true;
   return false;
 }
+function strictOrigUpdatedAt(v){
+  if(typeof v!=="string")return "";
+  const s=v.trim();
+  const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/.exec(s);
+  if(!m)return "";
+  const [Y,Mo,D,h,mi,se]=m.slice(1,7).map(Number);
+  if(Mo<1||Mo>12||D<1||h>23||mi>59||se>59)return "";
+  if(m[7]!=="Z"&&(Number(m[9])>23||Number(m[10])>59))return "";
+  if(D>new Date(Date.UTC(Y,Mo,0)).getUTCDate())return "";
+  const t=Date.parse(s);
+  if(Number.isNaN(t)||t<Date.UTC(2020,0,1)||t>Date.now()+300000)return "";
+  return new Date(t).toISOString();
+}
 function cleanImagePlanForRead(plan){
   if(!plan||typeof plan!=="object"||Array.isArray(plan))return null;
   const r=cleanImagePlan(plan,plan);
@@ -1241,7 +1254,7 @@ function cleanImagePlanForRead(plan){
   const rules=isValidStoredImagePlanRules(plan.rules)?[...plan.rules]:out.rules;
   out.rules=rules;
   out.prompt=buildImagePlanPromptWithRules(out,rules);
-  const origUpdatedAt=typeof plan.updatedAt==="string"&&plan.updatedAt.trim()&&!Number.isNaN(Date.parse(plan.updatedAt.trim()))?plan.updatedAt.trim():"";
+  const origUpdatedAt=strictOrigUpdatedAt(plan.updatedAt);
   if(origUpdatedAt)out.updatedAt=origUpdatedAt;
   return out;
 }
@@ -1253,7 +1266,7 @@ function cleanSpecSelectionForRead(sel,item){
   const r=cleanSpecSelection(sel,item,source,instruction);
   if(!r||r.error||!r.selection)return null;
   const out={...r.selection};
-  const origUpdatedAt=typeof sel.updatedAt==="string"&&sel.updatedAt.trim()&&!Number.isNaN(Date.parse(sel.updatedAt.trim()))?sel.updatedAt.trim():"";
+  const origUpdatedAt=strictOrigUpdatedAt(sel.updatedAt);
   if(origUpdatedAt)out.updatedAt=origUpdatedAt;
   return out;
 }
