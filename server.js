@@ -3142,18 +3142,22 @@ const RU_MATERIAL_ADJ={"хлопок":"хлопковый","шерсть":"ше�
    仅采集标题含「手工绣花」而属性/图片无证据时不写 с вышивкой，默认按纯色款。针织/毛圈为结构面料词不受此限。 */
 const DECOR_CRAFT=RU_CRAFT.filter(([k])=>!["针织","毛圈"].includes(k));
 function craftEvidenceText(item){
-  const attr=(item.attributes||[])
-    .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素/.test(String(a.name||"")))
+  const it=item&&typeof item==="object"&&!Array.isArray(item)?item:{};
+  const attrs=Array.isArray(it.attributes)?it.attributes.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)&&typeof a.name==="string"&&typeof a.value==="string"):[];
+  const attr=attrs
+    .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素/.test(a.name))
     .map(a=>a.name+" "+a.value).join(" ");
-  const img=[item.craftEvidence,item.imageEvidence,item.imageCraft]
+  const img=[it.craftEvidence,it.imageEvidence,it.imageCraft]
     .filter(x=>typeof x==="string").join(" ");
   return attr+" "+img}
 function itemFacts(item){
-  const title=String(item.title||"");
-  const attrText=(item.attributes||[]).map(a=>a.name+" "+a.value).join(" ");
+  const it=item&&typeof item==="object"&&!Array.isArray(item)?item:{};
+  const title=typeof it.title==="string"?it.title:"";
+  const attrs=Array.isArray(it.attributes)?it.attributes.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)&&typeof a.name==="string"&&typeof a.value==="string"):[];
+  const attrText=attrs.map(a=>a.name+" "+a.value).join(" ");
   const all=title+" "+attrText;
-  const materialAttr=(item.attributes||[]).find(a=>/材质|成分|面料/.test(a.name));
-  const decorCraft=ruFromDict(craftEvidenceText(item),DECOR_CRAFT);
+  const materialAttr=attrs.find(a=>/材质|成分|面料/.test(a.name));
+  const decorCraft=ruFromDict(craftEvidenceText(it),DECOR_CRAFT);
   const craft=decorCraft||ruFromDict(all,RU_CRAFT.filter(([k])=>["针织","毛圈"].includes(k)));
   const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
   return{title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
