@@ -4268,8 +4268,8 @@ let authQueue=Promise.resolve();
 function withAuthLock(fn){const run=authQueue.then(fn,fn);authQueue=run.catch(()=>{});return run}
 function publicAccount(a){return{email:a.email||a.username,role:a.role||"user",createdAt:a.createdAt||null}}
 function publicInvite(c){const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
-  return{id:c.id,createdAt:c.createdAt,expiresAt:expClean||null,usedBy:c.usedBy||null,usedAt:c.usedAt||null,
-  revokedAt:c.revokedAt||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
+  return{id:c.id,createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:c.usedBy||null,usedAt:strictOrigUpdatedAt(c.usedAt)||null,
+  revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
 function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
   return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
