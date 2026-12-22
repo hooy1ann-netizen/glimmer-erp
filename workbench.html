@@ -1785,15 +1785,17 @@ $("listingCancel").onclick=closeListing;
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("listingModal");if(m&&m.classList&&m.classList.contains("open"))closeListing()}});
 $("listingPreview").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-payload").then(function(r){$("listingPayload").textContent=(r.j.message||"")+"\n"+JSON.stringify(r.j.payload||r.j,null,2)}).catch(function(err){var m=(err&&err.message)||"预览失败，请稍后重试";$("listingPayload").textContent=m;msg(m,true)})};
 $("listingApply").onclick=function(){var t=$("listingInstruction").value.trim();if(!t){$("listingErrors").textContent="请先填写口头指令";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingInstruction:t})}).then(function(r){if(r.j.item){var d=r.j.item.listingDraft||{};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);listingStatus(d);$("listingErrors").textContent=(r.j.message||"口头指令已应用")+"；"+((d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误");load()}else $("listingErrors").textContent=r.j.message||"应用失败"}).catch(function(err){var m=(err&&err.message)||"应用失败，请稍后重试";$("listingErrors").textContent=m;msg(m,true)})};
-$("listingAttrs").onclick=function(){$("listingPayload").textContent="拉类目属性中…";api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){$("listingPayload").textContent=(r.j.message||"拉取失败")+((r.j.missingRequired&&r.j.missingRequired.length)?"\n缺："+JSON.stringify(r.j.missingRequired,null,2):"");if(r.j.item)openListing(r.j.item)}).catch(function(){$("listingPayload").textContent="连不上服务，稍后再试"})};
+$("listingAttrs").onclick=function(){var btn=$("listingAttrs");if(btn.disabled)return;btn.disabled=true;$("listingPayload").textContent="拉类目属性中…";api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){btn.disabled=false;var j=(r&&r.j)||{};$("listingPayload").textContent=(j.message||"拉取失败")+((j.missingRequired&&j.missingRequired.length)?"\n缺："+JSON.stringify(j.missingRequired,null,2):"");if(j.ok===false)msg(j.message||"拉取失败",true);if(j.item)openListing(j.item)}).catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("listingPayload").textContent=m;msg(m,true)})};
 if($("catSearchBtn"))$("catSearchBtn").onclick=function(){
+ var btn=$("catSearchBtn");if(btn.disabled)return;btn.disabled=true;
  var q=$("catSearch").value.trim(),box=$("catResults");
  var storeName="old";try{storeName=JSON.parse($("listingJson").value).store==="new"?"new":"old"}catch(e){}
  box.textContent="搜类目树中…";
  api("/api/v1/lotmi/category-search?store="+storeName+"&q="+encodeURIComponent(q)).then(function(r){
-  var list=r.j.entries||[];
-  if(!r.j.ok){box.textContent=r.j.message||"类目搜索失败";return}
-  if(!list.length){box.textContent=r.j.message||"没搜到，换俄文关键词再搜";return}
+  btn.disabled=false;
+  var j=(r&&r.j)||{},list=j.entries||[];
+  if(!j.ok){var em=j.message||"类目搜索失败";box.textContent=em;msg(em,true);return}
+  if(!list.length){box.textContent=j.message||"没搜到，换俄文关键词再搜";return}
   box.innerHTML=list.map(function(x,i){return '<div>'+esc(x.path)+' <span class="tag">类目 '+esc(x.categoryId)+' · 类型 '+esc(x.typeId)+'</span>'+
    ' <button class="link" data-cat-pick="'+i+'">选此为类目</button></div>'}).join("");
   box.querySelectorAll("button[data-cat-pick]").forEach(function(b){b.onclick=function(){
@@ -1803,10 +1805,10 @@ if($("catSearchBtn"))$("catSearchBtn").onclick=function(){
    $("listingJson").value=JSON.stringify(d,null,2);
    box.textContent="已填入类目 "+x.categoryId+" · 类型 "+x.typeId+"（"+x.path+"），保存草稿后点拉类目属性";
    api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})})
-   .then(function(rr){if(rr.j.item){listingStatus(rr.j.item.listingDraft);load()}
-    else box.textContent=rr.j.message||"草稿保存失败"})
-   .catch(function(){box.textContent="已填入 JSON，但保存连不上服务，点保存草稿重试"})}})})
- .catch(function(){box.textContent="连不上服务，稍后再试"})};
+   .then(function(rr){if(rr&&rr.j&&rr.j.item){listingStatus(rr.j.item.listingDraft);load()}
+    else box.textContent=(rr&&rr.j&&rr.j.message)||"草稿保存失败"})
+   .catch(function(err){var m="已填入 JSON，但保存失败："+((err&&err.message)||"连不上服务，点保存草稿重试");box.textContent=m;msg(m,true)})}})})
+ .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";box.textContent=m;msg(m,true)})};
 if($("catSearch"))$("catSearch").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();if($("catSearchBtn"))$("catSearchBtn").click()}});
 if($("selectionKeyword"))$("selectionKeyword").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();this.blur()}});
 $("listingSubmit").onclick=function(){var b=$("listingSubmit");if(b.disabled)return;b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({})}).then(async function(r){$("listingPayload").textContent="预览（未执行）（未真提交）：\n"+JSON.stringify(r.j,null,2);if(r.j.ok&&await uiConfirm("确认真提交上架？提交后将调用 Lotmi import。",{okText:"真提交"})){return api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-submit",{method:"POST",body:JSON.stringify({confirm:true})}).then(function(r2){$("listingPayload").textContent=JSON.stringify(r2.j,null,2);load();b.disabled=false}).catch(function(err){var m=(err&&err.message)||"提交失败，结果未知请勿重复提交";$("listingPayload").textContent=m;msg(m,true);b.disabled=false})}b.disabled=false}).catch(function(err){var m=(err&&err.message)||"预览失败，请稍后重试";$("listingPayload").textContent=m;msg(m,true);b.disabled=false})};
@@ -2122,7 +2124,7 @@ function render(items){
 }
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
 $("refresh").onclick=load;
-$("logoutBtn").onclick=function(){api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(){location.reload()})};
+$("logoutBtn").onclick=function(){var btn=$("logoutBtn");if(btn.disabled)return;btn.disabled=true;api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(r){var j=(r&&r.j)||{};if(j.ok===false||(r&&typeof r.status==="number"&&r.status>=400)){btn.disabled=false;msg(j.message||"退出失败，仍未退出，请稍后重试",true);return}location.reload()}).catch(function(err){btn.disabled=false;var m=(err&&err.message)?(err.message+"（仍未退出）"):"退出失败，仍未退出，请稍后重试";msg(m,true)})};
 if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventDefault();
  var btn=$("authLoginBtn"),em=$("authEmail"),pw=$("authPassword");btn.disabled=true;
  api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:em.value.trim(),password:pw.value})})
@@ -2317,15 +2319,17 @@ setInterval(function(){if(getPref()==="auto")applyTheme(true);},60000);
 /* 上架配置预设（口头上架输入框已删，上架走聊天对话；后端门禁保留） */
 function loadPresets(){api("/api/v1/listing-templates").then(function(r){
  var box=$("presetList");if(!box)return;
- if(!r.j.ok){box.textContent=r.j.message||"预设加载失败";return}
+ if(!r||!r.j||!r.j.ok){box.textContent=(r&&r.j&&r.j.message)||"预设加载失败";return}
  box.innerHTML=(r.j.templates||[]).length?r.j.templates.map(function(t){
   return "<div>"+esc(t.name)+" · "+storeNameZh(t.store||"new")+" · 仓库 "+esc(t.warehouseId||"默认")+
    " · 库存 "+esc(t.stock||"默认")+" · "+(t.priceMultiplier?"倍率 "+esc(t.priceMultiplier):
    "利润率 "+esc(Math.round((t.profitRate==null?0.25:t.profitRate)*100))+"%")+
    " · 前缀 "+esc(t.offerPrefix||"默认")+" · 水印"+(t.watermarkEnabled===false?"关":"开")+"</div>"}).join("")
-  :"暂无预设，保存一份后聊天上架自动套用"})}
+  :"暂无预设，保存一份后聊天上架自动套用"}).catch(function(err){var m=(err&&err.message)||"预设加载失败，请稍后重试";var box=$("presetList");if(box)box.textContent=m;msg(m,true)})}
 if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
+ var btn=$("presetSaveBtn");if(btn.disabled)return;
  var name=$("presetName").value.trim();if(!name){msg("先填预设名");return}
+ btn.disabled=true;
  var payload={name:name,store:$("presetStore").value,
   warehouseId:$("presetWarehouse").value.trim()||undefined,
   stock:Number($("presetStock").value)||undefined,
@@ -2335,7 +2339,8 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   descriptionSuffix:$("presetSuffix").value.trim()||undefined,
   watermarkEnabled:$("presetWatermark").value==="on"};
  api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(payload)})
-  .then(function(r){msg(r.j.message||"预设已保存");loadPresets()})};
+  .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){msg((r&&r.j&&r.j.message)||"预设保存失败",true);return}msg(r.j.message||"预设已保存");loadPresets()})
+  .catch(function(err){btn.disabled=false;msg((err&&err.message)||"预设保存失败，请稍后重试",true)})};
 /* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
 function loadAiSettings(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/ai-settings").then(function(r){
