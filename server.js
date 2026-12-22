@@ -1077,6 +1077,7 @@ function cleanListingSubmission(raw){
     const freight=nonNegNum(pw.freight,1e7);
     const commissionRate=nonNegNum(pw.commissionRate,0.9);
     const maxPrice=posNum(pw.maxPrice,1e7);
+    const pwStock=nonNegSafeInt(pw.stock,false);
     const pwMissing=[];
     if(!pwOfferId)pwMissing.push("offerId");
     if(!pwStoreClean)pwMissing.push("store");
@@ -1091,11 +1092,11 @@ function cleanListingSubmission(raw){
       freight,
       commissionRate,
       maxPrice,
-      stock:nonNegSafeInt(pw.stock,false),
+      stock:pwStock,
       registeredAt:cleanDate(pw.registeredAt),
       complete:pw.complete===true&&pwMissing.length===0,
       missing:pwMissing,
-      excludedZeroStock:pw.excludedZeroStock===true
+      excludedZeroStock:pwStock===0
     };
   }
   return{
