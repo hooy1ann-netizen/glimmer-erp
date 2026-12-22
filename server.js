@@ -981,8 +981,9 @@ function cleanListingItems(arr){
   if(!Array.isArray(arr))return[];
   return arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>{
     const ist=typeof x.status==="string"?safe(x.status,40):"";
+    const oid=typeof x.offer_id==="string"?x.offer_id.trim():"";
     return{
-      offer_id:typeof x.offer_id==="string"?safe(x.offer_id,200):(typeof x.offer_id==="number"&&Number.isFinite(x.offer_id)?safe(String(x.offer_id),200):""),
+      offer_id:/^[A-Za-z0-9._-]{1,80}$/.test(oid)?oid:"",
       product_id:posSafeInt(x.product_id),
       sku:posSafeInt(x.sku),
       status:ist&&/^[a-z0-9_-]+$/i.test(ist)?ist:"",
