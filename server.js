@@ -2551,22 +2551,26 @@ function dictionaryCandidates(values,desired,attrName,limit){
       .slice(0,lim).map(v=>v.value)}
   return list.slice(0,lim).map(v=>v.value)}
 async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opts){opts=opts||{};
-  const out=[];let last=0;
+  const out=[];let last=0,pages=0,truncated=false;
   const maxPages=Math.max(1,Math.min(60,Number(opts.maxPages)||5));
   const want=(opts.matchDesiredList||(opts.matchDesired?[opts.matchDesired]:[])).filter(Boolean);
   for(let page=0;page<maxPages;page++){
     const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
       {description_category_id:Number(categoryId),type_id:Number(typeId)||0,attribute_id:Number(attributeId),
        limit:100,last_value_id:last,language:"RU"},opts.fetchFn,opts.configOverride);
-    if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out};
+    if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out,pages,truncated:true};
+    pages++;
     const vals=(r.data&&r.data.result)||[];
     if(!Array.isArray(vals)||!vals.length)break;
     out.push(...vals);
     /* 品牌等大字典：逐页搜目标变体，命中即停，不必拉满 */
     if(want.length&&want.every(w=>matchDictionaryValue(out,w,opts.attrName)))break;
+    if(vals.length<100)break;
     const lastId=Number(vals[vals.length-1]&&(vals[vals.length-1].id??vals[vals.length-1].dictionary_value_id));
-    if(!Number.isInteger(lastId)||lastId<=last||vals.length<100)break;last=lastId}
-  return{ok:true,values:out}}
+    if(!Number.isInteger(lastId)||lastId<=last){truncated=true;break;}
+    if(page+1>=maxPages){truncated=true;break;}
+    last=lastId}
+  return{ok:true,values:out,pages,truncated}}
 function mapRequiredAttributes(schema,item,copy,selSkus){
   const list=Array.isArray(schema)?schema:[];
   const f=copy.facts,vals0=selSkus&&selSkus[0]?skuAxisValues(selSkus[0]):{};
