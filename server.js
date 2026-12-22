@@ -998,14 +998,10 @@ function normalizeListingOps(raw){
     records:cleanList(o.records,200,x=>cleanListingRecord(x)),
     offerNoConfigs:{old:cleanOfferNoSlot(oc.old,"old"),
       new:cleanOfferNoSlot(oc.new,"new")},
-    watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
-      .map(x=>cleanWatermark(x,x).watermark).filter(Boolean),
-    descriptionSuffixes:(Array.isArray(o.descriptionSuffixes)?o.descriptionSuffixes:[]).slice(0,50)
-      .map(x=>cleanDescriptionSuffix(x,x).suffix).filter(Boolean),
-    autoMessageTemplates:(Array.isArray(o.autoMessageTemplates)?o.autoMessageTemplates:[]).slice(0,50)
-      .map(x=>cleanAutoMessageTemplate(x,x).template).filter(Boolean),
-    oglPackTasks:(Array.isArray(o.oglPackTasks)?o.oglPackTasks:[]).slice(0,100)
-      .map(x=>cleanOglPackTask(x,x).task).filter(Boolean),
+    watermarks:cleanList(o.watermarks,50,x=>cleanWatermark(x,x).watermark),
+    descriptionSuffixes:cleanList(o.descriptionSuffixes,50,x=>cleanDescriptionSuffix(x,x).suffix),
+    autoMessageTemplates:cleanList(o.autoMessageTemplates,50,x=>cleanAutoMessageTemplate(x,x).template),
+    oglPackTasks:cleanList(o.oglPackTasks,100,x=>cleanOglPackTask(x,x).task),
     aiSettings:(()=>{
       const def=()=>({provider:"deepseek",model:"deepseek-chat",apiKeyEnc:null,updatedAt:null,updatedBy:""});
       const raw=o.aiSettings;
