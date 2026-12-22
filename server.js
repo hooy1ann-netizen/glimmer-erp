@@ -1095,6 +1095,17 @@ function publicInboxItem(item){
     try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft(d,item):null;}
     catch{out.listingDraft=null;}
   }
+  if(Object.prototype.hasOwnProperty.call(item,"video")){
+    try{
+      const v=item.video;
+      if(v&&typeof v==="object"&&!Array.isArray(v)){
+        const r=cleanVideo(v);
+        out.video=r&&!r.error?r.video:null;
+      }else{
+        out.video=null;
+      }
+    }catch{out.video=null;}
+  }
   return out;
 }
 function cleanListingRecord(raw){
