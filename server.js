@@ -517,8 +517,38 @@ function cleanListingTemplate(raw,prev){
   const cat=numId(raw.categoryId===undefined?pv.categoryId:raw.categoryId,"类目 ID");if(cat.error)return cat;
   const typ=numId(raw.typeId===undefined?pv.typeId:raw.typeId,"类型 ID");if(typ.error)return typ;
   const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
-  const priceIn=raw.price&&typeof raw.price==="object"?raw.price:(pv.price||{});
-  const price={highest:optPrice(priceIn.highest),card:optPrice(priceIn.card),old:optPrice(priceIn.old)};
+  const priceRaw=raw.price===undefined?pv.price:raw.price;
+  let priceIn={};
+  if(priceRaw===undefined||priceRaw===null){
+    priceIn={};
+  }else if(typeof priceRaw==="object"&&!Array.isArray(priceRaw)){
+    priceIn=priceRaw;
+  }else{
+    return{error:"模板价格(price)须为对象"};
+  }
+  const parseOptPrice=(v)=>{
+    if(v===undefined||v===null)return{ok:true,v:null};
+    let n;
+    if(typeof v==="number"){
+      n=v;
+    }else if(typeof v==="string"){
+      const t=v.trim();
+      if(!t)return{ok:true,v:null};
+      if(!/^\d+(\.\d+)?$/.test(t))return{ok:false};
+      n=Number(t);
+    }else{
+      return{ok:false};
+    }
+    if(!Number.isFinite(n)||n<=0||n>=1e9)return{ok:false};
+    const r=Math.round(n*100)/100;
+    return r>0?{ok:true,v:r}:{ok:false};
+  };
+  const price={};
+  for(const k of["highest","card","old"]){
+    const r=parseOptPrice(priceIn[k]);
+    if(!r.ok)return{error:"模板价格字段 "+k+" 须为大于零的数字"};
+    price[k]=r.v;
+  }
   const parseOptNum=(v)=>{
     if(v===undefined||v===null)return{ok:true,v:null};
     if(typeof v==="number"){
