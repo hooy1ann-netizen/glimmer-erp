@@ -938,9 +938,9 @@ if(typeof MutationObserver!=="undefined"){
 var _toastTimer=null,_toastEl=null,_toastMsg="",_toastRemain=3500,_toastStart=0,_toastHover=false,_msgSeq=0;
 function _hideToast(){if(!_toastEl)return;var el=_toastEl;_toastEl=null;_toastMsg="";_toastHover=false;el.classList.remove("show");setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el)},200)}
 function _startToastTimer(ms){clearTimeout(_toastTimer);_toastRemain=ms;_toastStart=Date.now();_toastTimer=setTimeout(_hideToast,ms)}
-function msg(t){var seq=++_msgSeq,text=t==null?"":String(t).trim();var m=$("msg"),ma=$("msgAlert");
+function msg(t,err){var seq=++_msgSeq,text=t==null?"":String(t).trim();var m=$("msg"),ma=$("msgAlert");
  if(!text){if(m)m.textContent="";if(ma)ma.textContent="";clearTimeout(_toastTimer);_hideToast();return}
- var isErr=/失败|连不上|请填写|已失效|错误|无效|超时|拒绝|无权/.test(text);
+ var isErr=Boolean(err)||/失败|连不上|请填写|已失效|错误|无效|超时|拒绝|无权/.test(text);
  var target=isErr?ma:m,other=isErr?m:ma;
  if(other)other.textContent="";
  if(target){target.textContent="";var _sched=typeof requestAnimationFrame==="function"?requestAnimationFrame:function(fn){return setTimeout(fn,0)};_sched(function(){if(seq===_msgSeq)target.textContent=text})}
@@ -1018,7 +1018,7 @@ function initSegIndicators(){
  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(positionAll)}
 }
 initSegIndicators();
-function conn(ok){$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
+function conn(ok){if(ok&&typeof navigator!=="undefined"&&navigator.onLine===false)ok=false;$("dot").className="dot"+(ok?" ok":"");$("conn").textContent=ok?"已连接":"未连接"}
 function api(path,opt){opt=opt||{};opt.credentials="same-origin";opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
  return fetch(path,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
   if(r.status===401&&path.indexOf("/api/v1/auth/")!==0){currentUser=null;currentRole=null;showAuth();msg("登录已失效，请重新登录")}
@@ -2198,6 +2198,12 @@ $("priceSave").onclick=function(){var r=renderPricing();if(!r||!priceItemId){msg
  api("/api/v1/inbox/"+encodeURIComponent(priceItemId),{method:"PATCH",body:JSON.stringify({pricing:r.p})})
  .then(function(rr){$("priceSave").disabled=false;msg(rr.j.message||"");if(rr.j.ok){closePricing();load()}})
  .catch(function(){$("priceSave").disabled=false;msg("连不上服务，稍后再试")})};
+var _offlineNotified=false;
+if(typeof navigator!=="undefined"&&navigator.onLine===false)conn(false);
+if(typeof window!=="undefined"&&window.addEventListener){
+ window.addEventListener("offline",function(){conn(false);if(!_offlineNotified){_offlineNotified=true;msg("网络已断开，请检查网络连接后重试",true)}});
+ window.addEventListener("online",function(){_offlineNotified=false;msg("网络已恢复")});
+}
 api("/api/v1/auth/me").then(function(r){currentUser=r.j.email||null;currentRole=r.j.role||null;showAuth();
  if(currentUser)load();else msg("未登录，请在上方登录")})
  .catch(function(){currentUser=null;currentRole=null;showAuth();
