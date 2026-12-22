@@ -3679,27 +3679,20 @@ const server=http.createServer(async(req,res)=>{try{
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
       const days=Math.min(90,Math.max(1,Math.floor(Number(u.searchParams.get("days")))||30));
-      const limit=Math.min(100,Math.max(1,Math.floor(Number(u.searchParams.get("limit")))||50));
       const status=safe(u.searchParams.get("status")||"",60);
-      const cursor=safe(u.searchParams.get("cursor")||"",500);
-      const to=new Date(),from=new Date(Date.now()-days*86400000);
-      const filter={since:from.toISOString(),to:to.toISOString()};
-      if(status)filter.status=status;
-      const body={dir:"DESC",filter,limit,with:{analytics_data:true,financial_data:false}};
-      if(cursor)body.cursor=cursor;
-      const r=await lotmiRequest(rawStore,"/v4/posting/fbs/list",body);
-      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:rawStore,readOnly:true,days,...normalizeOrders(r.data)});}
+      // 全量分页模式：为兼容旧调用（如 workbench 传 limit=50/cursor）可接受 limit/cursor 入参但忽略，统一按每页 100 全量翻页
+      const r=await fetchAllOrders(rawStore,{limit:100,days,status});
+      if(!r.ok)return send(res,r.status||502,{ok:false,store:rawStore,code:r.code,message:r.message,pages:r.pages});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,days,total:r.total,items:r.items,pages:r.pages,truncated:r.truncated,hasNext:r.truncated});}
     if(p==="/api/v1/lotmi/returns"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
-      const limit=Math.min(100,Math.max(1,Math.floor(Number(u.searchParams.get("limit")))||50));
       const lastRaw=u.searchParams.get("lastId");
       if(lastRaw&&!/^\d+$/.test(lastRaw))return send(res,400,{ok:false,message:"lastId 须为数字"});
-      const body={limit};if(lastRaw)body.last_id=Number(lastRaw);
-      const r=await lotmiRequest(rawStore,"/v2/returns/rfbs/list",body);
-      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:rawStore,readOnly:true,...normalizeReturns(r.data)});}
+      // 全量分页模式：为兼容旧调用（如 workbench 传 limit=50/lastId）保留 lastId 数字校验并接受 limit/lastId 入参但忽略，统一按每页 100 全量翻页
+      const r=await fetchAllReturns(rawStore,{limit:100});
+      if(!r.ok)return send(res,r.status||502,{ok:false,store:rawStore,code:r.code,message:r.message,pages:r.pages});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,total:r.total,items:r.items,pages:r.pages,truncated:r.truncated,hasNext:r.truncated});}
     if(p==="/api/v1/lotmi/prices"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
