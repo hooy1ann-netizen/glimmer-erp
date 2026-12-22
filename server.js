@@ -1282,7 +1282,8 @@ function cleanListingRecord(raw){
   const stSafe=typeof raw.status==="string"?safe(raw.status,40):"";
   const status=stSafe&&/^[a-z0-9_-]+$/i.test(stSafe)?stSafe:"submitted";
   const message=typeof raw.message==="string"?safe(raw.message,500):"";
-  const scheduleId=typeof raw.scheduleId==="string"?safe(raw.scheduleId,80):(typeof raw.scheduleId==="number"&&Number.isFinite(raw.scheduleId)?safe(String(raw.scheduleId),80):"");
+  const schTrim=typeof raw.scheduleId==="string"?raw.scheduleId.trim():"";
+  const scheduleId=/^[A-Za-z0-9_-]{1,80}$/.test(schTrim)?schTrim:"";
   return{id,
     kind,store,taskId,
     itemIds:cleanIdArray(raw.itemIds,80,100),
