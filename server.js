@@ -671,10 +671,9 @@ function cleanListingTemplate(raw,prev){
     const t=pv.createdAt.trim();
     if(!t){
       createdAt=now;
-    }else if(Number.isNaN(Date.parse(t))){
-      return{error:"模板createdAt须为合法日期字符串"};
     }else{
-      createdAt=t;
+      createdAt=strictOrigUpdatedAt(t);
+      if(!createdAt)return{error:"模板createdAt须为合法日期字符串"};
     }
   }else{
     return{error:"模板createdAt须为合法日期字符串"};
@@ -860,8 +859,9 @@ function resolveCreatedAt(pv,label,now){
   if(typeof pv.createdAt==="string"){
     const t=pv.createdAt.trim();
     if(!t)return{createdAt:now};
-    if(Number.isNaN(Date.parse(t)))return{error:label+"createdAt须为合法日期字符串"};
-    return{createdAt:t};
+    const n=strictOrigUpdatedAt(t);
+    if(!n)return{error:label+"createdAt须为合法日期字符串"};
+    return{createdAt:n};
   }
   return{error:label+"createdAt须为合法日期字符串"};
 }
@@ -931,8 +931,10 @@ function cleanListingSchedule(raw,prev){
   }else if(typeof pv.lastRunAt==="string"){
     const lr=pv.lastRunAt.trim();
     if(!lr){lastRunAt=null;}
-    else if(Number.isNaN(Date.parse(lr))){return{error:"定时上架lastRunAt须为合法日期字符串"};}
-    else{lastRunAt=lr;}
+    else{
+      lastRunAt=strictOrigUpdatedAt(lr);
+      if(!lastRunAt)return{error:"定时上架lastRunAt须为合法日期字符串"};
+    }
   }else{
     return{error:"定时上架lastRunAt须为合法日期字符串"};
   }
