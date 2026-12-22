@@ -1654,9 +1654,9 @@ function normalizePrices(data){
     if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
   return{total:list.length,cursor,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
-      return{productId:x.product_id||null,offerId:typeof x.offer_id==="string"?x.offer_id:"",
+      return{productId:posSafeInt(x.product_id),offerId:typeof x.offer_id==="string"?x.offer_id:"",
         price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
-        minPrice:priceStr(pr.min_price),currency:typeof pr.currency_code==="string"?pr.currency_code:"",
+        minPrice:priceStr(pr.min_price),currency:(typeof pr.currency_code==="string"&&/^[A-Za-z]{3}$/.test(pr.currency_code.trim()))?pr.currency_code.trim().toUpperCase():"",
         marketingPrice:priceStr(pr.marketing_price),
         autoActionEnabled:pr.auto_action_enabled||null}})};
 }
