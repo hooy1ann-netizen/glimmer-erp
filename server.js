@@ -5747,7 +5747,16 @@ function normalizeWatchStoreName(raw){
 }
 function buildPriceWatchEntry(input){
   const cfg=(input&&typeof input==="object")?input:{};
-  const num=v=>{if(v==null||v==="")return null;const n=Number(v);return Number.isFinite(n)?n:null};
+  const num=v=>{
+    if(typeof v==="number")return Number.isFinite(v)?v:null;
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^-?\d+(\.\d+)?$/.test(s))return null;
+      const n=Number(s);
+      return Number.isFinite(n)?n:null;
+    }
+    return null;
+  };
   const offerId=String(cfg.offerId!=null?cfg.offerId:(cfg.offer_id!=null?cfg.offer_id:"")).trim();
   const store=normalizeWatchStoreName(cfg.store);
   const purchasePrice=num(cfg.purchasePrice);
@@ -5755,7 +5764,7 @@ function buildPriceWatchEntry(input){
   const commissionRate=num(cfg.commissionRate);
   const maxPrice=num(cfg.maxPrice);
   const stockRaw=num(cfg.stock);
-  const stock=stockRaw!==null&&stockRaw>=0?Math.floor(stockRaw):null;
+  const stock=stockRaw!==null&&Number.isInteger(stockRaw)&&stockRaw>=0?stockRaw:null;
 
   const missing=[];
   if(!offerId)missing.push("offerId");
