@@ -649,20 +649,23 @@ function parseTableRows(text){
   return{rows}}
 function tableRowToDraft(row,template,item){
   let d=applyTemplateToDraft(template,(item&&item.listingDraft)||{});
+  const has=v=>v!==undefined&&v!==null&&v!=="";
   const store=row.store==="new"||row.store==="口袋里的纽扣"||row.store==="Пуговка в кармашке"||row.store==="新店"?"new":row.store==="old"||row.store==="TimeLife Gear"||row.store==="老店"?"old":d.store;
   d={...d,store,offerId:row.offerId||d.offerId,titleRu:row.titleRu||d.titleRu,
     categoryId:row.categoryId||d.categoryId,typeId:row.typeId||d.typeId,warehouseId:row.warehouseId||d.warehouseId,
-    stock:row.stock?Number(row.stock):d.stock,
-    price:{...(d.price||{}),...(row.highest?{highest:Number(row.highest)}:{}),
-      ...(row.card?{card:Number(row.card)}:{}),...(row.old?{old:Number(row.old)}:{})},
-    package:{...(d.package||{}),...(row.length?{length:Number(row.length)}:{}),
-      ...(row.width?{width:Number(row.width)}:{}),...(row.height?{height:Number(row.height)}:{}),
-      ...(row.weight?{weight:Number(row.weight)}:{})},
-    images:row.images?row.images.split(/[|;；]/).map(x=>x.trim()).filter(Boolean):d.images};
-  if(row.highest&&!row.card)d.price.card=Math.round(d.price.highest*0.88*100)/100;
-  if(row.highest&&!row.old)d.price.old=d.price.highest*2;
-  if(d.price&&d.price.highest&&!d.price.card)d.price.card=Math.round(d.price.highest*0.88*100)/100;
-  if(d.price&&d.price.highest&&!d.price.old)d.price.old=d.price.highest*2;
+    stock:has(row.stock)?row.stock:d.stock,
+    price:{...(d.price||{}),...(has(row.highest)?{highest:row.highest}:{}),
+      ...(has(row.card)?{card:row.card}:{}),...(has(row.old)?{old:row.old}:{})},
+    package:{...(d.package||{}),...(has(row.length)?{length:row.length}:{}),
+      ...(has(row.width)?{width:row.width}:{}),...(has(row.height)?{height:row.height}:{}),
+      ...(has(row.weight)?{weight:row.weight}:{})},
+    images:has(row.images)?(typeof row.images==="string"?row.images.split(/[|;；]/).map(x=>x.trim()).filter(Boolean):[]):d.images};
+  const rowHighest=has(row.highest)?optPrice(row.highest):null;
+  if(rowHighest!==null&&!has(row.card))d.price.card=Math.round(rowHighest*0.88*100)/100;
+  if(rowHighest!==null&&!has(row.old))d.price.old=rowHighest*2;
+  const draftHighest=d.price&&has(d.price.highest)?optPrice(d.price.highest):null;
+  if(draftHighest!==null&&!has(d.price.card))d.price.card=Math.round(draftHighest*0.88*100)/100;
+  if(draftHighest!==null&&!has(d.price.old))d.price.old=draftHighest*2;
   return d}
 function batchPreview(items,body,templates){
   const tpl=(templates||[]).find(t=>t.id===(body&&body.templateId))||null;
