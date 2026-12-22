@@ -4220,8 +4220,10 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
   async putListingOps(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('listing_ops',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(normalizeListingOps(v))])}
   async getSessions(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'");try{return cleanSessionsContainer(r[0]?JSON.parse(r[0].v):{})}catch(_e){return{}}}
   async putSessions(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('sessions',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanSessionsContainer(v))])}
-  async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");return r.map(x=>x.data)}
-  async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");return r.map(x=>x.dedupe_key)}
+  async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");
+    return cleanItemsContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.data:null}catch(_e){return null}}):[])}
+  async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");
+    return cleanDeletedKeysContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.dedupe_key:null}catch(_e){return null}}):[])}
   async add(item){await this.init();const ex=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
     if(ex[0]){const cur=ex[0].data;const updated=mergeDuplicate(cur,item);
       if(updated)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur)]);
