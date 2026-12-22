@@ -2460,14 +2460,29 @@ function estimateContentRating(input){
     improve}}
 async function fetchContentRating(storeName,skus,opts){
   opts=opts||{};
-  const list=(Array.isArray(skus)?skus:[skus]).map(Number).filter(n=>Number.isInteger(n)&&n>0);
+  const list=[...new Set((Array.isArray(skus)?skus:[skus]).map(Number).filter(n=>Number.isInteger(n)&&n>0))];
   if(!list.length)return{ok:false,message:"评级直读须传 SKU"};
   const r=await lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
-  const products=((r.data&&r.data.products)||[]).map(p=>({sku:p.sku,rating:p.rating,
-    pass:Number(p.rating)>80,groups:(p.groups||[]).map(g=>({key:g.key,rating:g.rating,weight:g.weight}))}));
-  return{ok:true,store:storeName,products,allPass:products.length===list.length&&products.every(p=>p.pass),
-    message:products.every(p=>p.pass)?"评级全部 >80":"评级未达 >80，须补视频/属性/图片/简介后复核"}}
+  const requestedSet=new Set(list);
+  const bySku=new Map();
+  for(const p of (r.data&&r.data.products)||[]){
+    const sku=Number(p&&p.sku);
+    if(!requestedSet.has(sku)||bySku.has(sku))continue;
+    const ratingNum=Number(p.rating);
+    bySku.set(sku,{sku,rating:p.rating,
+      pass:Number.isFinite(ratingNum)&&ratingNum>80,
+      groups:(p.groups||[]).map(g=>({key:g.key,rating:g.rating,weight:g.weight}))});
+  }
+  const products=[],missingSkus=[];
+  for(const sku of list){if(bySku.has(sku))products.push(bySku.get(sku));else missingSkus.push(sku)}
+  const requested=list.length;
+  const complete=missingSkus.length===0;
+  const allPass=complete&&products.every(p=>p.pass);
+  const message=!complete
+    ?"评级核实不完整：上游未返回 SKU "+missingSkus.join(",")+"（缺 "+missingSkus.length+"/"+requested+"），未核实不视为通过"
+    :(allPass?"评级全部 >80":"评级未达 >80，须补视频/属性/图片/简介后复核");
+  return{ok:true,store:storeName,requested,products,missingSkus,complete,allPass,message}}
 async function buildOralListing(item,parsed,ops,opts){
   opts=opts||{};const missing=[],notes=[];
   const templates=(ops&&ops.templates)||[];
