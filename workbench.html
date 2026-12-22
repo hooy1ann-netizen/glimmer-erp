@@ -2075,7 +2075,8 @@ function batchBody(){var b={instruction:$("batchInstruction").value.trim(),table
  if(batchTemplateId)b.templateId=batchTemplateId;return b}
 function batchShow(t){$("batchResult").textContent=t}
 function batchFail(){batchShow("连不上服务（部署/休眠唤醒中），稍后再试")}
-function openBatch(){$("batchModal").classList.add("open")}
+function localDatetimeMin(){var d=new Date(),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
+function openBatch(){if($("batchRunAt"))$("batchRunAt").min=localDatetimeMin();$("batchModal").classList.add("open")}
 if($("tableList"))$("tableList").onclick=openBatch;
 function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
  var box=$("batchList"),list=r.j.schedules||[];
@@ -2129,10 +2130,13 @@ if($("batchDrafts"))$("batchDrafts").onclick=function(){batchShow("保存中…"
 if($("batchSubmit"))$("batchSubmit").onclick=async function(){if(!await uiConfirm("确认批量真提交？先预览核对就绪件。",{okText:"真提交"}))return;var b=batchBody();b.confirm=true;batchShow("提交中…");api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)}).then(function(r){batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()}).catch(batchFail)};
 if($("batchSchedule"))$("batchSchedule").onclick=async function(){var t=$("batchRunAt").value;
  if(!t){batchShow("先填定时时间");return}
+ var runDate=new Date(t);
+ if(isNaN(runDate.getTime())||runDate.getTime()<=Date.now()){batchShow("定时时间已过去，请选未来的时间");$("batchRunAt").focus();return}
  var b=batchBody();
  if(!b.instruction&&!b.tableText){batchShow("先填口头指令或粘贴表格，再保存定时");return}
  if(!await uiConfirm("确认保存定时上架？当前可提交件到点将真提交，未就绪将降为草稿定时并说明原因。"))return;
- b.runAt=new Date(t).toISOString();b.confirm=true;batchShow("定时保存中…");
+ if(runDate.getTime()<=Date.now()){batchShow("定时时间已过去，请选未来的时间");$("batchRunAt").focus();return}
+ b.runAt=runDate.toISOString();b.confirm=true;batchShow("定时保存中…");
  api("/api/v1/listing-schedules",{method:"POST",body:JSON.stringify(b)}).then(function(r){
   batchShow(r.j.message||"定时保存失败");loadSchedules()}).catch(batchFail)};
 
