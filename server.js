@@ -4351,9 +4351,35 @@ function cleanSessionsContainer(raw,nowMs=Date.now()){
       if(c)out[k]={username:c.username,role:v.role==="superadmin"?"superadmin":"user",exp:v.exp}}catch(_e){}}
   return out}
 function cleanAuthContainer(raw){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{accounts:{},inviteCodes:{}};
-  const accounts=raw.accounts&&typeof raw.accounts==="object"&&!Array.isArray(raw.accounts)?raw.accounts:{};
-  const inviteCodes=raw.inviteCodes&&typeof raw.inviteCodes==="object"&&!Array.isArray(raw.inviteCodes)?raw.inviteCodes:{};
+  const plain=v=>{if(!v||typeof v!=="object"||Array.isArray(v))return false;
+    const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null};
+  const get=(o,k)=>{try{return o[k]}catch(_e){return undefined}};
+  const has=(o,k)=>{try{return Object.prototype.hasOwnProperty.call(o,k)}catch(_e){return false}};
+  if(!plain(raw))return{accounts:{},inviteCodes:{}};
+  const srcA=get(raw,"accounts"),srcI=get(raw,"inviteCodes"),accounts={},inviteCodes={};
+  if(plain(srcA))for(const k of Object.keys(srcA)){
+    if(cleanInviteEmail(k)!==k)continue;
+    const a=get(srcA,k);if(!plain(a)){accounts[k]=null;continue}
+    const email=get(a,"email"),out={username:get(a,"username")===k?k:"invalid",
+      email:email===undefined||email===null||email===""?email:(cleanInviteEmail(email)===k?k:"invalid"),
+      role:get(a,"role")==="superadmin"?"superadmin":"user",
+      salt:typeof get(a,"salt")==="string"&&/^[0-9a-f]{32}$/.test(get(a,"salt"))?get(a,"salt"):"invalid",
+      hash:typeof get(a,"hash")==="string"&&/^[0-9a-f]{128}$/.test(get(a,"hash"))?get(a,"hash"):"invalid"};
+    const createdAt=strictOrigUpdatedAt(get(a,"createdAt"));if(createdAt)out.createdAt=createdAt;
+    accounts[k]=out}
+  if(plain(srcI))for(const k of Object.keys(srcI)){
+    if(cleanInviteId(k)!==k||k==="__proto__"||k==="constructor"||k==="prototype")continue;
+    const c=get(srcI,k);if(!plain(c)){inviteCodes[k]=null;continue}
+    const out={};
+    if(has(c,"id"))out.id=cleanInviteId(get(c,"id"));
+    if(typeof get(c,"hash")==="string"&&/^[0-9a-f]{64}$/.test(get(c,"hash")))out.hash=get(c,"hash");
+    if(has(c,"createdAt"))out.createdAt=strictOrigUpdatedAt(get(c,"createdAt"))||null;
+    if(has(c,"expiresAt"))out.expiresAt=strictOrigUpdatedAt(get(c,"expiresAt"),FUTURE_DATE_MAX_MS)||null;
+    if(has(c,"usedBy")){const v=get(c,"usedBy");out.usedBy=cleanInviteEmail(v)||(v?"invalid":null)}
+    if(has(c,"usedAt"))out.usedAt=strictOrigUpdatedAt(get(c,"usedAt"))||null;
+    if(has(c,"revokedAt")){const v=get(c,"revokedAt");out.revokedAt=strictOrigUpdatedAt(v)||(v?"invalid":null)}
+    if(has(c,"createdBy"))out.createdBy=cleanInviteEmail(get(c,"createdBy"));
+    inviteCodes[k]=out}
   return{accounts,inviteCodes}}
 function cleanItemsContainer(raw){
   if(!Array.isArray(raw))return[];
