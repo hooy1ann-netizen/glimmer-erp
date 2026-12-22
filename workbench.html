@@ -2350,6 +2350,7 @@ GROUPS.forEach(function(g){
 var CAP2SEC={overview:"overview",inbox:"inbox",orders:"orders",online:"online",stores:"stores"};
 var SEC2CAP={};for(var c in CAP2SEC)SEC2CAP[CAP2SEC[c]]=c;
 function show(key){
+  var push=arguments[1]===true;
   if(!TITLES[key])key="inbox";
   var ap0=document.getElementById("adminPanel");
   if(ap0&&ap0.querySelector('.sec[data-sec="'+key+'"]')&&(typeof currentRole==="undefined"||currentRole!=="superadmin")){
@@ -2371,11 +2372,17 @@ function show(key){
   var h1=main.querySelector(".head h1"),hp=main.querySelector(".head p");
   if(h1)h1.textContent=TITLES[key][0];if(hp)hp.textContent=TITLES[key][1];
   document.title=TITLES[key][0]+" · 微光Glimmer-ERP";
-  if(location.hash!=="#/"+key)history.replaceState(null,"","#/"+key);
+  var targetHash="#/"+key;
+  if(location.hash!==targetHash){
+    try{
+      if(push)history.pushState(null,"",targetHash);
+      else history.replaceState(null,"",targetHash);
+    }catch(_e){}
+  }
 }
-side.addEventListener("click",function(e){var b=e.target.closest("[data-go]");if(b)show(b.getAttribute("data-go"))});
+side.addEventListener("click",function(e){var b=e.target.closest("[data-go]");if(b)show(b.getAttribute("data-go"),true)});
 document.querySelectorAll(".caps .cap").forEach(function(b){
-  b.addEventListener("click",function(){show(CAP2SEC[b.getAttribute("data-cap")])})});
+  b.addEventListener("click",function(){show(CAP2SEC[b.getAttribute("data-cap")],true)})});
 window.addEventListener("hashchange",function(){
   var k=(location.hash||"").replace(/^#\//,"");show(TITLES[k]?k:"inbox")});
 var start=(location.hash||"").replace(/^#\//,"");
