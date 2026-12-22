@@ -1161,10 +1161,46 @@ function cleanAssetLifecycleForRead(lc){
   if(origUpdatedAt)out.updatedAt=origUpdatedAt;
   return out;
 }
+const IMAGE_PLAN_SINGLE_COLOR_RULE_RE=/^单色上架（本次只上「([^」]{1,60})」）：全部图片（主图\/详情\/场景\/特写）都用([^，。]{1,60})，不混其他颜色规格图，采集图里其他颜色一律不用。$/;
+const IMAGE_PLAN_MULTI_COLOR_RULE_RE=/^多色上架（本次颜色：[^）]{1,200}）：每规格专属主图，详情\/场景\/特写图按对应颜色生成，不得串色、不得混其他未上架颜色。$/;
+function buildImagePlanPromptWithRules(plan,rules){
+  const shots=(Array.isArray(plan.shots)?plan.shots:[]).filter(s=>s&&typeof s==="object"&&!Array.isArray(s)).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
+  return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
+    rules.map((r,i)=>(i+1)+") "+r).join("\n")+
+    (plan.designLanguage?"\n原商品设计语言（按原图读懂后填写）："+plan.designLanguage:"")+
+    (plan.instruction?"\n口头指令（与默认规则冲突时以默认规则为准）："+plan.instruction:"")+
+    (shots?"\n分镜：\n"+shots:"");
+}
+function isValidStoredImagePlanRules(rules){
+  if(!Array.isArray(rules)||rules.length!==IMAGE_GENERATION_RULES.length)return false;
+  for(let i=0;i<IMAGE_GENERATION_RULES.length;i++){
+    if(i===3)continue;
+    if(rules[i]!==IMAGE_GENERATION_RULES[i])return false;
+  }
+  const r3=rules[3];
+  if(typeof r3!=="string")return false;
+  if(r3===IMAGE_GENERATION_RULES[3])return true;
+  const singleMatch=r3.match(IMAGE_PLAN_SINGLE_COLOR_RULE_RE);
+  if(singleMatch&&singleMatch[1]===singleMatch[2])return true;
+  if(IMAGE_PLAN_MULTI_COLOR_RULE_RE.test(r3))return true;
+  return false;
+}
+function cleanImagePlanForRead(plan){
+  if(!plan||typeof plan!=="object"||Array.isArray(plan))return null;
+  const r=cleanImagePlan(plan,plan);
+  if(!r||r.error||!r.imagePlan)return null;
+  const out={...r.imagePlan};
+  const rules=isValidStoredImagePlanRules(plan.rules)?[...plan.rules]:out.rules;
+  out.rules=rules;
+  out.prompt=buildImagePlanPromptWithRules(out,rules);
+  const origUpdatedAt=typeof plan.updatedAt==="string"&&plan.updatedAt.trim()&&!Number.isNaN(Date.parse(plan.updatedAt.trim()))?plan.updatedAt.trim():"";
+  if(origUpdatedAt)out.updatedAt=origUpdatedAt;
+  return out;
+}
 function publicInboxItem(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
-  for(const k of Object.keys(item)){if(k!=="assetLifecycle")out[k]=item[k];}
+  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan")out[k]=item[k];}
   if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
   if(Object.prototype.hasOwnProperty.call(item,"video")){
     try{
@@ -1191,6 +1227,10 @@ function publicInboxItem(item){
   if(Object.prototype.hasOwnProperty.call(item,"assetLifecycle")){
     try{out.assetLifecycle=cleanAssetLifecycleForRead(item.assetLifecycle);}
     catch{out.assetLifecycle=null;}
+  }
+  if(Object.prototype.hasOwnProperty.call(item,"imagePlan")){
+    try{out.imagePlan=cleanImagePlanForRead(item.imagePlan);}
+    catch{out.imagePlan=null;}
   }
   if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
     const d=item.listingDraft;
