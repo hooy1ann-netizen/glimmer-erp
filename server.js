@@ -1675,9 +1675,9 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
   const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},opts.fetchFn,opts.configOverride);
   if(tr.ok)for(const e of (Array.isArray(tr.data&&tr.data.accrual_types)?tr.data.accrual_types:[]))
     if(e&&Number.isInteger(e.id))typeNames[e.id]=safe(e.description||e.name||"",120);
-  const rows=[],errors=[];
+  const rows=[],errors=[],truncatedDates=[];
   for(const date of dates){ // 顺序逐天，避免并发打爆上游限流
-    const accruals=[];let lastId="",failed=null;
+    const accruals=[];let lastId="",failed=null,dayTruncated=false;
     for(let page=0;page<50;page++){
       const body={date};if(lastId)body.last_id=lastId;
       const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,opts.fetchFn,opts.configOverride);
@@ -1685,16 +1685,20 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
       const batch=Array.isArray(r.data&&r.data.accruals)?r.data.accruals:[];
       const nextRaw=r.data&&r.data.last_id;
       const next=(typeof nextRaw==="string"||typeof nextRaw==="number")?String(nextRaw):"";
-      if(next&&next===lastId)break; // 游标无进展：本页为重复页，丢弃防金额重复累计
+      if(next&&next===lastId){dayTruncated=true;break;} // 游标无进展：本页为重复页，丢弃防金额重复累计
       accruals.push(...batch);
       lastId=next;
-      if(!lastId||!batch.length)break;}
+      if(!lastId||!batch.length)break;
+      if(page===49)dayTruncated=true;}
     if(failed){const safeMsg=safe(String(failed.message||"").replace(/(Bearer\s+|Api-Key[:\s=]+|Client-Id[:\s=]+|token[:\s=]+)[^\s,;]+/gi,"$1***"),200);
       errors.push({date,status:failed.status,code:failed.code,message:safeMsg,
       retryAfterSeconds:failed.retryAfterSeconds||null});
       if(failed.status===429)break; // 限流即停，不硬冲剩余天数
       continue;}
-    rows.push(normalizeAccrualDay(date,accruals,typeNames));}
+    if(dayTruncated)truncatedDates.push(date);
+    const row=normalizeAccrualDay(date,accruals,typeNames);
+    row.truncated=dayTruncated;
+    rows.push(row);}
   const totals={};
   for(const row of rows)for(const b of row.byCurrency){
     const t=totals[b.currency]||(totals[b.currency]={currency:b.currency,income:0,expenses:0,net:0,count:0,returns:0});
@@ -1705,6 +1709,7 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
   return{ok:errors.length===0||rows.length>0,store:name,days:d,readOnly:true,
     source:"/v1/finance/accrual/by-day",timezone:"Asia/Shanghai",
     profitNote:"平台应计净额（收入与平台费用），不含采购成本，不是最终纯利润",
+    truncated:truncatedDates.length>0,truncatedDates,
     rows,totals:Object.values(totals),errors}}
 /* 自动消息模板：只存模板+触发条件+变量预览。未接发送前绝不自动发买家消息；
    真发送须口头确认并走客服写接口（当前客服只读）。 */
