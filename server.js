@@ -955,13 +955,43 @@ function cleanListingRecord(raw){
   const cleanIdArr=(arr,maxLen)=>Array.isArray(arr)?arr.map(x=>typeof x==="string"?x.trim().slice(0,maxLen):(typeof x==="number"&&Number.isFinite(x)?String(x):"")).filter(Boolean).slice(0,100):[];
   const caStr=typeof raw.createdAt==="string"?raw.createdAt.trim():"";
   const createdAt=caStr&&!Number.isNaN(Date.parse(caStr))?caStr:now;
+  const kindTrim=typeof raw.kind==="string"?raw.kind.trim():"";
+  const kind=["submit","single","batch","oral","schedule","poll"].includes(kindTrim)?kindTrim:"submit";
+  const storeTrim=typeof raw.store==="string"?raw.store.trim():"";
+  const store=storeTrim==="old"||storeTrim==="new"?storeTrim:"";
+  const stSafe=typeof raw.status==="string"?safe(raw.status,40):"";
+  const status=stSafe&&/^[a-z0-9_-]+$/i.test(stSafe)?stSafe:"submitted";
+  const message=typeof raw.message==="string"?safe(raw.message,500):"";
+  const scheduleId=typeof raw.scheduleId==="string"?safe(raw.scheduleId,80):(typeof raw.scheduleId==="number"&&Number.isFinite(raw.scheduleId)?safe(String(raw.scheduleId),80):"");
+  const posInt=v=>{
+    if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
+    if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null;}
+    return null;
+  };
+  const cleanErr=e=>({
+    code:typeof e.code==="string"?safe(e.code,80):(typeof e.code==="number"&&Number.isFinite(e.code)?safe(String(e.code),80):""),
+    message:typeof e.message==="string"?safe(e.message,500):"",
+    attribute_id:posInt(e.attribute_id)
+  });
+  const cleanItem=x=>{
+    const ist=typeof x.status==="string"?safe(x.status,40):"";
+    return{
+      offer_id:typeof x.offer_id==="string"?safe(x.offer_id,200):(typeof x.offer_id==="number"&&Number.isFinite(x.offer_id)?safe(String(x.offer_id),200):""),
+      product_id:posInt(x.product_id),
+      sku:posInt(x.sku),
+      status:ist&&/^[a-z0-9_-]+$/i.test(ist)?ist:"",
+      updated:typeof x.updated==="boolean"?x.updated:null,
+      errors:Array.isArray(x.errors)?x.errors.filter(e=>e&&typeof e==="object"&&!Array.isArray(e)).slice(0,20).map(cleanErr):[]
+    };
+  };
+  const items=Array.isArray(raw.items)?raw.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(cleanItem):[];
   return{id,
-    kind:safe(raw.kind,30)||"submit",store:safe(raw.store,10),taskId,
+    kind,store,taskId,
     itemIds:cleanIdArr(raw.itemIds,80),
     offerIds:cleanIdArr(raw.offerIds,80),
-    status:safe(raw.status,40)||"submitted",message:safe(raw.message,500),
-    scheduleId:safe(raw.scheduleId,80),createdAt,updatedAt:now,
-    items:Array.isArray(raw.items)?raw.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100):[]}}
+    status,message,
+    scheduleId,createdAt,updatedAt:now,
+    items}}
 function normalizeListingOps(raw){
   const o=raw&&typeof raw==="object"?raw:{};
   const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"&&!Array.isArray(o.offerNoConfigs)?o.offerNoConfigs:{};
