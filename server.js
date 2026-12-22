@@ -2136,15 +2136,16 @@ async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
       :{available:false,scope:"own_store_only",source:"lotmi_analytics_data",
         code:market.code,message:market.message||"本店数据分析加载失败"}}}
 function creditRecords(auth){
-  const invites=Object.values((auth&&auth.inviteCodes)||{})
-    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
-    .map(c=>({...publicInvite(c),createdBy:cleanInviteEmail(c&&c.createdBy)}));
+  const clean=cleanAuthContainer(auth);
+  const invites=Object.values(clean.inviteCodes)
+    .sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt)))
+    .map(c=>({...publicInvite(c||{}),createdBy:cleanInviteEmail(c&&c.createdBy)}));
   const summary={total:invites.length,active:0,used:0,expired:0,revoked:0};
   for(const c of invites)if(summary[c.status]!=null)summary[c.status]++;
   return{ok:true,readOnly:true,
     inviteCodes:{available:true,purpose:"registration_only",summary,records:invites,
       message:"邀请码是注册验证码，一次性使用，不是充值码、不能兑换额度"},
-    accounts:{total:Object.keys((auth&&auth.accounts)||{}).length},
+    accounts:{total:Object.keys(clean.accounts).length},
     credit:{available:false,source:null,balance:null,records:[],code:"no_billing_source",
       message:"无数据源：微光未接计费/企鹅币额度系统，不显示余额、不编额度记录"}}}
 /* 促销活动只读：GET /v1/actions + POST /v2/actions/products。只看不报名/不退出/不改价。 */
@@ -4143,9 +4144,11 @@ function cleanAssetLifecycle(raw,prev){
 class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state={account:null,sessions:{},items:[],deletedKeys:[]};
     try{const s=JSON.parse(fs.readFileSync(this.file,"utf8"));if(s&&Array.isArray(s.items))this.state=s;}catch(_e){}}
   save(){fs.mkdirSync(DATA_DIR,{recursive:true});const t=this.file+".tmp";fs.writeFileSync(t,JSON.stringify(this.state,null,2),{mode:0o600});fs.renameSync(t,this.file);}
-  async getAuth(){if(this.state.auth)return this.state.auth;
+  async getAuth(){if(this.state.auth!==undefined&&this.state.auth!==null)return cleanAuthContainer(this.state.auth);
     const auth={accounts:{},inviteCodes:{}};
-    if(this.state.account&&this.state.account.username)auth.accounts[this.state.account.username]={...this.state.account,email:this.state.account.email||this.state.account.username,role:"superadmin"};
+    const old=this.state.account;
+    if(old&&typeof old==="object"&&!Array.isArray(old)&&old.username&&cleanInviteEmail(old.username)===old.username)
+      auth.accounts[old.username]={...old,email:old.email||old.username,role:"superadmin"};
     return auth}
   async putAuth(auth){this.state.auth=auth;delete this.state.account;this.save()}
   async getLotmiStores(){return this.state.lotmiStores||{}}
@@ -4197,9 +4200,11 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
       await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
     return this.ready}
   async getAuth(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='auth'");
-    if(r[0]){try{const a=JSON.parse(r[0].v);if(a&&a.accounts)return{accounts:a.accounts||{},inviteCodes:a.inviteCodes||{}}}catch(_e){}}
+    if(r[0]){try{return cleanAuthContainer(JSON.parse(r[0].v))}catch(_e){return{accounts:{},inviteCodes:{}}}}
     const old=await this.sql("SELECT v FROM glimmer_state WHERE k='account'");const auth={accounts:{},inviteCodes:{}};
-    if(old[0]){try{const a=JSON.parse(old[0].v);if(a&&a.username)auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"}}catch(_e){}}
+    if(old[0]){try{const a=JSON.parse(old[0].v);
+      if(a&&typeof a==="object"&&!Array.isArray(a)&&a.username&&cleanInviteEmail(a.username)===a.username)
+        auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"}}catch(_e){}}
     return auth}
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(auth)])}
   async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
@@ -4285,8 +4290,21 @@ function cleanInviteId(v){if(typeof v!=="string")return null;const s=v.trim();re
 function publicInvite(c){const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
   return{id:cleanInviteId(c&&c.id),createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:cleanInviteEmail(c&&c.usedBy),usedAt:strictOrigUpdatedAt(c.usedAt)||null,
   revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
-function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
-  return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
+function cleanAuthContainer(raw){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{accounts:{},inviteCodes:{}};
+  const accounts=raw.accounts&&typeof raw.accounts==="object"&&!Array.isArray(raw.accounts)?raw.accounts:{};
+  const inviteCodes=raw.inviteCodes&&typeof raw.inviteCodes==="object"&&!Array.isArray(raw.inviteCodes)?raw.inviteCodes:{};
+  return{accounts,inviteCodes}}
+function isValidAccount(acct,key){
+  if(!acct||typeof acct!=="object"||Array.isArray(acct))return false;
+  if(typeof key!=="string"||!key||cleanInviteEmail(key)!==key||acct.username!==key)return false;
+  if(acct.email!==undefined&&acct.email!==null&&acct.email!==""&&cleanInviteEmail(acct.email)!==key)return false;
+  return typeof acct.salt==="string"&&/^[0-9a-f]{32}$/.test(acct.salt)&&typeof acct.hash==="string"&&/^[0-9a-f]{128}$/.test(acct.hash)}
+function verifyPassword(pw,acct){
+  if(typeof pw!=="string"||!acct||typeof acct!=="object"||Array.isArray(acct))return false;
+  if(typeof acct.salt!=="string"||!/^[0-9a-f]{32}$/.test(acct.salt)||typeof acct.hash!=="string"||!/^[0-9a-f]{128}$/.test(acct.hash))return false;
+  try{const h=crypto.scryptSync(pw,acct.salt,64);
+    return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
@@ -4887,13 +4905,16 @@ const server=http.createServer(async(req,res)=>{try{
     if(username.length>254||!EMAIL_RE.test(username)||password.length<8||password.length>128){noteFail(ip);
       return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"}):send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     const outcome=await withAuthLock(async()=>{
-      const auth=await store.getAuth();const existing=auth.accounts[username]||null;
-      const hasSuper=Object.values(auth.accounts).some(a=>a.role==="superadmin");
+      const auth=cleanAuthContainer(await store.getAuth());
+      const hasOwnKey=Object.prototype.hasOwnProperty.call(auth.accounts,username);
+      const existing=hasOwnKey?auth.accounts[username]:null;
+      const hasSuper=Object.entries(auth.accounts).some(([k,a])=>isValidAccount(a,k)&&a.role==="superadmin");
       if(p.endsWith("/login")){
-        if(!existing||!verifyPassword(password,existing))return{status:401,body:{ok:false,status:"auth_error",message:"邮箱或密码不正确"}};
-        return{status:200,acct:existing};
+        if(!isValidAccount(existing,username)||!verifyPassword(password,existing))
+          return{status:401,body:{ok:false,status:"auth_error",message:"邮箱或密码不正确"}};
+        return{status:200,acct:{username,email:username,role:existing.role==="superadmin"?"superadmin":"user"}};
       }
-      if(existing)return{status:409,body:{ok:false,status:"already_registered",message:"该邮箱已注册，请直接登录"}};
+      if(hasOwnKey&&existing!==undefined)return{status:409,body:{ok:false,status:"already_registered",message:"该邮箱已注册，请直接登录"}};
       const regCode=body&&(body.code||body.inviteCode||body.registrationCode||body.verificationCode);
       let role="user",invite=null;
       if(!hasSuper){
@@ -4902,7 +4923,7 @@ const server=http.createServer(async(req,res)=>{try{
         role="superadmin";
       }else{
         const hash=sha(canonCode(regCode));
-        invite=Object.values(auth.inviteCodes).find(c=>c.hash===hash)||null;
+        invite=Object.values(auth.inviteCodes).find(c=>c&&typeof c==="object"&&!Array.isArray(c)&&c.hash===hash)||null;
         if(!invite||invite.usedBy||invite.revokedAt||!(Date.parse(strictOrigUpdatedAt(invite.expiresAt,FUTURE_DATE_MAX_MS))>Date.now()))
           return{status:403,body:{ok:false,status:"bad_registration_code",message:"注册验证码不正确、已使用或已过期"}};
       }
@@ -4911,13 +4932,14 @@ const server=http.createServer(async(req,res)=>{try{
       auth.accounts[username]=acct;
       if(invite){invite.usedBy=username;invite.usedAt=new Date().toISOString()}
       await store.putAuth(auth);
-      return{status:200,acct,created:true};
+      return{status:200,acct:{username,email:username,role},created:true};
     });
     if(!outcome.acct){noteFail(ip);return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"})
       :send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
-    const acct=outcome.acct,sess=await issueSession(acct.username,acct.role);
+    const cleanRole=outcome.acct.role==="superadmin"?"superadmin":"user";
+    const sess=await issueSession(username,cleanRole);
     res.setHeader("Set-Cookie",sessionCookie(req,sess.token,SESSION_MS/1000));
-    return send(res,200,{ok:true,email:acct.email,role:acct.role,sessionToken:sess.token});}
+    return send(res,200,{ok:true,email:username,role:cleanRole,sessionToken:sess.token});}
   if(req.method==="GET"&&p==="/api/v1/auth/me"){const info=await authInfo(req);
     if(!info)return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404);
     return send(res,200,{ok:true,email:info.email,role:info.role})}
@@ -4932,17 +4954,17 @@ const server=http.createServer(async(req,res)=>{try{
   if(p.startsWith("/api/v1/admin/")){
     if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/admin/invite-codes"){
-      const auth=await store.getAuth();
-      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(publicInvite),
-        accounts:Object.values(auth.accounts).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))).map(publicAccount)})}
+      const auth=cleanAuthContainer(await store.getAuth());
+      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).map(c=>publicInvite(c||{})),
+        accounts:Object.values(auth.accounts).sort((a,b)=>String(a&&a.createdAt).localeCompare(String(b&&b.createdAt))).map(publicAccount)})}
     if(req.method==="GET"&&p==="/api/v1/admin/credit-records"){
       return send(res,200,creditRecords(await store.getAuth()))}
     if(req.method==="POST"&&p==="/api/v1/admin/invite-codes"){
       const body=await readBody(req);
       const days=Math.min(30,Math.max(1,Number(body&&body.expiresDays)||7));
       const created=await withAuthLock(async()=>{
-        const auth=await store.getAuth();let code,hash;
-        do{code=newInviteCode();hash=sha(canonCode(code))}while(Object.values(auth.inviteCodes).some(c=>c.hash===hash));
+        const auth=cleanAuthContainer(await store.getAuth());let code,hash;
+        do{code=newInviteCode();hash=sha(canonCode(code))}while(Object.values(auth.inviteCodes).some(c=>c&&typeof c==="object"&&c.hash===hash));
         const rec={id:"inv_"+crypto.randomBytes(6).toString("hex"),hash,createdAt:new Date().toISOString(),
           expiresAt:new Date(Date.now()+days*24*3600*1000).toISOString(),usedBy:null,usedAt:null,revokedAt:null,createdBy:info.email};
         auth.inviteCodes[rec.id]=rec;await store.putAuth(auth);return{code,rec}});
@@ -6759,4 +6781,4 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
