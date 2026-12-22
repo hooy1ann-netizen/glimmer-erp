@@ -5363,9 +5363,14 @@ function buildDesktopImageJobPacket(itemOrPlan,opts){
 function buildFastLanePlan(input){
   const inp=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const num=v=>{
-    if(v===null||v===undefined||v===""||typeof v==="boolean")return null;
-    const n=Number(v);
-    return Number.isFinite(n)?n:null;
+    if(typeof v==="number")return Number.isFinite(v)?v:null;
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^-?\d+(\.\d+)?$/.test(s))return null;
+      const n=Number(s);
+      return Number.isFinite(n)?n:null;
+    }
+    return null;
   };
   const vLabel=(v,idx)=>[v&&v.style,v&&v.color,v&&v.size]
     .filter(x=>x!==undefined&&x!==null&&String(x).trim()!=="")
