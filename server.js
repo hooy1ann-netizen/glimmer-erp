@@ -493,7 +493,9 @@ async function pollListingImport(storeName,taskId,opts){
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
 function cleanListingTemplate(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
-  const pv=prev||{};
+  const hasPrev=prev!==undefined&&prev!==null;
+  if(hasPrev&&(typeof prev!=="object"||Array.isArray(prev)))return{error:"模板prev须为对象"};
+  const pv=hasPrev?prev:{};
   const nameRaw=raw.name===undefined?pv.name:raw.name;
   if(nameRaw===undefined||nameRaw===null)return{error:"模板须有名称"};
   if(typeof nameRaw!=="string")return{error:"模板名称(name)须为字符串"};
@@ -641,15 +643,22 @@ function cleanListingTemplate(raw,prev){
   const descSuffix=textField("descriptionSuffix","descriptionSuffix",1000);if(descSuffix.error)return descSuffix;
   const offerPfx=textField("offerPrefix","offerPrefix",40);if(offerPfx.error)return offerPfx;
   const now=new Date().toISOString();
-  let id;
+  let prevId="";
   if(pv.id===undefined||pv.id===null){
-    id="tpl_"+crypto.randomBytes(6).toString("hex");
+    prevId="";
   }else if(typeof pv.id==="string"){
-    const t=pv.id.trim();
-    id=t||("tpl_"+crypto.randomBytes(6).toString("hex"));
+    prevId=pv.id.trim();
   }else{
     return{error:"模板id须为字符串"};
   }
+  if(raw.id!==undefined){
+    if(typeof raw.id!=="string")return{error:"模板id须为字符串"};
+    const rawId=raw.id.trim();
+    if(!rawId)return{error:"模板id须为字符串"};
+    if(!hasPrev)return{error:"模板id不存在，请去掉id新建或核对id"};
+    if(rawId!==prevId)return{error:"模板id与原模板不一致"};
+  }
+  const id=prevId||("tpl_"+crypto.randomBytes(6).toString("hex"));
   let createdAt;
   if(pv.createdAt===undefined||pv.createdAt===null){
     createdAt=now;
