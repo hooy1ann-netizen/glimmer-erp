@@ -1564,33 +1564,59 @@ function renderOpsConfig(){
   return '<div><span class="tag">'+esc(storeNameZh(x.store))+'</span><b>'+esc(x.name)+'</b> · '+esc(x.text)+
    ' · 不透明度 '+esc(x.opacity)+' · '+esc(x.angle)+'° · '+esc(positionZh(x.position))+
    ' <button class="link danger-link" data-wm-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无水印模板";
- wm.querySelectorAll("button[data-wm-del]").forEach(function(b){b.onclick=function(){
-  api("/api/v1/ops-config/watermarks/"+encodeURIComponent(b.getAttribute("data-wm-del")),{method:"DELETE"})
-  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}});
+ wm.querySelectorAll("button[data-wm-del]").forEach(function(b){b.onclick=async function(){
+  if(b.disabled)return;
+  var id=b.getAttribute("data-wm-del");
+  var it=(opsConfigCache&&opsConfigCache.watermarks||[]).find(function(x){return String(x.id)===String(id)});
+  var lb=confirmLabel(it&&it.name,60);
+  if(!await uiConfirm(lb?"删除水印模板「"+lb+"」？":"删除这个水印模板？",{danger:true,okText:"删除"}))return;
+  b.disabled=true;
+  api("/api/v1/ops-config/watermarks/"+encodeURIComponent(id),{method:"DELETE"})
+  .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
+  .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  var sf=$("sfxList");
  sf.innerHTML=(opsConfigCache.descriptionSuffixes||[]).length?opsConfigCache.descriptionSuffixes.map(function(x){
   return '<div><span class="tag">'+esc(storeNameZh(x.store))+'</span><b>'+esc(x.name)+'</b> · '+esc(x.content)+
    ' <button class="link danger-link" data-sfx-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无简介后缀";
- sf.querySelectorAll("button[data-sfx-del]").forEach(function(b){b.onclick=function(){
-  api("/api/v1/ops-config/description-suffixes/"+encodeURIComponent(b.getAttribute("data-sfx-del")),{method:"DELETE"})
-  .then(function(rr){msg(rr.j.message||"");loadOpsConfig()})}});
+ sf.querySelectorAll("button[data-sfx-del]").forEach(function(b){b.onclick=async function(){
+  if(b.disabled)return;
+  var id=b.getAttribute("data-sfx-del");
+  var it=(opsConfigCache&&opsConfigCache.descriptionSuffixes||[]).find(function(x){return String(x.id)===String(id)});
+  var lb=confirmLabel(it&&it.name,60);
+  if(!await uiConfirm(lb?"删除简介后缀「"+lb+"」？":"删除这个简介后缀？",{danger:true,okText:"删除"}))return;
+  b.disabled=true;
+  api("/api/v1/ops-config/description-suffixes/"+encodeURIComponent(id),{method:"DELETE"})
+  .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
+  .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  var ml=$("msgList");
  if(ml){ml.innerHTML=(opsConfigCache.autoMessageTemplates||[]).length?opsConfigCache.autoMessageTemplates.map(function(x){
   return '<div><span class="tag">'+esc(storeNameZh(x.store))+" · "+esc(triggerZh(x.trigger))+'</span><b>'+esc(x.name)+'</b> · '+esc(x.content)+
    ' <button class="link danger-link" data-msg-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无自动消息模板";
-  ml.querySelectorAll("button[data-msg-del]").forEach(function(b){b.onclick=function(){
-   api("/api/v1/ops-config/auto-message-templates/"+encodeURIComponent(b.getAttribute("data-msg-del")),{method:"DELETE"})
-   .then(function(rr){msg(rr.j.message||(rr.j.ok?"已删除":"删除失败"));if(rr.j.ok)loadOpsConfig()})
-   .catch(function(){msg("连不上服务，稍后再试")})}})}
+  ml.querySelectorAll("button[data-msg-del]").forEach(function(b){b.onclick=async function(){
+   if(b.disabled)return;
+   var id=b.getAttribute("data-msg-del");
+   var it=(opsConfigCache&&opsConfigCache.autoMessageTemplates||[]).find(function(x){return String(x.id)===String(id)});
+   var lb=confirmLabel(it&&it.name,60);
+   if(!await uiConfirm(lb?"删除自动消息模板「"+lb+"」？":"删除这个自动消息模板？",{danger:true,okText:"删除"}))return;
+   b.disabled=true;
+   api("/api/v1/ops-config/auto-message-templates/"+encodeURIComponent(id),{method:"DELETE"})
+   .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
+   .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})}
  var ol=$("oglList");
  if(ol){ol.innerHTML=(opsConfigCache.oglPackTasks||[]).length?opsConfigCache.oglPackTasks.map(function(x){
   return '<div><span class="tag">'+esc(storeNameZh(x.store))+" · "+esc(statusZh(x.status))+'</span><b>'+esc((x.postingNumbers||[]).join("、"))+'</b>'+
    (x.warehouseId?' · 仓库 '+esc(x.warehouseId):"")+
    ' <button class="link danger-link" data-ogl-del="'+esc(x.id)+'">删除</button></div>'}).join(""):"暂无OGL组包任务";
-  ol.querySelectorAll("button[data-ogl-del]").forEach(function(b){b.onclick=function(){
-   api("/api/v1/ops-config/ogl-pack-tasks/"+encodeURIComponent(b.getAttribute("data-ogl-del")),{method:"DELETE"})
-   .then(function(rr){msg(rr.j.message||(rr.j.ok?"已删除":"删除失败"));if(rr.j.ok)loadOpsConfig()})
-   .catch(function(){msg("连不上服务，稍后再试")})}})}}
+  ol.querySelectorAll("button[data-ogl-del]").forEach(function(b){b.onclick=async function(){
+   if(b.disabled)return;
+   var id=b.getAttribute("data-ogl-del");
+   var it=(opsConfigCache&&opsConfigCache.oglPackTasks||[]).find(function(x){return String(x.id)===String(id)});
+   var lb=confirmLabel((it&&it.postingNumbers||[]).join("、"),60);
+   if(!await uiConfirm(lb?"删除OGL组包任务「"+lb+"」？":"删除这个OGL组包任务？",{danger:true,okText:"删除"}))return;
+   b.disabled=true;
+   api("/api/v1/ops-config/ogl-pack-tasks/"+encodeURIComponent(id),{method:"DELETE"})
+   .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
+   .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})}}
 function loadOpsConfig(){if(currentRole!=="superadmin")return;
  api("/api/v1/ops-config").then(function(r){if(!r.j.ok)return;
   opsConfigCache=r.j;renderOpsConfig()}).catch(function(){})}
