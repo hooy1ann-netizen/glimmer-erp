@@ -2217,7 +2217,9 @@ function batchFail(){batchShow("连不上服务（部署/休眠唤醒中），�
 function localDatetimeMin(){var d=new Date(),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
 function openBatch(){if($("batchRunAt"))$("batchRunAt").min=localDatetimeMin();$("batchModal").classList.add("open")}
 if($("tableList"))$("tableList").onclick=openBatch;
-function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
+var batchListSeq=0;
+function loadSchedules(){var seq=++batchListSeq;api("/api/v1/listing-schedules").then(function(r){
+ if(seq!==batchListSeq)return;
  var box=$("batchList"),list=r.j.schedules||[];
  batchShow(list.length?"定时上架共 "+list.length+" 个":"暂无定时上架");
  box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+esc(x.runAt)+' · '+(x.armed?"已武装":"草稿未武装")+' · '+esc(statusZh(x.status))+
@@ -2230,10 +2232,11 @@ function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
   if(!await uiConfirm(_sm,{danger:true,okText:"删除"}))return;
   b.disabled=true;
   api("/api/v1/listing-schedules/"+encodeURIComponent(sid),{method:"DELETE"})
-  .then(function(rr){batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadSchedules()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(batchFail)}
+  .then(function(rr){batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadSchedules()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(function(e){if(seq!==batchListSeq)return;batchFail(e)})}
 if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();loadSchedules()};
 if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
-function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
+function loadTemplates(){var seq=++batchListSeq;api("/api/v1/listing-templates").then(function(r){
+ if(seq!==batchListSeq)return;
  var box=$("batchList"),list=r.j.templates||[];
  batchShow(list.length?"配置模板共 "+list.length+" 个，点应用填入下方":"暂无配置模板，在下方 JSON 填写后点保存模板");
  box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+(x.store==="new"?"口袋里的纽扣":x.store==="old"?"TimeLife Gear":"未选店")+
@@ -2252,9 +2255,12 @@ function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
   b.disabled=true;
   api("/api/v1/listing-templates/"+encodeURIComponent(tid),{method:"DELETE"})
   .then(function(rr){if(batchTemplateId===tid)batchTemplateId="";
-   batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadTemplates()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(batchFail)}
+   batchShow(rr.j.message||"删除失败");if(!rr.j.ok)b.disabled=false;loadTemplates()}).catch(function(e){b.disabled=false;batchFail(e)})}})}).catch(function(e){if(seq!==batchListSeq)return;batchFail(e)})}
 if($("templateList"))$("templateList").onclick=function(){openBatch();loadTemplates()};
-function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+kindZh(x.kind)+" · "+storeNameZh(x.store)+" · 任务 "+(x.taskId||"—")+" · "+statusZh(x.status)+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")}).catch(batchFail)}
+function loadRecords(){var seq=++batchListSeq;api("/api/v1/listing-records").then(function(r){
+ if(seq!==batchListSeq)return;
+ batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+kindZh(x.kind)+" · "+storeNameZh(x.store)+" · 任务 "+(x.taskId||"—")+" · "+statusZh(x.status)+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")
+}).catch(function(e){if(seq!==batchListSeq)return;batchFail(e)})}
 if($("batchRecords"))$("batchRecords").onclick=loadRecords;
 var batchTplSaving=false;
 function saveBatchTemplate(){if(batchTplSaving)return;
