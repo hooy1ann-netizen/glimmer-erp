@@ -965,7 +965,9 @@ function nonNegSafeInt(v,allowStr){
 }
 function cleanIdArray(arr,maxLen,limit){
   if(!Array.isArray(arr))return[];
-  return arr.map(x=>typeof x==="string"?safe(x,maxLen):(typeof x==="number"&&Number.isFinite(x)?safe(String(x),maxLen):"")).filter(Boolean).slice(0,limit||100);
+  const max=maxLen||80,out=[];
+  for(const x of arr){if(typeof x!=="string")continue;const s=x.trim();if(s.length>=1&&s.length<=max&&/^[A-Za-z0-9._-]+$/.test(s)){out.push(s);if(out.length>=(limit||100))break;}}
+  return out;
 }
 function cleanListingItemErrors(arr){
   if(!Array.isArray(arr))return[];
