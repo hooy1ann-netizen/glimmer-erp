@@ -490,20 +490,71 @@ function cleanListingTemplate(raw,prev){
   const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
   const priceIn=raw.price&&typeof raw.price==="object"?raw.price:(pv.price||{});
   const price={highest:optPrice(priceIn.highest),card:optPrice(priceIn.card),old:optPrice(priceIn.old)};
-  const packIn=raw.package&&typeof raw.package==="object"?raw.package:(pv.package||{});
-  const pkg={};for(const k of["length","width","height","weight"]){const n=Number(packIn[k]);pkg[k]=Number.isFinite(n)&&n>0?n:null}
-  const stockRaw=raw.stock===undefined?pv.stock:raw.stock,stock=Number(stockRaw);
-  if(stockRaw!=null&&stockRaw!==""&&(!Number.isInteger(stock)||stock<1))return{error:"模板库存须为大于零整数"};
+  const parseOptNum=(v)=>{
+    if(v===undefined||v===null)return{ok:true,v:null};
+    if(typeof v==="number"){
+      if(Number.isFinite(v))return{ok:true,v};
+      return{ok:false};
+    }
+    if(typeof v==="string"){
+      const t=v.trim();
+      if(!t)return{ok:true,v:null};
+      const n=Number(t);
+      if(Number.isFinite(n))return{ok:true,v:n};
+      return{ok:false};
+    }
+    return{ok:false};
+  };
+  const parseOptPosInt=(v)=>{
+    if(v===undefined||v===null)return{ok:true,v:null};
+    if(typeof v==="number"){
+      if(Number.isSafeInteger(v)&&v>0)return{ok:true,v};
+      return{ok:false};
+    }
+    if(typeof v==="string"){
+      const t=v.trim();
+      if(!t)return{ok:true,v:null};
+      if(/^\d+$/.test(t)){
+        const n=Number(t);
+        if(Number.isSafeInteger(n)&&n>0)return{ok:true,v:n};
+      }
+      return{ok:false};
+    }
+    return{ok:false};
+  };
+  const packRaw=raw.package===undefined?pv.package:raw.package;
+  let packIn={};
+  if(packRaw===undefined||packRaw===null){
+    packIn={};
+  }else if(typeof packRaw==="object"&&!Array.isArray(packRaw)){
+    packIn=packRaw;
+  }else{
+    return{error:"模板包装尺寸(package)须为对象"};
+  }
+  const pkg={};
+  for(const k of["length","width","height","weight"]){
+    const r=parseOptNum(packIn[k]);
+    if(!r.ok||(r.v!==null&&r.v<=0))return{error:"模板包装字段 "+k+" 须为大于零的数字"};
+    pkg[k]=r.v;
+  }
+  const stockParsed=parseOptPosInt(raw.stock===undefined?pv.stock:raw.stock);
+  if(!stockParsed.ok)return{error:"模板库存须为大于零整数"};
+  const profitParsed=parseOptNum(raw.profitRate===undefined?pv.profitRate:raw.profitRate);
+  if(!profitParsed.ok||(profitParsed.v!==null&&(profitParsed.v<0||profitParsed.v>0.95)))return{error:"模板利润率(profitRate)须为 0–0.95 的数字"};
+  const multParsed=parseOptNum(raw.priceMultiplier===undefined?pv.priceMultiplier:raw.priceMultiplier);
+  if(!multParsed.ok||(multParsed.v!==null&&(multParsed.v<=0||multParsed.v>100)))return{error:"模板价格倍率(priceMultiplier)须为大于 0 且不超过 100 的数字"};
+  const commParsed=parseOptNum(raw.commissionRate===undefined?pv.commissionRate:raw.commissionRate);
+  if(!commParsed.ok||(commParsed.v!==null&&(commParsed.v<0||commParsed.v>0.9)))return{error:"模板佣金率(commissionRate)须为 0–0.9 的数字"};
   const now=new Date().toISOString();
   return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
     categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
     typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
-    price,stock:stockRaw==null||stockRaw===""?null:stock,package:pkg,
+    price,stock:stockParsed.v,package:pkg,
     attributes:cleanListingAttributes(raw.attributes===undefined?pv.attributes:raw.attributes),
     descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:raw.descriptionSuffix,1000),
-    profitRate:(()=>{const n=Number(raw.profitRate===undefined?pv.profitRate:raw.profitRate);return Number.isFinite(n)&&n>=0&&n<=0.95?n:null})(),
-    priceMultiplier:(()=>{const n=Number(raw.priceMultiplier===undefined?pv.priceMultiplier:raw.priceMultiplier);return Number.isFinite(n)&&n>0&&n<=100?n:null})(),
-    commissionRate:(()=>{const n=Number(raw.commissionRate===undefined?pv.commissionRate:raw.commissionRate);return Number.isFinite(n)&&n>=0&&n<=0.9?n:null})(),
+    profitRate:profitParsed.v,
+    priceMultiplier:multParsed.v,
+    commissionRate:commParsed.v,
     offerPrefix:safe(raw.offerPrefix===undefined?pv.offerPrefix:raw.offerPrefix,40),
     watermarkEnabled:raw.watermarkEnabled===undefined?pv.watermarkEnabled!==false:raw.watermarkEnabled===true,
     createdAt:pv.createdAt||now,updatedAt:now}}}
