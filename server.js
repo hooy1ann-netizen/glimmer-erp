@@ -4583,7 +4583,7 @@ const server=http.createServer(async(req,res)=>{try{
       const body=await readBody(req)||{};
       const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
         const list=isWm?ops.watermarks:ops.descriptionSuffixes;
-        const prev=list.find(x=>x.id===body.id);
+        const prev=findPrevByBodyId(list,body.id);
         const r=isWm?cleanWatermark(body,prev):cleanDescriptionSuffix(body,prev);
         if(r.error)return r;
         const rec=isWm?r.watermark:r.suffix;
@@ -4608,7 +4608,7 @@ const server=http.createServer(async(req,res)=>{try{
       const body=await readBody(req)||{};
       const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
         const list=isMsg?ops.autoMessageTemplates:ops.oglPackTasks;
-        const prev=list.find(x=>x.id===body.id);
+        const prev=findPrevByBodyId(list,body.id);
         const r=isMsg?cleanAutoMessageTemplate(body,prev):cleanOglPackTask(body,prev);
         if(r.error)return r;
         const rec=isMsg?r.template:r.task;
@@ -4654,7 +4654,7 @@ const server=http.createServer(async(req,res)=>{try{
     const ops=await store.getListingOps();
     if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:ops.templates});
     if(req.method==="POST"&&p==="/api/v1/listing-templates"){
-      const body=await readBody(req)||{};const prev=ops.templates.find(t=>t.id===body.id);
+      const body=await readBody(req)||{};const prev=findPrevByBodyId(ops.templates,body.id);
       const r=cleanListingTemplate(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
       ops.templates=prev?ops.templates.map(t=>t.id===prev.id?r.template:t):[r.template,...ops.templates].slice(0,100);
       await store.putListingOps(ops);return send(res,200,{ok:true,template:r.template,message:"配置模板已保存"})}
@@ -4705,7 +4705,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
     if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:ops.schedules});
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
-      const body=await readBody(req)||{};const prev=ops.schedules.find(x=>x.id===body.id);
+      const body=await readBody(req)||{};const prev=findPrevByBodyId(ops.schedules,body.id);
       const r=cleanListingSchedule(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
       /* 保存前先预览：武装但当前 0 件就绪时降为草稿定时并明说原因，绝不静默拒绝或假武装 */
       const items=await store.list();
@@ -6097,4 +6097,10 @@ function buildFastLanePlan(input){
   };
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan};
+function findPrevByBodyId(list,bodyId){
+  if(!Array.isArray(list)||typeof bodyId!=="string")return undefined;
+  const id=bodyId.trim();
+  return id?list.find(x=>x&&x.id===id):undefined;
+}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,findPrevByBodyId};
