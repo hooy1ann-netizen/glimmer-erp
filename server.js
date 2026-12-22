@@ -1869,8 +1869,9 @@ function parseOralListInstruction(text,items){
   const evidenceReady=/证据(已|已经)?(就绪|做好|齐全|完成|备好)|evidence\s*ready/i.test(raw);
   const originalsApproved=/原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过/i.test(raw);
   const purchaseConfirmed=/采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的/.test(raw);
+  const setMerge=/合并(成)?套装|套装(合并|上架)|合并一卡/.test(raw);
   const out={raw,store:/口袋里的纽扣|Пуговка|新店/.test(raw)?"new":/TimeLife|老店/i.test(raw)?"old":"",
-    latest:/最新|刚采集|刚采的|最后采集/.test(raw),keyword:"",overrides:{},
+    latest:/最新|刚采集|刚采的|最后采集/.test(raw),setMerge,keyword:"",overrides:{},
     imageUrls,evidenceReady,originalsApproved,purchaseConfirmed,
     gateSource:(evidenceReady||originalsApproved||purchaseConfirmed)?"oral-instruction":""};
   const li=parseListingInstruction(raw);if(!li.error)Object.assign(out.overrides,li.patch);
@@ -1888,6 +1889,7 @@ function parseOralListInstruction(text,items){
   let kw=raw.replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
     .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的|主图|图片/g," ")
     .replace(/含\s*2027\s*(?:增值)?税|含税\s*20%|含增值税|现在\s*25%|不含税|每件(?:纯?净利润|利润)?(?:不低于|不少于|至少赚?|>=|≥)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ")
+    .replace(/合并(成)?套装|套装(合并|上架)|合并一卡/g," ")
     .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|卡\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|价格上\s*[¥￥]?\s*\d+(?:\.\d+)?|价格\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
     .replace(/[，,、。；;：:「」『』"']/g," ").replace(/\s+/g," ").trim();
   // 去掉颜色/尺码词，剩下的当标题关键词
@@ -3978,4 +3980,56 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt};
+function buildSetMergePreview(components){
+  const list=Array.isArray(components)?components.filter(c=>c&&typeof c==="object"):[];
+  if(list.length<2)return{ok:false,ready:false,variants:[],dropped:[],incomplete:[],message:"至少需要2个组件才能合并成套装"};
+  const comps=list.map((c,idx)=>{
+    const title=String(c.title||c.id||("组件"+(idx+1))).trim();
+    const map=new Map();
+    for(const v of (Array.isArray(c.variants)?c.variants:[])){
+      if(!v||typeof v!=="object")continue;
+      const size=String(v.size??"").trim();
+      if(!size||map.has(size))continue;
+      map.set(size,{...v,size});
+    }
+    return{id:c.id??"",title,map};
+  });
+  const allSizes=[...new Set(comps.flatMap(c=>[...c.map.keys()]))].sort((a,b)=>{
+    const na=/^\d+(?:\.\d+)?$/.test(a),nb=/^\d+(?:\.\d+)?$/.test(b);
+    if(na&&nb)return Number(a)-Number(b);
+    return a.localeCompare(b);
+  });
+  const variants=[],dropped=[],incomplete=[];
+  for(const size of allSizes){
+    const missingIn=comps.filter(c=>!c.map.has(size)).map(c=>c.title);
+    if(missingIn.length){dropped.push({size,missingIn});continue}
+    const compVariants=comps.map(c=>({id:c.id,title:c.title,...c.map.get(size)}));
+    const missing=[];
+    let costSum=0,weightSum=0,costValid=true,weightValid=true;
+    const stocks=[];
+    for(const cv of compVariants){
+      const cost=Number(cv.cost),weightG=Number(cv.weightG);
+      if(!Number.isFinite(cost)||cost<=0){costValid=false;missing.push(cv.title+"缺成本")}
+      else costSum+=cost;
+      if(!Number.isFinite(weightG)||weightG<=0){weightValid=false;missing.push(cv.title+"缺毛重")}
+      else weightSum+=weightG;
+      const st=Number(cv.stock);
+      stocks.push(Number.isFinite(st)&&st>=0?st:0);
+    }
+    const isIncomplete=missing.length>0;
+    if(isIncomplete)incomplete.push({size,missing});
+    variants.push({
+      size,
+      cost:costValid?Math.round(costSum*100)/100:null,
+      weightG:weightValid?Math.round(weightSum*100)/100:null,
+      stock:Math.min(...stocks),
+      incomplete:isIncomplete,
+      ...(isIncomplete?{missing}:{}),
+      components:compVariants
+    });
+  }
+  if(!variants.length)return{ok:false,ready:false,variants:[],dropped,incomplete:[],message:"各组件没有共同尺码交集，无法合并成套装"};
+  const ready=incomplete.length===0;
+  return{ok:true,ready,variants,dropped,incomplete,message:ready?"":"部分尺码缺少成本或毛重，请补齐后再上架"};
+}
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt};
