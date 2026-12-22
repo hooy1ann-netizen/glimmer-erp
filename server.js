@@ -5739,7 +5739,8 @@ function elasticJoinCheck(input){
 
 /* ---------- G6: 价守望登记 buildPriceWatchEntry ---------- */
 function normalizeWatchStoreName(raw){
-  const s=String(raw==null?"":raw).trim();
+  if(typeof raw!=="string")return"";
+  const s=raw.trim();
   if(!s)return"";
   if(s==="old"||s==="老店"||/^TimeLife\s*Gear$/i.test(s))return"TimeLife Gear";
   if(s==="new"||s==="新店"||s==="口袋里的纽扣"||s==="Пуговка в кармашке")return"口袋里的纽扣";
@@ -5812,7 +5813,7 @@ function priceWatchFromItem(it,storeCode){
   const maxPrice=(d.price&&d.price.highest!=null)?d.price.highest:(pc&&pc.maxPrice!=null?pc.maxPrice:null);
   return buildPriceWatchEntry({
     offerId,
-    store:storeCode||d.store||"",
+    store:normalizeWatchStoreName(storeCode)?storeCode:(d.store||""),
     purchasePrice:p&&p.purchasePrice!=null?p.purchasePrice:null,
     freight:pc&&pc.freight!=null?pc.freight:null,
     commissionRate:p&&p.commissionRate!=null?p.commissionRate:null,
