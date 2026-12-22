@@ -4808,6 +4808,16 @@ const server=http.createServer(async(req,res)=>{try{
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
   setInterval(()=>{processDueSchedules().catch(e=>console.error("[glimmer-schedule]",e.message))},60000).unref()}
+function parseStrictStock(v){
+  if(typeof v==="number")return Number.isFinite(v)&&Number.isInteger(v)&&v>=0?v:null;
+  if(typeof v==="string"){
+    const s=v.trim();
+    if(!/^\d+$/.test(s))return null;
+    const n=Number(s);
+    return Number.isFinite(n)&&Number.isInteger(n)&&n>=0?n:null;
+  }
+  return null;
+}
 function buildSetMergePreview(components){
   const list=Array.isArray(components)?components.filter(c=>c&&typeof c==="object"):[];
   if(list.length<2)return{ok:false,ready:false,variants:[],dropped:[],incomplete:[],message:"至少需要2个组件才能合并成套装"};
@@ -4833,7 +4843,7 @@ function buildSetMergePreview(components){
     if(missingIn.length){dropped.push({size,missingIn});continue}
     const compVariants=comps.map(c=>({id:c.id,title:c.title,...c.map.get(size)}));
     const missing=[];
-    let costSum=0,weightSum=0,costValid=true,weightValid=true;
+    let costSum=0,weightSum=0,costValid=true,weightValid=true,stockValid=true;
     const stocks=[];
     for(const cv of compVariants){
       const cost=Number(cv.cost),weightG=Number(cv.weightG);
@@ -4841,8 +4851,9 @@ function buildSetMergePreview(components){
       else costSum+=cost;
       if(!Number.isFinite(weightG)||weightG<=0){weightValid=false;missing.push(cv.title+"缺毛重")}
       else weightSum+=weightG;
-      const st=Number(cv.stock);
-      stocks.push(Number.isFinite(st)&&st>=0?st:0);
+      const st=parseStrictStock(cv.stock);
+      if(st===null){stockValid=false;missing.push(cv.title+"缺库存")}
+      else stocks.push(st);
     }
     const isIncomplete=missing.length>0;
     if(isIncomplete)incomplete.push({size,missing});
@@ -4850,7 +4861,7 @@ function buildSetMergePreview(components){
       size,
       cost:costValid?Math.round(costSum*100)/100:null,
       weightG:weightValid?Math.round(weightSum*100)/100:null,
-      stock:Math.min(...stocks),
+      stock:stockValid?Math.min(...stocks):null,
       incomplete:isIncomplete,
       ...(isIncomplete?{missing}:{}),
       components:compVariants
@@ -4858,7 +4869,7 @@ function buildSetMergePreview(components){
   }
   if(!variants.length)return{ok:false,ready:false,variants:[],dropped,incomplete:[],message:"各组件没有共同尺码交集，无法合并成套装"};
   const ready=incomplete.length===0;
-  return{ok:true,ready,variants,dropped,incomplete,message:ready?"":"部分尺码缺少成本或毛重，请补齐后再上架"};
+  return{ok:true,ready,variants,dropped,incomplete,message:ready?"":"部分尺码缺少成本、毛重或库存，请补齐后再上架"};
 }
 
 /* ---------- G4: 提交后直读验证 verifyListingLive（纯函数，只读） ---------- */
@@ -5408,13 +5419,13 @@ function buildFastLanePlan(input){
         droppedVariants.push({...v,reason:"selection_filtered"});
         return;
       }
-      const st=num(v.stock);
+      const st=parseStrictStock(v.stock);
       if(st===0){
         droppedVariants.push({...v,reason:"zero_stock"});
         warnings.push("变体 "+label+" 库存为 0，已剔除");
         return;
       }
-      if(st===null||st<0){
+      if(st===null){
         blockers.push("变体 "+label+" 库存未核实（stock 为空或无效），绝不编造库存");
       }
       selectedVariants.push(v);
@@ -5451,7 +5462,7 @@ function buildFastLanePlan(input){
           blockers.push("尺码交集凑不齐已剔除："+mergeRes.dropped.map(d=>d.size+"(缺:"+d.missingIn.join(",")+")").join("、"));
         }
         if(Array.isArray(mergeRes.incomplete)&&mergeRes.incomplete.length){
-          blockers.push("部分尺码缺成本或毛重："+mergeRes.incomplete.map(x=>x.size+"("+x.missing.join(",")+")").join("、"));
+          blockers.push("部分尺码缺成本、毛重或库存："+mergeRes.incomplete.map(x=>x.size+"("+x.missing.join(",")+")").join("、"));
         }
       }else if(Array.isArray(mergeRes.dropped)&&mergeRes.dropped.length){
         warnings.push("尺码交集凑不齐已剔除："+mergeRes.dropped.map(d=>d.size+"(缺:"+d.missingIn.join(",")+")").join("、"));
