@@ -1655,14 +1655,22 @@ function cleanWatermark(raw,prev){
   if(!text)return{error:"水印文字不能为空"};
   const store=raw.store===undefined?(pv.store||"all"):safe(raw.store,10);
   if(!["old","new","all"].includes(store))return{error:"水印店铺须为 old/new/all"};
-  const opacity=Number(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
+  const parseDec=v=>{
+    if(typeof v==="number")return Number.isFinite(v)?v:NaN;
+    if(typeof v==="string"){const s=v.trim();if(/^-?\d+(\.\d+)?$/.test(s)){const n=Number(s);if(Number.isFinite(n))return n}}
+    return NaN};
+  const parseIntStrict=v=>{
+    if(typeof v==="number")return Number.isInteger(v)?v:NaN;
+    if(typeof v==="string"){const s=v.trim();if(/^\d+$/.test(s)){const n=Number(s);if(Number.isInteger(n))return n}}
+    return NaN};
+  const opacity=parseDec(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
   if(!Number.isFinite(opacity)||opacity<0||opacity>1)return{error:"不透明度须为 0-1"};
-  const angle=Number(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
+  const angle=parseDec(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
   if(!Number.isFinite(angle)||angle<-180||angle>180)return{error:"角度须为 -180 到 180"};
   const position=raw.position===undefined?(pv.position||"tile"):safe(raw.position,20);
   if(!["tile","center","top-left","top-right","bottom-left","bottom-right"].includes(position))
     return{error:"水印位置不合法"};
-  const fontSize=Number(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
+  const fontSize=parseIntStrict(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
   if(!Number.isInteger(fontSize)||fontSize<8||fontSize>200)return{error:"字号须为 8-200 整数"};
   const color=safe(raw.color===undefined?(pv.color||"#ffffff"):raw.color,20);
   if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
