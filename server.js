@@ -1016,7 +1016,17 @@ function cleanScheduleResult(raw){
 }
 function cleanListingSubmission(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
-  const cleanDate=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&!Number.isNaN(Date.parse(s))?s:null;};
+  const cleanDate=v=>{
+    if(typeof v!=="string")return null;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v.trim());
+    if(!m)return null;
+    const y=+m[1],mo=+m[2],d=+m[3],h=+m[4],mi=+m[5],se=+m[6],ms=m[7]?+m[7].padEnd(3,"0"):0,oh=m[9]?+m[10]:0,om=m[9]?+m[11]:0;
+    if(oh>23||om>59)return null;
+    const loc=Date.UTC(y,mo-1,d,h,mi,se,ms),dt=new Date(loc);
+    if(dt.getUTCFullYear()!==y||dt.getUTCMonth()+1!==mo||dt.getUTCDate()!==d||dt.getUTCHours()!==h||dt.getUTCMinutes()!==mi||dt.getUTCSeconds()!==se||dt.getUTCMilliseconds()!==ms)return null;
+    const t=loc-(m[9]?((m[9]==="+"?1:-1)*(oh*60+om)*60000):0);
+    return t>=1577836800000&&t<=Date.now()+300000?new Date(t).toISOString():null;
+  };
   const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
   const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
   const cleanStatus=v=>{const s=typeof v==="string"?safe(v,40):"";return s&&/^[a-z0-9_-]+$/i.test(s)?s:"";};
