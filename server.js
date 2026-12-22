@@ -3569,7 +3569,7 @@ function estimateContentRating(input){
   const hasRich=input.hasRich===true;
   const mediaImg=imageCount>=8?60:imageCount>=5?50:imageCount>=3?30:imageCount>=1?10:0;
   const media=Math.min(100,mediaImg+(hasVideo?40:0));
-  const annLen=String(input.descriptionRu||"").length;
+  const annLen=typeof input.descriptionRu==="string"?input.descriptionRu.length:0;
   const text=Math.min(100,(annLen>500?50:annLen>100?100:0)+(hasRich?50:0));
   const total=sint(input.attributeTotal);
   const filled=Math.min(sint(input.attributeFilled),total);
@@ -3582,7 +3582,7 @@ function estimateContentRating(input){
   if(annLen<=100)improve.push("简介写到100-500字（现"+annLen+"字，文本组满分）");
   else if(annLen>500&&!hasRich)improve.push("简介超500字须补Rich内容，或缩到100-500字（文本组满分）");
   if(fillRate<0.7)improve.push("其他属性填充率提到70%以上（现"+Math.round(fillRate*100)+"% "+filled+"/"+total+"，其他组"+other+"→100）；至少50%得50分");
-  if(!(input.hashtags||[]).length)improve.push("补#Хештеги标签属性23171（计入其他属性填充）");
+  if(!(Array.isArray(input.hashtags)&&input.hashtags.some(t=>typeof t==="string"&&t.trim().length>0)))improve.push("补#Хештеги标签属性23171（计入其他属性填充）");
   return{rating,pass:rating>80,threshold:80,
     groups:{media:{rating:media,weight:45,imageCount,hasVideo},
       text:{rating:text,weight:25,annotationLength:annLen,hasRich},
