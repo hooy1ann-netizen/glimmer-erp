@@ -838,6 +838,7 @@ function uiDialog(message,opts){
  });
 }
 function uiConfirm(message,opts){return uiDialog(message,opts)}
+function confirmLabel(s,max){s=String(s==null?"":s).replace(/\s+/g," ").trim();if(!s)return"";var m=max||60;return s.length>m?s.slice(0,m)+"…":s}
 function uiPrompt(message,value){return uiDialog(message,{prompt:true,value:value||"",title:message})}
 function closeConfirm(val){
  var m=$("confirmModal");if(!m.classList.contains("open"))return;
@@ -1075,8 +1076,9 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
     .then(function(rr){b.disabled=false;$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
     .catch(function(){b.disabled=false;msg("连不上服务，稍后再试")})}});
   box.querySelectorAll("button[data-lotmi-clear]").forEach(function(b){b.onclick=async function(){
-   if(!await uiConfirm("清除该店铺授权？",{danger:true,okText:"清除"}))return;
-   api("/api/v1/admin/lotmi-stores/"+b.getAttribute("data-lotmi-clear"),{method:"DELETE"})
+   var stKey=b.getAttribute("data-lotmi-clear"),stLabel=confirmLabel(names[stKey]||stKey,60);
+   if(!await uiConfirm(stLabel?"清除店铺「"+stLabel+"」的授权？":"清除该店铺授权？",{danger:true,okText:"清除"}))return;
+   api("/api/v1/admin/lotmi-stores/"+stKey,{method:"DELETE"})
     .then(function(rr){msg(rr.j.message||"已清除");loadLotmiStores()})}});
  }).catch(function(){var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
 function loadOnlineProducts(storeName){
@@ -2044,7 +2046,7 @@ function render(items){
   if(fb.length){im.setAttribute("data-fb",fb.slice(1).join("|"));im.loading="eager";im.src=fb[0]}else{im.onerror=null;im.outerHTML='<div class="noimg">✦</div>'}}});
  box.querySelectorAll("button[data-act]").forEach(function(b){b.onclick=async function(){var id=b.getAttribute("data-id"),act=b.getAttribute("data-act");
   var it=allItems.filter(function(x){return x.id===id})[0]||{};
-  if(act==="del"){if(!await uiConfirm("删除这件？",{danger:true,okText:"删除"}))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){load()})}
+  if(act==="del"){var _t=confirmLabel(it.title,60);if(!await uiConfirm(_t?"删除采集箱商品「"+_t+"」？":"删除这件？",{danger:true,okText:"删除"}))return;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){load()})}
   else if(act==="pricing"){openPricing(it)}
   else if(act==="imageplan"){openImagePlan(it)}
   else if(act==="list"){openListing(it)}
@@ -2081,8 +2083,11 @@ function loadSchedules(){api("/api/v1/listing-schedules").then(function(r){
  box.innerHTML=list.map(function(x){return '<div><b>'+esc(x.name)+'</b> · '+esc(x.runAt)+' · '+(x.armed?"已武装":"草稿未武装")+' · '+esc(statusZh(x.status))+
   ' <button class="link danger-link" data-sch-del="'+esc(x.id)+'">删除</button></div>'}).join("");
  box.querySelectorAll("button[data-sch-del]").forEach(function(b){b.onclick=async function(){
-  if(!await uiConfirm("删除这个定时上架？",{danger:true,okText:"删除"}))return;
-  api("/api/v1/listing-schedules/"+encodeURIComponent(b.getAttribute("data-sch-del")),{method:"DELETE"})
+  var sid=b.getAttribute("data-sch-del"),sch=list.filter(function(x){return String(x.id)===String(sid)})[0]||{};
+  var _sn=confirmLabel(sch.name,60),_sr=confirmLabel(sch.runAt,40);
+  var _sm=_sn?"删除定时上架「"+_sn+"」"+(_sr?"（"+_sr+"）":"")+"？":(_sr?"删除定时上架（"+_sr+"）？":"删除这个定时上架？");
+  if(!await uiConfirm(_sm,{danger:true,okText:"删除"}))return;
+  api("/api/v1/listing-schedules/"+encodeURIComponent(sid),{method:"DELETE"})
   .then(function(rr){batchShow(rr.j.message||"删除失败");loadSchedules()}).catch(batchFail)}})}).catch(batchFail)}
 if($("scheduleList"))$("scheduleList").onclick=function(){openBatch();loadSchedules()};
 if($("recordList"))$("recordList").onclick=function(){openBatch();loadRecords()};
@@ -2098,9 +2103,11 @@ function loadTemplates(){api("/api/v1/listing-templates").then(function(r){
   batchTemplateId=t.id;$("batchTemplate").value=JSON.stringify(t,null,2);
   batchShow("已应用模板「"+t.name+"」，批量预览/定时将带此模板")}});
  box.querySelectorAll("button[data-tpl-del]").forEach(function(b){b.onclick=async function(){
-  if(!await uiConfirm("删除这个配置模板？",{danger:true,okText:"删除"}))return;
-  api("/api/v1/listing-templates/"+encodeURIComponent(b.getAttribute("data-tpl-del")),{method:"DELETE"})
-  .then(function(rr){if(batchTemplateId===b.getAttribute("data-tpl-del"))batchTemplateId="";
+  var tid=b.getAttribute("data-tpl-del"),tpl=list.filter(function(x){return String(x.id)===String(tid)})[0]||{};
+  var _tn=confirmLabel(tpl.name,60);
+  if(!await uiConfirm(_tn?"删除配置模板「"+_tn+"」？":"删除这个配置模板？",{danger:true,okText:"删除"}))return;
+  api("/api/v1/listing-templates/"+encodeURIComponent(tid),{method:"DELETE"})
+  .then(function(rr){if(batchTemplateId===tid)batchTemplateId="";
    batchShow(rr.j.message||"删除失败");loadTemplates()}).catch(batchFail)}})}).catch(batchFail)}
 if($("templateList"))$("templateList").onclick=function(){openBatch();loadTemplates()};
 function loadRecords(){api("/api/v1/listing-records").then(function(r){batchShow((r.j.records||[]).map(function(x){return x.createdAt+" · "+kindZh(x.kind)+" · "+storeNameZh(x.store)+" · 任务 "+(x.taskId||"—")+" · "+statusZh(x.status)+" · "+(x.offerIds||[]).join(",")}).join("\n")||"暂无上架记录")}).catch(batchFail)}
