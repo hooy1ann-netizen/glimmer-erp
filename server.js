@@ -1272,7 +1272,7 @@ function publicInboxItem(item){
 function cleanListingRecord(raw){
   raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};const now=new Date().toISOString();
   const id=(typeof raw.id==="string"&&raw.id.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
-  const taskId=typeof raw.taskId==="string"?(raw.taskId.trim().slice(0,80)||null):(typeof raw.taskId==="number"&&Number.isFinite(raw.taskId)?raw.taskId:null);
+  const taskId=posSafeInt(raw.taskId);
   const caStr=typeof raw.createdAt==="string"?raw.createdAt.trim():"";
   const createdAt=caStr&&!Number.isNaN(Date.parse(caStr))?caStr:now;
   const kindTrim=typeof raw.kind==="string"?raw.kind.trim():"";
