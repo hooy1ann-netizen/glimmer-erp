@@ -2403,7 +2403,7 @@ function normalizeChats(data){
     const ca=typeof c.created_at==="string"?c.created_at.trim():"";
     return{
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
-      createdAt:(ca&&ca.length<=80&&!Number.isNaN(Date.parse(ca)))?ca:null,unreadCount,
+      createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
   return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
@@ -2420,7 +2420,7 @@ function normalizeChatHistory(data){
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
       return{messageId:msgId(row.message_id)??msgId(row.id),
-        createdAt:(()=>{const v=typeof row.created_at==="string"?row.created_at.trim():"";return v&&v.length<=80&&!Number.isNaN(Date.parse(v))?v:null})(),
+        createdAt:strictOrigUpdatedAt(row.created_at)||null,
         authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
         text:safe(textOf(row),1000)}})}}
 async function fetchChats(storeName,opts){opts=opts||{};
