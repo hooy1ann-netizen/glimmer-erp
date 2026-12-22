@@ -2466,7 +2466,7 @@ function normalizeDiscountTasks(data){
       const rawQty=row.quantity!=null?row.quantity:row.requested_quantity;
       const q=(typeof rawQty==="boolean"||Array.isArray(rawQty))?NaN:Number(rawQty);
       return{taskId:msgId(row.id)??msgId(row.task_id),status:safe(row.status||"",80),
-        productId:(typeof row.product_id==="string"||typeof row.product_id==="number")?row.product_id:null,sku:(typeof row.sku==="string"||typeof row.sku==="number")?row.sku:null,offerId:safe(row.offer_id||"",200),
+        productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:safe(row.offer_id||"",200),
         name:safe(row.name||row.product_name||"",200),
         price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price||row.discount_price),
         quantity:Number.isFinite(q)&&q>0?Math.floor(q):null,
