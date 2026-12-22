@@ -1491,7 +1491,7 @@ async function fetchAllOnlineProducts(storeName,opts){opts=opts||{};
   while(pages<maxPages){
     const r=await lotmiRequest(name,"/v3/product/list",
       {filter:{visibility},last_id:lastId,limit},opts.fetchFn,opts.configOverride);
-    if(!r.ok)return{ok:false,code:r.code,message:r.message,pages,total:0};
+    if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const rawRes=(r.data&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:null;
     if(rawRes&&typeof rawRes.total==="number"&&Number.isFinite(rawRes.total)&&rawRes.total>=0){
@@ -3669,14 +3669,12 @@ const server=http.createServer(async(req,res)=>{try{
     if(p==="/api/v1/lotmi/online-products"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
-      const rawLimit=Number(u.searchParams.get("limit"));
-      const limit=Number.isFinite(rawLimit)&&rawLimit>=1?Math.min(100,Math.floor(rawLimit)):50;
-      const lastId=safe(u.searchParams.get("lastId")||"",200);
+      // 全量分页模式：为兼容旧调用（如 workbench 传 limit=50）可接受 limit/lastId 入参，但统一按每页 100 全量翻页
       const vis=u.searchParams.get("visibility");
       const visibility=["ALL","VISIBLE","INVISIBLE","EMPTY_STOCK","ARCHIVED"].includes(vis)?vis:"ALL";
-      const r=await lotmiRequest(rawStore,"/v3/product/list",{filter:{visibility},last_id:lastId,limit});
-      if(!r.ok)return send(res,r.status,{ok:false,store:rawStore,code:r.code,message:r.message});
-      return send(res,200,{ok:true,store:rawStore,readOnly:true,...normalizeOnlineProducts(r.data)});}
+      const r=await fetchAllOnlineProducts(rawStore,{limit:100,visibility});
+      if(!r.ok)return send(res,r.status||502,{ok:false,store:rawStore,code:r.code,message:r.message,pages:r.pages});
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,total:r.total,items:r.items,pages:r.pages,truncated:r.truncated,lastId:""});}
     if(p==="/api/v1/lotmi/orders"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
