@@ -1077,6 +1077,13 @@ function cleanListingSubmission(raw){
     const freight=nonNegNum(pw.freight,1e7);
     const commissionRate=nonNegNum(pw.commissionRate,0.9);
     const maxPrice=posNum(pw.maxPrice,1e7);
+    const pwMissing=[];
+    if(!pwOfferId)pwMissing.push("offerId");
+    if(!pwStoreClean)pwMissing.push("store");
+    if(purchasePrice===null)pwMissing.push("purchasePrice");
+    if(freight===null)pwMissing.push("freight");
+    if(commissionRate===null)pwMissing.push("commissionRate");
+    if(maxPrice===null)pwMissing.push("maxPrice");
     priceWatch={
       offerId:pwOfferId,
       store:pwStoreClean,
@@ -1086,8 +1093,8 @@ function cleanListingSubmission(raw){
       maxPrice,
       stock:nonNegSafeInt(pw.stock,false),
       registeredAt:cleanDate(pw.registeredAt),
-      complete:pw.complete===true&&Boolean(pwOfferId&&pwStoreClean)&&purchasePrice!==null&&freight!==null&&commissionRate!==null&&maxPrice!==null,
-      missing:Array.isArray(pw.missing)?pw.missing.filter(x=>typeof x==="string").map(x=>safe(x,40)).filter(Boolean).slice(0,20):[],
+      complete:pw.complete===true&&pwMissing.length===0,
+      missing:pwMissing,
       excludedZeroStock:pw.excludedZeroStock===true
     };
   }
