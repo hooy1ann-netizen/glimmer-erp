@@ -5757,7 +5757,7 @@ function buildPriceWatchEntry(input){
     }
     return null;
   };
-  const offerId=String(cfg.offerId!=null?cfg.offerId:(cfg.offer_id!=null?cfg.offer_id:"")).trim();
+  const _rawOid=cfg.offerId!=null?cfg.offerId:cfg.offer_id;const offerId=typeof _rawOid==="string"?_rawOid.trim():"";
   const store=normalizeWatchStoreName(cfg.store);
   const purchasePrice=num(cfg.purchasePrice);
   const freight=num(cfg.freight);
@@ -5784,7 +5784,7 @@ function buildPriceWatchEntry(input){
     commissionRate:commissionRate!==null&&commissionRate>=0?commissionRate:null,
     maxPrice:maxPrice!==null&&maxPrice>0?r2(maxPrice):null,
     stock,
-    registeredAt:cfg.registeredAt||new Date().toISOString(),
+    registeredAt:(()=>{const s=typeof cfg.registeredAt==="string"?cfg.registeredAt.trim():"";return s&&!Number.isNaN(Date.parse(s))?s:new Date().toISOString();})(),
     complete,
     missing,
     excludedZeroStock
