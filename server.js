@@ -2000,8 +2000,29 @@ function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
   if(heavy&&band>0&&lenCm>0&&widCm>0&&heiCm>0){volG=lenCm*widCm*heiCm/12;billG=Math.max(weightG,volG)}
   return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
     freightP:t[1],freightQ:t[2],freight:r2(t[1]+t[2]*billG/1000)}}
+const ELASTIC_PRICE_BASIS="售价=弹性后卡价，最高价由系统反推";
+function elasticHighestForCard(targetCard,cardRatio=0.88){
+  const tc=parsePrice(targetCard);
+  if(!Number.isFinite(tc)||tc<=0)return{error:"目标售价（弹性后卡价）须为大于 0 的数字"};
+  const crRaw=(cardRatio===undefined||cardRatio===null||cardRatio==="")?0.88:parsePrice(cardRatio);
+  if(!Number.isFinite(crRaw)||crRaw<0.1||crRaw>1)return{error:"卡价比 cardRatio 须为 0.1–1（默认 0.88）"};
+  const maxPrice=Math.ceil((tc/crRaw)*100-1e-9)/100;
+  const cardPrice=r2(maxPrice*crRaw);
+  return{
+    targetCard:tc,
+    maxPrice,
+    highestPrice:maxPrice,
+    cardPrice,
+    salePrice:cardPrice,
+    elasticCardPrice:cardPrice,
+    cardRatio:crRaw,
+    listPrice:r2(maxPrice*2),
+    priceBasis:ELASTIC_PRICE_BASIS
+  };
+}
 function calcAtMax(p,maxPrice){
-  const cardPrice=maxPrice*p.cardRatio,discount=maxPrice-cardPrice;
+  const cardRatio=p&&p.cardRatio!=null?p.cardRatio:0.88;
+  const cardPrice=maxPrice*cardRatio,discount=maxPrice-cardPrice;
   const fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
   const eServiceRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02));
   const eService=eServiceRub/FX_RUB,acquiring=cardPrice*0.019;
@@ -2011,7 +2032,8 @@ function calcAtMax(p,maxPrice){
   const vat2027=cardPrice*22/122;
   const proceedsAfterVat=proceeds-vat2027;
   const profitAfterVat=profit-vat2027;
-  return{maxPrice:r2(maxPrice),cardPrice:r2(cardPrice),listPrice:r2(maxPrice*2),
+  const cardPriceR2=r2(cardPrice);
+  return{maxPrice:r2(maxPrice),cardPrice:cardPriceR2,salePrice:cardPriceR2,elasticCardPrice:cardPriceR2,listPrice:r2(maxPrice*2),
     tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
     freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
     eService:r2(eService),eServiceRub:r2(eServiceRub),eServiceRawRub:r2(maxPrice*FX_RUB*0.02),
@@ -2022,7 +2044,7 @@ function calcAtMax(p,maxPrice){
     profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null,
     vat2027:r2(vat2027),proceedsAfterVat:r2(proceedsAfterVat),profitAfterVat:r2(profitAfterVat),
     profitRateAfterVat:proceedsAfterVat>0?Math.round(profitAfterVat/proceedsAfterVat*10000)/10000:null,
-    fxRub:FX_RUB,basis:"到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；含2027增值税字段：vat2027=卡价×22/122，税后到手=到手−vat2027，税后纯利润=纯利润−vat2027，税后利润率=税后纯利润÷税后到手；不含广告、type122中介费"}}
+    fxRub:FX_RUB,priceBasis:ELASTIC_PRICE_BASIS,basis:"到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；含2027增值税字段：vat2027=卡价×22/122，税后到手=到手−vat2027，税后纯利润=纯利润−vat2027，税后利润率=税后纯利润÷税后到手；不含广告、type122中介费"}}
 function calcPricingByRate(p,targetRate,rateKey){
   const b1=Math.floor(1500/FX_RUB*100)/100,b2=Math.floor(7000/FX_RUB*100)/100;
   const segs=[[0.01,b1],[r2(b1+0.01),b2],[r2(b2+0.01),1e6]];
@@ -2037,9 +2059,13 @@ function calcPricingByRate(p,targetRate,rateKey){
     if((res[rateKey]===null||res[rateKey]<targetRate)&&cand+0.01<=segHi)res=calcAtMax(p,r2(cand+0.01));
     if(res[rateKey]!==null&&res[rateKey]>=targetRate)return res}
   return{error:"目标利润率过高，最高价 ¥1,000,000 内达不到，请降低目标或核对采购价/佣金率"}}
-function calcPricing(p){ // p 已清洗；mode=card 按目标卡价，mode=rate 按目标纯利润率反推最高价(按货值分档分段二分，取满足目标的最小价)
-  if(p.mode==="card")return calcAtMax(p,p.targetCard/p.cardRatio);
-  return calcPricingByRate(p,p.targetRate,"profitRate")}
+function calcPricing(p){ // p 已清洗；mode=card 按目标卡价(弹性后售价)，mode=rate 按目标纯利润率反推最高价(按货值分档分段二分，取满足目标的最小价)
+  const cr=p&&p.cardRatio!=null?p.cardRatio:0.88;
+  if(p.mode==="card"){
+    const tc=p.targetCard!=null?p.targetCard:(p.salePrice!=null?p.salePrice:p.elasticCardPrice);
+    return calcAtMax({...p,cardRatio:cr},tc/cr);
+  }
+  return calcPricingByRate({...p,cardRatio:cr},p.targetRate,"profitRate")}
 function calcPricingTiers(p){
   const base={...p,cardRatio:p&&p.cardRatio!=null?p.cardRatio:0.88};
   return{now25:calcPricingByRate(base,0.25,"profitRate"),vat20:calcPricingByRate(base,0.20,"profitRateAfterVat")}}
@@ -2058,7 +2084,8 @@ function cleanPricing(raw){
   const cardRatio=raw.cardRatio===undefined||raw.cardRatio===""?0.88:num(raw.cardRatio,0.1,1);
   if(cardRatio===null)return{error:"卡价比须为 10%–100%（默认 88%）"};
   const mode=raw.mode==="rate"?"rate":"card";
-  const targetCard=mode==="card"?num(raw.targetCard,0.01,1e7):(raw.targetCard?num(raw.targetCard,0.01,1e7):null);
+  const rawTargetCard=raw.targetCard!==undefined&&raw.targetCard!==""?raw.targetCard:(raw.salePrice!==undefined&&raw.salePrice!==""?raw.salePrice:raw.elasticCardPrice);
+  const targetCard=mode==="card"?num(rawTargetCard,0.01,1e7):(rawTargetCard?num(rawTargetCard,0.01,1e7):null);
   const targetRate=mode==="rate"?num(raw.targetRate,0,0.95):(raw.targetRate!==undefined&&raw.targetRate!==""?num(raw.targetRate,0,0.95):null);
   if(mode==="card"&&targetCard===null)return{error:"目标卡价须为大于 0 的数字"};
   if(mode==="rate"&&targetRate===null)return{error:"目标纯利润率须填 0–95%（小数，如 0.25）"};
@@ -2701,7 +2728,7 @@ async function buildOralListing(item,parsed,ops,opts){
       notes.push("预设定价倍率/利润率不覆盖定版：默认按 25% 纯利润反推，口头指定卡价/利润率才覆盖");
     const tierInput={purchasePrice:purchase,weightG:pkg.weight,lenCm:pkg.length,widCm:pkg.width,heiCm:pkg.height,commissionRate,cardRatio:0.88};
     const rawTiers=calcPricingTiers(tierInput);
-    const fmtTier=t=>t&&!t.error?{maxPrice:t.maxPrice,cardPrice:t.cardPrice,listPrice:t.listPrice,profit:t.profit,profitRate:t.profitRate,vat2027:t.vat2027,profitAfterVat:t.profitAfterVat,profitRateAfterVat:t.profitRateAfterVat}:{error:(t&&t.error)||"无法计算"};
+    const fmtTier=t=>t&&!t.error?{maxPrice:t.maxPrice,cardPrice:t.cardPrice,salePrice:t.salePrice,elasticCardPrice:t.elasticCardPrice,listPrice:t.listPrice,profit:t.profit,profitRate:t.profitRate,vat2027:t.vat2027,profitAfterVat:t.profitAfterVat,profitRateAfterVat:t.profitRateAfterVat,priceBasis:t.priceBasis}:{error:(t&&t.error)||"无法计算"};
     pricingTiers={now25:fmtTier(rawTiers.now25),vat20:fmtTier(rawTiers.vat20)};
     const targetCard=parsed.overrides.targetCard||(mult?Math.round(purchase*mult*100)/100:null);
     /* 口头价格覆盖优先于自动定价：最高价+卡价都给定时按两者原值（划线=2×最高价） */
@@ -2723,14 +2750,17 @@ async function buildOralListing(item,parsed,ops,opts){
     if(priceOverride)notes.push("定价按口头覆盖：最高价 ¥"+parsed.overrides.highest+
       " · 卡价 ¥"+parsed.overrides.targetCard+" · 划线价 ¥"+(parsed.overrides.highest*2));
     if(r.error)missing.push("定价失败："+r.error);else{pricing=r.pricing;calc=r.calc;
+      if(!priceOverride)notes.push("定价：售价(弹性后卡价) ¥"+calc.salePrice+"，最高价系统反推 ¥"+calc.maxPrice+"（划线价 ¥"+calc.listPrice+"）");
       if(calc.profitRate!=null&&calc.profitRate<0.25)
         missing.push("口头指定价纯利润率 "+Math.round(calc.profitRate*1000)/10+"% 低于 25% 底线，确认前复核");
       if(minProfitPerItem!=null&&calc.profit<minProfitPerItem){
         minProfitBlocked=true;
         missing.push("每件净利润 ¥"+calc.profit+" 低于底线 ¥"+minProfitPerItem+"，确认前复核")}}
     const n25=pricingTiers.now25,v20=pricingTiers.vat20;
-    notes.push("双档定价：现在25%档 "+(n25.error?"不可达("+n25.error+")":"最高价 ¥"+n25.maxPrice+"/卡价 ¥"+n25.cardPrice+"/纯利润 ¥"+n25.profit+"/税后率 "+(n25.profitRateAfterVat!=null?(n25.profitRateAfterVat*100).toFixed(1)+"%":"—"))+
-      "；含2027税20%档 "+(v20.error?"不可达("+v20.error+")":"最高价 ¥"+v20.maxPrice+"/卡价 ¥"+v20.cardPrice+"/纯利润 ¥"+v20.profit+"/税后率 "+(v20.profitRateAfterVat!=null?(v20.profitRateAfterVat*100).toFixed(1)+"%":"—"))+
+    const fmtTierNote=t=>t.error?"不可达("+t.error+")":
+      "售价(弹性后卡价) ¥"+t.cardPrice+"，最高价系统反推 ¥"+t.maxPrice+"/纯利润 ¥"+t.profit+"/税后率 "+(t.profitRateAfterVat!=null?(t.profitRateAfterVat*100).toFixed(1)+"%":"—");
+    notes.push("双档定价：现在25%档 "+fmtTierNote(n25)+
+      "；含2027税20%档 "+fmtTierNote(v20)+
       "；所选档："+(selectedPriceTier==="vat20"?"含2027税20%(vat20)":"现在25%(now25)"));
   }else missing.push("采购价缺失，无法按定版公式定价");
   // 货号：预览不消费，确认提交后推进序号
@@ -4378,7 +4408,7 @@ const server=http.createServer(async(req,res)=>{try{
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const items=await store.list();return send(res,200,{ok:true,status:"updated",item:it,total:items.length,
       ...(pricingCalc?{pricingCalc}:{}),
-      message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：最高价 ¥"+pricingCalc.maxPrice+" · 卡价 ¥"+pricingCalc.cardPrice+" · 纯利润率 "+(pricingCalc.profitRate===null?"—（到手≤0）":(pricingCalc.profitRate*100).toFixed(1)+"%"):"已保存")})}
+      message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：售价(弹性后卡价) ¥"+pricingCalc.cardPrice+" · 最高价系统反推 ¥"+pricingCalc.maxPrice+" · 纯利润率 "+(pricingCalc.profitRate===null?"—（到手≤0）":(pricingCalc.profitRate*100).toFixed(1)+"%"):"已保存")})}
   return deny(res);
 }catch(e){if(!res.headersSent)deny(res,e.code===400||e.code===413?e.code:500);else res.end()}});
 if(require.main===module){server.listen(PORT,HOST,()=>console.log(`[glimmer-erp] http://${HOST}:${PORT} storage=${storageMode}`));
@@ -4566,26 +4596,72 @@ async function verifyListingImportOnline(storeName,opts){
 
 /* ---------- G5: 弹性加入复算守线 elasticJoinCheck（绝不自动加入，只复算拦截） ---------- */
 function elasticJoinCheck(input){
-  const cfg=(input&&typeof input==="object")?input:{};
-  const num=v=>{if(v==null||v==="")return null;const n=Number(v);return Number.isFinite(n)?n:null};
-  const joinMaxPrice=num(cfg.joinMaxPrice!=null?cfg.joinMaxPrice:(cfg.actionMaxPrice!=null?cfg.actionMaxPrice:(cfg.promoMaxPrice!=null?cfg.promoMaxPrice:cfg.requiredMaxPrice)));
+  const cfg=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const num=v=>{if(v==null||v==="")return null;const n=parsePrice(v);return Number.isFinite(n)?n:null};
+  const hasVal=v=>v!==undefined&&v!==null&&v!=="";
+
+  const rawJoinMax=hasVal(cfg.joinMaxPrice)?cfg.joinMaxPrice
+    :(hasVal(cfg.actionMaxPrice)?cfg.actionMaxPrice
+    :(hasVal(cfg.promoMaxPrice)?cfg.promoMaxPrice
+    :(hasVal(cfg.requiredMaxPrice)?cfg.requiredMaxPrice:undefined)));
+  const rawTargetCard=hasVal(cfg.targetCard)?cfg.targetCard
+    :(hasVal(cfg.salePrice)?cfg.salePrice
+    :(hasVal(cfg.elasticCardPrice)?cfg.elasticCardPrice:undefined));
+
   const currentMaxPrice=num(cfg.currentMaxPrice!=null?cfg.currentMaxPrice:cfg.maxPrice);
   const purchasePrice=num(cfg.purchasePrice);
   const commissionRate=num(cfg.commissionRate);
-  const cardRatio=num(cfg.cardRatio)!=null?num(cfg.cardRatio):0.88;
+  const hasCardRatio=hasVal(cfg.cardRatio);
+  const cardRatioParsed=hasCardRatio?num(cfg.cardRatio):0.88;
+  const cardRatioValid=cardRatioParsed!==null&&cardRatioParsed>=0.1&&cardRatioParsed<=1;
+  const cardRatio=cardRatioValid?cardRatioParsed:null;
   const freightOverride=num(cfg.freight);
-  const weightG=num(cfg.weightG)!=null?num(cfg.weightG):100;
+  const weightGParsed=num(cfg.weightG);
+  const weightG=weightGParsed!=null?weightGParsed:100;
   const tier=cfg.tier==="vat20"?"vat20":"now25";
   const minProfit=num(cfg.minProfit!=null?cfg.minProfit:cfg.minNetProfit);
 
   const blockers=[];
-  if(joinMaxPrice===null||joinMaxPrice<=0)blockers.push("缺少有效的活动要求价 joinMaxPrice");
+  if(!cardRatioValid)blockers.push("卡价比 cardRatio 须为 0.1–1（默认 0.88）");
+
+  let joinMaxPrice=null;
+  let derivedMaxPrice=null;
+  let maxPriceDerived=false;
+  let targetCardVal=null;
+
+  if(hasVal(rawJoinMax)){
+    joinMaxPrice=num(rawJoinMax);
+    if(joinMaxPrice===null||joinMaxPrice<=0)blockers.push("缺少有效的活动要求价 joinMaxPrice");
+  }else if(hasVal(rawTargetCard)){
+    const inv=elasticHighestForCard(rawTargetCard,hasCardRatio?cfg.cardRatio:0.88);
+    if(inv.error){
+      if(cardRatioValid)blockers.push(inv.error);
+      else{
+        const tcCheck=parsePrice(rawTargetCard);
+        if(!Number.isFinite(tcCheck)||tcCheck<=0)blockers.push("目标售价（弹性后卡价）须为大于 0 的数字");
+      }
+    }else{
+      joinMaxPrice=inv.maxPrice;
+      derivedMaxPrice=inv.maxPrice;
+      maxPriceDerived=true;
+      targetCardVal=inv.targetCard;
+    }
+  }else{
+    blockers.push("缺少有效的活动要求价 joinMaxPrice 或目标售价 targetCard/salePrice");
+  }
+
   if(purchasePrice===null||purchasePrice<=0)blockers.push("缺少有效的采购价 purchasePrice");
   if(commissionRate===null||commissionRate<0||commissionRate>0.9)blockers.push("缺少有效的佣金率 commissionRate");
-  if(freightOverride===null&&num(cfg.weightG)===null)blockers.push("缺少配送费 freight 或毛重 weightG");
+  if(hasVal(cfg.freight)){
+    if(freightOverride===null||freightOverride<0)blockers.push("缺少有效的配送费 freight");
+  }else if(weightGParsed===null||weightGParsed<=0){
+    blockers.push("缺少配送费 freight 或毛重 weightG");
+  }
   if(blockers.length){
-    return{ok:false,tier,currentMaxPrice,joinMaxPrice,cardPrice:null,profit:null,rate:null,
-      profitAfterVat:null,rateAfterVat:null,blockers,autoJoin:false};
+    return{ok:false,tier,currentMaxPrice,joinMaxPrice,derivedMaxPrice,maxPriceDerived,
+      targetCard:targetCardVal,cardPrice:null,salePrice:null,elasticCardPrice:null,
+      profit:null,rate:null,profitAfterVat:null,rateAfterVat:null,
+      priceBasis:ELASTIC_PRICE_BASIS,blockers,autoJoin:false};
   }
 
   const baseRes=calcAtMax({
@@ -4625,12 +4701,18 @@ function elasticJoinCheck(input){
     tier,
     currentMaxPrice,
     joinMaxPrice:baseRes.maxPrice,
+    derivedMaxPrice,
+    maxPriceDerived,
+    targetCard:targetCardVal,
     cardPrice:baseRes.cardPrice,
+    salePrice:baseRes.salePrice,
+    elasticCardPrice:baseRes.elasticCardPrice,
     freight,
     profit,
     rate,
     profitAfterVat,
     rateAfterVat,
+    priceBasis:ELASTIC_PRICE_BASIS,
     blockers,
     autoJoin:false
   };
@@ -4870,4 +4952,4 @@ function buildDesktopImageJobPacket(itemOrPlan,opts){
   };
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,buildDesktopImageJobPacket};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,buildDesktopImageJobPacket};
