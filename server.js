@@ -309,17 +309,24 @@ function buildOzonImportItems(item){
   const toAttrs=list=>(list||[]).map(a=>({complex_id:a.complexId||0,id:a.id,
     values:[a.dictionaryValueId?{dictionary_value_id:a.dictionaryValueId,value:String(a.value||"")}:{value:String(a.value||"")}]}));
   if(Array.isArray(it.variants)&&it.variants.length){
-    const seenOffers=new Set(),dupOffers=[];
-    for(const v of it.variants){if(seenOffers.has(v.offerId))dupOffers.push(v.offerId);else seenOffers.add(v.offerId)}
+    const seenOffers=new Set(),dupOffers=[],badImgOffers=[];
+    for(const v of it.variants){
+      if(seenOffers.has(v.offerId))dupOffers.push(v.offerId);else seenOffers.add(v.offerId);
+      if(Array.isArray(v.images)&&v.images.length&&!v.images.some(u=>/^https:/.test(u)))badImgOffers.push(v.offerId);
+    }
     if(dupOffers.length)return{dryRun:true,ok:false,errors:[{field:"variants",message:"同一批次存在重复 offer_id："+[...new Set(dupOffers)].join("、")}]};
-    return{dryRun:false,ok:true,store:p.store,items:it.variants.map(v=>({offer_id:v.offerId,name:v.titleRu,
+    if(badImgOffers.length)return{dryRun:true,ok:false,errors:[{field:"variants",message:`变体 ${badImgOffers.join("、")} 的专属图片须为 https 公开链接，Google 网盘文件 ID 需先转公开链接（共 ${badImgOffers.length} 个变体待转）`}]};
+    return{dryRun:false,ok:true,store:p.store,items:it.variants.map(v=>{
+      const vUrls=Array.isArray(v.images)&&v.images.length?v.images.filter(u=>/^https:/.test(u)):null;
+      return{offer_id:v.offerId,name:v.titleRu,
       description_category_id:it.description_category_id,type_id:it.type_id,
       price:String(v.price.highest),old_price:String(v.price.old),currency_code:"CNY",vat:"0",
       dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
       height:it.package.height,weight:it.package.weight,
-      images:(v.images&&v.images.length?v.images.filter(u=>/^https:/.test(u)):urls),
-      primary_image:(v.primaryImage&&/^https:/.test(v.primaryImage))?v.primaryImage:urls[0],
-      attributes:toAttrs([...(it.attributes||[]).filter(a=>!(v.attributes||[]).some(x=>x.id===a.id)),...(v.attributes||[])])})),
+      images:vUrls||urls,
+      primary_image:vUrls?((v.primaryImage&&/^https:/.test(v.primaryImage))?v.primaryImage:vUrls[0]):urls[0],
+      attributes:toAttrs([...(it.attributes||[]).filter(a=>!(v.attributes||[]).some(x=>x.id===a.id)),...(v.attributes||[])])};
+    }),
       video:it.video||null,videoNote:it.video?"视频属性 ID 须按类目核实，未擅自拼 complex_attributes":null}}
   return{dryRun:false,ok:true,store:p.store,items:[{offer_id:it.offer_id,name:it.name,
     description_category_id:it.description_category_id,type_id:it.type_id,
