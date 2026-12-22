@@ -1197,10 +1197,22 @@ function cleanImagePlanForRead(plan){
   if(origUpdatedAt)out.updatedAt=origUpdatedAt;
   return out;
 }
+function cleanSpecSelectionForRead(sel,item){
+  if(!sel||typeof sel!=="object"||Array.isArray(sel))return null;
+  if(!sel.axes||typeof sel.axes!=="object"||Array.isArray(sel.axes))return null;
+  const source=sel.source==="chat"||sel.source==="manual"?sel.source:undefined;
+  const instruction=typeof sel.instruction==="string"?(sel.instruction.trim()||undefined):undefined;
+  const r=cleanSpecSelection(sel,item,source,instruction);
+  if(!r||r.error||!r.selection)return null;
+  const out={...r.selection};
+  const origUpdatedAt=typeof sel.updatedAt==="string"&&sel.updatedAt.trim()&&!Number.isNaN(Date.parse(sel.updatedAt.trim()))?sel.updatedAt.trim():"";
+  if(origUpdatedAt)out.updatedAt=origUpdatedAt;
+  return out;
+}
 function publicInboxItem(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
-  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan")out[k]=item[k];}
+  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan"&&k!=="specSelection")out[k]=item[k];}
   if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
   if(Object.prototype.hasOwnProperty.call(item,"video")){
     try{
@@ -1231,6 +1243,10 @@ function publicInboxItem(item){
   if(Object.prototype.hasOwnProperty.call(item,"imagePlan")){
     try{out.imagePlan=cleanImagePlanForRead(item.imagePlan);}
     catch{out.imagePlan=null;}
+  }
+  if(Object.prototype.hasOwnProperty.call(item,"specSelection")){
+    try{out.specSelection=cleanSpecSelectionForRead(item.specSelection,item);}
+    catch{out.specSelection=null;}
   }
   if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
     const d=item.listingDraft;
