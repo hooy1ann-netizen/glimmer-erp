@@ -1619,7 +1619,24 @@ function generateOfferId(cfg,date,seq){
   const seqPart=String(seq).padStart(cfg.seqDigits,"0");
   return[ cfg.prefix,part,seqPart].filter(x=>x!=="").join(cfg.separator)}
 function allocateOfferIds(cfg,count,date,confirm){
-  const n=Math.min(100,Math.max(1,Math.floor(Number(count)||1)));
+  let n=1;
+  if(count!==undefined){
+    let parsed=null;
+    if(typeof count==="number"){
+      if(Number.isInteger(count)&&count>=1&&count<=100)parsed=count;
+    }else if(typeof count==="string"){
+      const t=count.trim();
+      if(/^\d+$/.test(t)){
+        const num=Number(t);
+        if(Number.isInteger(num)&&num>=1&&num<=100)parsed=num;
+      }
+    }
+    if(parsed===null){
+      const err="分配数量须为 1-100 整数";
+      return{error:err,offerIds:[],consumed:false,config:cfg,nextConfig:cfg,message:err};
+    }
+    n=parsed;
+  }
   const{ymd}=offerDatePart(cfg,date);
   const start=(cfg.dateFormat!=="none"&&cfg.lastDate&&cfg.lastDate!==ymd)?1:cfg.nextSeq;
   const offerIds=[];for(let i=0;i<n;i++)offerIds.push(generateOfferId(cfg,date,start+i));
@@ -4428,8 +4445,10 @@ const server=http.createServer(async(req,res)=>{try{
       const confirm=body.confirm===true;
       const out=await withAuthLock(async()=>{const ops=await store.getListingOps();
         const r=allocateOfferIds(ops.offerNoConfigs[storeName],body.count,null,confirm);
+        if(r.error)return r;
         if(confirm){ops.offerNoConfigs[storeName]=r.config;await store.putListingOps(ops)}
         return r});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
       return send(res,200,{ok:true,store:storeName,...out})}
     if(req.method==="POST"&&(p==="/api/v1/ops-config/watermarks"||
         p==="/api/v1/ops-config/description-suffixes")){
