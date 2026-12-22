@@ -1106,11 +1106,27 @@ function priceToCents(v){
 function cleanPriceUpdates(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"prices 须为 1-100 条数组"};
   const out=[],seenOfferIds=new Set(),seenProductIds=new Set();
+  const isBlankPid=v=>v===undefined||v===null||(typeof v==="string"&&!v.trim());
+  const parsePid=v=>{
+    if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^\d+$/.test(s))return null;
+      const n=Number(s);
+      return Number.isSafeInteger(n)&&n>0?n:null;
+    }
+    return null;
+  };
   for(const x of raw){
     if(!x||typeof x!=="object"||Array.isArray(x))return{error:"prices 每条须为对象"};
     const offerId=typeof x.offer_id==="string"?x.offer_id.trim():(typeof x.offerId==="string"?x.offerId.trim():"");
-    const productId=x.product_id!=null?Number(x.product_id):(x.productId!=null?Number(x.productId):null);
-    const hasProductId=Number.isInteger(productId)&&productId>0;
+    const rawPid=!isBlankPid(x.product_id)?x.product_id:(!isBlankPid(x.productId)?x.productId:null);
+    let productId=null;
+    if(rawPid!==null){
+      productId=parsePid(rawPid);
+      if(productId===null)return{error:"product_id 须为正整数"};
+    }
+    const hasProductId=productId!==null;
     const price=optPrice(x.price);
     const oldPrice=x.old_price!=null?optPrice(x.old_price):(x.oldPrice!=null?optPrice(x.oldPrice):null);
     const minPrice=x.min_price!=null?optPrice(x.min_price):(x.minPrice!=null?optPrice(x.minPrice):null);
