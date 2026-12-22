@@ -1235,7 +1235,7 @@ function isValidStoredImagePlanRules(rules){
   if(IMAGE_PLAN_MULTI_COLOR_RULE_RE.test(r3))return true;
   return false;
 }
-function strictOrigUpdatedAt(v){
+function strictOrigUpdatedAt(v,maxFutureMs=300000){
   if(typeof v!=="string")return "";
   const s=v.trim();
   const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/.exec(s);
@@ -1245,7 +1245,7 @@ function strictOrigUpdatedAt(v){
   if(m[7]!=="Z"&&(Number(m[9])>23||Number(m[10])>59))return "";
   if(D>new Date(Date.UTC(Y,Mo,0)).getUTCDate())return "";
   const t=Date.parse(s);
-  if(Number.isNaN(t)||t<Date.UTC(2020,0,1)||t>Date.now()+300000)return "";
+  if(Number.isNaN(t)||t<Date.UTC(2020,0,1)||t>Date.now()+maxFutureMs)return "";
   return new Date(t).toISOString();
 }
 function cleanImagePlanForRead(plan){
@@ -1607,7 +1607,8 @@ function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
 function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
 function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?Math.floor(v):0;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return 0;const n=Number(t);return Number.isFinite(n)&&n>=0?Math.floor(n):0}return 0}
 function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
-function _ordDate(v){return typeof v==="string"&&v.trim()&&!Number.isNaN(Date.parse(v))?safe(v.trim(),64):null}
+const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
+function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
 function normalizeOrders(data){
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
@@ -1615,8 +1616,8 @@ function normalizeOrders(data){
   return{total:list.length,hasNext:(data&&data.has_next)===true,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
-      inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date),
-      deliveringDate:_ordDate((x.analytics_data&&typeof x.analytics_data==="object"&&x.analytics_data.delivery_date_end)||x.delivering_date),
+      inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date,true),
+      deliveringDate:_ordDate(x.analytics_data&&typeof x.analytics_data==="object"?x.analytics_data.delivery_date_end:null,true)||_ordDate(x.delivering_date,true),
       products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
         offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
         quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)}))}))};
@@ -1632,7 +1633,7 @@ function normalizeReturns(data){
       const st=x.state&&typeof x.state==="object"?x.state.state:"";
       return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
         status:_ordStr(x.status||st,60),reason:_ordStr(x.return_reason_name||x.reason,200),
-        createdAt:_ordDate(x.created_at||x.creation_date),
+        createdAt:_ordDate(x.created_at)||_ordDate(x.creation_date),
         product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}}})};
 }
 /* 订单全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 postingNumber，
@@ -2158,10 +2159,7 @@ function cleanPromoId(v){
   return null;
 }
 function cleanPromoDate(v){
-  if(typeof v!=="string")return null;
-  const s=v.trim();
-  if(!s||s.length>64||!Number.isFinite(Date.parse(s)))return null;
-  return safe(s,64);
+  return strictOrigUpdatedAt(v,FUTURE_DATE_MAX_MS)||null;
 }
 function moneyText(v){
   if(v==null||typeof v==="boolean"||Array.isArray(v))return null;
@@ -2175,7 +2173,7 @@ function normalizePromotions(data){
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const items=list.slice(0,1000).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
     title:cleanPromoStr(x.title!=null?x.title:x.name,200),actionType:cleanPromoStr(x.action_type!=null?x.action_type:x.type,80),
-    dateStart:cleanPromoDate(x.date_start!=null?x.date_start:x.start_date),dateEnd:cleanPromoDate(x.date_end!=null?x.date_end:x.end_date),
+    dateStart:cleanPromoDate(x.date_start)||cleanPromoDate(x.start_date),dateEnd:cleanPromoDate(x.date_end)||cleanPromoDate(x.end_date),
     discountType:cleanPromoStr(x.discount_type,80),discountValue:moneyText(x.discount_value),
     participatingProductsCount:cleanPromoInt(x.participating_products_count),
     potentialProductsCount:cleanPromoInt(x.potential_products_count)}));
@@ -2528,7 +2526,7 @@ function normalizeDiscountTasks(data){
     (Array.isArray(data&&data.tasks)?data.tasks:[]));
   const items=list.slice(0,100).map(x=>{
       const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
-      const dt=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&s.length<=80&&!Number.isNaN(Date.parse(s))?s:null};
+      const dt=(v,future)=>strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null;
       return{taskId:msgId(row.id)??msgId(row.task_id),status:(v=>typeof v==="string"&&["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"].includes(v.trim().toUpperCase())?v.trim().toUpperCase():"")(row.status),
         productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:(v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(v.trim())?v.trim():"")(row.offer_id),
         name:(v=>typeof v==="string"?safe(v,200):"")(row.name)||(v=>typeof v==="string"?safe(v,200):"")(row.product_name),
@@ -2536,7 +2534,7 @@ function normalizeDiscountTasks(data){
         quantity:posSafeInt(row.quantity)??posSafeInt(row.requested_quantity),
         currency:(cc=>cc(row.currency_code)||cc(row.price&&typeof row.price==="object"&&!Array.isArray(row.price)?row.price.currency:""))(v=>typeof v==="string"&&/^[A-Za-z]{3}$/.test(v.trim())?v.trim().toUpperCase():""),
         createdAt:dt(row.created_at),
-        expiresAt:dt(row.expired_at)??dt(row.expires_at)}});
+        expiresAt:dt(row.expired_at,true)??dt(row.expires_at,true)}});
   const rawLast=res.last_id!=null?res.last_id:(res.lastId!=null?res.lastId:
     (data&&data.last_id!=null?data.last_id:(data&&data.lastId!=null?data.lastId:null)));
   const mr=msgId(rawLast);let lastId=mr!=null&&String(mr)!=="0"?String(mr):"";
