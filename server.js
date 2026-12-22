@@ -722,8 +722,10 @@ function normalizeOnlineProducts(data){
   const posInt=v=>(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)?v:null;
   const total=(typeof res.total==="number"&&Number.isFinite(res.total)&&res.total>=0)?Math.floor(res.total):items.length;
   const lastId=typeof res.last_id==="string"?safe(res.last_id,200):"";
-  return{total,lastId,
-    items:items.slice(0,100).map(x=>({productId:posInt(x.product_id),
+  const sliced=items.slice(0,100);
+  const truncated=items.length>100||total>sliced.length;
+  return{total,lastId,truncated,
+    items:sliced.map(x=>({productId:posInt(x.product_id),
       offerId:typeof x.offer_id==="string"?safe(x.offer_id,200):"",
       archived:Boolean(x.archived),sku:posInt(x.sku),
       hasFbsStocks:Boolean(x.has_fbs_stocks),hasFboStocks:Boolean(x.has_fbo_stocks)}))};
@@ -1809,6 +1811,8 @@ async function fetchAllOnlineProducts(storeName,opts){opts=opts||{};
     if(rawRes&&typeof rawRes.total==="number"&&Number.isFinite(rawRes.total)&&rawRes.total>=0){
       upstreamTotal=Math.floor(rawRes.total);}
     const n=normalizeOnlineProducts(r.data);
+    const rawItemsCount=rawRes&&Array.isArray(rawRes.items)?rawRes.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).length:0;
+    if(n.truncated&&(rawItemsCount>n.items.length||upstreamTotal===null))truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -1820,6 +1824,7 @@ async function fetchAllOnlineProducts(storeName,opts){opts=opts||{};
     lastId=nextLastId;
     if(pages>=maxPages){truncated=true;break;}
   }
+  if(upstreamTotal!==null&&items.length<upstreamTotal)truncated=true;
   const total=upstreamTotal!==null?upstreamTotal:items.length;
   return{ok:true,total,items,pages,truncated};}
 /* 组装 /api/v1/lotmi/products 全量分页响应：成功附兼容旧形状 data.result（items 为归一化字段），失败返回 ok:false 带 status/code/message/pages 不冒充全量 */
