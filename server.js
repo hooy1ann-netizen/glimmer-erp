@@ -1331,7 +1331,7 @@ function cleanListingRecord(raw){
   const id=(typeof raw.id==="string"&&raw.id.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
   const taskId=posSafeInt(raw.taskId);
   const caStr=typeof raw.createdAt==="string"?raw.createdAt.trim():"";
-  const createdAt=caStr&&!Number.isNaN(Date.parse(caStr))?caStr:now;
+  const createdAt=strictOrigUpdatedAt(caStr)||now;
   const kindTrim=typeof raw.kind==="string"?raw.kind.trim():"";
   const kind=["submit","single","batch","oral","schedule","poll"].includes(kindTrim)?kindTrim:"submit";
   const storeTrim=typeof raw.store==="string"?raw.store.trim():"";
@@ -1371,8 +1371,8 @@ function normalizeListingOps(raw){
       if(!x||typeof x!=="object"||Array.isArray(x))continue;
       const item=cleanOne(x);
       if(!item||seen.has(item.id))continue;
-      const ua=typeof x.updatedAt==="string"?x.updatedAt.trim():"";
-      if(ua&&!Number.isNaN(Date.parse(ua)))item.updatedAt=ua;
+      const ua=strictOrigUpdatedAt(x.updatedAt);
+      if(ua)item.updatedAt=ua;
       seen.add(item.id);
       out.push(item);
       if(out.length>=limit)break;
@@ -1405,8 +1405,7 @@ function normalizeListingOps(raw){
         &&isStrictB64(enc.iv,12,12)&&isStrictB64(enc.tag,16,16)&&isStrictB64(enc.data,16,1536)
         ?{v:1,alg:"aes-256-gcm",iv:enc.iv,tag:enc.tag,data:enc.data}:null;
       if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
-      const ua=typeof raw.updatedAt==="string"?raw.updatedAt.trim():"";
-      const updatedAt=ua&&!Number.isNaN(Date.parse(ua))?ua:null;
+      const updatedAt=strictOrigUpdatedAt(raw.updatedAt)||null;
       return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:safe(raw.updatedBy,120)};
     })()}}
 async function processDueSchedules(now,deps){
@@ -2274,7 +2273,7 @@ function cleanOfferNoConfig(raw,storeName,prev){
   if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD",field:"lastDate"};
   const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
   if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）",field:"timezone"};
-  const parseDateStr=v=>{const s=typeof v==="string"?v.trim():"";return s&&!Number.isNaN(Date.parse(s))?s:null};
+  const parseDateStr=v=>strictOrigUpdatedAt(v)||null;
   return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,
     updatedAt:parseDateStr(raw.updatedAt)||parseDateStr(pv.updatedAt)||null}}}
 function offerDatePart(cfg,date){
