@@ -1094,14 +1094,24 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
     .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"清除失败",true);return}msg(rr.j.message||"已清除");loadLotmiStores()})
     .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  }).catch(function(){var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
+var onlineProductsSeq=0;
 function loadOnlineProducts(storeName){
- var box=$("onlineProducts");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("onlineProducts");if(!box)return;
+ var seq=++onlineProductsSeq;
+ var btns=document.querySelectorAll("button[data-online-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/online-products?store="+storeName+"&limit=50").then(function(r){
+  if(seq!==onlineProductsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
   box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，显示前 "+items.length+"）"+
    items.map(function(x){return '<div><span class="tag">'+(x.archived?"已归档":"在售")+'</span><b>'+esc(x.offerId||"—")+'</b> · SKU '+esc(x.sku||"—")+' · 商品ID '+esc(x.productId||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+ }).catch(function(){
+  if(seq!==onlineProductsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
  b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
 $("stockWriteBtn").onclick=async function(){
@@ -1136,9 +1146,16 @@ function positionZh(v){return{"top-right":"右上","top-left":"左上","bottom-r
 function levelZh(v){return{good:"良好",fair:"一般",poor:"较差",excellent:"优秀",healthy:"健康",warning:"需注意",danger:"风险"}[String(v||"").toLowerCase()]||"—"}
 function kindZh(v){return{listing:"上架",batch:"批量上架",schedule:"定时上架",single:"单品上架",oral:"口头上架"}[String(v||"").toLowerCase()]||"上架记录"}
 
+var ordersSeq=0;
 function loadOrders(storeName){
- var box=$("ordersResult");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("ordersResult");if(!box)return;
+ var seq=++ordersSeq;
+ var btns=document.querySelectorAll("button[data-orders-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/orders?store="+storeName+"&days=30&limit=50").then(function(r){
+  if(seq!==ordersSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
   var dist={};items.forEach(function(x){var k=x.status||"—";dist[k]=(dist[k]||0)+1});
@@ -1153,12 +1170,22 @@ function loadOrders(storeName){
      (x.deliveringDate?' · 预计送达 '+esc(String(x.deliveringDate).slice(0,10)):'')+'</div>'}).join("")
     :"<div>近30天无订单</div>");
   box.querySelectorAll(".dist i").forEach(function(el){el.style.width=el.getAttribute("data-w")+"%";el.style.background=el.getAttribute("data-c")});
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+ }).catch(function(){
+  if(seq!==ordersSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-orders-store]").forEach(function(b){
  b.onclick=function(){loadOrders(b.getAttribute("data-orders-store"))}});
+var returnsSeq=0;
 function loadReturns(storeName){
- var box=$("returnsResult");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("returnsResult");if(!box)return;
+ var seq=++returnsSeq;
+ var btns=document.querySelectorAll("button[data-returns-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/returns?store="+storeName+"&limit=50").then(function(r){
+  if(seq!==returnsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
   box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+esc(r.j.total)+" 条（只读）"+
@@ -1168,7 +1195,10 @@ function loadReturns(storeName){
      (x.reason?' · '+esc(x.reason):'')+
      (x.createdAt?' · '+esc(String(x.createdAt).slice(0,10)):'')+'</div>'}).join("")
     :"<div>暂无退货申请</div>");
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+ }).catch(function(){
+  if(seq!==returnsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-returns-store]").forEach(function(b){
  b.onclick=function(){loadReturns(b.getAttribute("data-returns-store"))}});
 function buildPriceExpectedSnapshot(cur,fallbackOfferId){
@@ -1289,9 +1319,16 @@ function loadSelection(storeName){
   box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-selection-store]").forEach(function(b){
  b.onclick=function(){loadSelection(b.getAttribute("data-selection-store"))}});
+var promotionsSeq=0;
 function loadPromotions(storeName){
- var box=$("promoResult");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("promoResult");if(!box)return;
+ var seq=++promotionsSeq;
+ var btns=document.querySelectorAll("button[data-promo-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/promotions?store="+storeName).then(function(r){
+  if(seq!==promotionsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var items=r.j.items||[];
   box.innerHTML="<b>"+storeNameZh(storeName)+"促销活动</b> 共 "+esc(r.j.total)+" 个（只读）"+
@@ -1300,15 +1337,27 @@ function loadPromotions(storeName){
     (x.participatingProductsCount!=null?' · 已参加 '+esc(x.participatingProductsCount)+' 款':'')+
     ' <button class="link" data-promo-products="'+esc(x.actionId)+'" data-promo-shop="'+storeName+'">看已参加商品</button></div>'}).join("")
     :"<div>暂无促销活动</div>");
-  box.querySelectorAll("button[data-promo-products]").forEach(function(b){b.onclick=function(){
+  var subBtns=box.querySelectorAll("button[data-promo-products]");
+  subBtns.forEach(function(b){b.onclick=function(){
+   var subSeq=++promotionsSeq;
+   subBtns.forEach(function(x){x.disabled=true});
    box.textContent="加载已参加商品…";
    api("/api/v1/lotmi/promotion-products?store="+b.getAttribute("data-promo-shop")+"&actionId="+encodeURIComponent(b.getAttribute("data-promo-products"))+"&limit=50")
-   .then(function(rr){if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
+   .then(function(rr){
+    if(subSeq!==promotionsSeq)return;
+    subBtns.forEach(function(x){x.disabled=false});
+    if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
     var ps=rr.j.items||[];
     box.innerHTML="<b>活动 "+esc(rr.j.actionId)+" 已参加商品</b> "+esc(rr.j.total)+" 款（只读）"+
      (ps.length?ps.map(function(x){return '<div><b>'+esc(x.offerId||x.productId||"—")+'</b> · 活动价 '+moneyCny(x.actionPrice,x.currency)+' · 限价 '+moneyCny(x.maxActionPrice,x.currency)+'</div>'}).join(""):"<div>暂无已参加商品</div>")})
-   .catch(function(){box.textContent="连不上服务，稍后刷新"})}});
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+   .catch(function(){
+    if(subSeq!==promotionsSeq)return;
+    subBtns.forEach(function(x){x.disabled=false});
+    box.textContent="连不上服务，稍后刷新"})}});
+ }).catch(function(){
+  if(seq!==promotionsSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-promo-store]").forEach(function(b){
  b.onclick=function(){loadPromotions(b.getAttribute("data-promo-store"))}});
 var adsReqSeq=0;
@@ -1326,9 +1375,16 @@ function loadAds(storeName){
 document.querySelectorAll("button[data-ads-store]").forEach(function(b){
  b.onclick=function(){loadAds(b.getAttribute("data-ads-store"))}});
 
+var overviewSeq=0;
 function loadOverview(storeName){
- var box=$("overviewResult");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("overviewResult");if(!box)return;
+ var seq=++overviewSeq;
+ var btns=document.querySelectorAll("button[data-overview-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/overview?store="+storeName+"&days=7").then(function(r){
+  if(seq!==overviewSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var j=r.j,line=function(label,v){return '<div><span class="tag">'+label+'</span>'+v+'</div>'};
   var amounts=j.orders&&j.orders.ok?Object.keys(j.orders.amountsByCurrency||{}).map(function(c){
@@ -1341,19 +1397,32 @@ function loadOverview(storeName){
    line("退货",j.returns.ok?(esc(j.returns.total)+" 条"):"失败："+esc(j.returns.message||""))+
    line("市场",j.market.ok?("订购 "+fmtMarketVal((j.market.totals||[])[0])+" 件 · 金额 "+moneyCny((j.market.totals||[])[1],"RUB")+
     " · 签收 "+fmtMarketVal((j.market.totals||[])[2])+" 件"):"失败："+esc(j.market.message||""));
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+ }).catch(function(){
+  if(seq!==overviewSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-overview-store]").forEach(function(b){
  b.onclick=function(){loadOverview(b.getAttribute("data-overview-store"))}});
+var healthSeq=0;
 function loadHealth(storeName){
- var box=$("healthResult");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
+ var box=$("healthResult");if(!box)return;
+ var seq=++healthSeq;
+ var btns=document.querySelectorAll("button[data-health-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/store-health?store="+storeName).then(function(r){
+  if(seq!==healthSeq)return;
+  btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var j=r.j;
   box.innerHTML="<b>"+storeNameZh(storeName)+"健康 "+esc(j.score)+" 分 · "+esc(levelZh(j.level))+"</b>（"+esc(j.scoreNote)+"）"+
    ((j.risks||[]).length?j.risks.map(function(x){
      return '<div><span class="tag">-'+esc(x.points)+'</span>'+esc(x.message)+'</div>'}).join("")
     :"<div>无扣分项</div>");
- }).catch(function(){box.textContent="连不上服务，稍后刷新"})}
+ }).catch(function(){
+  if(seq!==healthSeq)return;
+  btns.forEach(function(b){b.disabled=false});
+  box.textContent="连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-health-store]").forEach(function(b){
  b.onclick=function(){loadHealth(b.getAttribute("data-health-store"))}});
 var chatsSeq=0,discountSeq=0;
