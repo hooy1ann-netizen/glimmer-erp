@@ -1853,8 +1853,9 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
       conflicts.push({...key,reason:"invalid_snapshot",message:"快照已过期"});continue;}
     const expRaw=snap.expiresAt!==undefined?snap.expiresAt:(snap.expires_at!==undefined?snap.expires_at:(snap.expiredAt!==undefined?snap.expiredAt:snap.expired_at));
     if(expRaw!==undefined&&expRaw!==null){
-      const expMs=typeof expRaw==="number"?expRaw:(typeof expRaw==="string"&&expRaw.trim()?Date.parse(expRaw):NaN);
-      if(!Number.isFinite(expMs)||expMs<=0||expMs<=Date.now()){
+      const nowMs=Date.now();
+      const expMs=typeof expRaw==="number"?((Number.isSafeInteger(expRaw)&&expRaw>=Date.UTC(2020,0,1)&&expRaw<=nowMs+FUTURE_DATE_MAX_MS)?expRaw:NaN):Date.parse(strictOrigUpdatedAt(expRaw,FUTURE_DATE_MAX_MS));
+      if(!Number.isFinite(expMs)||expMs<=nowMs){
         conflicts.push({...key,reason:"invalid_snapshot",message:"快照已过期或过期时间无效"});continue;}
     }
     if((oid&&dupOffers.has(oid))||(hasPid&&dupProducts.has(pid))){
