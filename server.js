@@ -225,8 +225,10 @@ function cleanListingDraft(raw,item){
   if(raw.stock===""||raw.stock==null||!Number.isInteger(stock)||stock<1)add("stock","库存须为大于零的整数");
   if(Object.values(pkg).some(v=>!Number.isFinite(v)||v<=0))add("package","包装尺寸和重量须大于零");
   const imgOk=v=>typeof v==="string"&&(/^[A-Za-z0-9_-]{1,128}$/.test(v)||/^https:\/\/[^\s]{1,2000}$/.test(v));
+  const imagesInvalid=images.filter(v=>!imgOk(v)).length;
   const cleanImages=[...new Set(images.filter(imgOk))];
   if(!cleanImages.length)add("images","至少一张图片，且只能使用 Google 网盘文件 ID 或 https 图片链接");
+  if(imagesInvalid>0)add("images","有 "+imagesInvalid+" 张图片链接无效（须为 https 链接或 Google 网盘文件 ID），已被丢弃，请修正后重新保存");
   const imageGateEnabled=raw.requireEightImages===true||Boolean(raw.imageGate);
   const imageGateOpts=raw.imageGate&&typeof raw.imageGate==="object"&&!Array.isArray(raw.imageGate)
     ?raw.imageGate:{imageApproved:raw.imageApproved,cleanMasterSaved:raw.cleanMasterSaved};
@@ -259,18 +261,23 @@ function cleanListingDraft(raw,item){
   if(variantsTruncated)add("variants","变体一次最多 100 个（本次 "+rawVariants.length+" 个），请拆分上架");
   let maxVariantAttrTotal=0;
   const rawVariantsSlice=rawVariants.slice(0,100);
-  const variants=rawVariantsSlice.map(v=>{
+  const variantsWithMeta=rawVariantsSlice.map(v=>{
     const vm=cleanListingAttributesMeta(v&&v.attributes);
     if(vm.truncated&&vm.total>maxVariantAttrTotal)maxVariantAttrTotal=vm.total;
+    const rawVImgs=Array.isArray(v&&v.images)?v.images:[];
     return {
     offerId:safe(v&&v.offerId,80),titleRu:safe(v&&v.titleRu,300),
     color:safe(v&&v.color,80),size:safe(v&&v.size,80),
     price:{highest:optPrice(v&&v.price&&v.price.highest),card:optPrice(v&&v.price&&v.price.card),old:optPrice(v&&v.price&&v.price.old)},
     stock:Number.isInteger(Number(v&&v.stock))&&Number(v.stock)>0?Number(v.stock):null,
-    images:[...new Set((Array.isArray(v&&v.images)?v.images:[]).filter(imgOk))],
-    primaryImage:imgOk(v&&v.primaryImage)?v.primaryImage:((Array.isArray(v&&v.images)?v.images:[]).find(imgOk)||""),
-    attributes:vm.attributes}})
+    images:[...new Set(rawVImgs.filter(imgOk))],
+    primaryImage:imgOk(v&&v.primaryImage)?v.primaryImage:(rawVImgs.find(imgOk)||""),
+    attributes:vm.attributes,
+    _invalidImages:rawVImgs.filter(x=>!imgOk(x)).length}})
     .filter(v=>v.offerId&&v.titleRu&&v.price.highest&&v.price.card&&v.price.old);
+  const badImagesIds=variantsWithMeta.filter(v=>v._invalidImages>0).map(v=>v.offerId);
+  const variantsBadImages=badImagesIds.length;
+  const variants=variantsWithMeta.map(({_invalidImages,...v})=>v);
   const variantsDropped=rawVariantsSlice.length-variants.length;
   if(variantsDropped>0)add("variants","有 "+variantsDropped+" 个变体缺少编号/标题/价格，已被丢弃，请补齐后重新保存（本次共 "+rawVariants.length+" 个变体）");
   const variantsSelectedMismatch=variants.length>0&&selSkus.length>0&&variants.length!==selSkus.length;
@@ -300,6 +307,7 @@ function cleanListingDraft(raw,item){
   if(dupSpecs.length)add("variants","变体规格重复（"+dupSpecs.length+" 组）："+dupSpecs.join("、")+"，请核对颜色/尺码");
   const badPrimaryImageIds=variants.filter(v=>v.primaryImage&&v.primaryImage.startsWith("https://")&&!v.images.includes(v.primaryImage)).map(v=>v.offerId);
   if(badPrimaryImageIds.length)add("variants","变体主图不在变体图片列表内（"+badPrimaryImageIds.length+" 个）："+badPrimaryImageIds.join("、")+"，请把主图加入该变体图片或改主图");
+  if(variantsBadImages>0)add("variants","变体图片含无效链接（"+variantsBadImages+" 个变体）："+badImagesIds.join("、")+"，请修正为 https 链接或 Google 网盘文件 ID");
   if(maxVariantAttrTotal>80)add("variants","变体属性一次最多 80 条（本次 "+maxVariantAttrTotal+" 条），请精简属性");
   const attrMeta=cleanListingAttributesMeta(raw.attributes);
   if(attrMeta.truncated)add("attributes","属性一次最多 80 条（本次 "+attrMeta.total+" 条），请精简属性");
@@ -315,7 +323,7 @@ function cleanListingDraft(raw,item){
     const missNames=rawMissing.slice(0,8).map(a=>a&&typeof a==="object"?(a.name||a.id):a).filter(v=>v!==undefined&&v!==null&&v!=="");
     add("missingRequired","类目必填属性还缺 "+rawMissing.length+" 项："+missNames.join("、")+(rawMissing.length>8?"等":""));
   }
-  return {store,offerId,titleRu,descriptionRu,hashtags,variants,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTotal:rawMissing.length,images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,variants,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,variantsBadImages,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTotal:rawMissing.length,images:cleanImages,imagesInvalid,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
