@@ -3957,7 +3957,7 @@ function cleanAssetLifecycle(raw,prev){
       if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
       const publicUrl=e.publicUrl===undefined?"":cleanHttpsUrl(e.publicUrl);
       if(e.publicUrl&&!publicUrl)return{error:"资产公开链接须为 https 链接"};
-      const sharingConfirmed=Boolean(e.sharingConfirmed);
+      const sharingConfirmed=e.sharingConfirmed===true;
       const sourceRef=safe(e.sourceRef,300);
       const promptVersion=safe(e.promptVersion,40);
       const master=cleanDriveId(e.masterDriveFileId,"干净底稿网盘ID");
@@ -4015,7 +4015,7 @@ function cleanAssetLifecycle(raw,prev){
   if(!["not_listed","listed"].includes(listingStatus))return{error:"上架状态须为 not_listed/listed"};
   if(listingStatus==="listed"&&evidenceStatus!=="ready")
     return{error:"上架前须先完成证据文件（证据未就绪不能标记已上架）"};
-  const archived=raw.archived===undefined?Boolean(pv.archived):Boolean(raw.archived);
+  const archived=raw.archived===undefined?pv.archived===true:raw.archived===true;
   const now=new Date().toISOString();
   let cleanup=pv.cleanup&&typeof pv.cleanup==="object"
     ?{scope:"google-drive-originals",status:pv.cleanup.status||"none",driveFolderId:pv.cleanup.driveFolderId||"",
