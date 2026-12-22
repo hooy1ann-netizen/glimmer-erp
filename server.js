@@ -81,6 +81,88 @@ function validateImageGate(images,opts){
     imageApproved:opts.imageApproved===true,cleanMasterSaved:opts.cleanMasterSaved===true,
     validImages,reasons,message:reasons.length?reasons.join("；"):"8图硬门禁通过"};
 }
+function validateImageFidelityGate(input){
+  const inp=input&&typeof input==="object"&&!Array.isArray(input)?input:{};
+  const reasons=[];
+  const sampleApproved=inp.sampleApproved===true;
+  if(!sampleApproved)reasons.push("未批图（sampleApproved !== true）");
+
+  const sc=inp.sampleComparison&&typeof inp.sampleComparison==="object"&&!Array.isArray(inp.sampleComparison)?inp.sampleComparison:{};
+  const compared=sc.compared===true;
+  const validAgainst=["original","video_frame","both"].includes(sc.comparedAgainst)?sc.comparedAgainst:"";
+  const originalRefs=(Array.isArray(sc.originalRefs)?sc.originalRefs:[]).map(r=>typeof r==="string"?r.trim():"").filter(Boolean);
+  const videoFrameRefs=(Array.isArray(sc.videoFrameRefs)?sc.videoFrameRefs:[]).map(r=>typeof r==="string"?r.trim():"").filter(Boolean);
+  const deviations=Array.isArray(sc.deviations)?sc.deviations:[];
+  const unresolvedDeviations=deviations.filter(d=>!d||d.resolved!==true);
+
+  if(!compared||!validAgainst){
+    reasons.push("无有效对照（须 compared=true 且 comparedAgainst 为 original/video_frame/both）");
+  }else{
+    if((validAgainst==="original"||validAgainst==="both")&&originalRefs.length===0){
+      reasons.push("对照模式为 "+validAgainst+" 但缺少 originalRefs");
+    }
+    if((validAgainst==="video_frame"||validAgainst==="both")&&videoFrameRefs.length===0){
+      reasons.push("对照模式为 "+validAgainst+" 但缺少 videoFrameRefs");
+    }
+  }
+  if(unresolvedDeviations.length>0){
+    const descs=unresolvedDeviations.map(d=>d&&d.desc?String(d.desc):"未命名偏差").join("、");
+    reasons.push("存在未解决偏差（"+unresolvedDeviations.length+" 项）："+descs);
+  }
+
+  const variants=Array.isArray(inp.variants)?inp.variants:[];
+  const variantImages=Array.isArray(inp.variantImages)?inp.variantImages:[];
+  const checkedVariants=[];
+  const mainImageOwner=new Map();
+
+  for(let i=0;i<variants.length;i++){
+    const v=variants[i]&&typeof variants[i]==="object"?variants[i]:{};
+    const label=typeof v.label==="string"&&v.label.trim()?v.label.trim():([v.style,v.color,v.size].filter(Boolean).join("/")||("变体#"+i));
+    const vi=variantImages.find(item=>item&&typeof item==="object"&&(item.variantIndex===i||(typeof item.label==="string"&&item.label.trim()===label)));
+    const vReasons=[];
+    let mainImage="",referenceRef="",colorMatchesVariant=false,structureMatchesReference=false;
+    if(!vi){
+      vReasons.push("变体 "+label+" 缺少 variantImages 条目");
+    }else{
+      mainImage=typeof vi.mainImage==="string"?vi.mainImage.trim():"";
+      referenceRef=typeof vi.referenceRef==="string"?vi.referenceRef.trim():"";
+      colorMatchesVariant=vi.colorMatchesVariant===true;
+      structureMatchesReference=vi.structureMatchesReference===true;
+      if(!mainImage)vReasons.push("变体 "+label+" 缺少 mainImage");
+      if(!referenceRef)vReasons.push("变体 "+label+" 缺少 referenceRef（原图/视频帧参照）");
+      if(!colorMatchesVariant)vReasons.push("变体 "+label+" 颜色与变体不一致（colorMatchesVariant !== true）");
+      if(!structureMatchesReference)vReasons.push("变体 "+label+" 结构与参照不一致（structureMatchesReference !== true）");
+      if(mainImage){
+        const colorKey=String(v.color||"").trim();
+        const styleKey=String(v.style||"").trim();
+        if(mainImageOwner.has(mainImage)){
+          const prev=mainImageOwner.get(mainImage);
+          if(prev.colorKey!==colorKey||prev.styleKey!==styleKey){
+            vReasons.push("不同颜色或款式变体共用同一 mainImage（串色/复用）："+label+" 与 "+prev.label);
+          }
+        }else{
+          mainImageOwner.set(mainImage,{label,colorKey,styleKey});
+        }
+      }
+    }
+    reasons.push(...vReasons);
+    checkedVariants.push({index:i,label,ok:vReasons.length===0,mainImage,referenceRef,colorMatchesVariant,structureMatchesReference});
+  }
+
+  return{
+    ok:reasons.length===0,
+    reasons,
+    checkedVariants,
+    comparison:{
+      sampleApproved,
+      compared,
+      comparedAgainst:validAgainst,
+      originalRefsCount:originalRefs.length,
+      videoFrameRefsCount:videoFrameRefs.length,
+      unresolvedDeviationsCount:unresolvedDeviations.length
+    }
+  };
+}
 function cleanVideo(raw,prev){
   if(raw===undefined)return{video:prev||null};
   if(raw===null||raw===""||(raw&&typeof raw==="object"&&!Object.keys(raw).length))return{video:null};
@@ -5267,15 +5349,35 @@ function buildFastLanePlan(input){
   }
 
   // 9. sample_approval
+  const fidelityGate=validateImageFidelityGate({
+    sampleApproved:inp.sampleApproved,
+    sampleComparison:inp.sampleComparison,
+    variants:selectedVariants,
+    variantImages:inp.variantImages
+  });
   {
     const blockers=[];
     const approved=inp.sampleApproved===true;
     if(!approved)blockers.push("样张未批图（sampleApproved !== true），未批不批量、不提交");
+    const cmp=fidelityGate.comparison;
+    if(!cmp.compared||!cmp.comparedAgainst){
+      blockers.push("样张未完成原图/视频帧对照（须 compared=true 且 comparedAgainst 有效）");
+    }else{
+      if((cmp.comparedAgainst==="original"||cmp.comparedAgainst==="both")&&cmp.originalRefsCount===0){
+        blockers.push("对照模式为 "+cmp.comparedAgainst+" 但缺少 originalRefs");
+      }
+      if((cmp.comparedAgainst==="video_frame"||cmp.comparedAgainst==="both")&&cmp.videoFrameRefsCount===0){
+        blockers.push("对照模式为 "+cmp.comparedAgainst+" 但缺少 videoFrameRefs");
+      }
+    }
+    if(cmp.unresolvedDeviationsCount>0){
+      blockers.push("样张存在 "+cmp.unresolvedDeviationsCount+" 项未解决偏差，须清零后再批量");
+    }
     steps.push(makeStep(
-      "sample_approval","样张批图拦截",true,blockers,[],
-      {sampleApproved:approved},
-      {sampleApproved:approved},
-      "未批不批量、不提交；简短批准只覆盖当时展示内容"
+      "sample_approval","样张批图与实物对照拦截",true,blockers,[],
+      {sampleApproved:approved,sampleComparison:inp.sampleComparison||null},
+      {sampleApproved:approved,fidelity:fidelityGate.comparison},
+      "未批不批量、不提交；须对照原图/视频帧且偏差清零；简短批准只覆盖当时展示内容"
     ));
   }
 
@@ -5285,12 +5387,13 @@ function buildFastLanePlan(input){
       imageApproved:inp.sampleApproved===true,
       cleanMasterSaved:inp.cleanMasterSaved===true
     });
-    const blockers=imgGate.ok?[]:imgGate.reasons.slice();
+    const variantBlockers=fidelityGate.reasons.filter(r=>r.startsWith("变体 ")||r.startsWith("不同颜色或款式变体"));
+    const blockers=(imgGate.ok?[]:imgGate.reasons.slice()).concat(variantBlockers);
     steps.push(makeStep(
-      "images_8","8 图实物/徽章 Logo/底稿/双层水印",true,blockers,[],
-      {imageCount:Array.isArray(inp.images)?inp.images.length:0,cleanMasterSaved:inp.cleanMasterSaved===true,imageApproved:inp.sampleApproved===true},
-      imgGate,
-      "按实物原则重生：原商品是啥样就啥样、无证据不添工艺；先留干净底稿；QC 后上传前打双层水印"
+      "images_8","8 图实物/变体一致性/徽章 Logo/底稿/双层水印",true,blockers,[],
+      {imageCount:Array.isArray(inp.images)?inp.images.length:0,cleanMasterSaved:inp.cleanMasterSaved===true,imageApproved:inp.sampleApproved===true,variantImagesCount:Array.isArray(inp.variantImages)?inp.variantImages.length:0},
+      {...imgGate,fidelity:fidelityGate},
+      "按实物原则重生：原商品是啥样就啥样、无证据不添工艺；变体图不得串色/复用；先留干净底稿；QC 后上传前打双层水印"
     ));
   }
 
@@ -5567,4 +5670,4 @@ function buildFastLanePlan(input){
   };
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,buildDesktopImageJobPacket,buildFastLanePlan};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan};
