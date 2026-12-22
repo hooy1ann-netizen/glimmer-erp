@@ -5783,8 +5783,6 @@ function buildPriceWatchEntry(input){
 }
 function priceWatchFromItem(it,storeCode){
   const item=(it&&typeof it==="object"&&!Array.isArray(it))?it:{};
-  let d={};
-  try{if(item.listingDraft&&typeof item.listingDraft==="object"&&!Array.isArray(item.listingDraft))d=item.listingDraft;}catch{}
   let p=null,pc=null;
   try{
     const rawPricing=item.pricing;
@@ -5793,6 +5791,14 @@ function priceWatchFromItem(it,storeCode){
       if(r&&!r.error&&r.pricing&&r.calc){p=r.pricing;pc=r.calc;}
     }
   }catch{}
+  let d={};
+  try{
+    const rawDraft=item.listingDraft;
+    if(rawDraft&&typeof rawDraft==="object"&&!Array.isArray(rawDraft)){
+      const ctx={pricing:p};
+      d=cleanListingDraft(rawDraft,ctx)||{};
+    }
+  }catch{d={};}
   const offerId=d.offerId||(Array.isArray(d.variants)&&d.variants[0]&&d.variants[0].offerId)||"";
   const maxPrice=(d.price&&d.price.highest!=null)?d.price.highest:(pc&&pc.maxPrice!=null?pc.maxPrice:null);
   return buildPriceWatchEntry({
