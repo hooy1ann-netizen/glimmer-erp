@@ -4151,8 +4151,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
       auth.accounts[old.username]={...old,email:old.email||old.username,role:"superadmin"};
     return auth}
   async putAuth(auth){this.state.auth=auth;delete this.state.account;this.save()}
-  async getLotmiStores(){return this.state.lotmiStores||{}}
-  async putLotmiStores(v){this.state.lotmiStores=v;this.save()}
+  async getLotmiStores(){return cleanLotmiStoresContainer(this.state.lotmiStores)}
+  async putLotmiStores(v){this.state.lotmiStores=cleanLotmiStoresContainer(v);this.save()}
   async getListingOps(){return normalizeListingOps(this.state.listingOps)}
   async putListingOps(v){this.state.listingOps=normalizeListingOps(v);this.save()}
   async getSessions(){return this.state.sessions||{}}
@@ -4207,8 +4207,8 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
         auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"}}catch(_e){}}
     return auth}
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(auth)])}
-  async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
-  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(v)])}
+  async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return cleanLotmiStoresContainer(r[0]?JSON.parse(r[0].v):{})}catch(_e){return{}}}
+  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanLotmiStoresContainer(v))])}
   async getListingOps(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='listing_ops'");try{return normalizeListingOps(r[0]?JSON.parse(r[0].v):{})}catch(_e){return normalizeListingOps({})}}
   async putListingOps(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('listing_ops',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(normalizeListingOps(v))])}
   async getSessions(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'");try{return r[0]?JSON.parse(r[0].v):{}}catch(_e){return{}}}
@@ -4831,16 +4831,21 @@ function decryptSecretResult(rec){
     return value.length>=16?{ok:true,code:"ok",value}:{ok:false,code:"lotmi_decrypt_failed",value:""}}
   catch(_e){return{ok:false,code:"lotmi_decrypt_failed",value:""}}}
 function decryptSecret(rec){return decryptSecretResult(rec).value}
+function cleanLotmiStoresContainer(raw){
+  return raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}}
 function cleanLotmiCredential(body){
-  const storeName=body&&body.store==="new"?"new":body&&body.store==="old"?"old":"";
-  const clientId=safe(String(body&&body.clientId||""),32);
-  const apiKey=String(body&&body.apiKey||"").trim();
+  if(!body||typeof body!=="object"||Array.isArray(body))return{error:"请求体格式不正确"};
+  const storeName=body.store==="new"?"new":body.store==="old"?"old":"";
+  const clientId=typeof body.clientId==="string"?body.clientId.trim():"";
+  const apiKey=typeof body.apiKey==="string"?body.apiKey.trim():"";
   if(!storeName)return{error:"店铺须为 old 或 new"};
   if(!/^\d{3,32}$/.test(clientId))return{error:"Client-Id 须为数字"};
   if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
   return{store:storeName,clientId,apiKey}}
 function publicLotmiStore(storeName,rec){
-  const hasRec=Boolean(rec&&/^\d+$/.test(String(rec.clientId||""))&&rec.apiKeyEnc);
+  const isObj=Boolean(rec&&typeof rec==="object"&&!Array.isArray(rec));
+  const cid=isObj&&typeof rec.clientId==="string"?rec.clientId.trim():"";
+  const hasRec=Boolean(isObj&&/^\d{3,32}$/.test(cid)&&rec.apiKeyEnc);
   const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured"};
   const configured=hasRec&&dec.ok;
   const status=configured?"configured":hasRec?dec.code:"not_configured";
@@ -4848,14 +4853,17 @@ function publicLotmiStore(storeName,rec){
     errorCode:configured?null:status,
     message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
-    clientIdMasked:hasRec?("••"+String(rec.clientId).slice(-4)):null,
-    updatedAt:rec&&rec.updatedAt||null,updatedBy:rec&&rec.updatedBy||null}}
+    clientIdMasked:hasRec?("••"+cid.slice(-4)):null,
+    updatedAt:isObj?(strictOrigUpdatedAt(rec.updatedAt)||null):null,
+    updatedBy:isObj?cleanInviteEmail(rec.updatedBy):null}}
 async function lotmiConfig(storeName){
   const name=storeName==="new"?"new":"old";
-  const stores=await store.getLotmiStores();const rec=stores[name]||null;
-  const clientId=rec?safe(String(rec.clientId||""),32):"";
-  const hasRec=Boolean(rec&&/^\d+$/.test(clientId)&&rec.apiKeyEnc);
-  const dec=hasRec?decryptSecretResult(rec.apiKeyEnc):{ok:false,code:"lotmi_not_configured",value:""};
+  const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
+  const rawRec=Object.prototype.hasOwnProperty.call(stores,name)?stores[name]:null;
+  const isObj=Boolean(rawRec&&typeof rawRec==="object"&&!Array.isArray(rawRec));
+  const clientId=isObj&&typeof rawRec.clientId==="string"&&/^\d{3,32}$/.test(rawRec.clientId.trim())?rawRec.clientId.trim():"";
+  const hasRec=Boolean(isObj&&clientId&&rawRec.apiKeyEnc);
+  const dec=hasRec?decryptSecretResult(rawRec.apiKeyEnc):{ok:false,code:"lotmi_not_configured",value:""};
   return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
   const cfg=configOverride||await lotmiConfig(storeName);
@@ -4961,7 +4969,17 @@ const server=http.createServer(async(req,res)=>{try{
       return send(res,200,creditRecords(await store.getAuth()))}
     if(req.method==="POST"&&p==="/api/v1/admin/invite-codes"){
       const body=await readBody(req);
-      const days=Math.min(30,Math.max(1,Number(body&&body.expiresDays)||7));
+      if(body!==null&&body!==undefined&&(typeof body!=="object"||Array.isArray(body)))
+        return send(res,400,{ok:false,message:"expiresDays 须为 1-30 的整数"});
+      const rawDays=body&&Object.prototype.hasOwnProperty.call(body,"expiresDays")?body.expiresDays:undefined;
+      let days=7;
+      if(rawDays!==undefined&&rawDays!==null&&rawDays!==""){
+        let n=NaN;
+        if(typeof rawDays==="number"&&Number.isSafeInteger(rawDays)&&rawDays>0)n=rawDays;
+        else if(typeof rawDays==="string"&&/^\d+$/.test(rawDays.trim())){const parsed=Number(rawDays.trim());if(Number.isSafeInteger(parsed)&&parsed>0)n=parsed;}
+        if(!Number.isFinite(n))return send(res,400,{ok:false,message:"expiresDays 须为 1-30 的整数"});
+        days=Math.min(30,Math.max(1,n));
+      }
       const created=await withAuthLock(async()=>{
         const auth=cleanAuthContainer(await store.getAuth());let code,hash;
         do{code=newInviteCode();hash=sha(canonCode(code))}while(Object.values(auth.inviteCodes).some(c=>c&&typeof c==="object"&&c.hash===hash));
@@ -4973,8 +4991,13 @@ const server=http.createServer(async(req,res)=>{try{
     const im=p.match(/^\/api\/v1\/admin\/invite-codes\/([^/]+)$/);
     if(im&&req.method==="DELETE"){
       let id;try{id=decodeURIComponent(im[1])}catch(_e){return send(res,400,{ok:false,status:"bad_id",message:"验证码ID格式无效"})}
-      const result=await withAuthLock(async()=>{const auth=await store.getAuth();const rec=auth.inviteCodes[id];
-        if(!rec)return null;if(!rec.usedBy&&!rec.revokedAt){rec.revokedAt=new Date().toISOString();await store.putAuth(auth)}return rec});
+      if(cleanInviteId(id)!==id||id==="__proto__"||id==="constructor"||id==="prototype")
+        return send(res,400,{ok:false,status:"bad_id",message:"验证码ID格式无效"});
+      const result=await withAuthLock(async()=>{const auth=cleanAuthContainer(await store.getAuth());
+        if(!Object.prototype.hasOwnProperty.call(auth.inviteCodes,id))return null;
+        const rec=auth.inviteCodes[id];
+        if(!rec||typeof rec!=="object"||Array.isArray(rec))return null;
+        if(!rec.usedBy&&!rec.revokedAt){rec.revokedAt=new Date().toISOString();await store.putAuth(auth)}return rec});
       if(!result)return send(res,404,{ok:false,status:"not_found",message:"未找到该验证码"});
       return send(res,200,{ok:true,status:"revoked",invite:publicInvite(result),message:"验证码已作废"})}
     if(req.method==="GET"&&p==="/api/v1/admin/lotmi-stores"){
@@ -6781,4 +6804,4 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
