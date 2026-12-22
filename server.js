@@ -511,7 +511,9 @@ function cleanListingSchedule(raw,prev){
   const pv=prev||{},runAt=safe(raw.runAt===undefined?pv.runAt:raw.runAt,64);
   const t=Date.parse(runAt);if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
   const instruction=safe(raw.instruction===undefined?pv.instruction:raw.instruction,500);
-  const itemIds=Array.isArray(raw.itemIds)?raw.itemIds.map(String).slice(0,100):(pv.itemIds||[]);
+  const rawItemIds=Array.isArray(raw.itemIds)?raw.itemIds:(Array.isArray(pv.itemIds)?pv.itemIds:[]);
+  if(rawItemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+rawItemIds.length+" 件），请拆成多个定时任务"};
+  const itemIds=rawItemIds.map(String);
   if(!instruction&&!itemIds.length&&!(raw.tableText||pv.tableText))return{error:"定时上架须有口头指令、商品或表格"};
   const now=new Date().toISOString(),armed=raw.confirm===true;
   return{schedule:{id:pv.id||("sch_"+crypto.randomBytes(6).toString("hex")),
