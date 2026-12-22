@@ -150,8 +150,9 @@ function validateImageFidelityGate(input){
       if(!colorMatchesVariant)vReasons.push("变体 "+label+" 颜色与变体不一致（colorMatchesVariant !== true）");
       if(!structureMatchesReference)vReasons.push("变体 "+label+" 结构与参照不一致（structureMatchesReference !== true）");
       if(mainImage){
-        const colorKey=String(v.color||"").trim();
-        const styleKey=String(v.style||"").trim();
+        const strKey=x=>x==null?"":(typeof x==="string"?x.trim():"\0invalid:"+i);
+        const colorKey=strKey(v.color);
+        const styleKey=strKey(v.style);
         if(mainImageOwner.has(mainImage)){
           const prev=mainImageOwner.get(mainImage);
           if(prev.colorKey!==colorKey||prev.styleKey!==styleKey){
@@ -1752,6 +1753,11 @@ function cleanPriceUpdates(raw){
    线上价快照；写入前服务端再新鲜直读 actualCurrent 比对快照。快照≠实际说明期间
    平台/他人已改价（如弹性提升压价），拿过期认知写价会回写覆盖，须拦截。
    拟写新价与快照不同是正常改价，绝不算冲突。 */
+function strictPid(x){
+  if(typeof x==="number")return Number.isSafeInteger(x)&&x>0?x:null;
+  if(typeof x==="string"){const t=x.trim();if(!/^\d+$/.test(t))return null;const n=Number(t);return Number.isSafeInteger(n)&&n>0?n:null;}
+  return null;
+}
 function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   if(expectedCurrent===undefined||expectedCurrent===null)return[];
   if(!Array.isArray(expectedCurrent))return[{reason:"invalid_snapshot",message:"expectedCurrent 须为数组"}];
@@ -1760,17 +1766,17 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   for(const a of actualCurrent){
     if(!a||typeof a!=="object"||Array.isArray(a))continue;
     const oid=typeof (a.offer_id||a.offerId)==="string"?(a.offer_id||a.offerId).trim():"";
-    const pid=a.product_id!=null?Number(a.product_id):(a.productId!=null?Number(a.productId):null);
+    const pid=strictPid(a.product_id!=null?a.product_id:a.productId);
     if(oid){if(byOffer.has(oid))dupOffers.add(oid);else byOffer.set(oid,a);}
-    if(Number.isInteger(pid)&&pid>0){if(byProduct.has(pid))dupProducts.add(pid);else byProduct.set(pid,a);}
+    if(pid!==null){if(byProduct.has(pid))dupProducts.add(pid);else byProduct.set(pid,a);}
   }
   const conflicts=[],seenSnapOffers=new Set(),seenSnapProducts=new Set();
   for(const snap of expectedCurrent){
     if(!snap||typeof snap!=="object"||Array.isArray(snap)){
       conflicts.push({reason:"invalid_snapshot",message:"快照条目须为对象"});continue;}
     const oid=typeof (snap.offer_id||snap.offerId)==="string"?(snap.offer_id||snap.offerId).trim():"";
-    const pid=snap.product_id!=null?Number(snap.product_id):(snap.productId!=null?Number(snap.productId):null);
-    const hasPid=Number.isInteger(pid)&&pid>0;
+    const pid=strictPid(snap.product_id!=null?snap.product_id:snap.productId);
+    const hasPid=pid!==null;
     const key=oid?{offer_id:oid}:{product_id:pid};
     if(!oid&&!hasPid){
       conflicts.push({reason:"invalid_snapshot",message:"快照条目须有 offer_id 或 product_id"});continue;}
@@ -1838,7 +1844,7 @@ async function updatePrices(storeName,raw,opts){
       const actual=cur.items;
       /* 快照须覆盖每个拟写商品，缺一条即无法确认该商品未被改动 */
       const covered=new Set(opts.expectedCurrent.map(x=>x&&typeof x==="object"
-        ?String(x.offer_id||x.offerId||x.product_id||x.productId||""):""));
+        ?((o=>typeof o==="string"&&o.trim()?o.trim():(p=>p===null?"":String(p))(strictPid(x.product_id!=null?x.product_id:x.productId)))(x.offer_id||x.offerId)):""));
       for(const x of c.prices){
         const k=String(x.offer_id||x.product_id||"");
         if(!covered.has(k))conflicts.push({...(x.offer_id?{offer_id:x.offer_id}:{product_id:x.product_id}),
