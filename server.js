@@ -4155,25 +4155,27 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     if(old&&typeof old==="object"&&!Array.isArray(old)&&old.username&&cleanInviteEmail(old.username)===old.username)
       auth.accounts[old.username]={...old,email:old.email||old.username,role:"superadmin"};
     return auth}
-  async putAuth(auth){this.state.auth=auth;delete this.state.account;this.save()}
+  async putAuth(auth){this.state.auth=cleanAuthContainer(auth);delete this.state.account;this.save()}
   async getLotmiStores(){return cleanLotmiStoresContainer(this.state.lotmiStores)}
   async putLotmiStores(v){this.state.lotmiStores=cleanLotmiStoresContainer(v);this.save()}
   async getListingOps(){return normalizeListingOps(this.state.listingOps)}
   async putListingOps(v){this.state.listingOps=normalizeListingOps(v);this.save()}
   async getSessions(){return cleanSessionsContainer(this.state.sessions)}
   async putSessions(v){this.state.sessions=cleanSessionsContainer(v);this.save()}
-  async list(){return this.state.items.slice()}
-  async listDeleted(){return (this.state.deletedKeys||[]).slice()}
-  async add(item){const ex=this.state.items.find(i=>i.dedupeKey===item.dedupeKey);
+  async list(){this.state.items=cleanItemsContainer(this.state.items);return this.state.items.slice()}
+  async listDeleted(){this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);return this.state.deletedKeys.slice()}
+  async add(item){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
+    const ex=this.state.items.find(i=>i.dedupeKey===item.dedupeKey);
     if(ex){const updated=mergeDuplicate(ex,item);if(updated)this.save();
       return{duplicate:true,updated,item:ex,total:this.state.items.length}}
-    this.state.deletedKeys=(this.state.deletedKeys||[]).filter(k=>k!==item.dedupeKey);
+    this.state.deletedKeys=this.state.deletedKeys.filter(k=>k!==item.dedupeKey);
     this.state.items.unshift(item);this.save();return{duplicate:false,item,total:this.state.items.length}}
-  async patch(id,p){const it=this.state.items.find(i=>i.id===id);if(!it)return null;
+  async patch(id,p){this.state.items=cleanItemsContainer(this.state.items);const it=this.state.items.find(i=>i.id===id);if(!it)return null;
     it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(p)])];
     Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});this.save();return it}
-  async remove(id){const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
-    this.state.deletedKeys=[...(this.state.deletedKeys||[]),it.dedupeKey];this.save();return it}}
+  async remove(id){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
+    const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
+    this.state.deletedKeys=cleanDeletedKeysContainer([...this.state.deletedKeys,it.dedupeKey]);this.save();return it}}
 function stripSecret(s,conn){let m=String(s||"");if(conn){m=m.split(conn).join("[redacted]");
   try{const u=new URL(conn);for(const raw of [u.password,u.username]){if(!raw)continue;const vs=new Set([raw]);try{vs.add(decodeURIComponent(raw))}catch(_e){}
     for(const v of [...vs])vs.add(encodeURIComponent(v));for(const v of [...vs].sort((x,y)=>y.length-x.length))if(v)m=m.split(v).join("[redacted]")}}catch(_e){}}
@@ -4211,7 +4213,7 @@ class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const c
       if(a&&typeof a==="object"&&!Array.isArray(a)&&a.username&&cleanInviteEmail(a.username)===a.username)
         auth.accounts[a.username]={...a,email:a.email||a.username,role:"superadmin"}}catch(_e){}}
     return auth}
-  async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(auth)])}
+  async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanAuthContainer(auth))])}
   async getLotmiStores(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'");try{return cleanLotmiStoresContainer(r[0]?JSON.parse(r[0].v):{})}catch(_e){return{}}}
   async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanLotmiStoresContainer(v))])}
   async getListingOps(){await this.init();const r=await this.sql("SELECT v FROM glimmer_state WHERE k='listing_ops'");try{return normalizeListingOps(r[0]?JSON.parse(r[0].v):{})}catch(_e){return normalizeListingOps({})}}
@@ -4307,6 +4309,21 @@ function cleanAuthContainer(raw){
   const accounts=raw.accounts&&typeof raw.accounts==="object"&&!Array.isArray(raw.accounts)?raw.accounts:{};
   const inviteCodes=raw.inviteCodes&&typeof raw.inviteCodes==="object"&&!Array.isArray(raw.inviteCodes)?raw.inviteCodes:{};
   return{accounts,inviteCodes}}
+function cleanItemsContainer(raw){
+  if(!Array.isArray(raw))return[];
+  const out=[],len=raw.length;
+  for(let i=0;i<len;i++){try{const it=raw[i];
+    if(!it||typeof it!=="object"||Array.isArray(it))continue;
+    const proto=Object.getPrototypeOf(it);if(proto!==Object.prototype&&proto!==null)continue;
+    const id=it.id,dk=it.dedupeKey;
+    if(typeof id==="string"&&id.length>0&&typeof dk==="string"&&dk.length>0)out.push(it)}catch(_e){}}
+  return out}
+function cleanDeletedKeysContainer(raw){
+  if(!Array.isArray(raw))return[];
+  const out=[],seen=new Set(),len=raw.length;
+  for(let i=0;i<len;i++){try{const k=raw[i];
+    if(typeof k==="string"&&k.length>0&&!seen.has(k)){seen.add(k);out.push(k)}}catch(_e){}}
+  return out}
 function isValidAccount(acct,key){
   if(!acct||typeof acct!=="object"||Array.isArray(acct))return false;
   if(typeof key!=="string"||!key||cleanInviteEmail(key)!==key||acct.username!==key)return false;
@@ -6823,4 +6840,4 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,isValidAccount,verifyPassword,findPrevByBodyId};
