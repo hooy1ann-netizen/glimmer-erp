@@ -1550,7 +1550,7 @@ function normalizeOrders(data){
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:Boolean(data&&data.has_next),cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
+  return{total:list.length,hasNext:(data&&data.has_next)===true,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
       inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date),
@@ -1565,7 +1565,7 @@ function normalizeReturns(data){
   const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
   const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:Boolean(res.has_next),truncated:list.length>100,
+  return{total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
       const st=x.state&&typeof x.state==="object"?x.state.state:"";
       return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
