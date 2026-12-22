@@ -468,7 +468,23 @@ function cleanListingTemplate(raw,prev){
   if(!name)return{error:"模板须有名称"};
   const store=raw.store===undefined?(pv.store||""):safe(raw.store,10);
   if(store&&!["old","new"].includes(store))return{error:"模板店铺须为 old/new"};
-  const numId=(v,label)=>{const t=safe(String(v==null?"":v),100);if(t&&!/^\d+$/.test(t))return{error:label+"须为数字"};return{t}};
+  const numId=(v,label)=>{
+    if(v===undefined||v===null)return{t:""};
+    if(typeof v==="number"){
+      if(Number.isSafeInteger(v)&&v>0)return{t:String(v)};
+      return{error:label+"须为正整数数字 ID"};
+    }
+    if(typeof v==="string"){
+      const t=safe(v,100);
+      if(!t)return{t:""};
+      if(/^\d+$/.test(t)){
+        const n=Number(t);
+        if(Number.isSafeInteger(n)&&n>0)return{t};
+      }
+      return{error:label+"须为正整数数字 ID"};
+    }
+    return{error:label+"须为正整数数字 ID"};
+  };
   const cat=numId(raw.categoryId===undefined?pv.categoryId:raw.categoryId,"类目 ID");if(cat.error)return cat;
   const typ=numId(raw.typeId===undefined?pv.typeId:raw.typeId,"类型 ID");if(typ.error)return typ;
   const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
