@@ -528,6 +528,7 @@ function cleanListingTemplate(raw,prev){
     if(typeof v==="string"){
       const t=v.trim();
       if(!t)return{ok:true,v:null};
+      if(!/^-?\d+(\.\d+)?$/.test(t))return{ok:false};
       const n=Number(t);
       if(Number.isFinite(n))return{ok:true,v:n};
       return{ok:false};
