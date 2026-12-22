@@ -273,6 +273,8 @@ function cleanListingDraft(raw,item){
     .filter(v=>v.offerId&&v.titleRu&&v.price.highest&&v.price.card&&v.price.old);
   const variantsDropped=rawVariantsSlice.length-variants.length;
   if(variantsDropped>0)add("variants","有 "+variantsDropped+" 个变体缺少编号/标题/价格，已被丢弃，请补齐后重新保存（本次共 "+rawVariants.length+" 个变体）");
+  const variantsSelectedMismatch=variants.length>0&&selSkus.length>0&&variants.length!==selSkus.length;
+  if(variantsSelectedMismatch)add("variants","变体数（"+variants.length+"）与口头筛选规格数（"+selSkus.length+"）不一致，请重新口头筛选/补齐变体");
   const badTitleIds=variants.filter(v=>!/[Ѐ-ӿ]/.test(v.titleRu)).map(v=>v.offerId);
   const badPriceIds=variants.filter(v=>!(v.price.card<=v.price.highest&&v.price.highest<=v.price.old)).map(v=>v.offerId);
   if(badTitleIds.length)add("variants","变体标题缺少俄文（"+badTitleIds.length+" 个）："+badTitleIds.join("、"));
@@ -299,7 +301,7 @@ function cleanListingDraft(raw,item){
     const missNames=rawMissing.slice(0,8).map(a=>a&&typeof a==="object"?(a.name||a.id):a).filter(v=>v!==undefined&&v!==null&&v!=="");
     add("missingRequired","类目必填属性还缺 "+rawMissing.length+" 项："+missNames.join("、")+(rawMissing.length>8?"等":""));
   }
-  return {store,offerId,titleRu,descriptionRu,hashtags,variants,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTotal:rawMissing.length,images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,variants,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTotal:rawMissing.length,images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
