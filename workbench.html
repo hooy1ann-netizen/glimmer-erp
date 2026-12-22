@@ -439,9 +439,11 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 @media(pointer:coarse){input,select,textarea,.priceedit input{font-size:16px}}
 @media(forced-colors:active){.accent-dot{forced-color-adjust:none}.accent-dot::after{border-color:ButtonBorder}.accent-dot.on::after{outline:2px solid Highlight;outline-offset:2px}.caps .cap.on,.seg button.on,.side .sub.on,.side .solo.on,.chat-tab.on{outline:2px solid Highlight;outline-offset:-2px}input,textarea{caret-color:auto}::selection{background:Highlight;color:HighlightText}}
 button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat-row,.chat-back,.seg button,.accent-dot{touch-action:manipulation}
-@media print{nav,.side,.modal,#toastWrap,.skip-link,body::before{display:none!important}html,body{background:#fff!important;color:#000!important}.shell{grid-template-columns:1fr!important}.tablewrap,.chatbox,.pre-output{max-height:none!important;overflow:visible!important}table{width:100%!important}tr,.panel{break-inside:avoid;page-break-inside:avoid}*{color:#000!important;background:transparent!important;box-shadow:none!important}}
+@media print{nav,.side,.modal,#toastWrap,.skip-link,.noscript-note,body::before{display:none!important}html,body{background:#fff!important;color:#000!important}.shell{grid-template-columns:1fr!important}.tablewrap,.chatbox,.pre-output{max-height:none!important;overflow:visible!important}table{width:100%!important}tr,.panel{break-inside:avoid;page-break-inside:avoid}*{color:#000!important;background:transparent!important;box-shadow:none!important}}
+.noscript-note{max-width:680px;margin:16px auto;padding:14px 18px;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-hairline);border-radius:12px;box-shadow:var(--shadow-sheet);font-size:14px;line-height:1.5;text-align:center}
 </style></head><body>
 <a class="skip-link" href="#mainContent">跳到主内容</a>
+<noscript><div class="noscript-note" role="alert">微光Glimmer-ERP需要启用JavaScript才能登录和使用，请在浏览器设置中允许JavaScript后刷新。</div></noscript>
 <nav aria-label="主导航"><div class="in"><div class="logo" title="微光 Glimmer"><!-- glimmer classic amber light/dark auto --><svg class="logo-light" role="img" aria-label="微光 Glimmer 白天版" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 64" fill="none">
   <g transform="translate(4, 6) scale(1.625)">
     <defs>
