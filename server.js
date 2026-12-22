@@ -493,7 +493,11 @@ async function pollListingImport(storeName,taskId,opts){
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
 function cleanListingTemplate(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
-  const pv=prev||{},name=safe(raw.name===undefined?pv.name:raw.name,80);
+  const pv=prev||{};
+  const nameRaw=raw.name===undefined?pv.name:raw.name;
+  if(nameRaw===undefined||nameRaw===null)return{error:"模板须有名称"};
+  if(typeof nameRaw!=="string")return{error:"模板名称(name)须为字符串"};
+  const name=safe(nameRaw,80);
   if(!name)return{error:"模板须有名称"};
   const storeRaw=raw.store===undefined?pv.store:raw.store;
   let store="";
@@ -637,7 +641,31 @@ function cleanListingTemplate(raw,prev){
   const descSuffix=textField("descriptionSuffix","descriptionSuffix",1000);if(descSuffix.error)return descSuffix;
   const offerPfx=textField("offerPrefix","offerPrefix",40);if(offerPfx.error)return offerPfx;
   const now=new Date().toISOString();
-  return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
+  let id;
+  if(pv.id===undefined||pv.id===null){
+    id="tpl_"+crypto.randomBytes(6).toString("hex");
+  }else if(typeof pv.id==="string"){
+    const t=pv.id.trim();
+    id=t||("tpl_"+crypto.randomBytes(6).toString("hex"));
+  }else{
+    return{error:"模板id须为字符串"};
+  }
+  let createdAt;
+  if(pv.createdAt===undefined||pv.createdAt===null){
+    createdAt=now;
+  }else if(typeof pv.createdAt==="string"){
+    const t=pv.createdAt.trim();
+    if(!t){
+      createdAt=now;
+    }else if(Number.isNaN(Date.parse(t))){
+      return{error:"模板createdAt须为合法日期字符串"};
+    }else{
+      createdAt=t;
+    }
+  }else{
+    return{error:"模板createdAt须为合法日期字符串"};
+  }
+  return{template:{id,name,store,
     categoryId:cat.t,categoryName:catName.t,
     typeId:typ.t,warehouseId:wh.t,warehouseName:whName.t,
     price,stock:stockParsed.v,package:pkg,
@@ -648,7 +676,7 @@ function cleanListingTemplate(raw,prev){
     commissionRate:commParsed.v,
     offerPrefix:offerPfx.t,
     watermarkEnabled,
-    createdAt:pv.createdAt||now,updatedAt:now}}}
+    createdAt,updatedAt:now}}}
 function applyTemplateToDraft(template,draft){
   if(!template)return draft||{};
   const d={...(draft||{})};
