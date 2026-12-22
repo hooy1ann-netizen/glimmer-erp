@@ -3812,26 +3812,27 @@ async function buildOralListing(item,parsed,ops,opts){
   for(const r of imageRules)notes.push("默认规则："+r);
   /* 门禁：口头确认证据就绪/原图已批准则通过并记录来源 oral-instruction；
      否则沿用采集件 assetLifecycle。gatePatch 供预览接口持久化，提交时不再被拦。 */
+  const oralEvidence=parsed.evidenceReady===true,oralOriginals=parsed.originalsApproved===true;
   const lc0=item.assetLifecycle||{};
-  const evidenceReady=Boolean(parsed.evidenceReady)||lc0.evidenceStatus==="ready";
-  const originalsApproved=Boolean(parsed.originalsApproved)||
+  const evidenceReady=oralEvidence||lc0.evidenceStatus==="ready";
+  const originalsApproved=oralOriginals||
     (lc0.assets||[]).some(a=>a.status==="approved");
-  const purchaseConfirmed=Boolean(parsed.purchaseConfirmed);
+  const purchaseConfirmed=parsed.purchaseConfirmed===true;
   const gates={evidence:{ready:evidenceReady,
-      source:parsed.evidenceReady?"oral-instruction":lc0.evidenceStatus==="ready"?"item":""},
+      source:oralEvidence?"oral-instruction":lc0.evidenceStatus==="ready"?"item":""},
     originals:{approved:originalsApproved,
-      source:parsed.originalsApproved?"oral-instruction":
+      source:oralOriginals?"oral-instruction":
         (lc0.assets||[]).some(a=>a.status==="approved")?"item":""},
     purchase:{confirmed:purchaseConfirmed,
       source:purchaseConfirmed?"oral-instruction":""}};
-  if(parsed.evidenceReady)notes.push("证据门禁：口头确认已就绪（来源 oral-instruction）");
-  if(parsed.originalsApproved)notes.push("原图门禁：口头确认已批准（来源 oral-instruction）");
+  if(oralEvidence)notes.push("证据门禁：口头确认已就绪（来源 oral-instruction）");
+  if(oralOriginals)notes.push("原图门禁：口头确认已批准（来源 oral-instruction）");
   if(!purchaseConfirmed)missing.push("采购价未经确认（逐组件拆解后口头确认采购价再提交）");
   else notes.push("采购价门禁：口头确认采购价（来源 oral-instruction）");
-  const assetLifecyclePatch=(parsed.evidenceReady||parsed.originalsApproved)?{
+  const assetLifecyclePatch=(oralEvidence||oralOriginals)?{
     ...lc0,
-    ...(parsed.evidenceReady?{evidenceStatus:"ready",evidenceSource:"oral-instruction"}:{}),
-    ...(parsed.originalsApproved?{assets:[...(lc0.assets||[]),
+    ...(oralEvidence?{evidenceStatus:"ready",evidenceSource:"oral-instruction"}:{}),
+    ...(oralOriginals?{assets:[...(lc0.assets||[]),
       {status:"approved",source:"oral-instruction",
        ...(oralImages[0]?{publicUrl:oralImages[0]}:{})}],
       originalsSource:"oral-instruction"}:{})}:null;
