@@ -2465,7 +2465,7 @@ function normalizeDiscountTasks(data){
       const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
       const rawQty=row.quantity!=null?row.quantity:row.requested_quantity;
       const q=(typeof rawQty==="boolean"||Array.isArray(rawQty))?NaN:Number(rawQty);
-      return{taskId:(typeof row.id==="string"||typeof row.id==="number")?row.id:((typeof row.task_id==="string"||typeof row.task_id==="number")?row.task_id:null),status:safe(row.status||"",80),
+      return{taskId:msgId(row.id)??msgId(row.task_id),status:safe(row.status||"",80),
         productId:(typeof row.product_id==="string"||typeof row.product_id==="number")?row.product_id:null,sku:(typeof row.sku==="string"||typeof row.sku==="number")?row.sku:null,offerId:safe(row.offer_id||"",200),
         name:safe(row.name||row.product_name||"",200),
         price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price||row.discount_price),
@@ -2475,9 +2475,10 @@ function normalizeDiscountTasks(data){
         expiresAt:typeof(row.expired_at||row.expires_at)==="string"?(safe(row.expired_at||row.expires_at,80)||null):null}});
   const rawLast=res.last_id!=null?res.last_id:(res.lastId!=null?res.lastId:
     (data&&data.last_id!=null?data.last_id:(data&&data.lastId!=null?data.lastId:null)));
-  let lastId=(typeof rawLast==="string"||typeof rawLast==="number")&&String(rawLast)!=="0"?cleanPromoStr(String(rawLast),200):"";
-  if(!lastId&&items.length>0&&items[items.length-1].taskId!=null){
-    lastId=cleanPromoStr(String(items[items.length-1].taskId),200);
+  const mr=msgId(rawLast);let lastId=mr!=null&&String(mr)!=="0"?String(mr):"";
+  const lt=items.length>0?items[items.length-1].taskId:null;
+  if(!lastId&&lt!=null&&String(lt)!=="0"){
+    lastId=String(lt);
   }
   return{total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100}}
 async function fetchDiscountTasks(storeName,opts){opts=opts||{};
