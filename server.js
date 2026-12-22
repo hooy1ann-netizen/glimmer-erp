@@ -1536,8 +1536,8 @@ function normalizeOnlineProducts(data){
   return{total,lastId,truncated,
     items:sliced.map(x=>({productId:posInt(x.product_id),
       offerId:typeof x.offer_id==="string"?safe(x.offer_id,200):"",
-      archived:Boolean(x.archived),sku:posInt(x.sku),
-      hasFbsStocks:Boolean(x.has_fbs_stocks),hasFboStocks:Boolean(x.has_fbo_stocks)}))};
+      archived:x.archived===true,sku:posInt(x.sku),
+      hasFbsStocks:x.has_fbs_stocks===true,hasFboStocks:x.has_fbo_stocks===true}))};
 }
 
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
