@@ -965,9 +965,24 @@ function cleanListingRecord(raw){
 function normalizeListingOps(raw){
   const o=raw&&typeof raw==="object"?raw:{};
   const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"?o.offerNoConfigs:{};
-  return{templates:Array.isArray(o.templates)?o.templates.slice(0,100):[],
-    schedules:Array.isArray(o.schedules)?o.schedules.slice(0,100):[],
-    records:Array.isArray(o.records)?o.records.slice(0,200):[],
+  const cleanList=(arr,limit,cleanOne)=>{
+    if(!Array.isArray(arr))return[];
+    const out=[],seen=new Set();
+    for(const x of arr){
+      if(!x||typeof x!=="object"||Array.isArray(x))continue;
+      const item=cleanOne(x);
+      if(!item||seen.has(item.id))continue;
+      const ua=typeof x.updatedAt==="string"?x.updatedAt.trim():"";
+      if(ua&&!Number.isNaN(Date.parse(ua)))item.updatedAt=ua;
+      seen.add(item.id);
+      out.push(item);
+      if(out.length>=limit)break;
+    }
+    return out;
+  };
+  return{templates:cleanList(o.templates,100,x=>cleanListingTemplate(x,x).template),
+    schedules:cleanList(o.schedules,100,x=>cleanListingSchedule({...x,confirm:x.armed},x).schedule),
+    records:cleanList(o.records,200,x=>cleanListingRecord(x)),
     offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config||defaultOfferNoConfig("old"),
       new:cleanOfferNoConfig(oc.new||{},"new").config||defaultOfferNoConfig("new")},
     watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
