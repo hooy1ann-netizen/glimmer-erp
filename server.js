@@ -2877,7 +2877,7 @@ function specAxesOf(item){const axes={};
   const add=(axis,value)=>{if(!axes[axis])axes[axis]=[];if(!axes[axis].includes(value))axes[axis].push(value)};
   if(item&&Array.isArray(item.skus))for(const s of item.skus){
     const vals=skuAxisValues(s);Object.keys(vals).forEach(a=>add(a,vals[a]))}
-  if(!Object.keys(axes).length&&item&&item.specs){
+  if(!Object.keys(axes).length&&item&&typeof item.specs==="string"&&item.specs){
     const text=String(item.specs).replace(/(颜色分类|适合身高|颜色|尺码|尺寸|身高)[:：]/g," $1 ");
     let cur=null;
     text.split(/[\s|；;,，、]+/).forEach(tok=>{tok=tok.replace(/\.\.\.$|…$/,"");if(!tok)return;
@@ -2901,12 +2901,18 @@ function skuCountOf(item){if(!item||typeof item!=="object")return 0;
   if(order.length)return order.reduce((n,a)=>n*axes[a].length,1);
   if(Array.isArray(item.skus)&&item.skus.length)return item.skus.length;
   const n=Number(item.skuCount);return Number.isInteger(n)&&n>0?n:0}
-function selectedSkus(item,selection){const sel=selection||(item&&item.specSelection);
+function selectedSkus(item,selection){const sel=selection!==undefined?selection:(item&&item.specSelection);
   if(!item||!Array.isArray(item.skus)||!item.skus.length)return[];
-  if(!sel||!sel.axes)return item.skus.slice();
+  if(sel==null)return item.skus.slice();
+  if(typeof sel!=="object"||Array.isArray(sel))return[];
+  if(!("axes" in sel)||sel.axes===undefined)return item.skus.slice();
+  const axes=sel.axes;
+  if(!axes||typeof axes!=="object"||Array.isArray(axes))return[];
+  const keys=Object.keys(axes);
+  if(!keys.every(a=>Array.isArray(axes[a])))return[];
   const{order}=specAxesOf(item);
   return item.skus.filter(sku=>{const vals=skuAxisValues(sku,order);
-    return Object.keys(sel.axes).every(axis=>!vals[axis]||sel.axes[axis].includes(vals[axis]))})}
+    return keys.every(axis=>!vals[axis]||axes[axis].some(x=>typeof x==="string"&&x===vals[axis]))})}
 function cleanSpecSelection(raw,item,source,instruction){
   const{axes:avail,order}=specAxesOf(item);
   if(!order.length)return{error:"该商品暂无可筛选规格，请重新采集多规格商品"};
