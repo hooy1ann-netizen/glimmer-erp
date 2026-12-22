@@ -964,7 +964,20 @@ function cleanListingRecord(raw){
     items:Array.isArray(raw.items)?raw.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100):[]}}
 function normalizeListingOps(raw){
   const o=raw&&typeof raw==="object"?raw:{};
-  const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"?o.offerNoConfigs:{};
+  const oc=o.offerNoConfigs&&typeof o.offerNoConfigs==="object"&&!Array.isArray(o.offerNoConfigs)?o.offerNoConfigs:{};
+  const cleanOfferNoSlot=(slotRaw,storeName)=>{
+    const def=()=>({...defaultOfferNoConfig(storeName),updatedAt:null});
+    if(!slotRaw||typeof slotRaw!=="object"||Array.isArray(slotRaw))return def();
+    const errFields=["prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone"];
+    let cur={...slotRaw};
+    for(let i=0;i<=errFields.length;i++){
+      const r=cleanOfferNoConfig(cur,storeName);
+      if(r.config)return r.config;
+      if(!errFields.includes(r.field)||cur[r.field]===undefined)return def();
+      delete cur[r.field];
+    }
+    return def();
+  };
   const cleanList=(arr,limit,cleanOne)=>{
     if(!Array.isArray(arr))return[];
     const out=[],seen=new Set();
@@ -983,8 +996,8 @@ function normalizeListingOps(raw){
   return{templates:cleanList(o.templates,100,x=>cleanListingTemplate(x,x).template),
     schedules:cleanList(o.schedules,100,x=>cleanListingSchedule({...x,confirm:x.armed},x).schedule),
     records:cleanList(o.records,200,x=>cleanListingRecord(x)),
-    offerNoConfigs:{old:cleanOfferNoConfig(oc.old||{},"old").config||defaultOfferNoConfig("old"),
-      new:cleanOfferNoConfig(oc.new||{},"new").config||defaultOfferNoConfig("new")},
+    offerNoConfigs:{old:cleanOfferNoSlot(oc.old,"old"),
+      new:cleanOfferNoSlot(oc.new,"new")},
     watermarks:(Array.isArray(o.watermarks)?o.watermarks:[]).slice(0,50)
       .map(x=>cleanWatermark(x,x).watermark).filter(Boolean),
     descriptionSuffixes:(Array.isArray(o.descriptionSuffixes)?o.descriptionSuffixes:[]).slice(0,50)
@@ -1844,28 +1857,32 @@ function defaultOfferNoConfig(storeName){
     ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}
     :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}}
 function cleanOfferNoConfig(raw,storeName,prev){
-  raw=raw&&typeof raw==="object"?raw:{};const name=storeName==="new"?"new":"old";
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"货号配置须为对象"};
+  const name=storeName==="new"?"new":"old";
+  if(raw.store!==undefined&&raw.store!==name)return{error:"货号配置店铺与目标店铺不一致"};
+  if(prev!==undefined&&prev!==null&&(typeof prev!=="object"||Array.isArray(prev)))return{error:"货号配置prev须为对象"};
   const pv=prev||defaultOfferNoConfig(name);
   const prefix=safe(raw.prefix===undefined?pv.prefix:raw.prefix,40);
-  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -"};
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -",field:"prefix"};
   const dateFormat=raw.dateFormat===undefined?pv.dateFormat:safe(raw.dateFormat,10);
-  if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none"};
+  if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none",field:"dateFormat"};
   const separator=raw.separator===undefined?pv.separator:safe(raw.separator,3);
-  if(!/^[-._]?$/.test(separator))return{error:"分隔符只许 - . _ 或空"};
+  if(!/^[-._]?$/.test(separator))return{error:"分隔符只许 - . _ 或空",field:"separator"};
   const parsePosInt=(v,min,max)=>{
     if(typeof v==="number")return Number.isInteger(v)&&v>=min&&v<=max?v:null;
     if(typeof v==="string"){const t=v.trim();if(/^\d+$/.test(t)){const n=Number(t);if(Number.isInteger(n)&&n>=min&&n<=max)return n}}
     return null};
   const seqDigits=parsePosInt(raw.seqDigits===undefined?pv.seqDigits:raw.seqDigits,1,6);
-  if(seqDigits===null)return{error:"序号位数须为 1-6 整数"};
+  if(seqDigits===null)return{error:"序号位数须为 1-6 整数",field:"seqDigits"};
   const nextSeq=parsePosInt(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq,1,999999);
-  if(nextSeq===null)return{error:"下一序号须为 1-999999 整数"};
+  if(nextSeq===null)return{error:"下一序号须为 1-999999 整数",field:"nextSeq"};
   const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
-  if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD"};
+  if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD",field:"lastDate"};
   const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
-  if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）"};
+  if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）",field:"timezone"};
+  const parseDateStr=v=>{const s=typeof v==="string"?v.trim():"";return s&&!Number.isNaN(Date.parse(s))?s:null};
   return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,
-    updatedAt:raw.updatedAt||pv.updatedAt||null}}}
+    updatedAt:parseDateStr(raw.updatedAt)||parseDateStr(pv.updatedAt)||null}}}
 function offerDatePart(cfg,date){
   const d=date?new Date(date):new Date();
   const ymd=zonedYmd(d,cfg.timezone||"Asia/Shanghai");
