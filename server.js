@@ -2354,12 +2354,12 @@ function normalizeChatHistory(data){
     if(typeof m.data==="string")return m.data;
     if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&typeof d==="object"&&typeof d.text==="string"?d.text:"")).filter(Boolean).join(" ");
     return (m.data&&typeof m.data==="object"&&typeof m.data.text==="string")?m.data.text:""};
-  return{total:list.length,hasNext:Boolean(res.has_next),truncated:list.length>100,
+  return{total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
       return{messageId:msgId(row.message_id)??msgId(row.id),
-        createdAt:typeof row.created_at==="string"?(safe(row.created_at,80)||null):null,
-        authorType:safe((row.user&&typeof row.user==="object"?row.user.type:"")||row.author_type||"",80),
+        createdAt:(()=>{const v=typeof row.created_at==="string"?row.created_at.trim():"";return v&&v.length<=80&&!Number.isNaN(Date.parse(v))?v:null})(),
+        authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
         text:safe(textOf(row),1000)}})}}
 async function fetchChats(storeName,opts){opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
