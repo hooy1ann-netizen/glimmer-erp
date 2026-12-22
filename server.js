@@ -328,10 +328,12 @@ function cleanListingDraft(raw,item){
   if(attrMeta.truncated)add("attributes","属性一次最多 80 条（本次 "+attrMeta.total+" 条），请精简属性");
   const attributesTruncated=attrMeta.truncated||maxVariantAttrTotal>80;
   /* 评级估算落草稿：≤80 直接判 invalid，绕过预览直调真提交也拦得住（2026-12-20 互查收紧） */
-  const crRaw=raw.contentRating&&typeof raw.contentRating==="object"?raw.contentRating:null;
+  const crRaw=raw.contentRating&&typeof raw.contentRating==="object"&&!Array.isArray(raw.contentRating)?raw.contentRating:null;
   const crRating=crRaw?Number(crRaw.rating):NaN;
   const contentRating=Number.isFinite(crRating)?{rating:crRating,pass:crRating>80,threshold:80}:null;
-  if(contentRating&&!contentRating.pass)add("contentRating","内容评级估算 "+crRating+" 分 ≤80，强制拦截提交（须 >80）");
+  const contentRatingTypeInvalid=raw.contentRating!=null&&!contentRating;
+  if(contentRatingTypeInvalid)add("contentRating","内容评级 contentRating 须为 {rating:数字} 形式，当前类型/数值无效，已被忽略，请修正后重新保存");
+  else if(contentRating&&!contentRating.pass)add("contentRating","内容评级估算 "+crRating+" 分 ≤80，强制拦截提交（须 >80）");
   const requiredAttributesTypeInvalid=raw.requiredAttributes!=null&&!Array.isArray(raw.requiredAttributes);
   if(requiredAttributesTypeInvalid)add("requiredAttributes","必填属性清单 requiredAttributes 须为数组，当前类型无效，已被忽略，请修正后重新保存");
   const rawRequired=Array.isArray(raw.requiredAttributes)?raw.requiredAttributes:[];
@@ -342,7 +344,7 @@ function cleanListingDraft(raw,item){
     const missNames=rawMissing.slice(0,8).map(a=>a&&typeof a==="object"?(a.name||a.id):a).filter(v=>v!==undefined&&v!==null&&v!=="");
     add("missingRequired","类目必填属性还缺 "+rawMissing.length+" 项："+missNames.join("、")+(rawMissing.length>8?"等":""));
   }
-  return {store,offerId,titleRu,descriptionRu,hashtags,hashtagsInvalid,hashtagsTruncated,variants,variantsTypeInvalid,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,variantsBadImages,variantsBadAttributes,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesInvalid,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTypeInvalid,requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTypeInvalid,missingRequiredTotal:rawMissing.length,images:cleanImages,imagesInvalid,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,hashtagsInvalid,hashtagsTruncated,variants,variantsTypeInvalid,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,variantsBadImages,variantsBadAttributes,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesInvalid,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTypeInvalid,requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTypeInvalid,missingRequiredTotal:rawMissing.length,images:cleanImages,imagesInvalid,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,contentRatingTypeInvalid,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
