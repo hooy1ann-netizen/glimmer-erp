@@ -626,17 +626,27 @@ function cleanListingTemplate(raw,prev){
   }else{
     return{error:"模板水印开关(watermarkEnabled)须为布尔值"};
   }
+  const textField=(key,label,max)=>{
+    const v=raw[key]===undefined?pv[key]:raw[key];
+    if(v===undefined||v===null)return{t:""};
+    if(typeof v!=="string")return{error:"模板文本字段 "+label+" 须为字符串"};
+    return{t:safe(v,max)};
+  };
+  const catName=textField("categoryName","categoryName",120);if(catName.error)return catName;
+  const whName=textField("warehouseName","warehouseName",120);if(whName.error)return whName;
+  const descSuffix=textField("descriptionSuffix","descriptionSuffix",1000);if(descSuffix.error)return descSuffix;
+  const offerPfx=textField("offerPrefix","offerPrefix",40);if(offerPfx.error)return offerPfx;
   const now=new Date().toISOString();
   return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
-    categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
-    typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
+    categoryId:cat.t,categoryName:catName.t,
+    typeId:typ.t,warehouseId:wh.t,warehouseName:whName.t,
     price,stock:stockParsed.v,package:pkg,
     attributes:attrMeta.attributes,
-    descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:raw.descriptionSuffix,1000),
+    descriptionSuffix:descSuffix.t,
     profitRate:profitParsed.v,
     priceMultiplier:multParsed.v,
     commissionRate:commParsed.v,
-    offerPrefix:safe(raw.offerPrefix===undefined?pv.offerPrefix:raw.offerPrefix,40),
+    offerPrefix:offerPfx.t,
     watermarkEnabled,
     createdAt:pv.createdAt||now,updatedAt:now}}}
 function applyTemplateToDraft(template,draft){
