@@ -883,7 +883,7 @@ function cleanListingSchedule(raw,prev){
   const pv=pi.pv;
   const runAtR=resolveTextField(raw,pv,"runAt","定时上架",64);if(runAtR.error)return runAtR;
   const runAt=runAtR.t;
-  const t=Date.parse(runAt);if(!Number.isFinite(t))return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
+  const runAtClean=strictOrigUpdatedAt(runAt,FUTURE_DATE_MAX_MS);if(!runAtClean)return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
   const instructionR=resolveTextField(raw,pv,"instruction","定时上架",500);if(instructionR.error)return instructionR;
   const instruction=instructionR.t;
   const nameR=resolveTextField(raw,pv,"name","定时上架",80);if(nameR.error)return nameR;
@@ -949,7 +949,7 @@ function cleanListingSchedule(raw,prev){
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"定时上架",now);if(ca.error)return ca;
   return{schedule:{id:pi.id,
-    name:nameR.t||"定时上架",runAt:new Date(t).toISOString(),
+    name:nameR.t||"定时上架",runAt:runAtClean,
     instruction,itemIds,templateId:templateIdR.t,
     tableText,
     allowPartial:allowPartialR.v,
