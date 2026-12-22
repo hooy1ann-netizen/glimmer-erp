@@ -395,7 +395,7 @@ function cleanListingDraft(raw,item){
   const attributesTruncated=attrMeta.truncated||maxVariantAttrTotal>80;
   /* 评级估算落草稿：≤80 直接判 invalid，绕过预览直调真提交也拦得住（2026-12-20 互查收紧） */
   const crRaw=raw.contentRating&&typeof raw.contentRating==="object"&&!Array.isArray(raw.contentRating)?raw.contentRating:null;
-  const crRating=crRaw?Number(crRaw.rating):NaN;
+  const crRating=crRaw&&typeof crRaw.rating==="number"&&Number.isFinite(crRaw.rating)&&crRaw.rating>=0&&crRaw.rating<=100?crRaw.rating:NaN;
   const contentRating=Number.isFinite(crRating)?{rating:crRating,pass:crRating>80,threshold:80}:null;
   const contentRatingTypeInvalid=raw.contentRating!=null&&!contentRating;
   if(contentRatingTypeInvalid)add("contentRating","内容评级 contentRating 须为 {rating:数字} 形式，当前类型/数值无效，已被忽略，请修正后重新保存");
@@ -466,8 +466,11 @@ async function submitListing(item,opts){
     message:"dry-run 预览，未真提交；确认上架须 confirm=true"};
   /* 真提交二次门禁（2026-12-20 互查收紧）：评级≤80、已提交过（重复confirm）都不再调上游 */
   const cr=item&&item.listingDraft&&item.listingDraft.contentRating;
-  if(cr&&Number.isFinite(Number(cr.rating))&&Number(cr.rating)<=80)
-    return{ok:false,submitted:false,code:"content_rating_gate",message:"内容评级估算 "+Number(cr.rating)+" 分 ≤80，强制拦截提交（须 >80），未调上游"};
+  const crNum=cr&&typeof cr==="object"&&!Array.isArray(cr)&&typeof cr.rating==="number"&&Number.isFinite(cr.rating)&&cr.rating>=0&&cr.rating<=100?cr.rating:NaN;
+  if(!Number.isFinite(crNum))
+    return{ok:false,submitted:false,code:"content_rating_gate",message:"内容评级缺失或类型无效（须为 0-100 数字且 >80），请重新生成预览，未调上游"};
+  if(crNum<=80)
+    return{ok:false,submitted:false,code:"content_rating_gate",message:"内容评级估算 "+crNum+" 分 ≤80，强制拦截提交（须 >80），未调上游"};
   const sub=cleanListingSubmission(item&&item.listingSubmission);
   if(sub&&sub.status==="submitted"&&opts.allowResubmit!==true)
     return{ok:false,submitted:false,duplicate:true,code:"already_submitted",taskId:sub.taskId,
@@ -479,8 +482,8 @@ async function submitListing(item,opts){
     message:taskId?"已提交 import，task_id="+taskId+"，用轮询查结果":"上游未返回 task_id"};
 }
 async function pollListingImport(storeName,taskId,opts){
-  opts=opts||{};const id=Number(taskId);
-  if(!Number.isInteger(id)||id<=0)return{ok:false,status:400,message:"taskId 须为正整数"};
+  opts=opts||{};const id=posSafeInt(taskId);
+  if(id===null)return{ok:false,status:400,message:"taskId 须为正整数"};
   const r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},opts.fetchFn,opts.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
   const res=(r.data&&r.data.result)||{};
