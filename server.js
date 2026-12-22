@@ -605,12 +605,15 @@ function cleanListingTemplate(raw,prev){
   if(!multParsed.ok||(multParsed.v!==null&&(multParsed.v<=0||multParsed.v>100)))return{error:"模板价格倍率(priceMultiplier)须为大于 0 且不超过 100 的数字"};
   const commParsed=parseOptNum(raw.commissionRate===undefined?pv.commissionRate:raw.commissionRate);
   if(!commParsed.ok||(commParsed.v!==null&&(commParsed.v<0||commParsed.v>0.9)))return{error:"模板佣金率(commissionRate)须为 0–0.9 的数字"};
+  const attrMeta=cleanListingAttributesMeta(raw.attributes===undefined?pv.attributes:raw.attributes);
+  if(attrMeta.invalid>0)return{error:"模板属性(attributes)含无效条目"};
+  if(attrMeta.truncated)return{error:"模板属性(attributes)一次最多 80 条（本次 "+attrMeta.total+" 条），请精简属性"};
   const now=new Date().toISOString();
   return{template:{id:pv.id||("tpl_"+crypto.randomBytes(6).toString("hex")),name,store,
     categoryId:cat.t,categoryName:safe(raw.categoryName===undefined?pv.categoryName:raw.categoryName,120),
     typeId:typ.t,warehouseId:wh.t,warehouseName:safe(raw.warehouseName===undefined?pv.warehouseName:raw.warehouseName,120),
     price,stock:stockParsed.v,package:pkg,
-    attributes:cleanListingAttributes(raw.attributes===undefined?pv.attributes:raw.attributes),
+    attributes:attrMeta.attributes,
     descriptionSuffix:safe(raw.descriptionSuffix===undefined?pv.descriptionSuffix:raw.descriptionSuffix,1000),
     profitRate:profitParsed.v,
     priceMultiplier:multParsed.v,
