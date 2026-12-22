@@ -2916,7 +2916,8 @@ function selectedSkus(item,selection){const sel=selection!==undefined?selection:
 function cleanSpecSelection(raw,item,source,instruction){
   const{axes:avail,order}=specAxesOf(item);
   if(!order.length)return{error:"该商品暂无可筛选规格，请重新采集多规格商品"};
-  const input=raw&&typeof raw==="object"&&!Array.isArray(raw)?(raw.axes&&typeof raw.axes==="object"?raw.axes:raw):null;
+  const hasAxes=Boolean(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.prototype.hasOwnProperty.call(raw,"axes"));
+  const input=raw&&typeof raw==="object"&&!Array.isArray(raw)?(hasAxes?(raw.axes&&typeof raw.axes==="object"&&!Array.isArray(raw.axes)?raw.axes:null):raw):null;
   if(!input)return{error:"规格筛选格式无效"};
   const axes={};
   for(const axis of order){const wanted=input[axis];
@@ -2946,8 +2947,15 @@ function parseSpecInstruction(text,item){const raw=safe(text,300);
     if(vals.length){input[axis]=vals;hit=true}}
   if(!hit)return{error:"指令里没找到该商品的颜色或尺码，请核对规格名称"};
   return cleanSpecSelection(input,item,"chat",raw)}
-function specSelectionSummary(sel){if(!sel||!sel.axes)return"全部规格";
-  return Object.keys(sel.axes).map(a=>sel.axes[a].join("、")).join(" × ")+"（"+sel.matchedSkuCount+" 个 SKU）"}
+function specSelectionSummary(sel){
+  if(!sel||typeof sel!=="object"||Array.isArray(sel)||sel.axes===undefined)return"全部规格";
+  const axes=sel.axes;
+  if(!axes||typeof axes!=="object"||Array.isArray(axes))return"规格筛选无效";
+  const keys=Object.keys(axes);
+  if(!keys.length||!keys.every(a=>Array.isArray(axes[a])&&axes[a].length>0&&axes[a].every(v=>typeof v==="string"&&v.trim().length>0)))return"规格筛选无效";
+  const n=sel.matchedSkuCount;
+  if(!Number.isSafeInteger(n)||n<0)return"规格筛选无效";
+  return keys.map(a=>axes[a].join("、")).join(" × ")+"（"+n+" 个 SKU）"}
 const editedFieldsOf=it=>Array.isArray(it.editedFields)?it.editedFields:(it.userEdited?["title","price"]:[]);
 const hasStructuredVal=v=>Array.isArray(v)?v.length>0:(v!==null&&v!==undefined&&v!=="");
 function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let updated=false;
