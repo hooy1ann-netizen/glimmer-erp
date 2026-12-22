@@ -2463,16 +2463,15 @@ function normalizeDiscountTasks(data){
     (Array.isArray(data&&data.tasks)?data.tasks:[]));
   const items=list.slice(0,100).map(x=>{
       const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
-      const rawQty=row.quantity!=null?row.quantity:row.requested_quantity;
-      const q=(typeof rawQty==="boolean"||Array.isArray(rawQty))?NaN:Number(rawQty);
+      const dt=v=>{if(typeof v!=="string")return null;const s=v.trim();return s&&s.length<=80&&!Number.isNaN(Date.parse(s))?s:null};
       return{taskId:msgId(row.id)??msgId(row.task_id),status:safe(row.status||"",80),
         productId:posSafeInt(row.product_id),sku:posSafeInt(row.sku),offerId:safe(row.offer_id||"",200),
         name:safe(row.name||row.product_name||"",200),
         price:safeMoneyText(row.price),requestedPrice:safeMoneyText(row.requested_price||row.discount_price),
-        quantity:Number.isFinite(q)&&q>0?Math.floor(q):null,
+        quantity:posSafeInt(row.quantity)??posSafeInt(row.requested_quantity),
         currency:safe(row.currency_code||(row.price&&typeof row.price==="object"?row.price.currency:"")||"",20),
-        createdAt:typeof row.created_at==="string"?(safe(row.created_at,80)||null):null,
-        expiresAt:typeof(row.expired_at||row.expires_at)==="string"?(safe(row.expired_at||row.expires_at,80)||null):null}});
+        createdAt:dt(row.created_at),
+        expiresAt:dt(row.expired_at)??dt(row.expires_at)}});
   const rawLast=res.last_id!=null?res.last_id:(res.lastId!=null?res.lastId:
     (data&&data.last_id!=null?data.last_id:(data&&data.lastId!=null?data.lastId:null)));
   const mr=msgId(rawLast);let lastId=mr!=null&&String(mr)!=="0"?String(mr):"";
