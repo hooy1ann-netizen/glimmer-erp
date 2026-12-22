@@ -1650,12 +1650,14 @@ function normalizePrices(data){
   const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const cursor=typeof res.cursor==="string"?res.cursor:(typeof (data&&data.cursor)==="string"?data.cursor:"");
+  const priceStr=v=>{if(typeof v==="number")return(Number.isFinite(v)&&v>=0&&v<1e9)?String(v):null;
+    if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
   return{total:list.length,cursor,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
       return{productId:x.product_id||null,offerId:typeof x.offer_id==="string"?x.offer_id:"",
-        price:pr.price!=null?String(pr.price):null,oldPrice:pr.old_price!=null?String(pr.old_price):null,
-        minPrice:pr.min_price!=null?String(pr.min_price):null,currency:typeof pr.currency_code==="string"?pr.currency_code:"",
-        marketingPrice:pr.marketing_price!=null?String(pr.marketing_price):null,
+        price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
+        minPrice:priceStr(pr.min_price),currency:typeof pr.currency_code==="string"?pr.currency_code:"",
+        marketingPrice:priceStr(pr.marketing_price),
         autoActionEnabled:pr.auto_action_enabled||null}})};
 }
 /* 线上价格全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 productId/offerId，
