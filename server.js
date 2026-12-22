@@ -1069,17 +1069,24 @@ function cleanListingSubmission(raw){
   if(raw.priceWatch&&typeof raw.priceWatch==="object"&&!Array.isArray(raw.priceWatch)){
     const pw=raw.priceWatch;
     const pwStore=typeof pw.store==="string"?pw.store.trim():"";
-    const nonNegNum=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
+    const posNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>0&&v<=max?v:null;
+    const nonNegNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=max?(v===0?0:v):null;
+    const pwOfferId=cleanOffer(pw.offerId);
+    const pwStoreClean=pwStore==="TimeLife Gear"||pwStore==="口袋里的纽扣"?pwStore:"";
+    const purchasePrice=posNum(pw.purchasePrice,1e7);
+    const freight=nonNegNum(pw.freight,1e7);
+    const commissionRate=nonNegNum(pw.commissionRate,0.9);
+    const maxPrice=posNum(pw.maxPrice,1e7);
     priceWatch={
-      offerId:cleanOffer(pw.offerId),
-      store:pwStore==="TimeLife Gear"||pwStore==="口袋里的纽扣"?pwStore:"",
-      purchasePrice:nonNegNum(pw.purchasePrice),
-      freight:nonNegNum(pw.freight),
-      commissionRate:nonNegNum(pw.commissionRate),
-      maxPrice:nonNegNum(pw.maxPrice),
+      offerId:pwOfferId,
+      store:pwStoreClean,
+      purchasePrice,
+      freight,
+      commissionRate,
+      maxPrice,
       stock:nonNegSafeInt(pw.stock,false),
       registeredAt:cleanDate(pw.registeredAt),
-      complete:pw.complete===true,
+      complete:pw.complete===true&&Boolean(pwOfferId&&pwStoreClean)&&purchasePrice!==null&&freight!==null&&commissionRate!==null&&maxPrice!==null,
       missing:Array.isArray(pw.missing)?pw.missing.filter(x=>typeof x==="string").map(x=>safe(x,40)).filter(Boolean).slice(0,20):[],
       excludedZeroStock:pw.excludedZeroStock===true
     };
@@ -5811,30 +5818,33 @@ function buildPriceWatchEntry(input){
   };
   const _rawOid=cfg.offerId!=null?cfg.offerId:cfg.offer_id;const offerId=typeof _rawOid==="string"?_rawOid.trim():"";
   const store=normalizeWatchStoreName(cfg.store);
-  const purchasePrice=num(cfg.purchasePrice);
-  const freight=num(cfg.freight);
-  const commissionRate=num(cfg.commissionRate);
-  const maxPrice=num(cfg.maxPrice);
+  const posR2=v=>{const n=num(v);if(n===null||n<=0||n>1e7)return null;const r=r2(n);return r>0&&r<=1e7?r:null;};
+  const nonNegR2=v=>{const n=num(v);if(n===null||n<0||n>1e7)return null;const r=r2(n);return r>=0&&r<=1e7?(r===0?0:r):null;};
+  const rateNum=v=>{const n=num(v);return n!==null&&n>=0&&n<=0.9?(n===0?0:n):null;};
+  const purchasePrice=posR2(cfg.purchasePrice);
+  const freight=nonNegR2(cfg.freight);
+  const commissionRate=rateNum(cfg.commissionRate);
+  const maxPrice=posR2(cfg.maxPrice);
   const stockRaw=num(cfg.stock);
   const stock=stockRaw!==null&&Number.isInteger(stockRaw)&&stockRaw>=0?stockRaw:null;
 
   const missing=[];
   if(!offerId)missing.push("offerId");
   if(!store)missing.push("store");
-  if(purchasePrice===null||purchasePrice<=0)missing.push("purchasePrice");
-  if(freight===null||freight<0)missing.push("freight");
-  if(commissionRate===null||commissionRate<0)missing.push("commissionRate");
-  if(maxPrice===null||maxPrice<=0)missing.push("maxPrice");
+  if(purchasePrice===null)missing.push("purchasePrice");
+  if(freight===null)missing.push("freight");
+  if(commissionRate===null)missing.push("commissionRate");
+  if(maxPrice===null)missing.push("maxPrice");
 
   const complete=missing.length===0;
   const excludedZeroStock=stock===0;
   return{
     offerId,
     store,
-    purchasePrice:purchasePrice!==null&&purchasePrice>0?r2(purchasePrice):null,
-    freight:freight!==null&&freight>=0?r2(freight):null,
-    commissionRate:commissionRate!==null&&commissionRate>=0?commissionRate:null,
-    maxPrice:maxPrice!==null&&maxPrice>0?r2(maxPrice):null,
+    purchasePrice,
+    freight,
+    commissionRate,
+    maxPrice,
     stock,
     registeredAt:(()=>{const s=typeof cfg.registeredAt==="string"?cfg.registeredAt.trim():"";return s&&!Number.isNaN(Date.parse(s))?s:new Date().toISOString();})(),
     complete,
