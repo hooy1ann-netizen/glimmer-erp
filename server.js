@@ -1085,9 +1085,86 @@ function cleanListingSubmission(raw){
     priceWatch
   };
 }
+function cleanAssetLifecycleForRead(lc){
+  if(!lc||typeof lc!=="object"||Array.isArray(lc))return null;
+  const validDate=v=>typeof v==="string"&&v.trim()&&!Number.isNaN(Date.parse(v.trim()))?v.trim():null;
+  const origUpdatedAt=validDate(lc.updatedAt);
+  const origListingStatus=lc.listingStatus;
+  const origListedAt=validDate(lc.listedAt);
+  const oralAssets=[];
+  let nonOralAssets;
+  if(Array.isArray(lc.assets)){
+    nonOralAssets=[];
+    for(const e of lc.assets){
+      if(e&&typeof e==="object"&&!Array.isArray(e)&&e.source==="oral-instruction"&&!e.driveFileId){
+        if(e.status==="approved"){
+          const cleanOral={status:"approved",source:"oral-instruction"};
+          const u=typeof e.publicUrl==="string"?cleanHttpsUrl(e.publicUrl):"";
+          if(u)cleanOral.publicUrl=u;
+          oralAssets.push(cleanOral);
+        }
+      }else{
+        nonOralAssets.push(e);
+      }
+    }
+  }
+  const evidenceOral=lc.evidenceSource==="oral-instruction"&&lc.evidenceStatus==="ready";
+  const base={...lc};
+  if(nonOralAssets!==undefined)base.assets=nonOralAssets;
+  if(evidenceOral){
+    base.evidenceStatus="pending";
+    if(base.listingStatus==="listed")base.listingStatus="not_listed";
+  }
+  delete base.evidenceSource;
+  delete base.originalsSource;
+  if(base.listedAt!==undefined&&!validDate(base.listedAt))delete base.listedAt;
+  if(base.archivedAt!==undefined&&!validDate(base.archivedAt))delete base.archivedAt;
+  if(base.updatedAt!==undefined&&!validDate(base.updatedAt))delete base.updatedAt;
+  const CLEANUP_ST=["none","pending","done","failed"];
+  if(base.cleanup!==undefined){
+    const c=base.cleanup;
+    if(!c||typeof c!=="object"||Array.isArray(c)||!CLEANUP_ST.includes(c.status)){
+      delete base.cleanup;
+    }else{
+      const df=typeof c.driveFolderId==="string"&&(c.driveFolderId===""||DRIVE_ID_RE.test(c.driveFolderId))?c.driveFolderId:"";
+      base.cleanup={...c,driveFolderId:df,queuedAt:validDate(c.queuedAt),completedAt:validDate(c.completedAt)};
+    }
+  }
+  if(base.evidenceCleanup!==undefined){
+    const ec=base.evidenceCleanup;
+    if(!ec||typeof ec!=="object"||Array.isArray(ec)||!CLEANUP_ST.includes(ec.status)){
+      delete base.evidenceCleanup;
+    }else{
+      base.evidenceCleanup={storage:"yandex",path:typeof ec.path==="string"?safe(ec.path,200):"",status:ec.status,queuedAt:validDate(ec.queuedAt),completedAt:validDate(ec.completedAt)};
+    }
+  }
+  const r=cleanAssetLifecycle(base,base);
+  if(!r||r.error||!r.assetLifecycle)return null;
+  const out=r.assetLifecycle;
+  if(oralAssets.length){
+    out.assets=[...out.assets,...oralAssets];
+    out.originalsSource="oral-instruction";
+  }
+  if(evidenceOral){
+    out.evidenceStatus="ready";
+    if(out.evidence&&typeof out.evidence==="object")out.evidence={...out.evidence,status:"ready"};
+    out.evidenceSource="oral-instruction";
+    if(origListingStatus==="listed"){
+      out.listingStatus="listed";
+      if(origListedAt)out.listedAt=origListedAt;
+    }
+  }
+  const hasApproved=out.assets.some(a=>a&&a.status==="approved");
+  out.stage=out.archived?(out.cleanup.status==="done"?"archived_drive_cleaned":"archived_cleanup_"+out.cleanup.status)
+    :out.listingStatus==="listed"?"listed":out.evidenceStatus==="ready"?"evidence_ready"
+    :hasApproved?"approved":out.assets.length?"generated":"planning";
+  if(origUpdatedAt)out.updatedAt=origUpdatedAt;
+  return out;
+}
 function publicInboxItem(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
-  const out={...item};
+  const out={};
+  for(const k of Object.keys(item)){if(k!=="assetLifecycle")out[k]=item[k];}
   if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
   if(Object.prototype.hasOwnProperty.call(item,"video")){
     try{
@@ -1110,6 +1187,10 @@ function publicInboxItem(item){
         out.pricing=null;
       }
     }catch{out.pricing=null;}
+  }
+  if(Object.prototype.hasOwnProperty.call(item,"assetLifecycle")){
+    try{out.assetLifecycle=cleanAssetLifecycleForRead(item.assetLifecycle);}
+    catch{out.assetLifecycle=null;}
   }
   if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
     const d=item.listingDraft;
