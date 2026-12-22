@@ -63,6 +63,24 @@ function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/
 function drivePublicUrl(id){return DRIVE_ID_RE.test(String(id||""))?"https://drive.google.com/uc?export=view&id="+id:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
+function validateImageGate(images,opts){
+  opts=opts&&typeof opts==="object"?opts:{};
+  const validImages=[],seen=new Set();
+  let duplicateCount=0,nonHttpsCount=0;
+  for(const v of(Array.isArray(images)?images:[])){
+    const u=cleanHttpsUrl(v);
+    if(!u){nonHttpsCount++;continue}
+    if(seen.has(u)){duplicateCount++;continue}
+    seen.add(u);validImages.push(u);
+  }
+  const required=8,count=validImages.length,missing=Math.max(0,required-count),reasons=[];
+  if(missing>0)reasons.push("有效 https 去重图片不足 8 张（当前 "+count+" 张，还差 "+missing+" 张）");
+  if(opts.imageApproved!==true)reasons.push("未批图（须 imageApproved=true）");
+  if(opts.cleanMasterSaved!==true)reasons.push("未留干净底稿（须 cleanMasterSaved=true）");
+  return{ok:reasons.length===0,required,count,missing,duplicateCount,nonHttpsCount,
+    imageApproved:opts.imageApproved===true,cleanMasterSaved:opts.cleanMasterSaved===true,
+    validImages,reasons,message:reasons.length?reasons.join("；"):"8图硬门禁通过"};
+}
 function cleanVideo(raw,prev){
   if(raw===undefined)return{video:prev||null};
   if(raw===null||raw===""||(raw&&typeof raw==="object"&&!Object.keys(raw).length))return{video:null};
@@ -123,6 +141,11 @@ function cleanListingDraft(raw,item){
   const imgOk=v=>typeof v==="string"&&(/^[A-Za-z0-9_-]{1,128}$/.test(v)||/^https:\/\/[^\s]{1,2000}$/.test(v));
   const cleanImages=[...new Set(images.filter(imgOk))];
   if(!cleanImages.length)add("images","至少一张图片，且只能使用 Google 网盘文件 ID 或 https 图片链接");
+  const imageGateEnabled=raw.requireEightImages===true||Boolean(raw.imageGate);
+  const imageGateOpts=raw.imageGate&&typeof raw.imageGate==="object"&&!Array.isArray(raw.imageGate)
+    ?raw.imageGate:{imageApproved:raw.imageApproved,cleanMasterSaved:raw.cleanMasterSaved};
+  const imageGate=imageGateEnabled?validateImageGate(images,imageGateOpts):null;
+  if(imageGate&&!imageGate.ok)add("imagesGate",imageGate.message);
   const lc=item.assetLifecycle||{};
   if(lc.evidenceStatus!=="ready")add("evidence","证据尚未就绪");
   if(!item.pricing)add("pricing","尚未保存定价测算");
@@ -159,7 +182,7 @@ function cleanListingDraft(raw,item){
   const crRating=crRaw?Number(crRaw.rating):NaN;
   const contentRating=Number.isFinite(crRating)?{rating:crRating,pass:crRating>80,threshold:80}:null;
   if(contentRating&&!contentRating.pass)add("contentRating","内容评级估算 "+crRating+" 分 ≤80，强制拦截提交（须 >80）");
-  return {store,offerId,titleRu,descriptionRu,hashtags,variants,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,variants,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:cleanListingAttributes(raw.attributes),requiredAttributes:Array.isArray(raw.requiredAttributes)?raw.requiredAttributes.slice(0,80):[],missingRequired:Array.isArray(raw.missingRequired)?raw.missingRequired.slice(0,80):[],images:cleanImages,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
@@ -4288,4 +4311,4 @@ function priceWatchFromItem(it,storeCode){
   });
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,elasticJoinCheck,buildPriceWatchEntry};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,normalizeOrders,normalizeReturns,normalizePrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,elasticJoinCheck,buildPriceWatchEntry,validateImageGate};
