@@ -1049,9 +1049,12 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
    return '<div><span class="tag">'+(a.role==="superadmin"?"超管":"普通账号")+'</span><b>'+esc(a.email)+'</b> · 注册 '+esc(fmtDay(a.createdAt))+'</div>'}).join("");
   $("adminMeta").innerHTML="<b>账号</b>"+(accts||"<div>暂无</div>")+"<br><b>验证码记录</b>"+(codes||"<div>暂无，先生成一个</div>");
   $("adminMeta").querySelectorAll("button[data-revoke]").forEach(function(b){b.onclick=async function(){
+   if(b.disabled)return;
    if(!await uiConfirm("作废这个验证码？",{danger:true,okText:"作废"}))return;
+   b.disabled=true;
    api("/api/v1/admin/invite-codes/"+encodeURIComponent(b.getAttribute("data-revoke")),{method:"DELETE"})
-    .then(function(rr){msg(rr.j.message||"");loadAdmin()})}})})
+    .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"作废失败",true);return}msg(rr.j.message||"");loadAdmin()})
+    .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})})
  .catch(function(){$("adminMeta").textContent="连不上服务，稍后刷新"})}
 function loadCreditRecords(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/credit-records").then(function(r){var box=$("creditRecords");if(!box)return;
@@ -1083,10 +1086,13 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
     .then(function(rr){b.disabled=false;$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
     .catch(function(){b.disabled=false;msg("连不上服务，稍后再试")})}});
   box.querySelectorAll("button[data-lotmi-clear]").forEach(function(b){b.onclick=async function(){
+   if(b.disabled)return;
    var stKey=b.getAttribute("data-lotmi-clear"),stLabel=confirmLabel(names[stKey]||stKey,60);
    if(!await uiConfirm(stLabel?"清除店铺「"+stLabel+"」的授权？":"清除该店铺授权？",{danger:true,okText:"清除"}))return;
+   b.disabled=true;
    api("/api/v1/admin/lotmi-stores/"+stKey,{method:"DELETE"})
-    .then(function(rr){msg(rr.j.message||"已清除");loadLotmiStores()})}});
+    .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"清除失败",true);return}msg(rr.j.message||"已清除");loadLotmiStores()})
+    .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  }).catch(function(){var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
 function loadOnlineProducts(storeName){
  var box=$("onlineProducts");if(!box)return;box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
@@ -2289,14 +2295,20 @@ function loadAiSettings(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/ai-settings").then(function(r){
   if(r.j.ok)$("aiStatus").textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})}
 if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
+ var btn=$("aiSaveBtn");if(btn.disabled)return;
  var key=$("aiKey").value.trim();if(!key){msg("先填 DeepSeek 密钥");return}
+ btn.disabled=true;
  api("/api/v1/admin/ai-settings",{method:"POST",
   body:JSON.stringify({apiKey:key,model:$("aiModel").value.trim()||"deepseek-chat"})})
-  .then(function(r){$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})};
+  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"保存失败",true);return}$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})
+  .catch(function(err){btn.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
+ var btn=$("aiClearBtn");if(btn.disabled)return;
  if(!await uiConfirm("清除 DeepSeek 密钥？聊天上架将回落规则模板。",{danger:true,okText:"清除"}))return;
+ btn.disabled=true;
  api("/api/v1/admin/ai-settings",{method:"DELETE"})
-  .then(function(r){msg(r.j.message||"已清除");loadAiSettings()})};
+  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"清除失败",true);return}msg(r.j.message||"已清除");loadAiSettings()})
+  .catch(function(err){btn.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 
 </script>
 <script>
