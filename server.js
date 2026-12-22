@@ -283,16 +283,19 @@ function cleanListingDraft(raw,item){
     primaryImage:imgOk(v&&v.primaryImage)?v.primaryImage:(rawVImgs.find(imgOk)||""),
     attributes:vm.attributes,
     _badImagesType:Boolean(v&&v.images!=null&&!Array.isArray(v.images)),
+    _badPrimaryImageInvalid:Boolean(v&&v.primaryImage!=null&&v.primaryImage!==""&&!imgOk(v.primaryImage)),
     _invalidImages:rawVImgs.filter(x=>!imgOk(x)).length,
     _invalidAttributes:vm.invalid}})
     .filter(v=>v.offerId&&v.titleRu&&v.price.highest&&v.price.card&&v.price.old);
   const badImagesTypeIds=variantsWithMeta.filter(v=>v._badImagesType).map(v=>v.offerId);
   const variantsBadImagesType=badImagesTypeIds.length;
+  const badPrimaryImageInvalidIds=variantsWithMeta.filter(v=>v._badPrimaryImageInvalid).map(v=>v.offerId);
+  const variantsBadPrimaryImageInvalid=badPrimaryImageInvalidIds.length;
   const badImagesIds=variantsWithMeta.filter(v=>v._invalidImages>0).map(v=>v.offerId);
   const variantsBadImages=badImagesIds.length;
   const badAttributesIds=variantsWithMeta.filter(v=>v._invalidAttributes>0).map(v=>v.offerId);
   const variantsBadAttributes=badAttributesIds.length;
-  const variants=variantsWithMeta.map(({_invalidImages,_invalidAttributes,_badImagesType,...v})=>v);
+  const variants=variantsWithMeta.map(({_invalidImages,_invalidAttributes,_badImagesType,_badPrimaryImageInvalid,...v})=>v);
   const variantsDropped=rawVariantsSlice.length-variants.length;
   if(variantsDropped>0)add("variants","有 "+variantsDropped+" 个变体缺少编号/标题/价格，已被丢弃，请补齐后重新保存（本次共 "+rawVariants.length+" 个变体）");
   const variantsSelectedMismatch=variants.length>0&&selSkus.length>0&&variants.length!==selSkus.length;
@@ -322,6 +325,7 @@ function cleanListingDraft(raw,item){
   if(dupSpecs.length)add("variants","变体规格重复（"+dupSpecs.length+" 组）："+dupSpecs.join("、")+"，请核对颜色/尺码");
   const badPrimaryImageIds=variants.filter(v=>v.primaryImage&&v.primaryImage.startsWith("https://")&&!v.images.includes(v.primaryImage)).map(v=>v.offerId);
   if(badPrimaryImageIds.length)add("variants","变体主图不在变体图片列表内（"+badPrimaryImageIds.length+" 个）："+badPrimaryImageIds.join("、")+"，请把主图加入该变体图片或改主图");
+  if(variantsBadPrimaryImageInvalid>0)add("variants","变体主图 primaryImage 无效（须为 https 链接或 Google 网盘文件 ID），已被忽略/替换（"+variantsBadPrimaryImageInvalid+" 个变体）："+badPrimaryImageInvalidIds.join("、")+"，请修正后重新保存");
   if(variantsBadImagesType>0)add("variants","变体图片 images 须为数组，当前类型无效，已被忽略（"+variantsBadImagesType+" 个变体）："+badImagesTypeIds.join("、")+"，请修正后重新保存");
   if(variantsBadImages>0)add("variants","变体图片含无效链接（"+variantsBadImages+" 个变体）："+badImagesIds.join("、")+"，请修正为 https 链接或 Google 网盘文件 ID");
   if(variantsBadAttributes>0)add("variants","变体属性含无效条目（"+variantsBadAttributes+" 个变体）："+badAttributesIds.join("、")+"，请修正后重新保存");
@@ -348,7 +352,7 @@ function cleanListingDraft(raw,item){
     const missNames=rawMissing.slice(0,8).map(a=>a&&typeof a==="object"?(a.name||a.id):a).filter(v=>v!==undefined&&v!==null&&v!=="");
     add("missingRequired","类目必填属性还缺 "+rawMissing.length+" 项："+missNames.join("、")+(rawMissing.length>8?"等":""));
   }
-  return {store,offerId,titleRu,descriptionRu,hashtags,hashtagsInvalid,hashtagsTruncated,variants,variantsTypeInvalid,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,variantsBadImagesType,variantsBadImages,variantsBadAttributes,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesInvalid,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTypeInvalid,requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTypeInvalid,missingRequiredTotal:rawMissing.length,images:cleanImages,imagesInvalid,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,contentRatingTypeInvalid,errors,status:errors.length?"invalid":"ready_to_submit"};
+  return {store,offerId,titleRu,descriptionRu,hashtags,hashtagsInvalid,hashtagsTruncated,variants,variantsTypeInvalid,variantsTruncated,variantsTotal:rawVariants.length,variantsDropped,variantsSelectedMismatch,variantsBadTitle:badTitleIds.length,variantsBadPrice:badPriceIds.length,variantsDuplicateOfferIds:dupOfferIds.length,variantsBadOfferFormat:badOfferFormatIds.length,variantsDuplicateSpecs:dupSpecs.length,variantsBadPrimaryImage:badPrimaryImageIds.length,variantsBadPrimaryImageInvalid,variantsBadImagesType,variantsBadImages,variantsBadAttributes,categoryId,categoryName,typeId,warehouseId,warehouseName,price:prices,stock:Number.isFinite(stock)?stock:null,package:pkg,attributes:attrMeta.attributes,attributesInvalid,attributesTruncated,requiredAttributes:rawRequired.slice(0,80),requiredAttributesTypeInvalid,requiredAttributesTotal:rawRequired.length,missingRequired:rawMissing.slice(0,80),missingRequiredTypeInvalid,missingRequiredTotal:rawMissing.length,images:cleanImages,imagesInvalid,imageGate,video:vr.video||null,selectedSkus:selSkus,skuCount:knownSkuCount,skuDetailCount,selectedSkuCount:selSkus.length,contentRating,contentRatingTypeInvalid,errors,status:errors.length?"invalid":"ready_to_submit"};
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
