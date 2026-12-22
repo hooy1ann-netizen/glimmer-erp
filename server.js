@@ -1433,12 +1433,17 @@ function evaluateWriteResult(requestedItems,rawResult,opts){
   let nextUnmatched=0;
   let updatedCount=0,failedCount=0,ambiguousCount=0,extraCount=0;
   const failedItems=[];
-  const normId=v=>(v!==undefined&&v!==null&&String(v)!=="")?String(v):null;
+  const normId=v=>{if(typeof v==="string"){const t=v.trim();return t!==""?t:null;}return(typeof v==="number"&&Number.isFinite(v))?String(v):null;};
   for(const item of rawResult){
     const isObj=Boolean(item&&typeof item==="object"&&!Array.isArray(item));
     const offer=isObj?normId(item.offer_id!==undefined?item.offer_id:item.offerId):null;
     const product=isObj?normId(item.product_id!==undefined?item.product_id:item.productId):null;
     const warehouse=(isObj&&withWarehouse)?normId(item.warehouse_id!==undefined?item.warehouse_id:item.warehouseId):null;
+    const present=v=>v!==undefined&&v!==null&&!(typeof v==="string"&&v.trim()==="");
+    const dirty=isObj&&((present(item.offer_id!==undefined?item.offer_id:item.offerId)&&offer===null)||
+      (present(item.product_id!==undefined?item.product_id:item.productId)&&product===null)||
+      (withWarehouse&&present(item.warehouse_id!==undefined?item.warehouse_id:item.warehouseId)&&warehouse===null));
+    if(dirty){extraCount++;continue;}
     const hasProductId=offer!==null||product!==null;
     let matchIdx=-1;
     if(hasProductId){
