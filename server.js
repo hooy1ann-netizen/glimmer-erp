@@ -1209,10 +1209,15 @@ function cleanSpecSelectionForRead(sel,item){
   if(origUpdatedAt)out.updatedAt=origUpdatedAt;
   return out;
 }
+function cleanPricingCalcForRead(pricing){
+  if(!pricing||typeof pricing!=="object"||Array.isArray(pricing))return null;
+  const r=cleanPricing(pricing);
+  return r&&!r.error&&r.calc?r.calc:null;
+}
 function publicInboxItem(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
-  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan"&&k!=="specSelection")out[k]=item[k];}
+  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan"&&k!=="specSelection"&&k!=="pricingCalc")out[k]=item[k];}
   if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
   if(Object.prototype.hasOwnProperty.call(item,"video")){
     try{
@@ -1235,6 +1240,10 @@ function publicInboxItem(item){
         out.pricing=null;
       }
     }catch{out.pricing=null;}
+  }
+  if(Object.prototype.hasOwnProperty.call(item,"pricingCalc")){
+    try{out.pricingCalc=cleanPricingCalcForRead(out.pricing);}
+    catch{out.pricingCalc=null;}
   }
   if(Object.prototype.hasOwnProperty.call(item,"assetLifecycle")){
     try{out.assetLifecycle=cleanAssetLifecycleForRead(item.assetLifecycle);}
