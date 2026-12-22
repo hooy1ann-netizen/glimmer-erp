@@ -4317,13 +4317,12 @@ function cleanAuthSession(sess,acct,nowMs=Date.now()){
   let email=username;if(acct.email!==undefined&&acct.email!==null&&acct.email!==""){if(cleanInviteEmail(acct.email)!==username)return null;email=username}
   return{username,email,role:acct.role==="superadmin"?"superadmin":"user"}}
 async function authInfo(req){const bt=bearer(req),ct=cookieVal(req,"glimmer_session");const t=bt||ct;if(!t)return null;
-  let sessions,auth;try{sessions=await store.getSessions()}catch(_e){return null}
-  if(!sessions||typeof sessions!=="object"||Array.isArray(sessions))return null;
+  let sessions,auth;try{sessions=cleanSessionsContainer(await store.getSessions())}catch(_e){return null}
   const sess=sessions[sha(t)],now=Date.now();
   if(!cleanAuthSession(sess,{username:sess&&sess.username},now))return null;
-  try{auth=await store.getAuth()}catch(_e){return null}
-  if(!auth||typeof auth!=="object"||Array.isArray(auth)||!auth.accounts||typeof auth.accounts!=="object"||Array.isArray(auth.accounts))return null;
-  const clean=cleanAuthSession(sess,auth.accounts[sess.username],now);if(!clean)return null;
+  try{auth=cleanAuthContainer(await store.getAuth())}catch(_e){return null}
+  const acct=auth.accounts[sess.username];if(!isValidAccount(acct,sess.username))return null;
+  const clean=cleanAuthSession(sess,acct,now);if(!clean)return null;
   return{username:clean.username,email:clean.email,role:clean.role,via:bt?"bearer":"cookie",token:t}}
 async function authed(req){return Boolean(await authInfo(req))}
 function hashPassword(pw){const salt=crypto.randomBytes(16).toString("hex");
