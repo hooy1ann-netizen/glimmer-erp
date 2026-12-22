@@ -5454,9 +5454,9 @@ function buildFastLanePlan(input){
     if(!sigAuth)warnings.push("签名未授权不贴，未签版先传、授权后补签");
     steps.push(makeStep(
       "evidence_yandex","证据 Yandex 五件套",true,blockers,warnings,
-      {signatureAuthorized:sigAuth},
-      {items,signatureStatus:sigAuth?"authorized":"pending_authorization"},
-      "分层 PSD+图层截图、并排对比、先发证明页、索赔函、创作时间线存 Yandex；签名未授权不贴"
+      {signatureAuthorized:sigAuth,evidenceUploadReviewRequired:false},
+      {items,signatureStatus:sigAuth?"authorized":"pending_authorization",uploadMode:"direct_no_review",requiresReview:false,autoUpload:true,reviewStatus:"not_required"},
+      "证据五件套齐后直接上传 Yandex /evidence-sku/<SKU>/，不等审核/批复，上传后做 MD5 核对；分层 PSD+图层截图、并排对比、先发证明页、索赔函、创作时间线；签名授权仍是独立门禁，未授权不贴签名、先传未签版（这不是审核）"
     ));
   }
 
