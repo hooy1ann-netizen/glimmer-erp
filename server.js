@@ -2138,7 +2138,7 @@ async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
 function creditRecords(auth){
   const invites=Object.values((auth&&auth.inviteCodes)||{})
     .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
-    .map(c=>({...publicInvite(c),createdBy:typeof c.createdBy==="string"&&c.createdBy?c.createdBy:null}));
+    .map(c=>({...publicInvite(c),createdBy:cleanInviteEmail(c&&c.createdBy)}));
   const summary={total:invites.length,active:0,used:0,expired:0,revoked:0};
   for(const c of invites)if(summary[c.status]!=null)summary[c.status]++;
   return{ok:true,readOnly:true,
@@ -4267,8 +4267,10 @@ function newInviteCode(){const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";const 
 let authQueue=Promise.resolve();
 function withAuthLock(fn){const run=authQueue.then(fn,fn);authQueue=run.catch(()=>{});return run}
 function publicAccount(a){return{email:a.email||a.username,role:a.role||"user",createdAt:a.createdAt||null}}
+function cleanInviteEmail(v){if(typeof v!=="string")return null;const s=v.trim().toLowerCase();return s&&s.length<=254&&EMAIL_RE.test(s)?s:null}
+function cleanInviteId(v){if(typeof v!=="string")return null;const s=v.trim();return/^[A-Za-z0-9_-]{1,80}$/.test(s)?s:null}
 function publicInvite(c){const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
-  return{id:c.id,createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:c.usedBy||null,usedAt:strictOrigUpdatedAt(c.usedAt)||null,
+  return{id:cleanInviteId(c&&c.id),createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:cleanInviteEmail(c&&c.usedBy),usedAt:strictOrigUpdatedAt(c.usedAt)||null,
   revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
 function verifyPassword(pw,acct){try{const h=crypto.scryptSync(pw,acct.salt,64);
   return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
