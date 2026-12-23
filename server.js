@@ -580,6 +580,7 @@ async function submitListing(item,opts){
   if(rOk===UNREADABLE)return unknown("上游响应不可读");
   if(!rOk){
     const st=read(r,"status"),cd=read(r,"code"),ms=read(r,"message");
+    if(read(r,"unknown")===true)return unknown(safeMsg(ms===UNREADABLE?"":ms));
     return{ok:false,submitted:false,status:typeof st==="number"&&Number.isFinite(st)?st:null,
       code:typeof cd==="string"?cd:undefined,message:safeMsg(ms===UNREADABLE?"":ms)};
   }
@@ -619,6 +620,7 @@ async function pollListingImport(storeName,taskId,opts){
   if(rOk===UNREADABLE)return unknown("上游响应不可读");
   if(!rOk){
     const st=read(r,"status"),cd=read(r,"code"),ms=read(r,"message");
+    if(read(r,"unknown")===true)return unknown(safeMsg(ms===UNREADABLE?"":ms));
     return{ok:false,status:typeof st==="number"&&Number.isFinite(st)?st:null,
       code:typeof cd==="string"?cd:undefined,message:safeMsg(ms===UNREADABLE?"":ms)};
   }
@@ -1317,9 +1319,10 @@ async function submitListingBatch(items,body,opts){
     const rawTaskId=rResult&&typeof rResult==="object"?safeGet(rResult,"task_id"):undefined;
     const taskId=rOk===true&&rawTaskId!==UNREADABLE?posSafeInt(rawTaskId):null;
     const rMsg=rOk!==true&&r&&typeof r==="object"?safeGet(r,"message"):undefined;
-    results.push({store:storeName,ok:taskId!==null,...(rOk===true&&rawTaskId===UNREADABLE?{unknown:true}:{}),taskId,itemIds:es.map(e=>e.itemId),
+    const rUnknown=r&&typeof r==="object"?safeGet(r,"unknown")===true:false;
+    results.push({store:storeName,ok:taskId!==null,...((rOk===true&&rawTaskId===UNREADABLE)||rUnknown?{unknown:true}:{}),taskId,itemIds:es.map(e=>e.itemId),
       offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:(rOk===true&&rawTaskId===UNREADABLE?"上游已响应但 task_id 不可读，结果未知请核对后再重试":((typeof rMsg==="string"&&rMsg)||"上游未返回有效 task_id"))})}
-  return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
+  return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),...(results.some(r=>r.unknown)?{unknown:true}:{}),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
 const UNREADABLE=Symbol("unreadable");
@@ -2242,17 +2245,26 @@ function evaluateWriteResult(requestedItems,rawResult,opts){
   return{requested,updatedCount,failedCount,missingCount,ambiguousCount,unverifiedCount,
     extraCount,complete,partial,failedItems,allOk};
 }
+function optsRead(o,k){return o===null||o===undefined?undefined:safeGet(o,k)}
+function optsNum(v){try{return Number(v)}catch(_e){return UNREADABLE}}
+function writeUnknown(label,detail){return{ok:false,status:502,code:"write_result_unknown",dryRun:false,submitted:false,unknown:true,
+  message:label+"写入结果未知请直读核实后再重试"+(detail?"："+detail:"")}}
 async function updateStocks(storeName,raw,opts){
-  opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
   const c=cleanStockUpdates(raw);
   if(c.error)return{ok:false,status:400,submitted:false,message:c.error};
-  const name=storeName;
-  if(opts.confirm!==true)return{ok:true,dryRun:true,submitted:false,store:name,stocks:c.stocks,
+  const name=storeName,o=opts===null||opts===undefined?{}:opts;
+  const unreadable=n=>({ok:false,status:422,submitted:false,message:"库存写入选项 "+n+" 不可读，未写库存"});
+  const confirmV=optsRead(o,"confirm");if(confirmV===UNREADABLE)return unreadable("confirm");
+  if(confirmV!==true)return{ok:true,dryRun:true,submitted:false,store:name,stocks:c.stocks,
     message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
-  const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
-  const rawRes=r.data?r.data.result:undefined;
+  const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
+  const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
+  const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},fetchFnV,configOverrideV);
+  if(!r.ok)return r.unknown?{...writeUnknown("库存",stripSecret(String(r.message||""))),store:name,stocks:c.stocks}
+    :{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
+  const rawRes=r.data&&typeof r.data==="object"?safeGet(r.data,"result"):undefined;
+  if(rawRes===UNREADABLE)return{...writeUnknown("库存","上游响应 result 不可读"),store:name,stocks:c.stocks};
   const res=Array.isArray(rawRes)?rawRes:[];
   const ev=evaluateWriteResult(c.stocks,rawRes,{withWarehouse:true});
   const stats={requested:ev.requested,updatedCount:ev.updatedCount,failedCount:ev.failedCount,
@@ -2320,25 +2332,47 @@ function normalizeReturns_raw(data){
 }
 /* 订单全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 postingNumber，
    防死循环（hasNext=false 停；空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllOrders(storeName,opts){opts=opts||{};
-  const name=storeName==="new"?"new":"old";
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(opts.limit))||100));
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
-  const dir=opts.dir==="ASC"?"ASC":"DESC";
-  const baseFilter=(opts.filter&&typeof opts.filter==="object"&&!Array.isArray(opts.filter))?opts.filter:{};
-  const days=Math.min(90,Math.max(1,Math.floor(Number(opts.days))||30));
-  const defaultTo=new Date(),defaultFrom=new Date(Date.now()-days*86400000);
-  const since=opts.since||baseFilter.since||defaultFrom.toISOString();
-  const to=opts.to||baseFilter.to||defaultTo.toISOString();
-  const status=safe(opts.status||baseFilter.status||"",60);
+async function fetchAllOrders(storeName,opts){
+  const name=storeName==="new"?"new":"old",o=opts===null||opts===undefined?{}:opts;
+  const unreadable=n=>({ok:false,status:422,message:"订单拉取选项 "+n+" 不可读",pages:0,total:0});
+  const limitV=optsRead(o,"limit");if(limitV===UNREADABLE)return unreadable("limit");
+  const limitN=optsNum(limitV);if(limitN===UNREADABLE)return unreadable("limit");
+  const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
+  const maxPagesV=optsRead(o,"maxPages");if(maxPagesV===UNREADABLE)return unreadable("maxPages");
+  const maxPagesN=optsNum(maxPagesV);if(maxPagesN===UNREADABLE)return unreadable("maxPages");
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
+  const dirV=optsRead(o,"dir");if(dirV===UNREADABLE)return unreadable("dir");
+  const dir=dirV==="ASC"?"ASC":"DESC";
+  const sinceV=optsRead(o,"since");if(sinceV===UNREADABLE)return unreadable("since");
+  const toV=optsRead(o,"to");if(toV===UNREADABLE)return unreadable("to");
+  const statusV=optsRead(o,"status");if(statusV===UNREADABLE)return unreadable("status");
+  let since=sinceV,to=toV,statusRaw=statusV,filterIsObj=false,baseFilter={};
+  if(!since||!to||!statusRaw){
+    const filterV=optsRead(o,"filter");if(filterV===UNREADABLE)return unreadable("filter");
+    try{filterIsObj=!!filterV&&typeof filterV==="object"&&!Array.isArray(filterV)}catch(_e){return unreadable("filter")}
+    baseFilter=filterIsObj?filterV:{};
+    if(!since&&filterIsObj){const v=optsRead(baseFilter,"since");if(v===UNREADABLE)return unreadable("filter.since");since=v}
+    if(!to&&filterIsObj){const v=optsRead(baseFilter,"to");if(v===UNREADABLE)return unreadable("filter.to");to=v}
+    if(!statusRaw&&filterIsObj){const v=optsRead(baseFilter,"status");if(v===UNREADABLE)return unreadable("filter.status");statusRaw=v}
+  }
+  if(!since){
+    const daysV=optsRead(o,"days");if(daysV===UNREADABLE)return unreadable("days");
+    const daysN=optsNum(daysV);if(daysN===UNREADABLE)return unreadable("days");
+    const days=Math.min(90,Math.max(1,Math.floor(daysN)||30));
+    since=new Date(Date.now()-days*86400000).toISOString();
+  }
+  to=to||new Date().toISOString();
+  const status=safe(statusRaw||"",60);
   const filter={since,to};
   if(status)filter.status=status;
+  const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
+  const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
   let cursor="",pages=0,truncated=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const body={dir,filter,limit,with:{analytics_data:true,financial_data:false}};
     if(cursor)body.cursor=cursor;
-    const r=await lotmiRequest(name,"/v4/posting/fbs/list",body,opts.fetchFn,opts.configOverride);
+    const r=await lotmiRequest(name,"/v4/posting/fbs/list",body,fetchFnV,configOverrideV);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeOrders(r.data);
@@ -2358,16 +2392,23 @@ async function fetchAllOrders(storeName,opts){opts=opts||{};
 }
 /* 退货全量只读分页拉取：按 last_id 翻页（每页最多 100，last_id 取本页最后一条 returnId 数字），
    去重 returnId，防死循环（hasNext=false 停；空/重复/非数字 last_id 或达到页数上限即停并标 truncated），任一页失败返回 ok:false。 */
-async function fetchAllReturns(storeName,opts){opts=opts||{};
-  const name=storeName==="new"?"new":"old";
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(opts.limit))||100));
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
+async function fetchAllReturns(storeName,opts){
+  const name=storeName==="new"?"new":"old",o=opts===null||opts===undefined?{}:opts;
+  const unreadable=n=>({ok:false,status:422,message:"退货拉取选项 "+n+" 不可读",pages:0,total:0});
+  const limitV=optsRead(o,"limit");if(limitV===UNREADABLE)return unreadable("limit");
+  const limitN=optsNum(limitV);if(limitN===UNREADABLE)return unreadable("limit");
+  const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
+  const maxPagesV=optsRead(o,"maxPages");if(maxPagesV===UNREADABLE)return unreadable("maxPages");
+  const maxPagesN=optsNum(maxPagesV);if(maxPagesN===UNREADABLE)return unreadable("maxPages");
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
+  const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
+  const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
   let lastId=null,pages=0,truncated=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const body={limit};
     if(lastId!==null)body.last_id=lastId;
-    const r=await lotmiRequest(name,"/v2/returns/rfbs/list",body,opts.fetchFn,opts.configOverride);
+    const r=await lotmiRequest(name,"/v2/returns/rfbs/list",body,fetchFnV,configOverrideV);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeReturns(r.data);
@@ -2407,22 +2448,41 @@ function normalizePrices_raw(data){
 }
 /* 线上价格全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 productId/offerId，
    防死循环（空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllPrices(storeName,opts){opts=opts||{};
-  const name=storeName==="new"?"new":"old";
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(opts.limit))||100));
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
-  const baseFilter=(opts.filter&&typeof opts.filter==="object"&&!Array.isArray(opts.filter))?opts.filter:{};
-  const vis=opts.visibility||baseFilter.visibility;
+async function fetchAllPrices(storeName,opts){
+  const name=storeName==="new"?"new":"old",o=opts===null||opts===undefined?{}:opts;
+  const unreadable=n=>({ok:false,status:422,message:"价格拉取选项 "+n+" 不可读",pages:0,total:0});
+  const limitV=optsRead(o,"limit");if(limitV===UNREADABLE)return unreadable("limit");
+  const limitN=optsNum(limitV);if(limitN===UNREADABLE)return unreadable("limit");
+  const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
+  const maxPagesV=optsRead(o,"maxPages");if(maxPagesV===UNREADABLE)return unreadable("maxPages");
+  const maxPagesN=optsNum(maxPagesV);if(maxPagesN===UNREADABLE)return unreadable("maxPages");
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
+  const visV=optsRead(o,"visibility");if(visV===UNREADABLE)return unreadable("visibility");
+  const offerIdsV=optsRead(o,"offer_id");if(offerIdsV===UNREADABLE)return unreadable("offer_id");
+  const productIdsV=optsRead(o,"product_id");if(productIdsV===UNREADABLE)return unreadable("product_id");
+  let vis=visV,rawOfferIds=offerIdsV,rawProductIds=productIdsV,filterIsObj=false,baseFilter={};
+  if(!vis||rawOfferIds===undefined||rawProductIds===undefined){
+    const filterV=optsRead(o,"filter");if(filterV===UNREADABLE)return unreadable("filter");
+    try{filterIsObj=!!filterV&&typeof filterV==="object"&&!Array.isArray(filterV)}catch(_e){return unreadable("filter")}
+    baseFilter=filterIsObj?filterV:{};
+    if(!vis&&filterIsObj){const v=optsRead(baseFilter,"visibility");if(v===UNREADABLE)return unreadable("filter.visibility");vis=v}
+    if(rawOfferIds===undefined&&filterIsObj){const v=optsRead(baseFilter,"offer_id");if(v===UNREADABLE)return unreadable("filter.offer_id");rawOfferIds=v}
+    if(rawProductIds===undefined&&filterIsObj){const v=optsRead(baseFilter,"product_id");if(v===UNREADABLE)return unreadable("filter.product_id");rawProductIds=v}
+  }
   const filter={visibility:(typeof vis==="string"&&vis)?vis:"ALL"};
-  const rawOfferIds=opts.offer_id!==undefined?opts.offer_id:baseFilter.offer_id;
-  const rawProductIds=opts.product_id!==undefined?opts.product_id:baseFilter.product_id;
-  if(Array.isArray(rawOfferIds)&&rawOfferIds.length)filter.offer_id=rawOfferIds;
-  if(Array.isArray(rawProductIds)&&rawProductIds.length)filter.product_id=rawProductIds;
+  const copyIds=(v,n)=>{let isArr;try{isArr=Array.isArray(v)}catch(_e){return UNREADABLE}
+    if(!isArr)return null;try{return v.length?v.slice():null}catch(_e){return UNREADABLE}};
+  const offerIdsCopy=copyIds(rawOfferIds);if(offerIdsCopy===UNREADABLE)return unreadable("offer_id");
+  if(offerIdsCopy)filter.offer_id=offerIdsCopy;
+  const productIdsCopy=copyIds(rawProductIds);if(productIdsCopy===UNREADABLE)return unreadable("product_id");
+  if(productIdsCopy)filter.product_id=productIdsCopy;
+  const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
+  const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
   let cursor="",pages=0,upstreamTotal=null,truncated=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(name,"/v5/product/info/prices",
-      {limit,cursor,filter},opts.fetchFn,opts.configOverride);
+      {limit,cursor,filter},fetchFnV,configOverrideV);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const rawRes=(r.data&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:null;
@@ -2567,41 +2627,50 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   return conflicts;
 }
 async function updatePrices(storeName,raw,opts){
-  opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
   const c=cleanPriceUpdates(raw);
   if(c.error)return{ok:false,status:400,submitted:false,message:c.error};
-  const name=storeName;
-  const hasSnapshot=opts.expectedCurrent!==undefined&&opts.expectedCurrent!==null;
-  let conflicts=[];
+  const name=storeName,o=opts===null||opts===undefined?{}:opts;
+  const unreadable=n=>({ok:false,status:422,submitted:false,message:"价格写入选项 "+n+" 不可读，未改价"});
+  const confirmV=optsRead(o,"confirm");if(confirmV===UNREADABLE)return unreadable("confirm");
+  const expectedV=optsRead(o,"expectedCurrent");if(expectedV===UNREADABLE)return unreadable("expectedCurrent");
+  const hasSnapshot=expectedV!==undefined&&expectedV!==null;
+  let conflicts=[],fetchFnV,configOverrideV,fetchRead=false;
+  const readFetch=()=>{if(fetchRead)return null;fetchRead=true;
+    fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
+    configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
+    return null};
   if(hasSnapshot){
-    if(!Array.isArray(opts.expectedCurrent))
-      conflicts=detectPriceWritebackConflicts(opts.expectedCurrent,[]);
+    let expectedIsArr;try{expectedIsArr=Array.isArray(expectedV)}catch(_e){return unreadable("expectedCurrent")}
+    if(!expectedIsArr)
+      conflicts=detectPriceWritebackConflicts(expectedV,[]);
     else{
+      const bad=readFetch();if(bad)return bad;
       const offerIds=c.prices.map(x=>x.offer_id).filter(Boolean);
       const productIds=c.prices.map(x=>x.product_id).filter(Boolean);
       const filter={visibility:"ALL"};
       if(offerIds.length)filter.offer_id=offerIds;
       if(productIds.length)filter.product_id=productIds;
-      const cur=await fetchAllPrices(name,{limit:100,filter,fetchFn:opts.fetchFn,configOverride:opts.configOverride});
+      const cur=await fetchAllPrices(name,{limit:100,filter,fetchFn:fetchFnV,configOverride:configOverrideV});
       if(!cur.ok)return{ok:false,submitted:false,status:cur.status||502,code:cur.code,
         message:"防回写新鲜直读失败，未改价："+stripSecret(String(cur.message||""))};
       if(cur.truncated)return{ok:false,submitted:false,status:502,code:"price_read_truncated",
         pages:cur.pages,truncated:true,
         message:"防回写新鲜直读被截断（无法确认全量线上当前价），未改价"};
       const actual=cur.items;
-      /* 快照须覆盖每个拟写商品，缺一条即无法确认该商品未被改动 */
-      const covered=new Set(opts.expectedCurrent.map(x=>x&&typeof x==="object"
-        ?((o=>typeof o==="string"&&o.trim()?o.trim():(p=>p===null?"":String(p))(strictPid(x.product_id!=null?x.product_id:x.productId)))(x.offer_id||x.offerId)):""));
-      for(const x of c.prices){
-        const k=String(x.offer_id||x.product_id||"");
-        if(!covered.has(k))conflicts.push({...(x.offer_id?{offer_id:x.offer_id}:{product_id:x.product_id}),
-          reason:"missing_snapshot",message:"快照缺少该商品，无法确认线上当前价"});
-      }
-      conflicts=conflicts.concat(detectPriceWritebackConflicts(opts.expectedCurrent,actual));
+      try{
+        const covered=new Set(expectedV.map(x=>x&&typeof x==="object"
+          ?((oo=>typeof oo==="string"&&oo.trim()?oo.trim():(pp=>pp===null?"":String(pp))(strictPid(x.product_id!=null?x.product_id:x.productId)))(x.offer_id||x.offerId)):""));
+        for(const x of c.prices){
+          const k=String(x.offer_id||x.product_id||"");
+          if(!covered.has(k))conflicts.push({...(x.offer_id?{offer_id:x.offer_id}:{product_id:x.product_id}),
+            reason:"missing_snapshot",message:"快照缺少该商品，无法确认线上当前价"});
+        }
+        conflicts=conflicts.concat(detectPriceWritebackConflicts(expectedV,actual));
+      }catch(_e){conflicts=[{reason:"invalid_snapshot",message:"快照不可读，无法确认线上当前价"}]}
     }
   }
-  if(opts.confirm!==true){
+  if(confirmV!==true){
     return{ok:true,dryRun:true,submitted:false,store:name,prices:c.prices,
       ...(hasSnapshot?{conflicts}:{}),
       message:conflicts.length?"dry-run 检测到价格回写冲突，未改价":"dry-run 预览，未改价；确认写入须 confirm=true"};
@@ -2610,9 +2679,12 @@ async function updatePrices(storeName,raw,opts){
     return{ok:false,status:409,submitted:false,store:name,conflicts,
       message:"存在价格回写冲突，已拦截写入"};
   }
-  const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},opts.fetchFn,opts.configOverride);
-  if(!r.ok)return{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
-  const rawRes=r.data?r.data.result:undefined;
+  const bad=readFetch();if(bad)return bad;
+  const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},fetchFnV,configOverrideV);
+  if(!r.ok)return r.unknown?{...writeUnknown("价格",stripSecret(String(r.message||""))),store:name,prices:c.prices}
+    :{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
+  const rawRes=r.data&&typeof r.data==="object"?safeGet(r.data,"result"):undefined;
+  if(rawRes===UNREADABLE)return{...writeUnknown("价格","上游响应 result 不可读"),store:name,prices:c.prices};
   const ev=evaluateWriteResult(c.prices,rawRes,{withWarehouse:false});
   const stats={requested:ev.requested,updatedCount:ev.updatedCount,failedCount:ev.failedCount,
     missingCount:ev.missingCount,unverifiedCount:ev.unverifiedCount,extraCount:ev.extraCount,
@@ -5888,24 +5960,64 @@ async function lotmiConfig(storeName){
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
   return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
-  const cfg=configOverride||await lotmiConfig(storeName);
-  if(!cfg.configured){const code=cfg.code||"lotmi_not_configured";
-    return{ok:false,status:503,code,message:code==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
-      :code==="lotmi_decrypt_failed"?"已保存密钥解密失败，请在店铺授权中重新填写":"该店铺尚未在 ERP 店铺授权中填写 Lotmi API"}}
-  const fn=fetchFn||globalThis.fetch;
+  const excMsg=e=>{try{const m=e===null||e===undefined?"":safeGet(e,"message");
+    return stripSecret(String(m===UNREADABLE?"":(typeof m==="string"&&m?m:e)))}catch(_e){return""}};
+  const preSend=(status,code,message)=>({ok:false,status,code,phase:"pre-send",message});
+  const unknownRes=detail=>({ok:false,status:502,code:"lotmi_request_unknown",unknown:true,phase:"sent",
+    message:"Lotmi API 请求结果未知"+(detail?"："+detail:"")});
+  let cfg=configOverride;
+  if(!cfg){try{cfg=await lotmiConfig(storeName)}catch(_e){
+    return preSend(503,"lotmi_config_unreadable","店铺授权配置不可读")}}
+  const configuredV=optsRead(cfg,"configured");
+  if(configuredV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 configured 不可读");
+  if(!configuredV){
+    const codeV=optsRead(cfg,"code");
+    if(codeV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 code 不可读");
+    const code=typeof codeV==="string"&&codeV?codeV:"lotmi_not_configured";
+    return preSend(503,code,code==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
+      :code==="lotmi_decrypt_failed"?"已保存密钥解密失败，请在店铺授权中重新填写":"该店铺尚未在 ERP 店铺授权中填写 Lotmi API")}
+  const clientIdV=optsRead(cfg,"clientId");
+  if(clientIdV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 clientId 不可读");
+  const apiKeyV=optsRead(cfg,"apiKey");
+  if(apiKeyV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 apiKey 不可读");
+  const headerVal=v=>typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v)?String(v):"");
+  const fn=fetchFn===undefined||fetchFn===null?globalThis.fetch:fetchFn;
+  if(typeof fn!=="function")return preSend(422,"lotmi_fetch_unreadable","fetchFn 不可读或不是函数");
   const m=method==="GET"?"GET":"POST";
-  const r=await fn(LOTMI_BASE+apiPath,{method:m,redirect:"manual",
-    headers:{"Client-Id":cfg.clientId,"Api-Key":cfg.apiKey,"Content-Type":"application/json"},
-    ...(m==="GET"?{}:{body:JSON.stringify(body||{})}),signal:AbortSignal.timeout(20000)});
-  const data=await r.json().catch(()=>null);
-  if(!r.ok){let retryAfterSeconds=null;
-    try{const h=r.headers&&r.headers.get?r.headers.get("retry-after"):null;
+  let bodyStr;
+  if(m!=="GET"){try{bodyStr=JSON.stringify(body||{})}catch(_e){
+    return preSend(422,"lotmi_body_unreadable","请求体不可序列化，未发送")}}
+  let signal;try{signal=AbortSignal.timeout(20000)}catch(_e){signal=undefined}
+  let r;
+  try{r=await fn(LOTMI_BASE+apiPath,{method:m,redirect:"manual",
+    headers:{"Client-Id":headerVal(clientIdV),"Api-Key":headerVal(apiKeyV),"Content-Type":"application/json"},
+    ...(m==="GET"?{}:{body:bodyStr}),...(signal?{signal}:{})})}
+  catch(e){return unknownRes(excMsg(e))}
+  if(!r||(typeof r!=="object"&&typeof r!=="function"))return unknownRes("上游响应不可读");
+  const okV=safeGet(r,"ok"),statusV=safeGet(r,"status");
+  if(okV===UNREADABLE||statusV===UNREADABLE)return unknownRes("上游响应不可读");
+  if(typeof okV!=="boolean")return unknownRes("上游响应 ok 不可读");
+  const statusNum=typeof statusV==="number"&&Number.isFinite(statusV)?Math.floor(statusV):null;
+  if(!okV&&statusNum===null)return unknownRes("上游响应 status 不可读");
+  const jsonV=safeGet(r,"json");
+  let data=null,jsonFailed=false;
+  if(jsonV===UNREADABLE)jsonFailed=true;
+  else if(typeof jsonV==="function"){
+    try{data=await jsonV.call(r)}catch(_e){jsonFailed=true;data=null}
+  }else jsonFailed=true;
+  if(okV&&jsonFailed)return unknownRes("上游响应体不可读");
+  if(!okV){let retryAfterSeconds=null;
+    try{const headersV=safeGet(r,"headers");
+      const getFn=headersV&&typeof headersV==="object"?safeGet(headersV,"get"):undefined;
+      const h=typeof getFn==="function"?getFn.call(headersV,"retry-after"):null;
       if(h){const n=Number(h);retryAfterSeconds=Number.isFinite(n)?Math.max(0,Math.ceil(n))
         :Math.max(0,Math.ceil((Date.parse(h)-Date.now())/1000))}}catch(_e){}
-    const upstreamMessage=safe(data&&(data.message||data.error||data.details),300);
-    return{ok:false,status:r.status===401||r.status===403?502:r.status,code:"lotmi_upstream_error",
-      message:"Lotmi API 返回 "+r.status+(upstreamMessage?"："+upstreamMessage:""),
-      ...(data&&data.code!=null?{upstreamCode:safe(String(data.code),80)}:{}),
+    let upstreamMessage="",upstreamCode;
+    try{upstreamMessage=safe(data&&(data.message||data.error||data.details),300)}catch(_e){upstreamMessage=""}
+    try{if(data&&data.code!=null)upstreamCode=safe(String(data.code),80)}catch(_e){}
+    return{ok:false,status:statusNum===401||statusNum===403?502:statusNum,code:"lotmi_upstream_error",phase:"response",
+      message:"Lotmi API 返回 "+statusNum+(upstreamMessage?"："+upstreamMessage:""),
+      ...(upstreamCode?{upstreamCode}:{}),
       ...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }
