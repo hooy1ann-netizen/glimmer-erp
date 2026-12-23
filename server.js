@@ -10011,4 +10011,173 @@ function marketOrdersReadonlyGate(input){try{return marketOrdersReadonlyGate_raw
     blockers:[{code:"FIELD_UNKNOWN",store:"-",source:"input",detail:"市场/订单只读输入不可读"}],
     nextActions:["-/input：市场/订单只读输入不可读，直读后再验收"],
     summary:{passed:0,failed:0,unknown:6,readyForAcceptance:false}}}}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+/* ---------- UI 可见苹果风真机验收准备门禁（2026-12-23） ----------
+   纯函数：真机截图/量测证据齐全才 ready 呈用户一眼识别；ready 不等于验收通过，
+   用户识别为最终判定，自报已识别不冒充拍板。Antigravity+Codex 做 UI、Gemini+小胖娃儿查。 */
+const UI_APPLE_CHECKS=["title_tab","light_theme_visible","dark_theme_visible","liquid_glass",
+  "gradient_background","left_rail_one_screen","collection_box_one_screen","no_checkbox_ui",
+  "rmb_primary","chinese_status","motion_ease_out","press_feedback","hover_gated",
+  "reduced_motion","contrast_aa","no_google_fonts","blackbox_login"];
+const UI_APPLE_SKEW_MS=5*60*1000,UI_APPLE_DEFAULT_MAX_AGE_MS=24*60*60*1000;
+function uiAppleAcceptanceGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  const blockers=[];
+  const add=(code,item,detail,kind)=>blockers.push({code,item,detail,kind:kind||"fail"});
+  const nowRaw=o?pureField(o,"now"):UNREADABLE;
+  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
+    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  if(!o)add("INPUT_UNREADABLE","input","输入不可读，补真机证据","unknown");
+  if(o){
+    const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
+    if(w===true)add("WRITE_ATTEMPTED","input","验收准备出现写入尝试，整体不通过");
+    else if(w!==false)add("FIELD_UNKNOWN","input","writeAttempted 须严格为 false","unknown");
+    if(c===true)add("CONFIRM_PRESENT","input","验收准备出现 confirm=true，整体不通过");
+    else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");
+    const ur=pureField(o,"userRecognition");
+    if(ur!=="pending")add("USER_RECOGNITION_NOT_PENDING","userRecognition",
+      "用户一眼识别须为 pending，自报已识别/已拒绝不冒充用户拍板",
+      ur===UNREADABLE||ur===undefined?"unknown":"fail")}
+  if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，证据新鲜度不可核","unknown");
+  const maxAgeRaw=o?pureField(o,"evidenceMaxAgeMs"):undefined;
+  const maxAge=(typeof maxAgeRaw==="number"&&Number.isFinite(maxAgeRaw)&&maxAgeRaw>0&&maxAgeRaw<=7*24*60*60*1000)
+    ?maxAgeRaw:UI_APPLE_DEFAULT_MAX_AGE_MS;
+  if(maxAgeRaw!==undefined&&maxAgeRaw!==UNREADABLE&&maxAge!==maxAgeRaw)
+    add("FIELD_UNKNOWN","evidenceMaxAgeMs","evidenceMaxAgeMs 非法，按默认 24 小时核","unknown");
+  const freshEvidence=(item,src)=>{
+    const at=pureField(src,"checkedAt"),source=pureField(src,"source"),ref=pureField(src,"evidenceRef");
+    const ms=typeof at==="string"?Date.parse(at):(typeof at==="number"&&Number.isFinite(at)?at:NaN);
+    if(!Number.isFinite(ms))add("EVIDENCE_INVALID",item,"checkedAt 缺失或非法，补真机截图",
+      at===UNREADABLE?"unknown":"fail");
+    else if(Number.isFinite(nowMs)){
+      if(ms>nowMs+UI_APPLE_SKEW_MS)add("EVIDENCE_FUTURE",item,"证据时间在未来，不可信");
+      else if(nowMs-ms>maxAge)add("EVIDENCE_EXPIRED",item,"证据已过期，重新真机截图")}
+    if(typeof source!=="string"||!source.trim())
+      add("EVIDENCE_INVALID",item,"证据无来源，须注明真机截图/量测来源",source===UNREADABLE?"unknown":"fail");
+    if(typeof ref!=="string"||!ref.trim())
+      add("EVIDENCE_INVALID",item,"证据无截图引用，CSS 里有不等于可见",ref===UNREADABLE?"unknown":"fail");
+    return typeof ref==="string"&&ref.trim()?ref.trim():null};
+  const obj=(parent,key)=>{const v=parent?pureField(parent,key):UNREADABLE;
+    return(v&&typeof v==="object"&&!Array.isArray(v))?v:null};
+  const vp=obj(o,"viewport");
+  if(!vp)add("VIEWPORT_INVALID","viewport","实际 CSS 视口缺失，真机量测后判定","unknown");
+  else{const w=pureField(vp,"width"),h=pureField(vp,"height"),d=pureField(vp,"dpr");
+    if(!(typeof w==="number"&&Number.isFinite(w)&&w>=800)||!(typeof h==="number"&&Number.isFinite(h)&&h>=500)
+      ||!(typeof d==="number"&&Number.isFinite(d)&&d>=1))
+      add("VIEWPORT_INVALID","viewport","视口 width/height/dpr 非法或过小，按实际 CSS 视口量测")}
+  const themes=obj(o,"themes");const themeRefs={};
+  for(const t of["light","dark"]){
+    const th=obj(themes,t);
+    if(!th){add("THEME_MISSING","themes."+t,"缺"+(t==="light"?"浅色":"深色")+"真机截图证据","unknown");continue}
+    themeRefs[t]=freshEvidence("themes."+t,th);
+    if(pureField(th,"visibleGlass")!==true)
+      add("THEME_NOT_VISIBLE","themes."+t,"液态玻璃须真机可见，visibleGlass 须严格为 true",
+        pureField(th,"visibleGlass")===UNREADABLE?"unknown":"fail");
+    if(pureField(th,"gradientBackground")!==true)
+      add("THEME_NOT_VISIBLE","themes."+t,"大面积模糊渐变背景须真机可见，gradientBackground 须严格为 true",
+        pureField(th,"gradientBackground")===UNREADABLE?"unknown":"fail")}
+  if(themeRefs.light&&themeRefs.dark&&themeRefs.light===themeRefs.dark)
+    add("THEME_EVIDENCE_DUPLICATE","themes","浅深同图冒充，须两套主题各一张真机截图");
+  const layout=obj(o,"layout");
+  if(!layout)add("LAYOUT_MISSING","layout","布局量测缺失，真机量测后判定","unknown");
+  else{
+    for(const[scroll,client,label]of[["leftRailScrollHeight","leftRailClientHeight","左栏"],
+        ["collectionScrollHeight","collectionClientHeight","采集箱"]]){
+      const s=pureField(layout,scroll),cl=pureField(layout,client);
+      if(!(typeof s==="number"&&Number.isFinite(s)&&s>=0)||!(typeof cl==="number"&&Number.isFinite(cl)&&cl>0))
+        add("LAYOUT_INVALID","layout",label+"滚动高/可视高不可读或非法","unknown");
+      else if(s>cl)add("LAYOUT_OVERFLOW","layout",label+"未一屏（滚动高大于可视高），不得冒充一屏")}
+    if(pureField(layout,"horizontalOverflow")!==false)
+      add("LAYOUT_OVERFLOW","layout","横向溢出须严格为 false",
+        pureField(layout,"horizontalOverflow")===UNREADABLE?"unknown":"fail");
+    const cb=pureField(layout,"checkboxCount");
+    if(cb!==0)add("CHECKBOX_PRESENT","layout","无勾选 UI：checkboxCount 须严格为 0",
+      cb===UNREADABLE||cb===undefined?"unknown":"fail");
+    const gf=pureField(layout,"googleFonts");
+    if(gf!==false)add("GOOGLE_FONTS_PRESENT","layout","页面不用 Google Fonts，googleFonts 须严格为 false",
+      gf===UNREADABLE||gf===undefined?"unknown":"fail")}
+  const motion=obj(o,"motion");
+  if(!motion)add("MOTION_MISSING","motion","动效量测缺失，真机量测后判定","unknown");
+  else{
+    const durs=pureField(motion,"durationsMs");
+    if(!Array.isArray(durs)||durs.length===0||durs.length>1000)
+      add("MOTION_INVALID","motion","durationsMs 须为非空数组","unknown");
+    else for(let i=0;i<durs.length;i++){const d=pureField(durs,String(i));
+      if(!(typeof d==="number"&&Number.isFinite(d)&&d>=120&&d<=250))
+        add("MOTION_INVALID","motion","UI 动效须 120–250ms，严禁 >300ms")}
+    const eas=pureField(motion,"easings");
+    if(!Array.isArray(eas)||eas.length===0||eas.length>1000)
+      add("MOTION_INVALID","motion","easings 须为非空数组","unknown");
+    else for(let i=0;i<eas.length;i++){const e=pureField(eas,String(i));
+      if(e!=="ease-out"&&e!=="cubic-bezier(0.23,1,0.32,1)")
+        add("MOTION_INVALID","motion","只用强 ease-out cubic-bezier(0.23,1,0.32,1)，不用 ease-in")}
+    const props=pureField(motion,"properties");
+    if(!Array.isArray(props)||props.length===0||props.length>1000)
+      add("MOTION_INVALID","motion","properties 须为非空数组","unknown");
+    else for(let i=0;i<props.length;i++){const p=pureField(props,String(i));
+      if(p!=="transform"&&p!=="opacity")
+        add("MOTION_INVALID","motion","只动 transform/opacity，禁 width/height/top/margin/padding 动效")}
+    if(pureField(motion,"pressScale")!==0.97)
+      add("MOTION_INVALID","motion","按钮按压 scale 须为 0.97",
+        pureField(motion,"pressScale")===UNREADABLE?"unknown":"fail");
+    if(pureField(motion,"reducedMotion")!==true)
+      add("MOTION_INVALID","motion","prefers-reduced-motion 须严格为 true",
+        pureField(motion,"reducedMotion")===UNREADABLE?"unknown":"fail");
+    if(pureField(motion,"hoverGated")!==true)
+      add("MOTION_INVALID","motion","hover 须包 @media (hover:hover)，hoverGated 须严格为 true",
+        pureField(motion,"hoverGated")===UNREADABLE?"unknown":"fail")}
+  const contrast=obj(o,"contrast");
+  const ratio=contrast?pureField(contrast,"minRatio"):UNREADABLE;
+  if(!(typeof ratio==="number"&&Number.isFinite(ratio)))
+    add("CONTRAST_INVALID","contrast","对比度 minRatio 不可读或非法","unknown");
+  else if(ratio<4.5)add("CONTRAST_FAIL","contrast","对比度须 WCAG AA ≥4.5:1");
+  const checksRaw=o?pureField(o,"checks"):UNREADABLE;
+  const seen=new Map();
+  if(!Array.isArray(checksRaw))add("CHECKS_MISSING","checks","固定清单证据缺失，逐项真机截图后判定","unknown");
+  else{
+    const len=pureField(checksRaw,"length");
+    if(!Number.isInteger(len)||len<0||len>1000)add("CHECKS_INVALID","checks","清单条数非法","unknown");
+    else for(let i=0;i<len;i++){
+      const it=pureField(checksRaw,String(i));
+      if(!it||typeof it!=="object"||Array.isArray(it)){add("CHECK_INVALID","checks","清单条目类型非法");continue}
+      const key=pureField(it,"key");
+      if(typeof key!=="string"||!UI_APPLE_CHECKS.includes(key)){
+        add("CHECK_UNKNOWN","checks","清单出现未知 key，不在固定 17 项内");continue}
+      if(seen.has(key)){add("CHECK_DUPLICATE",key,"清单项重复");continue}
+      seen.set(key,it);
+      const st=pureField(it,"status");
+      if(st!=="pass")add("CHECK_NOT_PASS",key,"该项 status 须严格为 pass",
+        st===UNREADABLE||st===undefined||st==="unknown"?"unknown":"fail");
+      freshEvidence(key,it)}}
+  const items=UI_APPLE_CHECKS.map(key=>{
+    if(!seen.has(key)){add("CHECK_MISSING",key,"固定清单缺项，补真机证据","unknown");
+      return{key,status:"unknown"}}
+    const mine=blockers.filter(b=>b.item===key);
+    return{key,status:mine.length===0?"pass":(mine.some(b=>b.kind==="fail")?"fail":"unknown")}});
+  const gem=obj(o,"geminiReview");
+  if(!gem)add("GEMINI_REVIEW_MISSING","geminiReview","Gemini 第一轮 UI 验收缺失","unknown");
+  else{
+    if(pureField(gem,"status")!=="pass")
+      add("GEMINI_REVIEW_BLOCKED","geminiReview","Gemini 验收 status 须严格为 pass",
+        pureField(gem,"status")===UNREADABLE?"unknown":"fail");
+    const gb=pureField(gem,"blockers");
+    if(!Array.isArray(gb)||pureField(gb,"length")!==0)
+      add("GEMINI_REVIEW_BLOCKED","geminiReview","Gemini 验收 blockers 须为空数组",
+        gb===UNREADABLE||gb===undefined?"unknown":"fail")}
+  const passed=items.filter(i=>i.status==="pass").length;
+  const ready=blockers.length===0&&passed===UI_APPLE_CHECKS.length;
+  const status=ready?"ready":(blockers.some(b=>b.kind==="fail")?"fail":"unknown");
+  return{status,ready,ok:ready,readOnly:true,executed:false,userDecision:"pending",items,
+    blockers:blockers.map(({code,item,detail})=>({code,item,detail})),
+    nextActions:ready?["呈用户一眼识别：浅/深真机截图并排，用户认出苹果风才算过"]
+      :blockers.map(b=>b.item+"："+b.detail),
+    summary:{passed,total:UI_APPLE_CHECKS.length,readyForUserRecognition:ready},
+    note:"ready 只表示可呈用户确认，不代表 UI 验收通过；用户一眼识别为最终判定"}}
+function uiAppleAcceptanceGate(input){try{return uiAppleAcceptanceGate_raw(input)}catch(_e){
+  return{status:"unknown",ready:false,ok:false,readOnly:true,executed:false,userDecision:"pending",
+    items:UI_APPLE_CHECKS.map(key=>({key,status:"unknown"})),inputUnreadable:true,
+    blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"UI 验收证据输入不可读"}],
+    nextActions:["input：UI 验收证据输入不可读，真机截图后再判定"],
+    summary:{passed:0,total:UI_APPLE_CHECKS.length,readyForUserRecognition:false},
+    note:"ready 只表示可呈用户确认，不代表 UI 验收通过；用户一眼识别为最终判定"}}}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
