@@ -94,7 +94,7 @@ function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/
 function drivePublicUrl(id){return DRIVE_ID_RE.test(String(id||""))?"https://drive.google.com/uc?export=view&id="+id:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
-function validateImageGate(images,opts){
+function validateImageGate_raw(images,opts){
   opts=opts&&typeof opts==="object"?opts:{};
   const validImages=[],seen=new Set();
   let duplicateCount=0,nonHttpsCount=0;
@@ -106,13 +106,18 @@ function validateImageGate(images,opts){
   }
   const required=8,count=validImages.length,missing=Math.max(0,required-count),reasons=[];
   if(missing>0)reasons.push("有效 https 去重图片不足 8 张（当前 "+count+" 张，还差 "+missing+" 张）");
-  if(opts.imageApproved!==true)reasons.push("未批图（须 imageApproved=true）");
-  if(opts.cleanMasterSaved!==true)reasons.push("未留干净底稿（须 cleanMasterSaved=true）");
+  const imageApproved=opts.imageApproved===true,cleanMasterSaved=opts.cleanMasterSaved===true;
+  if(!imageApproved)reasons.push("未批图（须 imageApproved=true）");
+  if(!cleanMasterSaved)reasons.push("未留干净底稿（须 cleanMasterSaved=true）");
   return{ok:reasons.length===0,required,count,missing,duplicateCount,nonHttpsCount,
-    imageApproved:opts.imageApproved===true,cleanMasterSaved:opts.cleanMasterSaved===true,
+    imageApproved,cleanMasterSaved,
     validImages,reasons,message:reasons.length?reasons.join("；"):"8图硬门禁通过"};
 }
-function validateImageFidelityGate(input){
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function validateImageGate(images,opts){try{return validateImageGate_raw(images,opts)}catch(_e){
+  let r;try{r=validateImageGate_raw(images,{})}catch(_e2){r=validateImageGate_raw([],{})}
+  r.ok=false;r.reasons.unshift("图片门禁输入不可读");r.message=r.reasons.join("；");return r}}
+function validateImageFidelityGate_raw(input){
   const inp=input&&typeof input==="object"&&!Array.isArray(input)?input:{};
   const reasons=[];
   const sampleApproved=inp.sampleApproved===true;
@@ -195,6 +200,9 @@ function validateImageFidelityGate(input){
     }
   };
 }
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function validateImageFidelityGate(input){try{return validateImageFidelityGate_raw(input)}catch(_e){
+  const r=validateImageFidelityGate_raw({});r.reasons.unshift("实物对照门禁输入不可读");return r}}
 function cleanVideo_raw(raw,prev){
   if(raw===undefined){
     if(prev===undefined||prev===null)return{video:null};
@@ -4205,7 +4213,7 @@ function cleanHashtags_raw(list){
     t="#"+t;
     if(t.length>1&&!out.includes(t))out.push(t);if(out.length>=8)break}
   return out}
-function generateListingCopy(item,selSkus,opts){
+function generateListingCopy_raw(item,selSkus,opts){
   opts=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};const f=itemFacts(item),missing=[];
   if(!f.category)missing.push("品类词未识别（标题里没找到已知品类），俄文标题待人工补");
   if(!f.materialKnown)missing.push("材质成分采集未明写，未编造，简介/属性留空待拿样确认");
@@ -4224,9 +4232,16 @@ function generateListingCopy(item,selSkus,opts){
     variants.some(v=>v.size)?"Размеры: "+[...new Set(variants.map(v=>v.size).filter(Boolean))].join(", ")+".":"",
     f.materialKnown&&f.material?"Материал: "+(f.pureCotton?"100% хлопок":f.material)+".":"",
     "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ").replace(/\s*:\s*\.\s*/g," ");
-  if(opts.descriptionSuffix)descriptionRu=appendDescriptionSuffix(descriptionRu,{content:opts.descriptionSuffix});
+  const descriptionSuffix=opts.descriptionSuffix;
+  if(descriptionSuffix)descriptionRu=appendDescriptionSuffix(descriptionRu,{content:descriptionSuffix});
   if(!f.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
   return{titleRu:variants[0].titleRu,hashtags,descriptionRu,variants,facts:f,missing,source:"rule"}}
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function generateListingCopy(item,selSkus,opts){try{return generateListingCopy_raw(item,selSkus,opts)}catch(_e){
+  try{const r=generateListingCopy_raw(item,selSkus,{});r.missing.push("文案选项不可读，简介后缀未采用");return r}catch(_e2){
+  return{ok:false,code:"invalid_options",titleRu:"",hashtags:[],descriptionRu:"",
+    variants:[{color:"",size:"",titleRu:"",purchasePrice:null,stock:null}],facts:{},
+    missing:["文案生成输入不可读"],source:"rule"}}}}
 function ruColorOf(colorCn){
   return RU_COLORS[colorCn]||(colorCn?ruFromDict(colorCn,Object.entries(RU_COLORS).sort((a,b)=>b[0].length-a[0].length)):"")}
 /* 实物原则简介：无工艺证据时按换行与句末标点切句，去掉含绣花/蕾丝/印花/条纹/手工等装饰词的句子（含 вышитый 等变格），保留换行段落 */
@@ -4524,7 +4539,7 @@ async function deepseekCopy(item,copy,ops,fetchFn){
    估算按平台三组权重（2026-12-19 黑色开衫直读核实）：媒体45%（图1-2=10/3-4=30/5-7=50/8+=60，视频+40封顶100）、
    文本25%（简介100-500字=100，>500字=50+Rich50）、其他属性30%（填充15-50%=25/50-70%=50/≥70%=100）。
    预览估算 ≤80 列缺项拦截提交并给补分项；>80 才可确认。上架后用 fetchContentRating 直读核分。 */
-function estimateContentRating(input){
+function estimateContentRating_raw(input){
   input=input||{};
   const sint=v=>{const n=typeof v==="number"?v:typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN;return Number.isSafeInteger(n)&&n>=0?n:0};
   const imageCount=sint(input.imageCount);
@@ -4551,6 +4566,9 @@ function estimateContentRating(input){
       text:{rating:text,weight:25,annotationLength:annLen,hasRich},
       otherAttributes:{rating:other,weight:30,filled,total,fillRate:Math.round(fillRate*1000)/1000}},
     improve}}
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function estimateContentRating(input){try{return estimateContentRating_raw(input)}catch(_e){
+  const r=estimateContentRating_raw({});r.inputUnreadable=true;r.pass=false;r.improve.unshift("评级估算输入不可读");return r}}
 async function fetchContentRating(storeName,skus,opts){
   const list=[...new Set((Array.isArray(skus)?skus:[skus]).map(Number).filter(n=>Number.isInteger(n)&&n>0))];
   if(!list.length)return{ok:false,message:"评级直读须传 SKU"};
@@ -6886,7 +6904,7 @@ function buildSetMergePreview(components){
 }
 
 /* ---------- G4: 提交后直读验证 verifyListingLive（纯函数，只读） ---------- */
-function verifyListingLive(input){
+function verifyListingLive_raw(input){
   const cfg=(input&&typeof input==="object")?input:{};
   const importItems=Array.isArray(cfg.importItems)?cfg.importItems:(Array.isArray(cfg.items)?cfg.items:[]);
   const rows=Array.isArray(cfg.onlineRows)?cfg.onlineRows:(Array.isArray(cfg.rows)?cfg.rows:(Array.isArray(cfg.products)?cfg.products:[]));
@@ -6988,6 +7006,9 @@ function verifyListingLive(input){
   const ok=verified.length>0&&missing.length===0&&failed.length===0&&ratingBelow.length===0&&countMismatch.length===0;
   return{ok,verified,missing,failed,ratingBelow,countMismatch,ratingUnknown,ready:ok};
 }
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function verifyListingLive(input){try{return verifyListingLive_raw(input)}catch(_e){
+  const r=verifyListingLive_raw({});r.ok=false;r.ready=false;r.inputUnreadable=true;r.failed.push({offerId:"*",reason:"input_unreadable"});return r}}
 async function verifyListingImportOnline(storeName,opts){
   /* opts 门禁（2026-12-23）：全部被采用字段拉取前单读快照，不可读 422 不调上游，
      不再误报分页异常；importItems 等核实字段同样拉取前拦截 */
@@ -7243,7 +7264,7 @@ const DESKTOP_IMAGE_QC_CHECKLIST=[
   {id:"clean_master",label:"干净底稿",required:true,detail:"先保留无Logo/无徽章/无水印的干净底稿（cleanMasterDriveId）存Google网盘"},
   {id:"watermark_sample_first",label:"水印样张先批",required:true,detail:"先生成1张样张并审批通过后，再解锁批量8图生成与贴标/水印"}
 ];
-function buildDesktopImageJobPacket(itemOrPlan,opts){
+function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
   const input=(itemOrPlan&&typeof itemOrPlan==="object"&&!Array.isArray(itemOrPlan))?itemOrPlan:{};
   const options=(opts&&typeof opts==="object"&&!Array.isArray(opts))?opts:{};
   const hasNestedPlan=Boolean(input.imagePlan&&typeof input.imagePlan==="object"&&!Array.isArray(input.imagePlan));
@@ -7404,9 +7425,13 @@ function buildDesktopImageJobPacket(itemOrPlan,opts){
     warnings
   };
 }
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function buildDesktopImageJobPacket(itemOrPlan,opts){try{return buildDesktopImageJobPacket_raw(itemOrPlan,opts)}catch(_e){
+  let r;try{r=buildDesktopImageJobPacket_raw(itemOrPlan,{})}catch(_e2){r=buildDesktopImageJobPacket_raw({},{})}
+  r.blockers.unshift("桌面生图任务输入不可读");r.ready=false;return r}}
 
 /* ---------- 微光快速上架全链 17 步纯函数 buildFastLanePlan（绝不自动提交、绝不自动加入弹性） ---------- */
-function buildFastLanePlan(input){
+function buildFastLanePlan_raw(input){
   const inp=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const num=v=>{
     if(typeof v==="number")return Number.isFinite(v)?v:null;
@@ -8043,6 +8068,11 @@ function buildFastLanePlan(input){
     blockers
   };
 }
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
+function buildFastLanePlan(input){try{return buildFastLanePlan_raw(input)}catch(_e){
+  const r=buildFastLanePlan_raw({});if(!Array.isArray(r.blockers))r.blockers=[];
+  r.blockers.unshift("快速上架计划输入不可读");r.inputUnreadable=true;
+  r.ok=false;r.ready=false;r.previewReady=false;r.submitReady=false;r.autoSubmit=false;r.autoJoinElastic=false;return r}}
 
 function findPrevByBodyId(list,bodyId){
   if(!Array.isArray(list)||typeof bodyId!=="string")return undefined;
