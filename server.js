@@ -953,10 +953,15 @@ function cleanListingSchedule_raw(raw,prev){
     return{error:"定时上架lastRunAt须为合法日期字符串"};
   }
   let result=null;
-  if(pv.result===undefined||pv.result===null){
+  let pvResult;try{pvResult=pv.result}catch(_e){pvResult=undefined}
+  if(pvResult===undefined||pvResult===null){
     result=null;
-  }else if(typeof pv.result==="object"&&!Array.isArray(pv.result)){
-    result=cleanScheduleResult(pv.result);
+  }else if(isPlainObjSafe(pvResult)){
+    result=cleanScheduleResult(pvResult);
+  }else if(typeof pvResult==="object"){
+    let isArr=false;try{isArr=Array.isArray(pvResult)}catch(_e){isArr=false}
+    if(isArr)return{error:"定时上架result须为对象"};
+    result=cleanScheduleResult(pvResult);
   }else{
     return{error:"定时上架result须为对象"};
   }
@@ -1025,27 +1030,57 @@ function cleanListingItems(arr){
   }
   return out;
 }
+function safeFieldReader(obj){
+  const st={fails:0,total:0};
+  const g=k=>{st.total++;try{return obj[k]}catch(_e){st.fails++;return undefined}};
+  return{g,allFailed:()=>st.total>0&&st.fails===st.total};
+}
+function isPlainObjSafe(v){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;Object.getPrototypeOf(v);return true}catch(_e){return false}}
+function indexItems(arr){
+  let isArr=false;try{isArr=Array.isArray(arr)}catch(_e){return[]}
+  if(!isArr)return[];
+  let len;try{len=arr.length}catch(_e){return[]}
+  if(!Number.isInteger(len)||len<0)return[];
+  const out=[],n=Math.min(len,10000);
+  for(let i=0;i<n;i++){try{out.push(arr[i])}catch(_e){continue}}
+  return out;
+}
+function cleanObjEntries(arr,cap,fields,build){
+  const out=[];
+  for(const x of indexItems(arr)){
+    if(out.length>=cap)break;
+    if(!isPlainObjSafe(x))continue;
+    try{Object.getPrototypeOf(x)}catch(_e){continue}
+    const rd=safeFieldReader(x);const vals={};
+    for(const k of fields)vals[k]=rd.g(k);
+    if(rd.allFailed())continue;
+    out.push(build(vals));
+  }
+  return out;
+}
 function cleanScheduleResult(raw){
-  const r=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
-  const results=Array.isArray(r.results)?r.results.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,10).map(x=>{
-    const st=typeof x.store==="string"?x.store.trim():"";
+  const r=isPlainObjSafe(raw)?raw:{};
+  const rd=safeFieldReader(r);
+  const rawResults=rd.g("results"),rawOk=rd.g("ok"),rawMsg=rd.g("message");
+  const results=cleanObjEntries(rawResults,10,["store","ok","taskId","itemIds","offerIds","message"],v=>{
+    const st=typeof v.store==="string"?v.store.trim():"";
     return{
       store:st==="old"||st==="new"?st:"",
-      ok:typeof x.ok==="boolean"?x.ok:null,
-      taskId:posSafeInt(x.taskId),
-      itemIds:cleanIdArray(x.itemIds,80,100),
-      offerIds:cleanIdArray(x.offerIds,80,100),
-      message:typeof x.message==="string"?safe(x.message,500):""
+      ok:typeof v.ok==="boolean"?v.ok:null,
+      taskId:posSafeInt(v.taskId),
+      itemIds:cleanIdArray(v.itemIds,80,100),
+      offerIds:cleanIdArray(v.offerIds,80,100),
+      message:typeof v.message==="string"?safe(v.message,500):""
     };
-  }):[];
+  });
   return{
-    ok:typeof r.ok==="boolean"?r.ok:null,
-    message:typeof r.message==="string"?safe(r.message,500):"",
+    ok:typeof rawOk==="boolean"?rawOk:null,
+    message:typeof rawMsg==="string"?safe(rawMsg,500):"",
     results
   };
 }
 function cleanListingSubmission_raw(raw){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+  if(!isPlainObjSafe(raw))return null;
   const cleanDate=v=>{
     if(typeof v!=="string")return null;
     const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v.trim());
@@ -1060,93 +1095,110 @@ function cleanListingSubmission_raw(raw){
   const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
   const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
   const cleanStatus=v=>{const s=typeof v==="string"?safe(v,40):"";return s&&/^[a-z0-9_-]+$/i.test(s)?s:"";};
-  const storeTrim=typeof raw.store==="string"?raw.store.trim():"";
+  const top=safeFieldReader(raw);
+  const rawTaskId=top.g("taskId"),rawStore=top.g("store"),rawStatus=top.g("status"),
+    rawSubmittedAt=top.g("submittedAt"),rawPolledAt=top.g("polledAt"),rawSubmittedBy=top.g("submittedBy"),
+    rawItems=top.g("items"),rawVerification=top.g("verification"),rawPriceWatch=top.g("priceWatch");
+  if(top.allFailed())return null;
+  const storeTrim=typeof rawStore==="string"?rawStore.trim():"";
   const store=storeTrim==="old"||storeTrim==="new"?storeTrim:"";
   let verification=null;
-  if(raw.verification&&typeof raw.verification==="object"&&!Array.isArray(raw.verification)){
-    const v=raw.verification;
-    const cleanStrArr=arr=>Array.isArray(arr)?arr.map(x=>cleanOffer(x)).filter(Boolean).slice(0,100):[];
-    const pages=nonNegSafeInt(v.pages,true);
-    verification={
-      ok:typeof v.ok==="boolean"?v.ok:null,
-      ready:typeof v.ready==="boolean"?v.ready:null,
-      unverified:typeof v.unverified==="boolean"?v.unverified:null,
-      pages:pages!==null?pages:0,
-      truncated:v.truncated===true,
-      reason:typeof v.reason==="string"?safe(v.reason,500):"",
-      verified:Array.isArray(v.verified)?v.verified.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
-        offerId:cleanOffer(x.offerId),
-        productId:posSafeInt(x.productId),
-        archived:x.archived===true,
-        rating:cleanRate(x.rating),
-        count:nonNegSafeInt(x.count,false),
-        ratingUnknown:x.ratingUnknown===true
-      })):[],
-      missing:cleanStrArr(v.missing),
-      ratingUnknown:cleanStrArr(v.ratingUnknown),
-      failed:Array.isArray(v.failed)?v.failed.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
-        offerId:cleanOffer(x.offerId),
-        productId:posSafeInt(x.productId),
-        reason:typeof x.reason==="string"?safe(x.reason,80):"",
-        status:cleanStatus(x.status),
-        errors:cleanListingItemErrors(x.errors)
-      })):[],
-      ratingBelow:Array.isArray(v.ratingBelow)?v.ratingBelow.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
-        offerId:cleanOffer(x.offerId),
-        productId:posSafeInt(x.productId),
-        rating:cleanRate(x.rating),
-        threshold:cleanRate(x.threshold)
-      })):[],
-      countMismatch:Array.isArray(v.countMismatch)?v.countMismatch.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>({
-        offerId:cleanOffer(x.offerId,true),
-        productId:posSafeInt(x.productId),
-        actual:nonNegSafeInt(x.actual,false),
-        expected:nonNegSafeInt(x.expected,false)
-      })):[]
-    };
+  if(isPlainObjSafe(rawVerification)){
+    const vr=safeFieldReader(rawVerification);
+    const vOk=vr.g("ok"),vReady=vr.g("ready"),vUnverified=vr.g("unverified"),vPages=vr.g("pages"),
+      vTruncated=vr.g("truncated"),vReason=vr.g("reason"),vVerified=vr.g("verified"),vMissing=vr.g("missing"),
+      vRatingUnknown=vr.g("ratingUnknown"),vFailed=vr.g("failed"),vRatingBelow=vr.g("ratingBelow"),vCountMismatch=vr.g("countMismatch");
+    if(!vr.allFailed()){
+      const cleanStrArr=arr=>{const out=[];
+        for(const x of indexItems(arr)){if(out.length>=100)break;const c=cleanOffer(x);if(c)out.push(c)}
+        return out;};
+      const pages=nonNegSafeInt(vPages,true);
+      verification={
+        ok:typeof vOk==="boolean"?vOk:null,
+        ready:typeof vReady==="boolean"?vReady:null,
+        unverified:typeof vUnverified==="boolean"?vUnverified:null,
+        pages:pages!==null?pages:0,
+        truncated:vTruncated===true,
+        reason:typeof vReason==="string"?safe(vReason,500):"",
+        verified:cleanObjEntries(vVerified,100,["offerId","productId","archived","rating","count","ratingUnknown"],x=>({
+          offerId:cleanOffer(x.offerId),
+          productId:posSafeInt(x.productId),
+          archived:x.archived===true,
+          rating:cleanRate(x.rating),
+          count:nonNegSafeInt(x.count,false),
+          ratingUnknown:x.ratingUnknown===true
+        })),
+        missing:cleanStrArr(vMissing),
+        ratingUnknown:cleanStrArr(vRatingUnknown),
+        failed:cleanObjEntries(vFailed,100,["offerId","productId","reason","status","errors"],x=>({
+          offerId:cleanOffer(x.offerId),
+          productId:posSafeInt(x.productId),
+          reason:typeof x.reason==="string"?safe(x.reason,80):"",
+          status:cleanStatus(x.status),
+          errors:cleanListingItemErrors(x.errors)
+        })),
+        ratingBelow:cleanObjEntries(vRatingBelow,100,["offerId","productId","rating","threshold"],x=>({
+          offerId:cleanOffer(x.offerId),
+          productId:posSafeInt(x.productId),
+          rating:cleanRate(x.rating),
+          threshold:cleanRate(x.threshold)
+        })),
+        countMismatch:cleanObjEntries(vCountMismatch,100,["offerId","productId","actual","expected"],x=>({
+          offerId:cleanOffer(x.offerId,true),
+          productId:posSafeInt(x.productId),
+          actual:nonNegSafeInt(x.actual,false),
+          expected:nonNegSafeInt(x.expected,false)
+        }))
+      };
+    }
   }
   let priceWatch=null;
-  if(raw.priceWatch&&typeof raw.priceWatch==="object"&&!Array.isArray(raw.priceWatch)){
-    const pw=raw.priceWatch;
-    const pwStore=typeof pw.store==="string"?pw.store.trim():"";
-    const posNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>0&&v<=max?v:null;
-    const nonNegNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=max?(v===0?0:v):null;
-    const pwOfferId=cleanOffer(pw.offerId);
-    const pwStoreClean=pwStore==="TimeLife Gear"||pwStore==="口袋里的纽扣"?pwStore:"";
-    const purchasePrice=posNum(pw.purchasePrice,1e7);
-    const freight=nonNegNum(pw.freight,1e7);
-    const commissionRate=nonNegNum(pw.commissionRate,0.9);
-    const maxPrice=posNum(pw.maxPrice,1e7);
-    const pwStock=nonNegSafeInt(pw.stock,false);
-    const pwMissing=[];
-    if(!pwOfferId)pwMissing.push("offerId");
-    if(!pwStoreClean)pwMissing.push("store");
-    if(purchasePrice===null)pwMissing.push("purchasePrice");
-    if(freight===null)pwMissing.push("freight");
-    if(commissionRate===null)pwMissing.push("commissionRate");
-    if(maxPrice===null)pwMissing.push("maxPrice");
-    priceWatch={
-      offerId:pwOfferId,
-      store:pwStoreClean,
-      purchasePrice,
-      freight,
-      commissionRate,
-      maxPrice,
-      stock:pwStock,
-      registeredAt:cleanDate(pw.registeredAt),
-      complete:pw.complete===true&&pwMissing.length===0,
-      missing:pwMissing,
-      excludedZeroStock:pwStock===0
-    };
+  if(isPlainObjSafe(rawPriceWatch)){
+    const pr=safeFieldReader(rawPriceWatch);
+    const pOfferId=pr.g("offerId"),pStore=pr.g("store"),pPurchase=pr.g("purchasePrice"),pFreight=pr.g("freight"),
+      pCommission=pr.g("commissionRate"),pMaxPrice=pr.g("maxPrice"),pStock=pr.g("stock"),
+      pRegisteredAt=pr.g("registeredAt"),pComplete=pr.g("complete");
+    if(!pr.allFailed()){
+      const pwStore=typeof pStore==="string"?pStore.trim():"";
+      const posNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>0&&v<=max?v:null;
+      const nonNegNum=(v,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=max?(v===0?0:v):null;
+      const pwOfferId=cleanOffer(pOfferId);
+      const pwStoreClean=pwStore==="TimeLife Gear"||pwStore==="口袋里的纽扣"?pwStore:"";
+      const purchasePrice=posNum(pPurchase,1e7);
+      const freight=nonNegNum(pFreight,1e7);
+      const commissionRate=nonNegNum(pCommission,0.9);
+      const maxPrice=posNum(pMaxPrice,1e7);
+      const pwStock=nonNegSafeInt(pStock,false);
+      const pwMissing=[];
+      if(!pwOfferId)pwMissing.push("offerId");
+      if(!pwStoreClean)pwMissing.push("store");
+      if(purchasePrice===null)pwMissing.push("purchasePrice");
+      if(freight===null)pwMissing.push("freight");
+      if(commissionRate===null)pwMissing.push("commissionRate");
+      if(maxPrice===null)pwMissing.push("maxPrice");
+      priceWatch={
+        offerId:pwOfferId,
+        store:pwStoreClean,
+        purchasePrice,
+        freight,
+        commissionRate,
+        maxPrice,
+        stock:pwStock,
+        registeredAt:cleanDate(pRegisteredAt),
+        complete:pComplete===true&&pwMissing.length===0,
+        missing:pwMissing,
+        excludedZeroStock:pwStock===0
+      };
+    }
   }
   return{
-    taskId:posSafeInt(raw.taskId),
+    taskId:posSafeInt(rawTaskId),
     store,
-    status:cleanStatus(raw.status),
-    submittedAt:cleanDate(raw.submittedAt),
-    polledAt:cleanDate(raw.polledAt),
-    submittedBy:typeof raw.submittedBy==="string"?safe(raw.submittedBy,120):"",
-    items:cleanListingItems(raw.items),
+    status:cleanStatus(rawStatus),
+    submittedAt:cleanDate(rawSubmittedAt),
+    polledAt:cleanDate(rawPolledAt),
+    submittedBy:typeof rawSubmittedBy==="string"?safe(rawSubmittedBy,120):"",
+    items:cleanListingItems(rawItems),
     verification,
     priceWatch
   };
