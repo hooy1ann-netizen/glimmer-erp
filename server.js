@@ -10450,7 +10450,8 @@ function collectionFidelityGate_raw(input){
       else if(nowMs-ms>maxAge)
         add("COLLECTION_STALE","source.collectedAt","采集已过期，重新实采再判定")}}
   const varsRaw=o?pureField(o,"variants"):UNREADABLE;
-  let variantCount=0;const variantRefs=[];
+  let variantCount=0,excludedCount=0,subsetDeclared=false;const excludedByReason={};const variantRefs=[];
+  const selectedNames=new Set(),selectedSkus=new Set();
   if(!Array.isArray(varsRaw))add("VARIANT_COUNT_UNKNOWN","variants","采集规格缺失，逐规格实采后判定","unknown");
   else{
     const len=pureField(varsRaw,"length");
@@ -10458,9 +10459,7 @@ function collectionFidelityGate_raw(input){
       add("VARIANT_COUNT_UNKNOWN","variants","采集规格条数非法","unknown");
     else{
       variantCount=len;
-      if(sourceVariantCount!==null&&len!==sourceVariantCount)
-        add("VARIANT_COUNT_MISMATCH","variants","采集规格数与源规格数不一致，疑漏采/多采");
-      const seenSku=new Set(),seenName=new Set();
+      const seenSku=selectedSkus,seenName=selectedNames;
       for(let i=0;i<len;i++){
         const v=pureField(varsRaw,String(i)),item="variants["+i+"]";
         if(!v||typeof v!=="object"||Array.isArray(v)){
@@ -10496,6 +10495,87 @@ function collectionFidelityGate_raw(input){
         const ref=str(pureField(v,"mainImageRef"));
         if(!ref)add("VARIANT_IMAGE_MISMATCH",item+".mainImageRef","变体专属主图缺失","unknown");
         else variantRefs.push(ref)}}}
+  /* 子集声明（2026-12-23加速）：只上部分规格须声明源规格数/选中数/剔除清单+理由，
+     无声明仍按漏采拦截；声明与实采逐项对账，剔除不得与选中重叠，理由枚举外不认。 */
+  if(sourceVariantCount!==null&&Array.isArray(varsRaw)){
+    const subRaw=o?pureField(o,"selectedSubset"):UNREADABLE;
+    if(variantCount>sourceVariantCount)
+      add("VARIANT_COUNT_MISMATCH","variants","采集规格数多于源规格数，疑多采/串款");
+    else if(subRaw===undefined||subRaw===null){
+      if(variantCount!==sourceVariantCount)
+        add("VARIANT_COUNT_MISMATCH","variants",
+          "采集规格数与源规格数不一致且无子集声明（selectedSubset：源规格数/选中数/剔除清单+理由），疑漏采")}
+    else{
+      subsetDeclared=true;
+      const sub=(subRaw&&typeof subRaw==="object"&&!Array.isArray(subRaw))?subRaw:null;
+      if(!sub)add("SUBSET_DECLARATION_INVALID","selectedSubset","子集声明须为对象","unknown");
+      else{
+        const sSrc=pureField(sub,"sourceVariantCount"),sSel=pureField(sub,"selectedCount");
+        if(sSrc!==sourceVariantCount)
+          add("SUBSET_DECLARATION_INVALID","selectedSubset.sourceVariantCount",
+            "声明源规格数与 source.sourceVariantCount 不一致",sSrc===UNREADABLE||sSrc===undefined?"unknown":"fail");
+        if(sSel!==variantCount)
+          add("SUBSET_DECLARATION_INVALID","selectedSubset.selectedCount",
+            "声明选中数与实采规格数不一致",sSel===UNREADABLE||sSel===undefined?"unknown":"fail");
+        const sExc=pureField(sub,"excludedCount");
+        if(sExc!==undefined&&(!Number.isInteger(sExc)||sExc<0||sExc!==sourceVariantCount-variantCount))
+          add("SUBSET_DECLARATION_INVALID","selectedSubset.excludedCount","声明剔除数与源规格数-选中数不一致",sExc===UNREADABLE?"unknown":"fail");
+        const selIds=pureField(sub,"selectedSourceSkuIds");
+        if(selIds!==undefined){
+          if(!Array.isArray(selIds))add("SUBSET_DECLARATION_INVALID","selectedSubset.selectedSourceSkuIds","选中SKU清单须为数组","unknown");
+          else{const sl=pureField(selIds,"length");const idSet=new Set();
+            if(!Number.isInteger(sl)||sl!==variantCount)add("SUBSET_DECLARATION_INVALID","selectedSubset.selectedSourceSkuIds","选中SKU清单条数与实采不一致");
+            else for(let i=0;i<sl;i++){const v=pureField(selIds,String(i));
+              const id=(typeof v==="string"&&v.trim())?v.trim():(typeof v==="number"&&Number.isFinite(v)?String(v):null);
+              if(!id||idSet.has(id)||!selectedSkus.has(id))add("SUBSET_DECLARATION_INVALID","selectedSubset.selectedSourceSkuIds","选中SKU清单与实采集合不一致");
+              else idSet.add(id)}}}
+        const userConfirmed=pureField(sub,"userConfirmed");
+        const exRaw=pureField(sub,"excluded");
+        if(!Array.isArray(exRaw))
+          add("SUBSET_DECLARATION_INVALID","selectedSubset.excluded","剔除清单须为数组逐款列明","unknown");
+        else{
+          const elen=pureField(exRaw,"length");
+          if(!Number.isInteger(elen)||elen<0||elen>10000)
+            add("SUBSET_DECLARATION_INVALID","selectedSubset.excluded","剔除清单条数非法","unknown");
+          else{
+            excludedCount=elen;
+            if(variantCount+elen!==sourceVariantCount)
+              add("SUBSET_DECLARATION_INVALID","selectedSubset.excluded",
+                "选中数+剔除数≠源规格数，子集对账不平");
+            const REASONS=["user-instruction","low-stock","out-of-stock","packaging-not-eligible","duplicate-variant","other"];
+            const exNames=new Set(),exSkus=new Set();
+            for(let i=0;i<elen;i++){
+              const e=pureField(exRaw,String(i)),item="selectedSubset.excluded["+i+"]";
+              if(!e||typeof e!=="object"||Array.isArray(e)){
+                add("SUBSET_DECLARATION_INVALID",item,"剔除条目类型非法","unknown");continue}
+              const en=str(pureField(e,"name")),esRaw=pureField(e,"sourceSkuId");
+              const es=(typeof esRaw==="string"&&esRaw.trim())?esRaw.trim()
+                :(typeof esRaw==="number"&&Number.isFinite(esRaw)?String(esRaw):null);
+              if(!en&&!es)add("SUBSET_DECLARATION_INVALID",item,"剔除规格须列规格名或源SKU id","unknown");
+              if(en&&(selectedNames.has(en)||exNames.has(en)))
+                add("SUBSET_DECLARATION_INVALID",item+".name","剔除规格名与选中/其他剔除重叠");
+              if(en)exNames.add(en);
+              if(es&&(selectedSkus.has(es)||exSkus.has(es)))
+                add("SUBSET_DECLARATION_INVALID",item+".sourceSkuId","剔除源SKU与选中/其他剔除重叠");
+              if(es)exSkus.add(es);
+              const reason=str(pureField(e,"reason"));
+              if(!reason||!REASONS.includes(reason))
+                add("SUBSET_DECLARATION_INVALID",item+".reason",
+                  "剔除理由须枚举之一："+REASONS.join("/"),reason?"fail":"unknown");
+              else if(reason==="other"&&!str(pureField(e,"reasonDetail")))
+                add("SUBSET_DECLARATION_INVALID",item+".reasonDetail","理由 other 须写明 reasonDetail","unknown");
+              if(reason&&REASONS.includes(reason))excludedByReason[reason]=(excludedByReason[reason]||0)+1;
+              if((reason==="user-instruction"||reason==="packaging-not-eligible")&&userConfirmed!==true)
+                add("SUBSET_DECLARATION_INVALID",item+".reason","用户指令/包装不合格剔除须 selectedSubset.userConfirmed 严格为 true",userConfirmed===UNREADABLE||userConfirmed===undefined?"unknown":"fail");
+              if(reason==="low-stock"||reason==="out-of-stock"){
+                if(pureField(e,"stockCapped")!==false)
+                  add("SUBSET_DECLARATION_INVALID",item+".stockCapped","库存类剔除须 stockCapped 严格为 false，封顶值不得冒充源库存","unknown");
+                const st=num(pureField(e,"sourceStock")),th=num(pureField(e,"stockThreshold"));
+                if(reason==="out-of-stock"&&(st!==0))
+                  add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须 sourceStock 严格为 0","unknown");
+                else if(reason==="low-stock"&&(st===null||th===null||!Number.isInteger(st)||st<0||th<=0||st>=th))
+                  add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
+                    "低库存剔除须列源库存与阈值且库存<阈值","unknown")}}}}}}}
   const imgs=obj(o,"images");
   if(!imgs)add("IMAGE_EVIDENCE_UNKNOWN","images","图片证据缺失，补源页图对照","unknown");
   else{
@@ -10574,7 +10654,7 @@ function collectionFidelityGate_raw(input){
     blockers:blockers.map(({code,item,detail})=>({code,item,detail})),
     nextActions:ready?["可进入口头上架准备；阶段2验收仍须真机实采+用户确认"]
       :blockers.map(b=>b.item+"："+b.detail),
-    summary:{variantCount,sourceVariantCount,readyForOralListingPrep:ready},
+    summary:{variantCount,sourceVariantCount,selectedCount:variantCount,excludedCount,subsetDeclared,isSubset:subsetDeclared&&excludedCount>0,excludedByReason,readyForOralListingPrep:ready},
     note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}
 function collectionFidelityGate(input){try{return collectionFidelityGate_raw(input)}catch(_e){
   return{status:"unknown",ready:false,ok:false,readOnly:true,executed:false,inputUnreadable:true,
