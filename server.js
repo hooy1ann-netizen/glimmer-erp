@@ -39,7 +39,8 @@ function cleanAttributes(raw){const out=[],seen=new Set();
 /* 类目属性填草稿：保留 Ozon 属性 id/字典值 id，自由文本与字典值分开存，真提交时原样组装。 */
 function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
   if(raw===null||raw===undefined)return {attributes:out,truncated:false,total:0,invalid:0};
-  if(!Array.isArray(raw))return {attributes:out,truncated:false,total:0,invalid:1};
+  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return {attributes:out,truncated:false,total:0,invalid:1}}
+  if(!isArr)return {attributes:out,truncated:false,total:0,invalid:1};
   const parsePosSafeInt=v=>{
     if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
     if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null;}
@@ -51,18 +52,23 @@ function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
     return {provided:true,val:parsePosSafeInt(v)};
   };
   let total=0,invalid=0;
-  for(const it of raw){if(!it||typeof it!=="object"||Array.isArray(it)){invalid++;continue;}
+  const processEntry=it=>{try{if(!it||typeof it!=="object"||Array.isArray(it)){invalid++;return;}
     const id=parsePosSafeInt(it.id),name=safe(it.name,120),value=safe(typeof it.value==="number"?String(it.value):it.value,500);
     const dvRes=parseOptPosSafeInt(it.dictionaryValueId??it.dictionary_value_id);
     const cxRes=parseOptPosSafeInt(it.complexId??it.complex_id);
-    if(id===null||(dvRes.provided&&dvRes.val===null)||(cxRes.provided&&cxRes.val===null)||(!value&&dvRes.val===null)){invalid++;continue;}
+    if(id===null||(dvRes.provided&&dvRes.val===null)||(cxRes.provided&&cxRes.val===null)||(!value&&dvRes.val===null)){invalid++;return;}
     const dv=dvRes.val,cx=cxRes.val;
-    const sig=id+"\u0001"+value+"\u0001"+(dv!==null?dv:"");if(seen.has(sig))continue;seen.add(sig);
+    const sig=id+"\u0001"+value+"\u0001"+(dv!==null?dv:"");if(seen.has(sig))return;seen.add(sig);
     total++;
     if(out.length<80){
       const rec={id,name,value};if(dv!==null)rec.dictionaryValueId=dv;
       if(cx!==null)rec.complexId=cx;
-      out.push(rec)}}
+      out.push(rec)}}catch(_e){invalid++}};
+  let customIter=false;try{customIter=raw[Symbol.iterator]!==Array.prototype[Symbol.iterator]}catch(_e){return {attributes:out,truncated:false,total:0,invalid:1}}
+  if(customIter){try{for(const it of raw)processEntry(it)}catch(_e){invalid++}}
+  else{let len;try{len=raw.length}catch(_e){return {attributes:out,truncated:false,total:0,invalid:1}}
+    if(!Number.isInteger(len)||len<0)return {attributes:out,truncated:false,total:0,invalid:1};
+    for(let i=0;i<len;i++){let it;try{it=raw[i]}catch(_e){invalid++;continue}processEntry(it)}}
   return {attributes:out,truncated:total>80,total,invalid}}
 function cleanListingAttributes_raw(raw){return cleanListingAttributesMeta(raw).attributes}
 function mergeCategoryAttributes(schema,existing){
@@ -3065,30 +3071,34 @@ function dedupeKey(url){const c=normalizeUrl(url);try{const u=new URL(c),h=u.hos
   if(h.endsWith("1688.com")&&m)return"1688:"+m[1];const g=u.searchParams.get("goods_id");if(h.endsWith("yangkeduo.com")&&g)return"pdd:"+g;
   const id=u.searchParams.get("id");if(h==="item.taobao.com"&&id)return"taobao:"+id;if(h==="detail.tmall.com"&&id)return"tmall:"+id;}catch(_e){}
   return"url:"+c}
-function sanitize(raw){if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"请求体必须为 JSON 对象"};
-  const url=safe(raw.url,2048),title=safe(raw.title,300);
+function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"请求体必须为 JSON 对象"};Object.getPrototypeOf(raw)}catch(_e){return{error:"请求体必须为 JSON 对象"}}
+  const g=k=>{try{return raw[k]}catch(_e){return undefined}};
+  const url=safe(g("url"),2048),title=safe(g("title"),300);
   if(!/^https?:\/\//i.test(url))return{error:"缺少有效的商品链接 url"};if(!title)return{error:"缺少商品标题 title"};
-  let price=null;if(raw.price!==null&&raw.price!==undefined&&raw.price!==""){const n=parsePrice(raw.price);
+  let price=null;const rawPrice=g("price");if(rawPrice!==null&&rawPrice!==undefined&&rawPrice!==""){const n=parsePrice(rawPrice);
     if(!Number.isFinite(n)||n>=1e9)return{error:"价格字段 price 无效"};price=n>0?Math.round(n*100)/100:null;if(price!==null&&price<=0)price=null;}
-  const images=cleanUrlList(raw.images,30),detailImages=cleanUrlList(raw.detailImages,40),
-    skus=cleanSkus(raw.skus),rawSkuCount=optInt(raw.skuCount,10000),
-    skuCount=skus.length>0?skus.length:(rawSkuCount&&rawSkuCount>0?rawSkuCount:null),
-    attributes=cleanAttributes(raw.attributes);
-  let minPrice=optPrice(raw.minPrice),maxPrice=optPrice(raw.maxPrice);
+  let images=[],detailImages=[],skus=[],attributes=[];
+  try{images=cleanUrlList(g("images"),30)}catch(_e){}
+  try{detailImages=cleanUrlList(g("detailImages"),40)}catch(_e){}
+  try{skus=cleanSkus(g("skus"))}catch(_e){}
+  const rawSkuCount=optInt(g("skuCount"),10000),
+    skuCount=skus.length>0?skus.length:(rawSkuCount&&rawSkuCount>0?rawSkuCount:null);
+  try{attributes=cleanAttributes(g("attributes"))}catch(_e){}
+  let minPrice=optPrice(g("minPrice")),maxPrice=optPrice(g("maxPrice"));
   if(skus.length>0&&(minPrice===null||maxPrice===null)){
     const sp=skus.map(s=>s.price).filter(p=>typeof p==="number");
     if(sp.length){if(minPrice===null)minPrice=Math.min(...sp);if(maxPrice===null)maxPrice=Math.max(...sp)}}
   if(minPrice!==null&&maxPrice!==null&&minPrice>maxPrice){const t=minPrice;minPrice=maxPrice;maxPrice=t}
   if(price===null&&minPrice!==null)price=minPrice;
-  let priceRange=safe(raw.priceRange,64);
+  let priceRange=safe(g("priceRange"),64);
   if(priceRange&&!/^\d+(?:\.\d+)?(?:\s*[-~–]\s*\d+(?:\.\d+)?)?$/.test(priceRange.replace(/[¥￥,\s]/g,"")))priceRange="";
   if(!priceRange&&minPrice!==null&&maxPrice!==null)priceRange=minPrice===maxPrice?String(minPrice):(minPrice+"-"+maxPrice);
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
     platform:canonicalUrl.includes("1688.com")?"1688":canonicalUrl.includes("yangkeduo")?"pdd":canonicalUrl.includes("tmall")?"tmall":canonicalUrl.includes("taobao")?"taobao":"other",
-    title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:safe(raw.shop,120),note:safe(raw.note,500),
-    images,detailImages,skus,skuCount,attributes,specs:safe(raw.specs,1500),
-    collectedAt:safe(raw.collectedAt,64)||now,receivedAt:now,status:"inbox"}}}
+    title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:safe(g("shop"),120),note:safe(g("note"),500),
+    images,detailImages,skus,skuCount,attributes,specs:safe(g("specs"),1500),
+    collectedAt:safe(g("collectedAt"),64)||now,receivedAt:now,status:"inbox"}}}
 
 /* ---------- 阶段3 定价测算（2026-12-17 三方求证定版） ----------
    分档基数=最高价折卢布(¥1≈₽10.4)对 1500/7000₽；电子服务费=clamp(货值最高价×2%,15₽,200₽)；
