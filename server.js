@@ -9873,4 +9873,142 @@ function desktopImageReturnGate(input){try{return desktopImageReturnGate_raw(inp
     note:"回传门禁只判定样张/批量状态，不真生图、不写库、不上架"}}}
 
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+/* ---------- 市场数据/订单只读真机准备门禁（2026-12-23） ----------
+   纯函数：两店 orders/returns/market 六路只读证据齐全一致才 pass 可报验收；
+   truncated/hasNext/stale 不冒充全量实时；个人信息混入阻断且不回显；写入/confirm 整体 fail。 */
+const MARKET_ORDERS_FRESH_MS=30*60*1000,MARKET_ORDERS_SKEW_MS=5*60*1000;
+const MARKET_ORDERS_PII_KEYS=new Set(["buyer","buyername","buyer_name","customer","customername","customer_name",
+  "phone","telephone","mobile","address","deliveryaddress","delivery_address","email","passport","inn"]);
+function marketOrdersPiiScan(v,depth,seen){
+  if(depth>8)return true;
+  if(!v||typeof v!=="object")return false;
+  if(seen.has(v))return false;seen.add(v);
+  let keys;try{keys=Object.keys(v)}catch(_e){return true}
+  for(const k of keys){
+    if(MARKET_ORDERS_PII_KEYS.has(String(k).toLowerCase()))return true;
+    let child;try{child=v[k]}catch(_e){return true}
+    if(child&&typeof child==="object"&&marketOrdersPiiScan(child,depth+1,seen))return true}
+  return false}
+function marketOrdersReadonlyGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  const items=[],blockers=[];
+  const add=(code,store,source,detail,kind)=>blockers.push({code,store,source,detail,kind:kind||"fail"});
+  const nowRaw=o?pureField(o,"now"):UNREADABLE;
+  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
+    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  if(!o)add("INPUT_UNREADABLE","-","input","输入不可读，补直读证据","unknown");
+  if(o){
+    const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
+    if(w===true)add("WRITE_ATTEMPTED","-","input","只读验收出现写入尝试，整体不通过");
+    else if(w!==false)add("FIELD_UNKNOWN","-","input","writeAttempted 须严格为 false","unknown");
+    if(c===true)add("CONFIRM_PRESENT","-","input","只读验收出现 confirm=true，整体不通过");
+    else if(c!==false)add("FIELD_UNKNOWN","-","input","confirm 须严格为 false","unknown")}
+  if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","-","now","now 不可读，新鲜度不可核","unknown");
+  const storesRaw=o?pureField(o,"stores"):UNREADABLE;
+  const stores=(storesRaw&&typeof storesRaw==="object"&&!Array.isArray(storesRaw))?storesRaw:null;
+  const fresh=(store,source,src)=>{
+    const f=pureField(src,"fetchedAt");
+    const ms=typeof f==="string"?Date.parse(f):(typeof f==="number"&&Number.isFinite(f)?f:NaN);
+    if(!Number.isFinite(ms)){add("FETCHED_AT_INVALID",store,source,"fetchedAt 缺失或非法，补直读",f===UNREADABLE?"unknown":"fail");return}
+    if(!Number.isFinite(nowMs))return;
+    if(ms>nowMs+MARKET_ORDERS_SKEW_MS)add("FETCHED_AT_FUTURE",store,source,"fetchedAt 在未来，证据不可信");
+    else if(nowMs-ms>MARKET_ORDERS_FRESH_MS)add("FETCHED_AT_EXPIRED",store,source,"证据已过期，重新直读")};
+  const checkList=(store,source,src,isOrders)=>{
+    const before=blockers.length;
+    const ok=pureField(src,"ok");
+    if(ok!==true)add("SOURCE_NOT_OK",store,source,"该路 ok 非 true，未拉通",ok===UNREADABLE||ok===undefined?"unknown":"fail");
+    const trunc=pureField(src,"truncated"),hasNext=pureField(src,"hasNext");
+    if(trunc===true)add("TRUNCATED",store,source,"结果被截断，不得冒充全量");
+    else if(trunc!==false)add("FIELD_UNKNOWN",store,source,"truncated 须严格为 false","unknown");
+    if(hasNext===true)add("PAGINATION_INCOMPLETE",store,source,"分页未翻完，不得冒充全量");
+    else if(hasNext!==false)add("FIELD_UNKNOWN",store,source,"hasNext 须严格为 false","unknown");
+    const total=pureField(src,"total"),list=pureField(src,"items");
+    if(!Number.isInteger(total)||total<0||!Array.isArray(list))
+      add("FIELD_UNKNOWN",store,source,"total/items 不可读或类型非法","unknown");
+    else if(total!==list.length)add("TOTAL_MISMATCH",store,source,"total 与 items 条数不一致");
+    fresh(store,source,src);
+    if(marketOrdersPiiScan(src,0,new Set()))
+      add("PERSONAL_DATA_PRESENT",store,source,"混入买家个人信息字段，阻断且不回显");
+    if(isOrders&&Array.isArray(list)){
+      const seen=new Set();
+      for(const it of list){
+        if(!it||typeof it!=="object"||Array.isArray(it)){add("INVALID_TYPE",store,source,"订单条目类型非法");continue}
+        const pn=pureField(it,"postingNumber"),st=pureField(it,"status"),sub=pureField(it,"substatus");
+        if(typeof pn!=="string"||!pn.trim())add("ORDER_ID_MISSING",store,source,"订单缺 postingNumber",pn===UNREADABLE?"unknown":"fail");
+        else if(seen.has(pn))add("DUPLICATE_POSTING_NUMBER",store,source,"postingNumber 重复，分页去重失效");
+        else seen.add(pn);
+        if(typeof st!=="string"||!st.trim())add("ORDER_STATUS_MISSING",store,source,"订单缺 status",st===UNREADABLE?"unknown":"fail");
+        else if(st==="awaiting_deliver"&&(typeof sub!=="string"||!sub.trim()))
+          add("ORDER_SUBSTATUS_MISSING",store,source,"awaiting_deliver 缺 substatus，防误报待发货");
+        const prods=pureField(it,"products");
+        if(Array.isArray(prods))for(const pr of prods){
+          if(!pr||typeof pr!=="object")continue;
+          const price=pureField(pr,"price"),cur=pureField(pr,"currency");
+          if(price!==null&&price!==undefined&&
+            (typeof price!=="number"||!Number.isFinite(price)||typeof cur!=="string"||!cur.trim()))
+            add("MONEY_OR_CURRENCY_MISSING",store,source,"商品金额/币种缺失或类型非法")}} }
+    if(!isOrders&&Array.isArray(list))for(const it of list){
+      if(!it||typeof it!=="object"||Array.isArray(it)){add("INVALID_TYPE",store,source,"退货条目类型非法");continue}
+      const rid=pureField(it,"returnId"),pn2=pureField(it,"postingNumber");
+      const hasId=(typeof rid==="string"&&rid.trim())||(typeof rid==="number"&&Number.isFinite(rid))
+        ||(typeof pn2==="string"&&pn2.trim());
+      if(!hasId)add("RETURN_ID_MISSING",store,source,"退货缺 returnId/postingNumber",
+        rid===UNREADABLE||pn2===UNREADABLE?"unknown":"fail")}
+    return blockers.length===before};
+  const checkMarket=(store,src)=>{
+    const before=blockers.length,source="market";
+    const ok=pureField(src,"ok");
+    if(ok!==true)add("SOURCE_NOT_OK",store,source,"市场数据 ok 非 true",ok===UNREADABLE||ok===undefined?"unknown":"fail");
+    const stale=pureField(src,"stale");
+    if(stale===true)add("MARKET_STALE",store,source,"stale 缓存不得冒充实时");
+    else if(stale!==false)add("FIELD_UNKNOWN",store,source,"stale 须严格为 false","unknown");
+    const days=pureField(src,"days"),rows=pureField(src,"rows"),totals=pureField(src,"totals");
+    if(!Number.isInteger(days)||days<1||days>30||!Array.isArray(rows))
+      add("FIELD_UNKNOWN",store,source,"days/rows 不可读或类型非法","unknown");
+    else{
+      if(rows.length!==days)add("MARKET_DAYS_MISMATCH",store,source,"rows 天数与 days 不一致");
+      const dates=new Set(),sums=[0,0,0];let metricsBad=false;
+      for(const row of rows.slice(0,31)){
+        if(!row||typeof row!=="object"){metricsBad=true;continue}
+        const dims=pureField(row,"dimensions"),m=pureField(row,"metrics");
+        const d0=Array.isArray(dims)&&dims[0]&&typeof dims[0]==="object"?pureField(dims[0],"id"):undefined;
+        if(typeof d0!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d0))metricsBad=true;
+        else if(dates.has(d0))add("MARKET_DAYS_MISMATCH",store,source,"市场日期重复");
+        else dates.add(d0);
+        if(!Array.isArray(m)||m.length!==3||m.some(x=>typeof x!=="number"||!Number.isFinite(x)||x<0))metricsBad=true;
+        else for(let i=0;i<3;i++)sums[i]+=m[i]}
+      if(metricsBad)add("MARKET_METRICS_INVALID",store,source,"市场行日期/指标非法");
+      if(!Array.isArray(totals)||totals.length!==3||totals.some(x=>typeof x!=="number"||!Number.isFinite(x)))
+        add("FIELD_UNKNOWN",store,source,"totals 不可读或类型非法","unknown");
+      else if(!metricsBad&&totals.some((x,i)=>Math.abs(x-sums[i])>0.005))
+        add("MARKET_TOTALS_MISMATCH",store,source,"totals 与 rows 指标求和不一致")}
+    fresh(store,source,src);
+    if(marketOrdersPiiScan(src,0,new Set()))
+      add("PERSONAL_DATA_PRESENT",store,source,"混入买家个人信息字段，阻断且不回显");
+    return blockers.length===before};
+  for(const store of["timelife","pocket"]){
+    const shopRaw=stores?pureField(stores,store):UNREADABLE;
+    const shop=(shopRaw&&typeof shopRaw==="object"&&!Array.isArray(shopRaw))?shopRaw:null;
+    for(const source of["orders","returns","market"]){
+      const srcRaw=shop?pureField(shop,source):UNREADABLE;
+      const src=(srcRaw&&typeof srcRaw==="object"&&!Array.isArray(srcRaw))?srcRaw:null;
+      if(!src){add(shop?"SOURCE_MISSING":"STORE_MISSING",store,source,"该路只读证据缺失，补直读","unknown");
+        items.push({store,source,status:"unknown"});continue}
+      const pass=source==="market"?checkMarket(store,src):checkList(store,source,src,source==="orders");
+      const mine=blockers.filter(b=>b.store===store&&b.source===source);
+      items.push({store,source,status:pass?"pass":(mine.some(b=>b.kind==="fail")?"fail":"unknown")})}}
+  const failed=items.filter(i=>i.status==="fail").length
+    +(blockers.some(b=>b.store==="-"&&b.kind==="fail")?1:0);
+  const unknown=items.filter(i=>i.status==="unknown").length;
+  const passed=items.filter(i=>i.status==="pass").length;
+  const status=blockers.length===0&&passed===6?"pass":(blockers.some(b=>b.kind==="fail")?"fail":"unknown");
+  return{status,ok:status==="pass",readOnly:true,items,
+    blockers:blockers.map(({code,store,source,detail})=>({code,store,source,detail})),
+    nextActions:blockers.map(b=>b.store+"/"+b.source+"："+b.detail),
+    summary:{passed,failed,unknown,readyForAcceptance:status==="pass"}}}
+function marketOrdersReadonlyGate(input){try{return marketOrdersReadonlyGate_raw(input)}catch(_e){
+  return{status:"unknown",ok:false,readOnly:true,items:[],inputUnreadable:true,
+    blockers:[{code:"FIELD_UNKNOWN",store:"-",source:"input",detail:"市场/订单只读输入不可读"}],
+    nextActions:["-/input：市场/订单只读输入不可读，直读后再验收"],
+    summary:{passed:0,failed:0,unknown:6,readyForAcceptance:false}}}}
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
