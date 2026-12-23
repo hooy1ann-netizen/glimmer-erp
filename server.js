@@ -847,21 +847,31 @@ async function submitListingBatch(items,body,opts){
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
+const UNREADABLE=Symbol("unreadable");
+function safeGet(o,k){try{return o[k]}catch(_e){return UNREADABLE}}
 function resolvePrevAndId(raw,prev,label,prefix){
   const hasPrev=prev!==undefined&&prev!==null;
-  if(hasPrev&&(typeof prev!=="object"||Array.isArray(prev)))return{error:label+"prev须为对象"};
+  if(hasPrev){
+    let prevIsObj=false;
+    try{prevIsObj=typeof prev==="object"&&!Array.isArray(prev);if(prevIsObj)Object.getPrototypeOf(prev)}catch(_e){return{error:label+"prev不可读"}}
+    if(!prevIsObj)return{error:label+"prev须为对象"};
+  }
   const pv=hasPrev?prev:{};
+  const pvId=safeGet(pv,"id");
+  if(pvId===UNREADABLE)return{error:label+"id不可读"};
   let prevId="";
-  if(pv.id===undefined||pv.id===null){
+  if(pvId===undefined||pvId===null){
     prevId="";
-  }else if(typeof pv.id==="string"){
-    prevId=pv.id.trim();
+  }else if(typeof pvId==="string"){
+    prevId=pvId.trim();
   }else{
     return{error:label+"id须为字符串"};
   }
-  if(raw.id!==undefined){
-    if(typeof raw.id!=="string")return{error:label+"id须为字符串"};
-    const rawId=raw.id.trim();
+  const rawIdVal=safeGet(raw,"id");
+  if(rawIdVal===UNREADABLE)return{error:label+"字段 id 不可读"};
+  if(rawIdVal!==undefined){
+    if(typeof rawIdVal!=="string")return{error:label+"id须为字符串"};
+    const rawId=rawIdVal.trim();
     if(!rawId)return{error:label+"id须为字符串"};
     if(!hasPrev)return{error:label+"id不存在，请去掉id新建或核对id"};
     if(rawId!==prevId)return{error:label+"id与原"+label+"不一致"};
@@ -869,9 +879,10 @@ function resolvePrevAndId(raw,prev,label,prefix){
   return{hasPrev,pv,id:prevId||(prefix+crypto.randomBytes(6).toString("hex"))};
 }
 function resolveCreatedAt(pv,label,now){
-  if(pv.createdAt===undefined||pv.createdAt===null)return{createdAt:now};
-  if(typeof pv.createdAt==="string"){
-    const t=pv.createdAt.trim();
+  const pvCreatedAt=safeGet(pv,"createdAt");
+  if(pvCreatedAt===UNREADABLE||pvCreatedAt===undefined||pvCreatedAt===null)return{createdAt:now};
+  if(typeof pvCreatedAt==="string"){
+    const t=pvCreatedAt.trim();
     if(!t)return{createdAt:now};
     const n=strictOrigUpdatedAt(t);
     if(!n)return{error:label+"createdAt须为合法日期字符串"};
@@ -880,19 +891,27 @@ function resolveCreatedAt(pv,label,now){
   return{error:label+"createdAt须为合法日期字符串"};
 }
 function resolveTextField(raw,pv,key,label,max){
-  const v=raw[key]===undefined?pv[key]:raw[key];
+  const rawV=safeGet(raw,key);
+  if(rawV===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
+  const v=rawV===undefined?safeGet(pv,key):rawV;
+  if(v===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
   if(v===undefined||v===null)return{t:""};
   if(typeof v!=="string")return{error:label+"文本字段 "+key+" 须为字符串"};
   return{t:safe(v,max)};
 }
 function resolveBoolField(raw,pv,key,label,def){
-  const v=raw[key]===undefined?pv[key]:raw[key];
+  const rawV=safeGet(raw,key);
+  if(rawV===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
+  const v=rawV===undefined?safeGet(pv,key):rawV;
+  if(v===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
   if(v===undefined)return{v:def};
   if(typeof v==="boolean")return{v};
   return{error:label+"布尔字段 "+key+" 须为布尔值"};
 }
 function cleanListingSchedule_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
+  let rawIsObj=false;
+  try{rawIsObj=!!raw&&typeof raw==="object"&&!Array.isArray(raw);if(rawIsObj)Object.getPrototypeOf(raw)}catch(_e){rawIsObj=false}
+  if(!rawIsObj)return{error:"定时上架须为对象"};
   const pi=resolvePrevAndId(raw,prev,"定时上架","sch_");if(pi.error)return pi;
   const pv=pi.pv;
   const runAtR=resolveTextField(raw,pv,"runAt","定时上架",64);if(runAtR.error)return runAtR;
@@ -904,7 +923,10 @@ function cleanListingSchedule_raw(raw,prev){
   const templateIdR=resolveTextField(raw,pv,"templateId","定时上架",80);if(templateIdR.error)return templateIdR;
   const tableTextR=resolveTextField(raw,pv,"tableText","定时上架",20000);if(tableTextR.error)return tableTextR;
   const tableText=tableTextR.t;
-  const rawItemIdsVal=raw.itemIds===undefined?pv.itemIds:raw.itemIds;
+  const rawItemIdsRaw=safeGet(raw,"itemIds");
+  if(rawItemIdsRaw===UNREADABLE)return{error:"定时上架字段 itemIds 不可读"};
+  const rawItemIdsVal=rawItemIdsRaw===undefined?safeGet(pv,"itemIds"):rawItemIdsRaw;
+  if(rawItemIdsVal===UNREADABLE)return{error:"定时上架字段 itemIds 不可读"};
   let rawItemIds=[];
   if(rawItemIdsVal===undefined||rawItemIdsVal===null){
     rawItemIds=[];
@@ -913,9 +935,13 @@ function cleanListingSchedule_raw(raw,prev){
   }else{
     return{error:"定时上架商品 itemIds 须为数组"};
   }
-  if(rawItemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+rawItemIds.length+" 件），请拆成多个定时任务"};
+  let itemIdsLen;
+  try{itemIdsLen=rawItemIds.length}catch(_e){return{error:"定时上架字段 itemIds 不可读"}}
+  if(!Number.isInteger(itemIdsLen)||itemIdsLen<0)return{error:"定时上架字段 itemIds 不可读"};
+  if(itemIdsLen>100)return{error:"定时上架一次最多 100 件（本次 "+itemIdsLen+" 件），请拆成多个定时任务"};
   const itemIds=[];
-  for(const x of rawItemIds){
+  for(let ii=0;ii<itemIdsLen;ii++){
+    let x;try{x=rawItemIds[ii]}catch(_e){return{error:"定时上架字段 itemIds 不可读"}}
     if(typeof x==="string"){
       const s=x.trim();
       if(s)itemIds.push(s);
@@ -928,22 +954,26 @@ function cleanListingSchedule_raw(raw,prev){
   if(!instruction&&!itemIds.length&&!tableText)return{error:"定时上架须有口头指令、商品或表格"};
   const allowPartialR=resolveBoolField(raw,pv,"allowPartial","定时上架",false);if(allowPartialR.error)return allowPartialR;
   const armedR=resolveBoolField(raw,{},"confirm","定时上架",false);if(armedR.error)return armedR;
+  const pvStatus=safeGet(pv,"status");
+  if(pvStatus===UNREADABLE)return{error:"定时上架状态 status 不可读"};
   let status="pending";
-  if(pv.status===undefined||pv.status===null){
+  if(pvStatus===undefined||pvStatus===null){
     status="pending";
-  }else if(typeof pv.status==="string"){
-    const st=pv.status.trim();
+  }else if(typeof pvStatus==="string"){
+    const st=pvStatus.trim();
     if(!st){status="pending";}
     else if(["pending","running","done","failed"].includes(st)){status=st;}
     else{return{error:"定时上架状态 status 不合法"};}
   }else{
     return{error:"定时上架状态 status 不合法"};
   }
+  const pvLastRunAt=safeGet(pv,"lastRunAt");
+  if(pvLastRunAt===UNREADABLE)return{error:"定时上架lastRunAt不可读"};
   let lastRunAt=null;
-  if(pv.lastRunAt===undefined||pv.lastRunAt===null){
+  if(pvLastRunAt===undefined||pvLastRunAt===null){
     lastRunAt=null;
-  }else if(typeof pv.lastRunAt==="string"){
-    const lr=pv.lastRunAt.trim();
+  }else if(typeof pvLastRunAt==="string"){
+    const lr=pvLastRunAt.trim();
     if(!lr){lastRunAt=null;}
     else{
       lastRunAt=strictOrigUpdatedAt(lr);
@@ -953,7 +983,7 @@ function cleanListingSchedule_raw(raw,prev){
     return{error:"定时上架lastRunAt须为合法日期字符串"};
   }
   let result=null;
-  let pvResult;try{pvResult=pv.result}catch(_e){pvResult=undefined}
+  let pvResult=safeGet(pv,"result");if(pvResult===UNREADABLE)pvResult=undefined;
   if(pvResult===undefined||pvResult===null){
     result=null;
   }else if(isPlainObjSafe(pvResult)){
@@ -7045,7 +7075,7 @@ function findPrevByBodyId(list,bodyId){
 function cleanListingDraft(...a){try{return cleanListingDraft_raw(...a)}catch(_e){try{return cleanListingDraft_raw(a[0],null)}catch(_e2){return cleanListingDraft_raw(null,null)}}}
 function cleanVideo(...a){try{return cleanVideo_raw(...a)}catch(_e){return{error:"视频 video 须为对象"}}}
 function cleanListingTemplate(...a){try{return cleanListingTemplate_raw(...a)}catch(_e){try{return cleanListingTemplate_raw(null,...a.slice(1))}catch(_e2){return cleanListingTemplate_raw({})}}}
-function cleanListingSchedule(...a){try{return cleanListingSchedule_raw(...a)}catch(_e){try{return cleanListingSchedule_raw(null,...a.slice(1))}catch(_e2){return cleanListingSchedule_raw({})}}}
+function cleanListingSchedule(...a){try{return cleanListingSchedule_raw(...a)}catch(_e){return{error:"定时上架不可读"}}}
 function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
 function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a)}catch(_e){try{return cleanListingSubmission_raw(null,...a.slice(1))}catch(_e2){return cleanListingSubmission_raw({})}}}
 function publicInboxItem(...a){try{return publicInboxItem_raw(...a)}catch(_e){return{}}}
