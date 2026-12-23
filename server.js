@@ -80,13 +80,32 @@ function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
   return {attributes:out,truncated:total>80,total,invalid}}
 function cleanListingAttributes_raw(raw){return cleanListingAttributesMeta(raw).attributes}
 function mergeCategoryAttributes(schema,existing){
-  const list=Array.isArray(schema)?schema:(schema&&Array.isArray(schema.result)?schema.result:[]);
+  let bad=false,list=[];
+  let schemaIsArr=false;try{schemaIsArr=Array.isArray(schema)}catch(_e){bad=true}
+  if(schemaIsArr)list=schema;
+  else if(schema&&typeof schema==="object"){let res;try{res=schema.result}catch(_e){bad=true}
+    let resIsArr=false;try{resIsArr=Array.isArray(res)}catch(_e){bad=true}
+    if(resIsArr)list=res}
   const have=cleanListingAttributes(existing);const haveIds=new Set(have.map(a=>a.id));
   const required=[],missing=[];
-  for(const a of list){if(!a||typeof a!=="object")continue;const id=Number(a.id);if(!Number.isInteger(id)||id<=0)continue;
-    if(a.is_required||a.required){const rec={id,name:safe(a.name,120),dictionary:Boolean(a.dictionary_id)};required.push(rec);
+  let len=0;try{len=list.length}catch(_e){bad=true}
+  if(!Number.isInteger(len)||len<0){bad=true;len=0}
+  if(len>10000)bad=true;
+  for(let i=0;i<Math.min(len,10000);i++){let a;try{a=list[i]}catch(_e){bad=true;continue}
+    if(!a||typeof a!=="object")continue;
+    let idRaw;try{idRaw=a.id}catch(_e){bad=true;continue}
+    let id;try{id=Number(idRaw)}catch(_e){bad=true;continue}
+    if(!Number.isInteger(id)||id<=0)continue;
+    let req;try{req=a.is_required}catch(_e){bad=true;continue}
+    if(!req){try{req=a.required}catch(_e){bad=true;continue}}
+    if(req){let nameRaw,dictRaw;
+      try{nameRaw=a.name}catch(_e){bad=true}
+      try{dictRaw=a.dictionary_id}catch(_e){bad=true}
+      const rec={id,name:safe(nameRaw,120),dictionary:Boolean(dictRaw)};required.push(rec);
       if(!haveIds.has(id))missing.push(rec)}}
-  return{attributes:have,requiredAttributes:required,missingRequired:missing}}
+  const out={attributes:have,requiredAttributes:required,missingRequired:missing};
+  if(bad)out.inputUnreadable=true;
+  return out}
 /* 图片公开链接：Drive 分享链接/ID 只生成候选直链；是否已设“知道链接的人可查看”
    必须 confirm=true 才写回草稿与资产，绝不把未确认分享的 ID 冒充公开图。 */
 function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/.test(t))return t;
@@ -95,6 +114,7 @@ function drivePublicUrl(id){let t;try{t=typeof id==="string"?id:String(id||"")}c
   return DRIVE_ID_RE.test(t)?"https://drive.google.com/uc?export=view&id="+t:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
+/* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
 function validateImageGate_raw(images,opts){
   opts=opts&&typeof opts==="object"?opts:{};
   const validImages=[],seen=new Set();
@@ -1096,7 +1116,12 @@ function splitDelimited(text,delim){
   row.push(cell.trim());if(row.some(x=>x!==""))rows.push(row);
   return rows}
 function parseTableRows(text){
-  const raw=String(text||"").trim();if(!raw)return{error:"表格内容为空（粘贴 TSV/CSV，首行表头）"};
+  let rawText;
+  if(typeof text==="string")rawText=text;
+  else if(text===null||text===undefined)rawText="";
+  else if(typeof text==="number"||typeof text==="boolean"||typeof text==="bigint")rawText=String(text);
+  else{try{rawText=String(text)}catch(_e){return{error:"表格内容不可读"}}}
+  const raw=rawText.trim();if(!raw)return{error:"表格内容为空（粘贴 TSV/CSV，首行表头）"};
   const firstLine=raw.split(/\r?\n/)[0]||"";
   const delim=firstLine.includes("\t")?"\t":firstLine.includes(";")&&!firstLine.includes(",")?";":",";
   const grid=splitDelimited(raw,delim);
@@ -1924,9 +1949,13 @@ function cleanPricingCalcForRead(pricing){
 function publicInboxItem_raw(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
-  for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan"&&k!=="specSelection"&&k!=="pricingCalc")out[k]=item[k];}
-  if(Object.prototype.hasOwnProperty.call(item,"listingSubmission"))out.listingSubmission=cleanListingSubmission(item.listingSubmission);
-  if(Object.prototype.hasOwnProperty.call(item,"video")){
+  let keys=[];try{keys=Object.keys(item)}catch(_e){return{}}
+  const has=k=>{try{return Object.prototype.hasOwnProperty.call(item,k)}catch(_e){return false}};
+  const special=new Set(["assetLifecycle","imagePlan","specSelection","pricingCalc","listingSubmission","video","pricing","listingDraft"]);
+  for(const k of keys.slice(0,10000)){if(!special.has(k)){
+    try{out[k]=item[k]}catch(_e){/* 单字段不可读省略，保留其余合法字段 */}}}
+  if(has("listingSubmission")){try{out.listingSubmission=cleanListingSubmission(item.listingSubmission)}catch(_e){out.listingSubmission=null}}
+  if(has("video")){
     try{
       const v=item.video;
       if(v&&typeof v==="object"&&!Array.isArray(v)){
@@ -1937,7 +1966,7 @@ function publicInboxItem_raw(item){
       }
     }catch{out.video=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"pricing")){
+  if(has("pricing")){
     try{
       const pr=item.pricing;
       if(pr&&typeof pr==="object"&&!Array.isArray(pr)){
@@ -1948,27 +1977,29 @@ function publicInboxItem_raw(item){
       }
     }catch{out.pricing=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"pricingCalc")){
+  if(has("pricingCalc")){
     try{out.pricingCalc=cleanPricingCalcForRead(out.pricing);}
     catch{out.pricingCalc=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"assetLifecycle")){
+  if(has("assetLifecycle")){
     try{out.assetLifecycle=cleanAssetLifecycleForRead(item.assetLifecycle);}
     catch{out.assetLifecycle=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"imagePlan")){
+  if(has("imagePlan")){
     try{out.imagePlan=cleanImagePlanForRead(item.imagePlan);}
     catch{out.imagePlan=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"specSelection")){
+  if(has("specSelection")){
     try{out.specSelection=cleanSpecSelectionForRead(item.specSelection,item);}
     catch{out.specSelection=null;}
   }
-  if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
-    const d=item.listingDraft;
+  if(has("listingDraft")){
+    let d;try{d=item.listingDraft}catch(_e){out.listingDraft=null;d=undefined}
+    if(d!==undefined||out.listingDraft!==null){
     /* 读路径兜底：单条坏草稿清洗抛错只置 null，不拖垮整个 inbox/export 列表 */
     try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft_raw(d,out):null;}
     catch{out.listingDraft=null;}
+    }
   }
   return out;
 }
@@ -2630,22 +2661,46 @@ function strictPid(x){
 }
 function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   if(expectedCurrent===undefined||expectedCurrent===null)return[];
-  if(!Array.isArray(expectedCurrent))return[{reason:"invalid_snapshot",message:"expectedCurrent 须为数组"}];
-  if(!Array.isArray(actualCurrent))return[{reason:"invalid_snapshot",message:"actualCurrent 须为数组"}];
+  let expIsArr,actIsArr;
+  try{expIsArr=Array.isArray(expectedCurrent)}catch(_e){return[{reason:"invalid_snapshot",message:"expectedCurrent 不可读，拦截防回写"}]}
+  if(!expIsArr)return[{reason:"invalid_snapshot",message:"expectedCurrent 须为数组"}];
+  try{actIsArr=Array.isArray(actualCurrent)}catch(_e){return[{reason:"invalid_snapshot",message:"actualCurrent 不可读，拦截防回写"}]}
+  if(!actIsArr)return[{reason:"invalid_snapshot",message:"actualCurrent 须为数组"}];
+  const readF=(o,k)=>{try{return o[k]}catch(_e){return UNREADABLE}};
+  const oidOf=o=>{const v=readF(o,"offer_id");if(v===UNREADABLE)return UNREADABLE;
+    const cand=v||readF(o,"offerId");if(cand===UNREADABLE)return UNREADABLE;
+    return typeof cand==="string"?cand.trim():""};
+  const pidOf=o=>{const v=readF(o,"product_id");if(v===UNREADABLE)return UNREADABLE;
+    const cand=v!=null?v:readF(o,"productId");if(cand===UNREADABLE)return UNREADABLE;
+    return strictPid(cand)};
+  const scan=(arr)=>{let len;try{len=arr.length}catch(_e){return{entries:[],bad:true}}
+    if(!Number.isInteger(len)||len<0)return{entries:[],bad:true};
+    const entries=[];let bad=len>10000;
+    for(let i=0;i<Math.min(len,10000);i++){try{entries.push(arr[i])}catch(_e){bad=true;entries.push(UNREADABLE)}}
+    return{entries,bad}};
+  const actScan=scan(actualCurrent),expScan=scan(expectedCurrent);
+  let badActual=actScan.bad;
   const byOffer=new Map(),byProduct=new Map(),dupOffers=new Set(),dupProducts=new Set();
-  for(const a of actualCurrent){
-    if(!a||typeof a!=="object"||Array.isArray(a))continue;
-    const oid=typeof (a.offer_id||a.offerId)==="string"?(a.offer_id||a.offerId).trim():"";
-    const pid=strictPid(a.product_id!=null?a.product_id:a.productId);
+  for(const a of actScan.entries){
+    if(a===UNREADABLE){badActual=true;continue}
+    let aIsArr=false;try{aIsArr=Array.isArray(a)}catch(_e){badActual=true;continue}
+    if(!a||typeof a!=="object"||aIsArr)continue;
+    const oid=oidOf(a),pid=pidOf(a);
+    if(oid===UNREADABLE||pid===UNREADABLE){badActual=true;continue}
     if(oid){if(byOffer.has(oid))dupOffers.add(oid);else byOffer.set(oid,a);}
     if(pid!==null){if(byProduct.has(pid))dupProducts.add(pid);else byProduct.set(pid,a);}
   }
   const conflicts=[],seenSnapOffers=new Set(),seenSnapProducts=new Set();
-  for(const snap of expectedCurrent){
-    if(!snap||typeof snap!=="object"||Array.isArray(snap)){
+  if(expScan.bad)conflicts.push({reason:"invalid_snapshot",message:"快照不可读或条目过多，拦截防回写"});
+  if(badActual)conflicts.push({reason:"invalid_snapshot",message:"新鲜直读含不可读条目，无法确认唯一性，拦截防回写"});
+  for(const snap of expScan.entries){
+    if(snap===UNREADABLE){conflicts.push({reason:"invalid_snapshot",message:"快照条目不可读"});continue}
+    let snapIsArr=false;try{snapIsArr=Array.isArray(snap)}catch(_e){conflicts.push({reason:"invalid_snapshot",message:"快照条目不可读"});continue}
+    if(!snap||typeof snap!=="object"||snapIsArr){
       conflicts.push({reason:"invalid_snapshot",message:"快照条目须为对象"});continue;}
-    const oid=typeof (snap.offer_id||snap.offerId)==="string"?(snap.offer_id||snap.offerId).trim():"";
-    const pid=strictPid(snap.product_id!=null?snap.product_id:snap.productId);
+    const oid=oidOf(snap),pid=pidOf(snap);
+    if(oid===UNREADABLE||pid===UNREADABLE){
+      conflicts.push({reason:"invalid_snapshot",message:"快照条目商品标识不可读"});continue}
     const hasPid=pid!==null;
     const key=oid?{offer_id:oid}:{product_id:pid};
     if(!oid&&!hasPid){
@@ -2654,9 +2709,19 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
       conflicts.push({...key,reason:"invalid_snapshot",message:"快照存在重复商品条目"});continue;}
     if(oid)seenSnapOffers.add(oid);
     if(hasPid)seenSnapProducts.add(pid);
-    if(snap.stale===true||snap.expired===true){
+    const stale=readF(snap,"stale");
+    if(stale===UNREADABLE){conflicts.push({...key,reason:"invalid_snapshot",message:"快照过期标记不可读"});continue}
+    let expired=false;
+    if(stale!==true){const ex=readF(snap,"expired");
+      if(ex===UNREADABLE){conflicts.push({...key,reason:"invalid_snapshot",message:"快照过期标记不可读"});continue}
+      expired=ex===true}
+    if(stale===true||expired){
       conflicts.push({...key,reason:"invalid_snapshot",message:"快照已过期"});continue;}
-    const expRaw=snap.expiresAt!==undefined?snap.expiresAt:(snap.expires_at!==undefined?snap.expires_at:(snap.expiredAt!==undefined?snap.expiredAt:snap.expired_at));
+    let expRaw=readF(snap,"expiresAt");
+    if(expRaw===undefined)expRaw=readF(snap,"expires_at");
+    if(expRaw===undefined)expRaw=readF(snap,"expiredAt");
+    if(expRaw===undefined)expRaw=readF(snap,"expired_at");
+    if(expRaw===UNREADABLE){conflicts.push({...key,reason:"invalid_snapshot",message:"快照过期时间不可读"});continue}
     if(expRaw!==undefined&&expRaw!==null){
       const nowMs=Date.now();
       const expMs=typeof expRaw==="number"?((Number.isSafeInteger(expRaw)&&expRaw>=Date.UTC(2020,0,1)&&expRaw<=nowMs+FUTURE_DATE_MAX_MS)?expRaw:NaN):Date.parse(strictOrigUpdatedAt(expRaw,FUTURE_DATE_MAX_MS));
@@ -2671,17 +2736,23 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
     const actual=byO||byP||null;
     if(!actual){conflicts.push({...key,reason:"missing_snapshot",message:"新鲜直读缺少该商品，无法确认线上当前价"});continue;}
     const diffs=[];
-    for(const [field,snapVal,actVal] of [
-      ["price",snap.price,actual.price],
-      ["old_price",snap.old_price!=null?snap.old_price:snap.oldPrice,actual.old_price!=null?actual.old_price:actual.oldPrice],
-      ["min_price",snap.min_price!=null?snap.min_price:snap.minPrice,actual.min_price!=null?actual.min_price:actual.minPrice]]){
+    const strOf=v=>{try{return String(v)}catch(_e){return"[不可读]"}};
+    for(const field of["price","old_price","min_price"]){
+      let snapVal=readF(snap,field);
+      if(snapVal!==UNREADABLE&&field!=="price"&&snapVal==null)
+        snapVal=readF(snap,field==="old_price"?"oldPrice":"minPrice");
+      if(snapVal===UNREADABLE){diffs.push({field,reason:"invalid_snapshot",expected:"[不可读]"});continue}
       if(snapVal==null){
         if(field==="price")diffs.push({field,reason:"invalid_snapshot",expected:null});
         continue;
       }
+      let actVal=readF(actual,field);
+      if(actVal!==UNREADABLE&&field!=="price"&&actVal==null)
+        actVal=readF(actual,field==="old_price"?"oldPrice":"minPrice");
+      if(actVal===UNREADABLE){diffs.push({field,reason:"invalid_snapshot",actual:"[不可读]"});continue}
       const sc=priceToCents(snapVal),ac=priceToCents(actVal);
-      if(sc===null){diffs.push({field,reason:"invalid_snapshot",expected:String(snapVal)});continue;}
-      if(ac===null){diffs.push({field,reason:"invalid_snapshot",actual:actVal==null?null:String(actVal)});continue;}
+      if(sc===null){diffs.push({field,reason:"invalid_snapshot",expected:strOf(snapVal)});continue;}
+      if(ac===null){diffs.push({field,reason:"invalid_snapshot",actual:actVal==null?null:strOf(actVal)});continue;}
       if(sc!==ac)diffs.push({field,expected:String(optPrice(snapVal)),actual:String(optPrice(actVal))});
     }
     if(diffs.length)conflicts.push({...key,reason:diffs.some(d=>d.reason)?"invalid_snapshot":"price_mismatch",diffs,
@@ -2876,54 +2947,95 @@ async function fetchMarket(storeName,days,opts){
 /* 选品数据只读入口：Lotmi Seller API 只有本店 analytics 与类目树，
    无全站热销榜/类目销量竞争/关键词搜索量。无数据源如实标注 unavailable，不编销量。 */
 function countCategoryTree(data){
-  const roots=Array.isArray(data&&data.result)?data.result:[];
-  let nodes=0,leaves=0;const stack=[...roots];
+  let bad=false,roots=[];
+  if(data&&typeof data==="object"){let res;try{res=data.result}catch(_e){bad=true}
+    let isArr=false;try{isArr=Array.isArray(res)}catch(_e){bad=true}
+    if(isArr)roots=res}
+  let nodes=0,leaves=0,trunc=false;const stack=[];
+  let rlen=0;try{rlen=roots.length}catch(_e){bad=true}
+  if(!Number.isInteger(rlen)||rlen<0){bad=true;rlen=0}
+  if(rlen>200000){trunc=true}
+  for(let i=Math.min(rlen,200000)-1;i>=0;i--){try{stack.push(roots[i])}catch(_e){bad=true}}
   while(stack.length&&nodes<200000){const n=stack.pop();nodes++;
-    const kids=Array.isArray(n&&n.children)?n.children:[];
-    if(!kids.length)leaves++;else for(const k of kids)stack.push(k)}
-  return{topLevel:roots.length,nodes,leaves,truncated:nodes>=200000}}
+    let kids=[];
+    if(n&&typeof n==="object"){let ch;try{ch=n.children}catch(_e){bad=true}
+      let isArr=false;try{isArr=Array.isArray(ch)}catch(_e){bad=true}
+      if(isArr)kids=ch}
+    let klen=0;try{klen=kids.length}catch(_e){bad=true}
+    if(!Number.isInteger(klen)||klen<0){bad=true;klen=0}
+    if(klen>200000){trunc=true}
+    if(!klen)leaves++;
+    else for(let i=Math.min(klen,200000)-1;i>=0;i--){try{stack.push(kids[i])}catch(_e){bad=true}}}
+  const out={topLevel:rlen,nodes,leaves,truncated:nodes>=200000||trunc};
+  if(bad)out.inputUnreadable=true;
+  return out}
 /* 类目树展平搜索：Ozon 树中间节点带 description_category_id/category_name，
    叶子带 type_id/type_name。属性接口须 categoryId+typeId 成对，选叶子自动带两者。 */
 function flattenCategoryTree(data,query,limit){
-  const roots=Array.isArray(data&&data.result)?data.result:[];
+  let bad=false,roots=[];
+  if(data&&typeof data==="object"){let res;try{res=data.result}catch(_e){bad=true}
+    let isArr=false;try{isArr=Array.isArray(res)}catch(_e){bad=true}
+    if(isArr)roots=res}
   const q=safe(query,120).toLowerCase();
-  const rawLim=(limit===null||limit===undefined||limit===""||typeof limit==="boolean")?NaN:Number(limit);
+  let rawLim;
+  try{rawLim=(limit===null||limit===undefined||limit===""||typeof limit==="boolean")?NaN:Number(limit)}
+  catch(_e){rawLim=NaN;bad=true}
   const max=Number.isFinite(rawLim)?Math.min(100,Math.max(1,Math.trunc(rawLim)||50)):50;
   const out=[];let scanned=0,truncatedReason=null;
   const mark=(reason)=>{if(!truncatedReason)truncatedReason=reason};
-  const parsePosId=(v)=>{if(typeof v==="boolean"||Array.isArray(v)||(v&&typeof v==="object"))return null;
+  const parsePosId=(v)=>{let vIsArr=false;try{vIsArr=Array.isArray(v)}catch(_e){bad=true;return null}
+    if(typeof v==="boolean"||vIsArr||(v&&typeof v==="object"))return null;
     const s=typeof v==="number"?(Number.isSafeInteger(v)&&v>0?String(v):null):
       (typeof v==="string"&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>0?v:null);
     return s};
+  const readF=(o,k)=>{try{return o[k]}catch(_e){bad=true;return UNREADABLE}};
   const walk=(nodes,path,catId,catName,depth)=>{
-    const list=Array.isArray(nodes)?nodes:[];
-    if(!list.length)return;
+    let list=[];let isArr=false;try{isArr=Array.isArray(nodes)}catch(_e){bad=true}
+    if(isArr)list=nodes;
+    let llen=0;try{llen=list.length}catch(_e){bad=true}
+    if(!Number.isInteger(llen)||llen<0){bad=true;llen=0}
+    if(!llen)return;
     if(out.length>=max){mark("limit");return}
     if(scanned>=200000){mark("scanned");return}
     if(depth>32){mark("depth");return}
-    for(const n of list){
+    for(let idx=0;idx<llen;idx++){
       if(out.length>=max){mark("limit");return}
       if(scanned>=200000){mark("scanned");return}
       scanned++;
-      if(!n||typeof n!=="object"||Array.isArray(n))continue;
-      const name=safe(n.category_name||n.type_name||n.name,160);
-      const parsedCat=parsePosId(n.description_category_id);
+      let n;try{n=list[idx]}catch(_e){bad=true;continue}
+      let nIsArr=false;try{nIsArr=Array.isArray(n)}catch(_e){bad=true;continue}
+      if(!n||typeof n!=="object"||nIsArr)continue;
+      let nameRaw=readF(n,"category_name");
+      if(nameRaw!==UNREADABLE&&!nameRaw)nameRaw=readF(n,"type_name");
+      if(nameRaw!==UNREADABLE&&!nameRaw)nameRaw=readF(n,"name");
+      const name=nameRaw===UNREADABLE?"":safe(nameRaw,160);
+      const catRaw=readF(n,"description_category_id");
+      const parsedCat=catRaw===UNREADABLE?null:parsePosId(catRaw);
       const myCat=parsedCat!==null?parsedCat:catId;
       const myCatName=parsedCat!==null&&name?name:catName;
       const myPath=name?[...path,name]:path;
-      const kids=Array.isArray(n.children)?n.children:[];
-      const tid=parsePosId(n.type_id);
-      if(tid!==null){
+      const chRaw=readF(n,"children");
+      let kids=[];if(chRaw!==UNREADABLE){let kArr=false;try{kArr=Array.isArray(chRaw)}catch(_e){bad=true}
+        if(kArr)kids=chRaw}
+      const tidRaw=readF(n,"type_id");
+      const tid=tidRaw===UNREADABLE?null:parsePosId(tidRaw);
+      if(tid!==null&&nameRaw!==UNREADABLE){
         const entry={categoryId:myCat||"",categoryName:myCatName||"",typeId:tid,
           typeName:name,path:safe(myPath.join(" / "),500)};
         if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}
-      if(kids.length)walk(kids,myPath,myCat,myCatName,depth+1)}};
+      let klen=0;try{klen=kids.length}catch(_e){bad=true}
+      if(klen>0)walk(kids,myPath,myCat,myCatName,depth+1)}};
   walk(roots,[],"","",0);
+  if(bad)mark("unreadable");
   const truncated=Boolean(truncatedReason);
-  const message=truncated
+  const message=bad
+    ?(out.length?"类目树含不可读节点，结果可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树不可读，无法确认是否搜到，请重试或改用类目/类型 ID 再搜")
+    :(truncated
     ?(out.length?"结果已截断，可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树扫描截断未搜完，请缩小关键词或改用类目/类型 ID 再搜")
-    :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜");
-  return{ok:true,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,message}}
+    :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"));
+  const res={ok:!bad||out.length>0,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,message};
+  if(bad)res.inputUnreadable=true;
+  return res}
 async function fetchCategorySearch(storeName,query,limit,opts){
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
@@ -2940,7 +3052,7 @@ async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
   const q=cat||typ;if(!q)return null;
   const r=await fetchCategorySearch(storeName,q,100,optsLazy(opts,["fetchFn","configOverride"]));
   if(!r.ok||!r.entries||!r.entries.length)return null;
-  if(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"))return null;
+  if(r.inputUnreadable||(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"||r.truncatedReason==="unreadable")))return null;
   let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
   if(!pool.length)pool=r.entries;
   if(pool.length>1&&hint){const h=String(hint).toLowerCase();
@@ -3785,11 +3897,23 @@ async function fetchAllOnlineProducts(storeName,opts){
   return{ok:true,total,items,pages,truncated};}
 /* 组装 /api/v1/lotmi/products 全量分页响应：成功附兼容旧形状 data.result（items 为归一化字段），失败返回 ok:false 带 status/code/message/pages 不冒充全量 */
 function formatLotmiProductsResponse(rawStore,r){
-  if(!r||!r.ok){
+  if(rawStore&&typeof rawStore==="object"){try{Object.getPrototypeOf(rawStore)}catch(_e){rawStore=""}}
+  const unreadable={status:502,body:{ok:false,store:rawStore,status:502,code:"unreadable_response",message:"上游响应不可读",pages:0}};
+  if(!r||typeof r!=="object"){
     const status=(r&&r.status)||502;
     return{status,body:{ok:false,store:rawStore,status,code:r&&r.code,message:r&&r.message,pages:(r&&r.pages)||0}};
   }
-  return{status:200,body:{ok:true,store:rawStore,readOnly:true,total:r.total,items:r.items,pages:r.pages,truncated:r.truncated,lastId:"",data:{result:{items:r.items,total:r.total,last_id:""}}}};
+  const readF=k=>{try{return r[k]}catch(_e){return UNREADABLE}};
+  const ok=readF("ok");if(ok===UNREADABLE)return unreadable;
+  if(!ok){
+    const statusRaw=readF("status"),code=readF("code"),message=readF("message"),pagesRaw=readF("pages");
+    if(statusRaw===UNREADABLE||code===UNREADABLE||message===UNREADABLE||pagesRaw===UNREADABLE)return unreadable;
+    const status=statusRaw||502;
+    return{status,body:{ok:false,store:rawStore,status,code,message,pages:pagesRaw||0}};
+  }
+  const total=readF("total"),items=readF("items"),pages=readF("pages"),truncated=readF("truncated");
+  if(total===UNREADABLE||items===UNREADABLE||pages===UNREADABLE||truncated===UNREADABLE)return unreadable;
+  return{status:200,body:{ok:true,store:rawStore,readOnly:true,total,items,pages,truncated,lastId:"",data:{result:{items,total,last_id:""}}}};
 }
 async function fetchOverview(storeName,days,opts){
   const name=storeName==="new"?"new":"old";
@@ -7266,7 +7390,8 @@ const server=http.createServer(async(req,res)=>{try{
       const draft=cleanListingDraft({...d,typeId:String(typeId),attributes:merged.attributes,requiredAttributes:merged.requiredAttributes,missingRequired:merged.missingRequired},it);
       const saved=await store.patch(id,{listingDraft:draft});
       return send(res,200,{ok:true,item:publicInboxItem(saved),missingRequired:merged.missingRequired,
-        message:merged.missingRequired.length?"类目必填属性还缺 "+merged.missingRequired.length+" 项："+merged.missingRequired.map(a=>a.name||a.id).join("、"):"类目必填属性已齐"});
+        ...(merged.inputUnreadable?{inputUnreadable:true}:{}),
+        message:merged.inputUnreadable?"类目属性 schema 含不可读条目，必填是否齐全无法确认，请重试拉属性":(merged.missingRequired.length?"类目必填属性还缺 "+merged.missingRequired.length+" 项："+merged.missingRequired.map(a=>a.name||a.id).join("、"):"类目必填属性已齐")});
     }
     if(ms[2]==="listing-import-info"){
       const storeName=body.store==="new"?"new":(it.listingDraft&&it.listingDraft.store==="new"?"new":"old");
