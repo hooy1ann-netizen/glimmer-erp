@@ -2327,17 +2327,33 @@ function parseStrictStockInt(v){
   return NaN;
 }
 function cleanStockUpdates_raw(raw){
-  if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
+  /* 条目字段门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：被采用字段单读快照、未采用别名不读，
+     不可读回专属 error 不误报数组形状、不跳过坏条目；合法语义/校验顺序/文案不变。 */
+  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return{error:"stocks 条目或数组不可读"}}
+  if(!isArr)return{error:"stocks 须为 1-100 条数组"};
+  let len;try{len=raw.length}catch(_e){return{error:"stocks 条目或数组不可读"}}
+  if(!Number.isInteger(len))return{error:"stocks 条目或数组不可读"};
+  if(len<1||len>100)return{error:"stocks 须为 1-100 条数组"};
   const out=[];
   const seen=new Set();
-  for(const x of raw){
-    if(!x||typeof x!=="object"||Array.isArray(x))return{error:"stocks 每条须为对象"};
-    const offerId=typeof x.offer_id==="string"?x.offer_id.trim():(typeof x.offerId==="string"?x.offerId.trim():"");
-    const rawPid=x.product_id!=null?x.product_id:x.productId;
+  for(let i=0;i<len;i++){
+    let x;try{x=raw[i]}catch(_e){return{error:"stocks 条目或数组不可读"}}
+    let xIsArr;try{xIsArr=Array.isArray(x)}catch(_e){return{error:"stocks 条目或数组不可读"}}
+    if(!x||typeof x!=="object"||xIsArr)return{error:"stocks 每条须为对象"};
+    const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+    let offerId;
+    if(typeof offerRaw==="string")offerId=offerRaw.trim();
+    else{const alt=safeGet(x,"offerId");if(alt===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+      offerId=typeof alt==="string"?alt.trim():""}
+    let rawPid=safeGet(x,"product_id");if(rawPid===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+    if(rawPid==null){rawPid=safeGet(x,"productId");if(rawPid===UNREADABLE)return{error:"stocks 条目或数组不可读"}}
     const hasPid=rawPid!=null&&rawPid!=="";
     const productId=hasPid?parseStrictStockInt(rawPid):null;
-    const warehouseId=parseStrictStockInt(x.warehouse_id!=null?x.warehouse_id:x.warehouseId);
-    const stock=parseStrictStockInt(x.stock);
+    let rawWh=safeGet(x,"warehouse_id");if(rawWh===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+    if(rawWh==null){rawWh=safeGet(x,"warehouseId");if(rawWh===UNREADABLE)return{error:"stocks 条目或数组不可读"}}
+    const warehouseId=parseStrictStockInt(rawWh);
+    const stockRaw=safeGet(x,"stock");if(stockRaw===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+    const stock=parseStrictStockInt(stockRaw);
     if(offerId&&hasPid)return{error:"stocks 每条不可同时传 offer_id 与 product_id"};
     if(!offerId&&!(Number.isSafeInteger(productId)&&productId>0))return{error:"stocks 每条须有 offer_id 或 product_id"};
     if(offerId.length>200)return{error:"offer_id 过长"};
@@ -2705,7 +2721,13 @@ function priceToCents(v){
   return n===null?null:Math.round(n*100);
 }
 function cleanPriceUpdates_raw(raw){
-  if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"prices 须为 1-100 条数组"};
+  /* 条目字段门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：被采用字段单读快照、未采用别名不读，
+     不可读回专属 error 不误报数组形状、不跳过坏条目；合法语义/校验顺序/文案不变。 */
+  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return{error:"prices 条目或数组不可读"}}
+  if(!isArr)return{error:"prices 须为 1-100 条数组"};
+  let len;try{len=raw.length}catch(_e){return{error:"prices 条目或数组不可读"}}
+  if(!Number.isInteger(len))return{error:"prices 条目或数组不可读"};
+  if(len<1||len>100)return{error:"prices 须为 1-100 条数组"};
   const out=[],seenOfferIds=new Set(),seenProductIds=new Set();
   const isBlankPid=v=>v===undefined||v===null||(typeof v==="string"&&!v.trim());
   const parsePid=v=>{
@@ -2718,19 +2740,32 @@ function cleanPriceUpdates_raw(raw){
     }
     return null;
   };
-  for(const x of raw){
-    if(!x||typeof x!=="object"||Array.isArray(x))return{error:"prices 每条须为对象"};
-    const offerId=typeof x.offer_id==="string"?x.offer_id.trim():(typeof x.offerId==="string"?x.offerId.trim():"");
-    const rawPid=!isBlankPid(x.product_id)?x.product_id:(!isBlankPid(x.productId)?x.productId:null);
+  for(let i=0;i<len;i++){
+    let x;try{x=raw[i]}catch(_e){return{error:"prices 条目或数组不可读"}}
+    let xIsArr;try{xIsArr=Array.isArray(x)}catch(_e){return{error:"prices 条目或数组不可读"}}
+    if(!x||typeof x!=="object"||xIsArr)return{error:"prices 每条须为对象"};
+    const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    let offerId;
+    if(typeof offerRaw==="string")offerId=offerRaw.trim();
+    else{const alt=safeGet(x,"offerId");if(alt===UNREADABLE)return{error:"prices 条目或数组不可读"};
+      offerId=typeof alt==="string"?alt.trim():""}
+    let rawPid=safeGet(x,"product_id");if(rawPid===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    if(isBlankPid(rawPid)){const alt=safeGet(x,"productId");if(alt===UNREADABLE)return{error:"prices 条目或数组不可读"};
+      rawPid=isBlankPid(alt)?null:alt}
     let productId=null;
     if(rawPid!==null){
       productId=parsePid(rawPid);
       if(productId===null)return{error:"product_id 须为正整数"};
     }
     const hasProductId=productId!==null;
-    const price=optPrice(x.price);
-    const oldPrice=x.old_price!=null?optPrice(x.old_price):(x.oldPrice!=null?optPrice(x.oldPrice):null);
-    const minPrice=x.min_price!=null?optPrice(x.min_price):(x.minPrice!=null?optPrice(x.minPrice):null);
+    const priceRaw=safeGet(x,"price");if(priceRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    const price=optPrice(priceRaw);
+    let oldRaw=safeGet(x,"old_price");if(oldRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    if(oldRaw==null){oldRaw=safeGet(x,"oldPrice");if(oldRaw===UNREADABLE)return{error:"prices 条目或数组不可读"}}
+    const oldPrice=oldRaw!=null?optPrice(oldRaw):null;
+    let minRaw=safeGet(x,"min_price");if(minRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    if(minRaw==null){minRaw=safeGet(x,"minPrice");if(minRaw===UNREADABLE)return{error:"prices 条目或数组不可读"}}
+    const minPrice=minRaw!=null?optPrice(minRaw):null;
     if(!offerId&&!hasProductId)return{error:"prices 每条须有 offer_id 或 product_id"};
     if(offerId.length>200)return{error:"offer_id 过长"};
     if(offerId){
@@ -2742,9 +2777,9 @@ function cleanPriceUpdates_raw(raw){
       seenProductIds.add(productId);
     }
     if(price===null)return{error:"price 须为大于 0 的数字"};
-    if((x.old_price!=null||x.oldPrice!=null)&&oldPrice===null)return{error:"old_price 须为大于 0 的数字"};
+    if(oldRaw!=null&&oldPrice===null)return{error:"old_price 须为大于 0 的数字"};
     if(oldPrice!==null&&oldPrice<price)return{error:"划线价 old_price 不能低于最高价 price"};
-    if((x.min_price!=null||x.minPrice!=null)&&minPrice===null)return{error:"min_price 须为大于 0 的数字"};
+    if(minRaw!=null&&minPrice===null)return{error:"min_price 须为大于 0 的数字"};
     if(minPrice!==null&&minPrice>price)return{error:"最低价 min_price 不能高于最高价 price"};
     out.push({...(offerId?{offer_id:offerId}:{}),...(hasProductId?{product_id:productId}:{}),
       price:String(price),...(oldPrice!==null?{old_price:String(oldPrice)}:{}),
