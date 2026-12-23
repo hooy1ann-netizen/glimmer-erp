@@ -980,36 +980,50 @@ function nonNegSafeInt(v,allowStr){
   return null;
 }
 function cleanIdArray(arr,maxLen,limit){
-  if(!Array.isArray(arr))return[];
-  const max=maxLen||80,out=[];
-  for(const x of arr){if(typeof x!=="string")continue;const s=x.trim();if(s.length>=1&&s.length<=max&&/^[A-Za-z0-9._-]+$/.test(s)){out.push(s);if(out.length>=(limit||100))break;}}
+  try{if(!Array.isArray(arr))return[]}catch(_e){return[]}
+  const max=maxLen||80,lim=limit||100,out=[];
+  for(const x of safeArrayItems(arr)){if(typeof x!=="string")continue;const s=x.trim();if(s.length>=1&&s.length<=max&&/^[A-Za-z0-9._-]+$/.test(s)){out.push(s);if(out.length>=lim)break;}}
   return out;
 }
 function cleanListingItemErrors(arr){
-  if(!Array.isArray(arr))return[];
-  return arr.filter(e=>e&&typeof e==="object"&&!Array.isArray(e)).slice(0,20).map(e=>{
-    const c=typeof e.code==="string"?e.code.trim():(typeof e.code==="number"&&Number.isSafeInteger(e.code)&&e.code>=0?String(e.code):"");
-    return{
+  try{if(!Array.isArray(arr))return[]}catch(_e){return[]}
+  const out=[];
+  for(const e of safeArrayItems(arr)){
+    if(out.length>=20)break;
+    try{if(!e||typeof e!=="object"||Array.isArray(e))continue;Object.getPrototypeOf(e)}catch(_e){continue}
+    let fails=0;const g=k=>{try{return e[k]}catch(_e){fails++;return undefined}};
+    const rawCode=g("code"),rawMsg=g("message"),rawAttr=g("attribute_id");
+    if(fails===3)continue;
+    const c=typeof rawCode==="string"?rawCode.trim():(typeof rawCode==="number"&&Number.isSafeInteger(rawCode)&&rawCode>=0?String(rawCode):"");
+    out.push({
       code:/^[A-Za-z0-9._-]{1,80}$/.test(c)?c:"",
-      message:typeof e.message==="string"?safe(e.message,500):"",
-      attribute_id:posSafeInt(e.attribute_id)
-    };
-  });
+      message:typeof rawMsg==="string"?safe(rawMsg,500):"",
+      attribute_id:posSafeInt(rawAttr)
+    });
+  }
+  return out;
 }
 function cleanListingItems(arr){
-  if(!Array.isArray(arr))return[];
-  return arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).slice(0,100).map(x=>{
-    const ist=typeof x.status==="string"?safe(x.status,40):"";
-    const oid=typeof x.offer_id==="string"?x.offer_id.trim():"";
-    return{
+  try{if(!Array.isArray(arr))return[]}catch(_e){return[]}
+  const out=[];
+  for(const x of safeArrayItems(arr)){
+    if(out.length>=100)break;
+    try{if(!x||typeof x!=="object"||Array.isArray(x))continue;Object.getPrototypeOf(x)}catch(_e){continue}
+    let fails=0;const g=k=>{try{return x[k]}catch(_e){fails++;return undefined}};
+    const rawSt=g("status"),rawOid=g("offer_id"),rawPid=g("product_id"),rawSku=g("sku"),rawUpd=g("updated"),rawErrs=g("errors");
+    if(fails===6)continue;
+    const ist=typeof rawSt==="string"?safe(rawSt,40):"";
+    const oid=typeof rawOid==="string"?rawOid.trim():"";
+    out.push({
       offer_id:/^[A-Za-z0-9._-]{1,80}$/.test(oid)?oid:"",
-      product_id:posSafeInt(x.product_id),
-      sku:posSafeInt(x.sku),
+      product_id:posSafeInt(rawPid),
+      sku:posSafeInt(rawSku),
       status:ist&&/^[a-z0-9_-]+$/i.test(ist)?ist:"",
-      updated:typeof x.updated==="boolean"?x.updated:null,
-      errors:cleanListingItemErrors(x.errors)
-    };
-  });
+      updated:typeof rawUpd==="boolean"?rawUpd:null,
+      errors:cleanListingItemErrors(rawErrs)
+    });
+  }
+  return out;
 }
 function cleanScheduleResult(raw){
   const r=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
@@ -1343,27 +1357,34 @@ function publicInboxItem_raw(item){
   return out;
 }
 function cleanListingRecord_raw(raw){
-  raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};const now=new Date().toISOString();
-  const id=(typeof raw.id==="string"&&raw.id.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
-  const taskId=posSafeInt(raw.taskId);
-  const caStr=typeof raw.createdAt==="string"?raw.createdAt.trim():"";
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))raw={};
+  try{Object.getPrototypeOf(raw)}catch(_e){return null}
+  let fails=0;const g=k=>{try{return raw[k]}catch(_e){fails++;return undefined}};
+  const now=new Date().toISOString();
+  const rawId=g("id"),rawTaskId=g("taskId"),rawCa=g("createdAt"),rawKind=g("kind"),rawStore=g("store"),
+    rawStatus=g("status"),rawMsg=g("message"),rawSch=g("scheduleId"),rawItemIds=g("itemIds"),rawOfferIds=g("offerIds"),rawItems=g("items");
+  if(fails===11)return null;
+  const id=(typeof rawId==="string"&&rawId.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
+  const taskId=posSafeInt(rawTaskId);
+  const caStr=typeof rawCa==="string"?rawCa.trim():"";
   const createdAt=strictOrigUpdatedAt(caStr)||now;
-  const kindTrim=typeof raw.kind==="string"?raw.kind.trim():"";
+  const kindTrim=typeof rawKind==="string"?rawKind.trim():"";
   const kind=["submit","single","batch","oral","schedule","poll"].includes(kindTrim)?kindTrim:"submit";
-  const storeTrim=typeof raw.store==="string"?raw.store.trim():"";
+  const storeTrim=typeof rawStore==="string"?rawStore.trim():"";
   const store=storeTrim==="old"||storeTrim==="new"?storeTrim:"";
-  const stSafe=typeof raw.status==="string"?safe(raw.status,40):"";
+  const stSafe=typeof rawStatus==="string"?safe(rawStatus,40):"";
   const status=stSafe&&/^[a-z0-9_-]+$/i.test(stSafe)?stSafe:"submitted";
-  const message=typeof raw.message==="string"?safe(raw.message,500):"";
-  const schTrim=typeof raw.scheduleId==="string"?raw.scheduleId.trim():"";
+  const message=typeof rawMsg==="string"?safe(rawMsg,500):"";
+  const schTrim=typeof rawSch==="string"?rawSch.trim():"";
   const scheduleId=/^[A-Za-z0-9_-]{1,80}$/.test(schTrim)?schTrim:"";
   return{id,
     kind,store,taskId,
-    itemIds:cleanIdArray(raw.itemIds,80,100),
-    offerIds:cleanIdArray(raw.offerIds,80,100),
+    itemIds:cleanIdArray(rawItemIds,80,100),
+    offerIds:cleanIdArray(rawOfferIds,80,100),
     status,message,
     scheduleId,createdAt,updatedAt:now,
-    items:cleanListingItems(raw.items)}}
+    items:cleanListingItems(rawItems)}}
+function unshiftListingRecord(list,raw){const rec=cleanListingRecord(raw);if(rec&&Array.isArray(list))list.unshift(rec);return rec}
 function isStrictB64(s,minB,maxB){
   if(typeof s!=="string"||!s||s.length%4!==0||s.length>Math.ceil(maxB/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
   const buf=Buffer.from(s,"base64");
@@ -1463,11 +1484,11 @@ async function processDueSchedules(now,deps){
       templates:ops.templates,fetchFn:deps.fetchFn,configOverride:deps.configOverride});
     sch.status=r.submitted?"done":"failed";sch.result={ok:r.ok,message:r.message||"",results:r.results||[]};
     sch.updatedAt=new Date().toISOString();
-    for(const res of(r.results||[]))newRecords.unshift(cleanListingRecord({kind:"schedule",
+    for(const res of(r.results||[]))unshiftListingRecord(newRecords,{kind:"schedule",
       store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
-      status:res.ok?"submitted":"failed",message:res.message,scheduleId:sch.id}));
-    if(!(r.results||[]).length)newRecords.unshift(cleanListingRecord({kind:"schedule",
-      status:"failed",message:r.message||"定时提交失败",scheduleId:sch.id}));
+      status:res.ok?"submitted":"failed",message:res.message,scheduleId:sch.id});
+    if(!(r.results||[]).length)unshiftListingRecord(newRecords,{kind:"schedule",
+      status:"failed",message:r.message||"定时提交失败",scheduleId:sch.id});
     ran.push({scheduleId:sch.id,status:sch.status,message:r.message})}
   if(deps.ops){
     ops.records=[...newRecords,...ops.records].slice(0,200);
@@ -5533,9 +5554,9 @@ const server=http.createServer(async(req,res)=>{try{
           const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
           const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
           ops2.offerNoConfigs[r.store]=alloc.config;
-          ops2.records.unshift(cleanListingRecord({kind:"oral",store:r.store,taskId:r.taskId,
+          unshiftListingRecord(ops2.records,{kind:"oral",store:r.store,taskId:r.taskId,
             itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
-            status:"submitted",message:r.message}));
+            status:"submitted",message:r.message});
           ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}
         return send(res,r.ok?200:422,r);
       }finally{oralSubmitInFlight.delete(it.id)}}
@@ -5585,9 +5606,9 @@ const server=http.createServer(async(req,res)=>{try{
       try{
         const r=await submitListingBatch(items,body,{confirm:isConfirmSubmit,
           allowPartial:body.allowPartial===true,allowTruncated:body.allowTruncated===true,templates:ops.templates});
-        if(r.submitted){for(const res of(r.results||[]))ops.records.unshift(cleanListingRecord({kind:"batch",
+        if(r.submitted){for(const res of(r.results||[]))unshiftListingRecord(ops.records,{kind:"batch",
           store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
-          status:res.ok?"submitted":"failed",message:res.message}));
+          status:res.ok?"submitted":"failed",message:res.message});
           ops.records=ops.records.slice(0,200);await store.putListingOps(ops);
           for(const e of r.entries.filter(x=>x.ready)){const res=(r.results||[]).find(x=>x.itemIds.includes(e.itemId));
             if(res&&res.taskId){const batchIt=items.find(x=>x.id===e.itemId);await store.patch(e.itemId,{listingSubmission:cleanListingSubmission({taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(batchIt,res.store)})})}}}
@@ -5642,15 +5663,15 @@ const server=http.createServer(async(req,res)=>{try{
         verification=await verifyListingImportOnline(storeName,{importItems:r.items,expectedOfferIds:body.expectedOfferIds||draftOffers,
           expectedCount:body.expectedCount,minRating:body.minRating});
         await store.patch(id,{listingSubmission:cleanListingSubmission({...(prevSub||{}),taskId:r.taskId,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification})});
-        const ops=normalizeListingOps(await store.getListingOps());const rec=ops.records.find(x=>String(x.taskId)===String(r.taskId));
+        const ops=normalizeListingOps(await store.getListingOps());const rec=ops.records.find(x=>x&&String(x.taskId)===String(r.taskId));
         if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
-        else ops.records.unshift(cleanListingRecord({kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items}));
-        await store.putListingOps(ops)}
+        else unshiftListingRecord(ops.records,{kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items});
+        ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
       return send(res,r.ok?200:(r.status||502),verification?{...r,verification}:r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
     if(r.submitted){await store.patch(id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(it,r.store)})});
-      const ops=normalizeListingOps(await store.getListingOps());ops.records.unshift(cleanListingRecord({kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message}));
+      const ops=normalizeListingOps(await store.getListingOps());unshiftListingRecord(ops.records,{kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message});
       ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
     return send(res,r.ok?200:422,r);
   }
