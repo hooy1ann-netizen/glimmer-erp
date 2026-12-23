@@ -196,10 +196,17 @@ function validateImageFidelityGate(input){
   };
 }
 function cleanVideo_raw(raw,prev){
-  if(raw===undefined)return{video:prev||null};
-  if(raw===null||raw===""||(raw&&typeof raw==="object"&&!Object.keys(raw).length))return{video:null};
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"视频 video 须为对象"};
-  const url=cleanHttpsUrl(raw.url),coverRaw=safe(raw.coverUrl,2048);
+  if(raw===undefined){
+    if(prev===undefined||prev===null)return{video:null};
+    if(typeof prev!=="object")return{error:"视频 video 须为对象"};
+    raw=prev;
+  }
+  if(raw===null||raw==="")return{video:null};
+  {let _ok=false;try{if(Array.isArray(raw)){if(!raw.length)return{video:null}}else _ok=!!raw&&typeof raw==="object"}catch(_e){return{error:"视频不可读"}}if(!_ok)return{error:"视频 video 须为对象"}}
+  {let _empty=false;try{_empty=!Object.keys(raw).length}catch(_e){return{error:"视频不可读"}}if(_empty)return{video:null}}
+  const urlV=safeGet(raw,"url");if(urlV===UNREADABLE)return{error:"视频字段 url 不可读"};
+  const coverV=safeGet(raw,"coverUrl");if(coverV===UNREADABLE)return{error:"视频字段 coverUrl 不可读"};
+  const url=cleanHttpsUrl(urlV),coverRaw=safe(coverV,2048);
   const coverId=driveFileIdFromRef(coverRaw);
   const coverUrl=cleanHttpsUrl(coverRaw)&&!coverId?coverRaw:(coverId?drivePublicUrl(coverId):"");
   if(!url)return{error:"视频链接须为 https 公开链接"};
@@ -222,14 +229,20 @@ function cleanVideo_raw(raw,prev){
     else return null;
     return n>0&&n<=max?n:null;
   };
-  const durationSec=num(raw.durationSec,3600),width=intNum(raw.width,10000),height=intNum(raw.height,10000),sizeMb=num(raw.sizeMb,1024);
-  if((raw.durationSec!=null&&raw.durationSec!==""&&durationSec===null)||(raw.width!=null&&raw.width!==""&&width===null)||
-     (raw.height!=null&&raw.height!==""&&height===null)||(raw.sizeMb!=null&&raw.sizeMb!==""&&sizeMb===null))
+  const durationV=safeGet(raw,"durationSec");if(durationV===UNREADABLE)return{error:"视频字段 durationSec 不可读"};
+  const widthV=safeGet(raw,"width");if(widthV===UNREADABLE)return{error:"视频字段 width 不可读"};
+  const heightV=safeGet(raw,"height");if(heightV===UNREADABLE)return{error:"视频字段 height 不可读"};
+  const sizeV=safeGet(raw,"sizeMb");if(sizeV===UNREADABLE)return{error:"视频字段 sizeMb 不可读"};
+  const durationSec=num(durationV,3600),width=intNum(widthV,10000),height=intNum(heightV,10000),sizeMb=num(sizeV,1024);
+  if((durationV!=null&&durationV!==""&&durationSec===null)||(widthV!=null&&widthV!==""&&width===null)||
+     (heightV!=null&&heightV!==""&&height===null)||(sizeV!=null&&sizeV!==""&&sizeMb===null))
     return{error:"视频时长/宽高/大小须为有效正数"};
-  const status=safe(raw.status||"ready",20);
+  const statusV=safeGet(raw,"status");if(statusV===UNREADABLE)return{error:"视频字段 status 不可读"};
+  const status=safe(statusV||"ready",20);
   if(!["draft","ready","approved"].includes(status))return{error:"视频状态须为 draft/ready/approved"};
+  const noteV=safeGet(raw,"note");if(noteV===UNREADABLE)return{error:"视频字段 note 不可读"};
   return{video:{url,coverUrl,durationSec,width,height,sizeMb,status,
-    note:safe(raw.note,300)}}}
+    note:safe(noteV,300)}}}
 function convertImagePublicLinks(item,confirm){
   const d=(item&&item.listingDraft&&typeof item.listingDraft==="object"&&!Array.isArray(item.listingDraft))?item.listingDraft:{};
   const lc=(item&&item.assetLifecycle&&typeof item.assetLifecycle==="object"&&!Array.isArray(item.assetLifecycle))?item.assetLifecycle:{};
@@ -7080,7 +7093,7 @@ function findPrevByBodyId(list,bodyId){
 
 /* 清洗入口 Proxy/throwing-getter 兜底（Codex审计模式）：入口抛错回该函数既有无效输入默认，合法语义不变 */
 function cleanListingDraft(...a){try{return cleanListingDraft_raw(...a)}catch(_e){try{return cleanListingDraft_raw(a[0],null)}catch(_e2){return cleanListingDraft_raw(null,null)}}}
-function cleanVideo(...a){try{return cleanVideo_raw(...a)}catch(_e){return{error:"视频 video 须为对象"}}}
+function cleanVideo(...a){try{return cleanVideo_raw(...a)}catch(_e){return{error:"视频不可读"}}}
 function cleanListingTemplate(...a){try{return cleanListingTemplate_raw(...a)}catch(_e){return{error:"配置模板不可读"}}}
 function cleanListingSchedule(...a){try{return cleanListingSchedule_raw(...a)}catch(_e){return{error:"定时上架不可读"}}}
 function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
