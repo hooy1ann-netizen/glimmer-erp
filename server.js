@@ -5074,10 +5074,15 @@ function parseOralListInstruction(text,items){
   const evidenceReady=/证据(已|已经)?(就绪|做好|齐全|完成|备好)|evidence\s*ready/i.test(raw);
   const originalsApproved=/原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过/i.test(raw);
   const purchaseConfirmed=/采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的/.test(raw);
+  /* 包装借用/佣金假设明示接受（只对当次预览有效，值变须重新口头确认） */
+  const negatedBefore=kw=>new RegExp("(?:不要|别|未|没|不|是否)[^，。；]{0,8}"+kw).test(raw)||
+    new RegExp(kw+"[^，。；]{0,8}(?:吗|？|\\?)").test(raw);
+  const packageAccepted=/包装(?:借用|假设|尺寸)?(?:已|已经)?(?:确认|接受|认可)/.test(raw)&&!negatedBefore("包装");
+  const commissionAccepted=/佣金(?:率)?(?:假设)?(?:已|已经)?(?:确认|接受|认可)/.test(raw)&&!negatedBefore("佣金");
   const setMerge=/合并(成)?套装|套装(合并|上架)|合并一卡/.test(raw);
   const out={raw,store:/口袋里的纽扣|Пуговка|新店/.test(raw)?"new":/TimeLife|老店/i.test(raw)?"old":"",
     latest:/最新|刚采集|刚采的|最后采集/.test(raw),setMerge,keyword:"",overrides:{},
-    imageUrls,evidenceReady,originalsApproved,purchaseConfirmed,
+    imageUrls,evidenceReady,originalsApproved,purchaseConfirmed,packageAccepted,commissionAccepted,
     gateSource:(evidenceReady||originalsApproved||purchaseConfirmed)?"oral-instruction":""};
   const li=parseListingInstruction(raw);if(!li.error)Object.assign(out.overrides,li.patch);
   if(out.overrides.store)out.store=out.overrides.store;
@@ -5092,7 +5097,7 @@ function parseOralListInstruction(text,items){
   m=raw.match(/库存\s*(\d+)/);if(m)out.overrides.stock=Number(m[1]);
   m=raw.match(/模板\s*[「『"]?([^\s」』"，,]+)/);if(m)out.templateName=m[1];
   let kw=raw.replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
-    .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的|主图|图片/g," ")
+    .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的|包装(?:借用|假设|尺寸)?(?:已|已经)?(?:确认|接受|认可)|佣金(?:率)?(?:假设)?(?:已|已经)?(?:确认|接受|认可)|主图|图片/g," ")
     .replace(/含\s*2027\s*(?:增值)?税|含税\s*20%|含增值税|现在\s*25%|不含税|每件(?:纯?净利润|利润)?(?:不低于|不少于|至少赚?|>=|≥)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ")
     .replace(/合并(成)?套装|套装(合并|上架)|合并一卡/g," ")
     .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|卡\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|价格上\s*[¥￥]?\s*\d+(?:\.\d+)?|价格\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
@@ -5632,14 +5637,21 @@ async function buildOralListing(item,parsed,ops,opts){
   if(!categoryId||!typeId)missing.push("类目/类型未定，确认前须补 categoryId+typeId");
   // 类目必填属性
   let attributes=[],requiredAttributes=[],missingRequired=[],variantAttributes=copy.variants.map(()=>[]),categoryAttrTotal=0;
+  const categoryAttrIds=new Set();let attrFetchState="not-fetched";
   if(categoryId&&typeId&&opts.fetchAttributes!==false){
     const attrFetchFn=adoptedFetchFn();if(attrFetchFn===UNREADABLE)return badPreview("fetchFn");
     const attrConfig=adoptedConfig();if(attrConfig===UNREADABLE)return badPreview("configOverride");
     try{const r=await lotmiRequest(storeName,"/v1/description-category/attribute",
         {description_category_id:Number(categoryId),type_id:Number(typeId),language:"RU"},
         attrFetchFn,attrConfig);
-      if(r.ok){const schema=(Array.isArray(r.data&&r.data.result)?r.data.result:[])
-          .filter(a=>a&&(a.is_required||a.required));
+      if(r.ok){const allAttrs=Array.isArray(r.data&&r.data.result)?r.data.result:[];
+        /* 评级分母=全量 schema 有效去重属性 ID（2026-12-23 干跑修复：原 categoryAttrTotal 恒0，
+           其他属性组恒0分、最高70分、ready 永假） */
+        for(const a of allAttrs){const aid=Number(a&&a.id);
+          if(Number.isInteger(aid)&&aid>0)categoryAttrIds.add(aid)}
+        categoryAttrTotal=categoryAttrIds.size;
+        attrFetchState=categoryAttrTotal?"ok":"empty-schema";
+        const schema=allAttrs.filter(a=>a&&(a.is_required||a.required));
         requiredAttributes=schema.map(a=>({id:Number(a.id),name:safe(a.name,120),
           dictionary:Boolean(a.dictionary_id)}));
         for(const a of schema){
@@ -5676,8 +5688,8 @@ async function buildOralListing(item,parsed,ops,opts){
             desiredList.forEach((desired,i)=>{if(desired)variantAttributes[i].push({id,name,value:desired})});
           }else attributes.push({id,name,value:desiredList[0]});
         }}
-      else missing.push("类目属性拉取失败："+(r.message||r.code||"未知"))}
-    catch(e){missing.push("类目属性拉取失败："+safe(e.message,120))}}
+      else{attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+(r.message||r.code||"未知"))}}
+    catch(e){attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+safe(e.message,120))}}
   /* 多变体自动同合并键 8292：8292 多为非必填、不在必填 schema 里，
      不补则每变体独立成卡（model count=1）。已填则保留原值不覆盖。 */
   if(copy.variants.length>1&&!attributes.some(a=>Number(a.id)===MERGE_MODEL_ATTR_ID)&&
@@ -5693,14 +5705,17 @@ async function buildOralListing(item,parsed,ops,opts){
     {length:30,width:25,height:4,weight:300};
   const pkgBorrowed=!(tpl&&tpl.package&&tpl.package.weight)&&
     !(item.listingDraft&&item.listingDraft.package&&item.listingDraft.package.weight);
-  if(pkgBorrowed)missing.push("包装借用同类假设值 30×25×4cm/300g，未实测，上架前核对");
+  const packageBlocked=pkgBorrowed&&parsed.packageAccepted!==true;
+  if(pkgBorrowed)missing.push("包装借用同类假设值 30×25×4cm/300g，未实测"+(packageBlocked?"，口头明示「包装借用确认」接受或补实测值后才可确认":"，已口头接受借用值（只对本次预览有效）"));
   const commissionRate=(tpl&&tpl.commissionRate!=null)?tpl.commissionRate:
     (item.pricing&&item.pricing.commissionRate)!=null?item.pricing.commissionRate:0.20;
-  if(!(tpl&&tpl.commissionRate!=null)&&!(item.pricing&&item.pricing.commissionRate!=null))
-    missing.push("佣金率按 20% 假设测算，上架后直读真实佣金复核");
+  const commissionAssumed=!(tpl&&tpl.commissionRate!=null)&&!(item.pricing&&item.pricing.commissionRate!=null);
+  const commissionBlocked=commissionAssumed&&parsed.commissionAccepted!==true;
+  if(commissionAssumed)
+    missing.push("佣金率按 20% 假设测算，上架后直读真实佣金复核"+(commissionBlocked?"，口头明示「佣金假设确认」接受后才可确认":"，已口头接受假设（只对本次预览有效）"));
   let pricing=null,calc=null,pricingTiers=null,selectedPriceTier=parsed.overrides.priceTier==="vat20"?"vat20":"now25";
   const minProfitPerItem=parsed.overrides.minProfitPerItem!=null?parsed.overrides.minProfitPerItem:null;
-  let minProfitBlocked=false;
+  let minProfitBlocked=false,profitRateBlocked=false;
   if(purchase){
     const profitRate=parsed.overrides.profitRate!=null?parsed.overrides.profitRate:0.25;
     const mult=parsed.overrides.priceMultiplier!=null?parsed.overrides.priceMultiplier:null;
@@ -5731,8 +5746,8 @@ async function buildOralListing(item,parsed,ops,opts){
       " · 卡价 ¥"+parsed.overrides.targetCard+" · 划线价 ¥"+(parsed.overrides.highest*2));
     if(r.error)missing.push("定价失败："+r.error);else{pricing=r.pricing;calc=r.calc;
       if(!priceOverride)notes.push("定价：售价(弹性后卡价) ¥"+calc.salePrice+"，最高价系统反推 ¥"+calc.maxPrice+"（划线价 ¥"+calc.listPrice+"）");
-      if(calc.profitRate!=null&&calc.profitRate<0.25)
-        missing.push("口头指定价纯利润率 "+Math.round(calc.profitRate*1000)/10+"% 低于 25% 底线，确认前复核");
+      if(calc.profitRate!=null&&calc.profitRate<0.25-1e-9){profitRateBlocked=true;
+        missing.push("口头指定价纯利润率 "+Math.round(calc.profitRate*1000)/10+"% 低于 25% 底线，拦截确认（恰好25%不拦）")}
       if(minProfitPerItem!=null&&calc.profit<minProfitPerItem){
         minProfitBlocked=true;
         missing.push("每件净利润 ¥"+calc.profit+" 低于底线 ¥"+minProfitPerItem+"，确认前复核")}}
@@ -5821,13 +5836,18 @@ async function buildOralListing(item,parsed,ops,opts){
     attributes.push({id:4191,name:"Аннотация",value:copy.descriptionRu});
   if((copy.hashtags||[]).length&&!attributes.some(a=>Number(a.id)===23171))
     attributes.push({id:23171,name:"#Хештеги",value:copy.hashtags.join(" ")});
-  const filledAttrIds=new Set([...attributes.map(a=>Number(a.id)),
-    ...variantAttributes.flatMap(list=>list.map(a=>Number(a.id)))]);
+  const hasVal=a=>a&&(a.dictionaryValueId!=null&&a.dictionaryValueId!==""||
+    (a.value!=null&&String(a.value).trim()!==""));
+  const filledAttrIds=new Set([...attributes.filter(hasVal).map(a=>Number(a.id)),
+    ...variantAttributes.flatMap(list=>list.filter(hasVal).map(a=>Number(a.id)))]);
+  /* 分子只数 schema 内已填 ID，schema 外/重复 ID 不抬高填充率；总数未知时不误报通过 */
+  const filledInSchema=categoryAttrTotal?[...filledAttrIds].filter(id=>categoryAttrIds.has(id)).length:0;
+  if(!categoryAttrTotal)missing.push("类目属性总数未核（"+({ "not-fetched":"类目未定或未拉取属性","fetch-failed":"属性拉取失败","empty-schema":"类目属性schema为空"}[attrFetchState]||attrFetchState)+"），评级其他属性组无法评估，不视为通过");
   const contentRating=estimateContentRating({imageCount:images.length,
     hasVideo:Boolean(item.video&&(item.video.url||item.video.coverUrl)),
     descriptionRu:copy.descriptionRu,hashtags:copy.hashtags,
     hasRich:attributes.some(a=>Number(a.id)===11254),
-    attributeFilled:filledAttrIds.size,attributeTotal:categoryAttrTotal});
+    attributeFilled:filledInSchema,attributeTotal:categoryAttrTotal});
   if(!contentRating.pass)
     missing.push("内容评级估算 "+contentRating.rating+" 分 ≤80，强制拦截提交（所有上架商品评级须 >80）。补分项："+contentRating.improve.join("；"));
   else notes.push("内容评级估算 "+contentRating.rating+" 分 >80，可确认；上架后直读评级核分");
@@ -5841,6 +5861,17 @@ async function buildOralListing(item,parsed,ops,opts){
     ...(assetLifecyclePatch?{assetLifecycle:assetLifecyclePatch}:{})};
   const draft=cleanListingDraft(draftRaw,draftItem);
   for(const e of draft.errors)missing.push(e.field+"："+e.message);
+  /* ready 单一来源：blockers 为空才 ready（2026-12-23 互查收紧，防两处公式漂移） */
+  const blockers=[];
+  if(draft.status!=="ready_to_submit")blockers.push("草稿未就绪（见missing/draft.errors）");
+  if(missingRequired.length)blockers.push("类目必填属性缺 "+missingRequired.length+" 项");
+  if(!contentRating.pass)blockers.push("内容评级估算 "+contentRating.rating+" 分 ≤80");
+  if(storeUnclear)blockers.push("店铺未说清");
+  if(!purchaseConfirmed)blockers.push("采购价未经确认");
+  if(minProfitBlocked)blockers.push("每件净利润低于口头底线");
+  if(profitRateBlocked)blockers.push("纯利润率低于25%底线");
+  if(packageBlocked)blockers.push("包装借用假设值未经口头接受");
+  if(commissionBlocked)blockers.push("佣金20%假设未经口头接受");
   return{ok:true,itemId:item.id,itemTitle:item.title,store:storeName,storeNameZh:STORE_ZH[storeName],
     instruction:parsed.raw,keyword:parsed.keyword,template:tpl?{id:tpl.id,name:tpl.name}:null,
     watermarkEnabled:tpl?tpl.watermarkEnabled!==false:true,
@@ -5852,7 +5883,7 @@ async function buildOralListing(item,parsed,ops,opts){
     oralImages,gates,assetLifecyclePatch,notes,imageRules,
     imagePlanPrompt:buildImagePlanPrompt(item.imagePlan||{},copy.variants.map(v=>v.color)),
     attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
-    contentRating,ready:draft.status==="ready_to_submit"&&!missingRequired.length&&contentRating.pass&&!storeUnclear&&purchaseConfirmed&&!minProfitBlocked,
+    contentRating,blockers,ready:blockers.length===0,
     missing:[...new Set(missing)],
     message:(draft.status==="ready_to_submit"&&contentRating.pass)?"预览已生成，评级估算 "+contentRating.rating+" 分 >80，确认后真提交":"预览已生成，缺项补齐前不能真提交（评级估算 "+contentRating.rating+" 分，须 >80）"}}
 
