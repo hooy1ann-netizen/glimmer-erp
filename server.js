@@ -4385,19 +4385,50 @@ const IMAGE_GENERATION_RULES=[
  "场景与模特：多用场景图生成；模特图尽可能贴近生活（放学路、窗边看书、幼儿园、早餐等日常抓拍），姿势每张不同，不要生硬摆拍。",
  "内容评级强制 >80：所有上架商品评分必须 80 分以上，预览估算 ≤80 拦截提交并补分，上架后直读核分。",
  "多变体合并：同商品多变体自动带同合并键（属性 8292 Название модели 同值）并成一卡。"];
+/* 导出纯函数入参门禁（2026-12-23 Antigravity claude-sonnet-5-5-low 做设计、小胖娃儿落盘）：
+   撤销 Proxy/throwing getter/throwing toString/valueOf 不抛错；被采用字段单读、未采用不读；
+   不可读 fail-closed 不编造（颜色未知不误判单色、合并键不可读不与他人同键、字典不误命中、
+   属性值不可读回空待补）。合法语义不变。 */
+function pureStr(v){return typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v))||typeof v==="boolean"?String(v):null}
+function pureField(o,k){if(o===null||o===undefined)return undefined;return safeGet(o,k)}
+function pureArr(a,cap){
+  let isArr;try{isArr=Array.isArray(a)}catch(_e){return{items:[],bad:1,truncated:false,notArray:false}}
+  if(!isArr)return{items:[],bad:0,truncated:false,notArray:true};
+  const len=safeGet(a,"length");
+  if(len===UNREADABLE||!Number.isInteger(len)||len<0)return{items:[],bad:1,truncated:false,notArray:false};
+  const n=Math.min(len,cap),items=[];let bad=0;
+  for(let i=0;i<n;i++){const v=safeGet(a,i);if(v===UNREADABLE){bad++;continue}items.push(v)}
+  return{items,bad,truncated:len>cap,notArray:false}}
 function imageRulesForColors(colors){
-  const list=[...new Set((Array.isArray(colors)?colors:[]).filter(c=>typeof c==="string"||typeof c==="number").map(c=>String(c).trim()).filter(Boolean))];
+  const snap=pureArr(colors,10000);
+  const list=[...new Set(snap.items.filter(c=>typeof c==="string"||typeof c==="number").map(c=>String(c).trim()).filter(Boolean))];
   const rules=[...IMAGE_GENERATION_RULES];
+  /* 颜色集不可读/截断：未知不误判单色或多色，保留默认规则 */
+  if(snap.bad||snap.truncated)return rules;
   if(list.length===1)rules[3]="单色上架（本次只上「"+list[0]+"」）：全部图片（主图/详情/场景/特写）都用"+list[0]+"，不混其他颜色规格图，采集图里其他颜色一律不用。";
   else if(list.length>1)rules[3]="多色上架（本次颜色："+list.join("、")+"）：每规格专属主图，详情/场景/特写图按对应颜色生成，不得串色、不得混其他未上架颜色。";
   return rules}
 function buildImagePlanPrompt(plan,colors){
-  plan=plan&&typeof plan==="object"&&!Array.isArray(plan)?plan:{};
-  const shots=(Array.isArray(plan.shots)?plan.shots:[]).filter(s=>s&&typeof s==="object"&&!Array.isArray(s)).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
+  let planOk=false;try{planOk=!!plan&&typeof plan==="object"&&!Array.isArray(plan)}catch(_e){planOk=false}
+  const shotsRaw=planOk?pureField(plan,"shots"):undefined;
+  const snap=shotsRaw===UNREADABLE?{items:[]}:pureArr(shotsRaw,10000);
+  const shotLines=[];
+  for(const sh of snap.items){
+    let ok=false;try{ok=!!sh&&typeof sh==="object"&&!Array.isArray(sh)}catch(_e){ok=false}
+    if(!ok)continue;
+    const parts=[];
+    for(const k of["kind","title","copyRu","note"]){
+      const v=pureField(sh,k);if(v===UNREADABLE||!v)continue;
+      const t=pureStr(v);if(t)parts.push(t)}
+    shotLines.push((shotLines.length+1)+". "+parts.join(" | "))}
+  const shots=shotLines.join("\n");
+  const dl=planOk?pureField(plan,"designLanguage"):undefined;
+  const ins=planOk?pureField(plan,"instruction"):undefined;
+  const dlT=dl===UNREADABLE||!dl?null:pureStr(dl),insT=ins===UNREADABLE||!ins?null:pureStr(ins);
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
     imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r).join("\n")+
-    (plan.designLanguage?"\n原商品设计语言（按原图读懂后填写）："+plan.designLanguage:"")+
-    (plan.instruction?"\n口头指令（与默认规则冲突时以默认规则为准）："+plan.instruction:"")+
+    (dlT?"\n原商品设计语言（按原图读懂后填写）："+dlT:"")+
+    (insT?"\n口头指令（与默认规则冲突时以默认规则为准）："+insT:"")+
     (shots?"\n分镜：\n"+shots:"")}
 /* 合并键：属性 8292「Название модели」同值变体并成一卡（实测已合并开衫
    G.ice.261216.01 含 8292=GIRLS-COTTON-CARDIGAN-795912748663、model count=12；
@@ -4405,41 +4436,99 @@ function buildImagePlanPrompt(plan,colors){
    优先源链接 offer 数字 ID，同源分批上架自动并卡；无源 ID 用采集件 id。 */
 const MERGE_MODEL_ATTR_ID=8292;
 function mergeModelKey(item){
-  const url=String((item&&(item.url||item.sourceUrl))||"");
+  if(!item)return "GLIMMER-MODEL";
+  const urlRaw=pureField(item,"url");
+  if(urlRaw===UNREADABLE)return null;
+  let url=pureStr(urlRaw);
+  if(urlRaw&&url===null)return null;
+  url=url||"";
+  if(!urlRaw){
+    const srcRaw=pureField(item,"sourceUrl");
+    if(srcRaw===UNREADABLE)return null;
+    url=pureStr(srcRaw);
+    if(srcRaw&&url===null)return null;
+    url=url||""}
   const m=url.match(/offer\/(\d{6,})/)||url.match(/(\d{9,})/);
   if(m)return "GLIMMER-"+m[1];
-  const id=String((item&&item.id)||"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
+  const idRaw=pureField(item,"id");
+  if(idRaw===UNREADABLE)return null;
+  const idT=pureStr(idRaw);if(idRaw&&idT===null)return null;
+  const id=(idT||"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
   return "GLIMMER-"+(id||"MODEL").toUpperCase()}
 function desiredAttrValue(name,copy,vals){
-  const f=copy.facts;vals=vals||{};
+  const nameT=pureStr(name);if(nameT===null)return "";
+  name=nameT;
+  /* 懒读缓存：仅命中分支才读对应字段，未采用不读；不可读回空待补不编造 */
+  const cache=new Map();
+  const get=(o,k)=>{const key=(o===copy?"c":o===vals?"v":"f")+":"+k;
+    if(!cache.has(key))cache.set(key,pureField(o,k));return cache.get(key)};
+  const facts=()=>{const f=get(copy,"facts");return f===UNREADABLE?null:f};
+  const fact=k=>{const f=facts();if(f===null||f===undefined)return UNREADABLE;return get(f,k)};
+  const valStr=k=>{const v=get(vals,k);if(v===UNREADABLE)return null;return pureStr(v)||""};
   if(/бренд/i.test(name))return "Нет бренда";
-  if(/размер производителя|производителя.*размер/i.test(name))
-    return String(vals["尺码"]||"").replace(/\s*cm$/i,"").trim();
+  if(/размер производителя|производителя.*размер/i.test(name)){
+    const z=valStr("尺码");return z===null?"":z.replace(/\s*cm$/i,"").trim()}
   if(/количество|кол-?во|штук в упаковке/i.test(name))return "1";
   if(/страна|происхожд|изготов/i.test(name))return "Китай";
-  if(/состав/i.test(name))return f.materialKnown?(f.pureCotton?"Хлопок 100%":f.material):"";
-  if(/цвет/i.test(name))return RU_COLORS[vals["颜色"]]||"";
+  if(/состав/i.test(name)){
+    const mk=fact("materialKnown");if(mk===UNREADABLE||!mk)return "";
+    const pc=fact("pureCotton");if(pc===UNREADABLE)return "";
+    if(pc)return "Хлопок 100%";
+    const mat=fact("material");return mat===UNREADABLE?"":(pureStr(mat)||"")}
+  if(/цвет/i.test(name)){
+    const c=valStr("颜色");if(c===null)return "";
+    return Object.prototype.hasOwnProperty.call(RU_COLORS,c)?RU_COLORS[c]:""}
   if(/российский размер/i.test(name)){
-    const raw=String(vals["尺码"]||"").trim(),h=Number((raw.match(/\d{2,3}/)||[])[0]);
+    const z=valStr("尺码");if(z===null)return "";
+    const raw=z.trim(),h=Number((raw.match(/\d{2,3}/)||[])[0]);
     const ru=ruKidsSize(h);return ru?ru+"/"+h:raw.replace(/cm$/i," см").trim()}
-  if(/размер/i.test(name))return String(vals["尺码"]||"").replace(/cm$/i," см").trim();
-  if(/пол/i.test(name))return f.gender;
-  if(/состав|материал/i.test(name))return f.materialKnown?f.material:"";
-  if(/сезон/i.test(name))return f.spring?"Весна":f.season==="осенний"?"Осень":f.season==="зимний"?"Зима":f.season==="летний"?"Лето":"";
-  if(/тип/i.test(name))return f.category;
-  if(/аннотац|описание/i.test(name))return copy.descriptionRu;
-  if(/хештег|тег/i.test(name))return copy.hashtags.join(" ");
+  if(/размер/i.test(name)){
+    const z=valStr("尺码");return z===null?"":z.replace(/cm$/i," см").trim()}
+  if(/пол/i.test(name)){const g=fact("gender");return g===UNREADABLE?"":(pureStr(g)||"")}
+  if(/материал/i.test(name)){
+    const mk=fact("materialKnown");if(mk===UNREADABLE||!mk)return "";
+    const mat=fact("material");return mat===UNREADABLE?"":(pureStr(mat)||"")}
+  if(/сезон/i.test(name)){
+    const sp=fact("spring");if(sp===UNREADABLE)return "";
+    if(sp)return "Весна";
+    const se=fact("season");if(se===UNREADABLE)return "";
+    return se==="осенний"?"Осень":se==="зимний"?"Зима":se==="летний"?"Лето":""}
+  if(/тип/i.test(name)){const c=fact("category");return c===UNREADABLE?"":(pureStr(c)||"")}
+  if(/аннотац|описание/i.test(name)){
+    const d=get(copy,"descriptionRu");return d===UNREADABLE?"":(pureStr(d)||"")}
+  if(/хештег|тег/i.test(name)){
+    const tags=get(copy,"hashtags");if(tags===UNREADABLE)return "";
+    const snap=pureArr(tags,10000);if(snap.notArray||snap.bad||snap.truncated)return "";
+    const parts=[];for(const t of snap.items){const x=pureStr(t);if(x===null)return "";parts.push(x)}
+    return parts.join(" ")}
   return ""}
-const normDictVal=v=>String(v||"").toLowerCase().replace(/ё/g,"е")
-  .replace(/[^a-zа-я0-9\u4e00-\u9fff]+/gi," ").trim();
-const dictList=values=>(values||[]).map(v=>({id:Number(v.id??v.dictionary_value_id??v.dictionaryValueId),
-  value:safe(v.value||v.name,200)})).filter(v=>Number.isInteger(v.id)&&v.id>0&&v.value);
+const normDictVal=v=>{const t=pureStr(v);return(t===null?"":t).toLowerCase().replace(/ё/g,"е")
+  .replace(/[^a-zа-я0-9\u4e00-\u9fff]+/gi," ").trim()};
+const dictList=values=>{
+  const snap=pureArr(values,10000);if(snap.bad||snap.truncated)return null;const out=[];
+  for(const v of snap.items){
+    if(!v||(typeof v!=="object"&&typeof v!=="function"))continue;
+    let idRaw=pureField(v,"id");
+    if(idRaw===UNREADABLE)return null;
+    if(idRaw===null||idRaw===undefined){idRaw=pureField(v,"dictionary_value_id");
+      if(idRaw===UNREADABLE)return null;
+      if(idRaw===null||idRaw===undefined){idRaw=pureField(v,"dictionaryValueId");
+        if(idRaw===UNREADABLE)return null}}
+    const id=(typeof idRaw==="number"||typeof idRaw==="string"||typeof idRaw==="boolean")?Number(idRaw):NaN;
+    if(!Number.isInteger(id)||id<=0)continue;
+    let valRaw=pureField(v,"value");if(valRaw===UNREADABLE)return null;
+    if(!valRaw){valRaw=pureField(v,"name");if(valRaw===UNREADABLE)return null}
+    const value=safe(valRaw,200);if(!value)continue;
+    out.push({id,value})}
+  return out};
 /* 童装俄码按身高映射：字典实际值形如 28/110（110cm→28），每 +6cm 俄码 +2 */
-function ruKidsSize(height){const h=Number(height);
+function ruKidsSize(height){
+  const h=typeof height==="number"?height:
+    typeof height==="string"&&/^\s*\d+(?:\.\d+)?\s*$/.test(height)?Number(height):NaN;
   if(!Number.isFinite(h)||h<70||h>180)return null;
   return 28+Math.round((h-110)/6)*2}
 function parseSizeDesired(desired){
-  const nums=(String(desired||"").match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
+  const nums=((pureStr(desired)||"").match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
   if(!nums.length)return{ru:null,height:null};
   const height=nums.find(n=>n>=70&&n<=190)||null;
   const ru=nums.find(n=>n>=14&&n<=60)||(height?ruKidsSize(height):null);
@@ -4449,7 +4538,7 @@ const BRANDLESS_PHRASES=["нет бренда","без бренда","бренд
   "no brand","unbranded","brandless","no name","noname",
   "无品牌","没有品牌","未标品牌","品牌缺失"];
 const BRANDLESS_EXACT=["нет","отсутствует","не указан","не указано","без марки",...BRANDLESS_PHRASES];
-function isBrandless(v){const raw=String(v||"").trim(),n=normDictVal(raw);
+function isBrandless(v){const raw=(pureStr(v)||"").trim(),n=normDictVal(raw);
   if(raw==="-"||raw==="—")return true;
   return BRANDLESS_EXACT.includes(n)||BRANDLESS_PHRASES.some(p=>n.includes(p))}
 /* 已知无品牌字典值兜底：现有女童开衫上架 payload 属性31=126745801「Нет бренда」
@@ -4458,10 +4547,11 @@ const KNOWN_BRANDLESS={31:{id:126745801,value:"Нет бренда"}};
 function brandlessScore(v){const n=normDictVal(v.value);
   if(BRANDLESS_PHRASES.includes(n))return 100;
   if(BRANDLESS_PHRASES.some(p=>n.includes(p)))return 90;
-  if(BRANDLESS_EXACT.includes(n)||String(v.value).trim()==="-")return 80;
+  if(BRANDLESS_EXACT.includes(n)||(pureStr(v&&v.value)||"").trim()==="-")return 80;
   return 0}
 function sizeScore(v,ru,height,isRuSize){
-  const nums=(String(v.value).match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
+  const vv=pureStr(v&&v.value)||"";
+  const nums=(vv.match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
   if(!nums.length)return 0;
   const heights=nums.filter(n=>n>=70&&n<=190),rus=nums.filter(n=>n>=14&&n<=60);
   if(height&&heights.includes(height))
@@ -4469,29 +4559,32 @@ function sizeScore(v,ru,height,isRuSize){
   /* Российский размер 字典候选为纯数字身高码（110/116/122/128/134/140）：
      选最接近且不小于身高的（110→110、120→122、130→134、140→140，已上架开衫映射核实）；
      小于身高不冒充，差距>8 视为无对应码。仅限 Российский размер，不套制造商尺码。 */
-  if(isRuSize&&height&&nums.length===1&&heights.length===1&&/^\d+$/.test(String(v.value).trim())){
+  if(isRuSize&&height&&nums.length===1&&heights.length===1&&/^\d+$/.test(vv.trim())){
     const gap=heights[0]-height;
     if(gap>0&&gap<=8)return 90-gap}
   if(height&&heights.length>=2){const lo=Math.min(...heights),hi=Math.max(...heights);
     if(height>=lo&&height<=hi)
       return 86-Math.min(10,(hi-lo)/2)+(height===hi?4:height===lo?1:0)+(ru&&rus.includes(ru)?3:0)}
-  if(height&&heights.length===1&&Math.abs(heights[0]-height)<=3&&/см|cm/i.test(v.value))
+  if(height&&heights.length===1&&Math.abs(heights[0]-height)<=3&&/см|cm/i.test(vv))
     return 84-Math.abs(heights[0]-height);
   if(ru&&rus.includes(ru)&&!heights.length)return height?84:90;
   return 0}
 function matchDictionaryValue(values,desired,attrName){
+  const desiredT=pureStr(desired);if(desiredT===null)return null;desired=desiredT;
+  const attrT=attrName===null||attrName===undefined?"":pureStr(attrName);
+  if(attrT===null)return null;attrName=attrT;
   const d=normDictVal(desired);if(!d&&!isBrandless(desired))return null;
-  const list=dictList(values);
+  const list=dictList(values);if(!list)return null;
   /* 品牌：搜 Нет бренда/Без бренда/无品牌等变体 + contains，选不到不拿真品牌冒充 */
   if(isBrandless(desired)){
     const scored=list.map(v=>({v,s:brandlessScore(v)})).filter(x=>x.s>0)
       .sort((a,b)=>b.s-a.s||a.v.value.length-b.v.value.length);
     return scored.length?scored[0].v:null}
   /* Российский размер：按身高数值/区间匹配字典实际值（28/110、104-110 см、纯俄码 28） */
-  const isRuSize=/российский размер/i.test(attrName||"");
-  const looksSize=isRuSize||/размер/i.test(attrName||"")||
-    /^\d{2}\s*\/\s*\d{2,3}$/.test(String(desired||"").trim())||
-    /^\d{2,3}\s*(см|cm)$/i.test(String(desired||"").trim());
+  const isRuSize=/российский размер/i.test(attrName);
+  const looksSize=isRuSize||/размер/i.test(attrName)||
+    /^\d{2}\s*\/\s*\d{2,3}$/.test(desired.trim())||
+    /^\d{2,3}\s*(см|cm)$/i.test(desired.trim());
   if(looksSize){const{ru,height}=parseSizeDesired(desired);
     if(ru||height){const scored=list.map(v=>({v,s:sizeScore(v,ru,height,isRuSize)}))
         .filter(x=>x.s>=80).sort((a,b)=>b.s-a.s||a.v.value.length-b.v.value.length);
@@ -4502,13 +4595,19 @@ function matchDictionaryValue(values,desired,attrName){
     list.find(v=>{const n=normDictVal(v.value);return n.length>=4&&d.length>=4&&n.slice(0,4)===d.slice(0,4)})||null}
 /* 匹配不到时列字典候选：尺码按身高/俄码距离排序，品牌先列含 бренд/марка/品牌 的 */
 function dictionaryCandidates(values,desired,attrName,limit){
-  const list=dictList(values),lim=limit||12;
+  const desiredT=pureStr(desired);if(desiredT===null)return[];desired=desiredT;
+  const attrT=attrName===null||attrName===undefined?"":pureStr(attrName);
+  if(attrT===null)return[];attrName=attrT;
+  const limN=typeof limit==="number"?limit:
+    typeof limit==="string"&&/^\d+$/.test(limit.trim())?Number(limit.trim()):NaN;
+  const list=dictList(values);if(!list)return[];
+  const lim=Number.isFinite(limN)&&limN>0?Math.min(Math.floor(limN),10000):12;
   if(isBrandless(desired)){
     const rel=list.filter(v=>/бренд|марка|brand|品牌/i.test(v.value));
     return[...rel,...list.filter(v=>!rel.includes(v))].slice(0,lim).map(v=>v.value)}
-  if(/размер/i.test(attrName||"")||/^\d{2}\s*\/\s*\d{2,3}$/.test(String(desired||"").trim())){
+  if(/размер/i.test(attrName)||/^\d{2}\s*\/\s*\d{2,3}$/.test(desired.trim())){
     const{ru,height}=parseSizeDesired(desired);
-    const dist=v=>{const nums=(String(v.value).match(/\d+(?:[.,]\d+)?/g)||[])
+    const dist=v=>{const nums=((pureStr(v&&v.value)||"").match(/\d+(?:[.,]\d+)?/g)||[])
         .map(x=>Number(x.replace(",",".")));
       if(!nums.length)return 1e9;
       const hs=nums.filter(n=>n>=70&&n<=190),rs=nums.filter(n=>n>=14&&n<=60);
@@ -4552,14 +4651,32 @@ async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opt
     last=lastId}
   return{ok:true,values:out,pages,truncated}}
 function mapRequiredAttributes(schema,item,copy,selSkus){
-  const list=Array.isArray(schema)?schema:[];
-  const f=copy.facts,vals0=selSkus&&selSkus[0]?skuAxisValues(selSkus[0]):{};
+  const snap=pureArr(schema,10000);
+  let vals0={};
+  const firstSku=selSkus?pureField(selSkus,0):undefined;
+  if(firstSku&&firstSku!==UNREADABLE){
+    try{vals0=skuAxisValues(firstSku)||{}}catch(_e){vals0={}}}
   const attrs=[],missing=[];
-  for(const a of list){
-    if(!a||!(a.is_required||a.required))continue;
-    const id=Number(a.id),name=safe(a.name,120);if(!Number.isInteger(id)||id<=0)continue;
+  if(snap.bad||snap.truncated)
+    missing.push({id:null,name:"",message:"必填属性 schema 项不可读，未编造，待补"});
+  for(const a of snap.items){
+    if(!a||(typeof a!=="object"&&typeof a!=="function"))continue;
+    const req1=pureField(a,"is_required");
+    if(req1===UNREADABLE){missing.push({id:null,name:"",message:"必填属性 schema 项不可读，未编造，待补"});continue}
+    let required=req1;
+    if(!required){const req2=pureField(a,"required");
+      if(req2===UNREADABLE){missing.push({id:null,name:"",message:"必填属性 schema 项不可读，未编造，待补"});continue}
+      required=req2}
+    if(!required)continue;
+    const idRaw=pureField(a,"id"),nameRaw=pureField(a,"name");
+    if(idRaw===UNREADABLE||nameRaw===UNREADABLE){
+      missing.push({id:null,name:"",message:"必填属性 schema 项不可读，未编造，待补"});continue}
+    const id=(typeof idRaw==="number"||typeof idRaw==="string"||typeof idRaw==="boolean")?Number(idRaw):NaN;
+    const name=safe(nameRaw,120);if(!Number.isInteger(id)||id<=0)continue;
     const value=desiredAttrValue(name,copy,vals0);
-    if(value)attrs.push({id,name,value,...(a.dictionary_id?{dictionaryPending:true,dictionaryId:a.dictionary_id}:{})});
+    if(value){const dictRaw=pureField(a,"dictionary_id");
+      if(dictRaw===UNREADABLE)missing.push({id,name,message:"必填属性「"+name+"」字典标记不可读，未编造，待补"});
+      else attrs.push({id,name,value,...(dictRaw?{dictionaryPending:true,dictionaryId:dictRaw}:{})})}
     else missing.push({id,name,message:"必填属性「"+name+"」无法从采集推断，未编造，待补"})}
   return{attributes:attrs.map(({dictionaryPending,dictionaryId,...a})=>a),missing,
     dictionaryPending:attrs.filter(a=>a.dictionaryPending)
@@ -4802,8 +4919,9 @@ async function buildOralListing(item,parsed,ops,opts){
   if(copy.variants.length>1&&!attributes.some(a=>Number(a.id)===MERGE_MODEL_ATTR_ID)&&
      !variantAttributes.some(list=>list.some(a=>Number(a.id)===MERGE_MODEL_ATTR_ID))){
     const key=mergeModelKey(item);
-    attributes.push({id:MERGE_MODEL_ATTR_ID,name:"Название модели",value:key});
-    notes.push("多变体合并键：属性 8292 Название модели="+key+"（"+copy.variants.length+" 变体同值并成一卡）")}
+    if(key){attributes.push({id:MERGE_MODEL_ATTR_ID,name:"Название модели",value:key});
+      notes.push("多变体合并键：属性 8292 Название модели="+key+"（"+copy.variants.length+" 变体同值并成一卡）")}
+    else missing.push("合并键来源不可读，未写属性 8292，避免与他人同键误合并，待核采集源链接")}
   // 定价：定版公式，默认保 25% 纯利润；倍率/卡价覆盖优先
   const purchase=Math.max(...copy.variants.map(v=>v.purchasePrice||0),item.price||0,0)||null;
   const pkg=(tpl&&tpl.package&&tpl.package.weight)?tpl.package:
