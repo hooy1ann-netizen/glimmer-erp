@@ -860,22 +860,94 @@ function applyTemplateToDraftInner(template,draft){
         else d.attributes=(tv&&typeof tv==="object")?snapOwn(tv,null).out:tv}}}
   return{d,unread,subUnread}}
 function applyTemplateToDraft(template,draft){return applyTemplateToDraftInner(template,draft).d}
+/* 批量选品/预览字段门禁（2026-12-23 Codex做补丁模式、小胖娃儿落盘）：
+   body/item/row/template 任一 throwing getter/已撤销 Proxy 不再抛错拖垮合法件；
+   逐字段单读、数组索引逐条容错（上限10000）；被采用字段不可读 fail-closed
+   不误选/不误报ready、不降级到 instruction/关键词/低优先级匹配；
+   未采用字段不读不误报（itemIds模式不读instruction/title、表格模式不读
+   instruction、无有效templateId不读templates）。选择/匹配/截断/重复检测语义不变。 */
+function batchClassify(v){
+  if(!v||typeof v!=="object")return"bad";
+  try{return Array.isArray(v)?"array":"obj"}catch(_e){return"unreadable"}}
+function batchScanArr(a){
+  let isA;try{isA=Array.isArray(a)}catch(_e){return null}
+  if(!isA)return null;
+  let len;try{len=a.length}catch(_e){return null}
+  if(!Number.isInteger(len)||len<0)return null;
+  const entries=[],n=Math.min(len,10000);
+  for(let i=0;i<n;i++){try{entries.push({v:a[i],ok:true})}catch(_e){entries.push({ok:false})}}
+  return{entries,length:len}}
+function batchStr(v){
+  if(typeof v==="string")return v;
+  if(typeof v==="number"&&Number.isFinite(v))return String(v);
+  if(typeof v==="boolean")return String(v);
+  return null}
+function batchItemList(items){
+  const scan=batchScanArr(items);
+  if(!scan)return{list:[],anyUnread:true};
+  const list=[];let anyUnread=scan.length>10000;
+  for(const e of scan.entries){
+    if(!e.ok){anyUnread=true;continue}
+    const c=batchClassify(e.v);
+    if(c==="obj")list.push(e.v);
+    else if(c==="unreadable")anyUnread=true}
+  return{list,anyUnread}}
+function batchDraftOfferId(it){
+  const d=safeGet(it,"listingDraft");
+  if(d===UNREADABLE)return{unreadable:true};
+  if(batchClassify(d)!=="obj")return{value:undefined};
+  const v=safeGet(d,"offerId");
+  return v===UNREADABLE?{unreadable:true}:{value:v}}
 function selectBatchItems(items,body){
-  body=body&&typeof body==="object"&&!Array.isArray(body)?body:{};
-  const list=Array.isArray(items)?items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
-  if(Array.isArray(body.itemIds)&&body.itemIds.length){
-    const ids=new Set(body.itemIds.map(x=>typeof x==="string"?x.trim():(typeof x==="number"&&Number.isFinite(x)?String(x):"")).filter(Boolean));
-    return list.filter(x=>x.id!=null&&ids.has(String(x.id)))}
-  const text=safe(body.instruction,500);
+  const b=batchClassify(body)==="obj"?body:{};
+  const itemIdsV=safeGet(b,"itemIds");
+  if(itemIdsV===UNREADABLE)return[];
+  const{list,anyUnread}=batchItemList(items);
+  let itemIdsIsArr=false;
+  try{itemIdsIsArr=Array.isArray(itemIdsV)}catch(_e){return[]}
+  const idsScan=batchScanArr(itemIdsV);
+  if(itemIdsIsArr&&(!idsScan||idsScan.length>10000))return[];
+  if(idsScan&&idsScan.length){
+    const ids=new Set();
+    for(const e of idsScan.entries){
+      if(!e.ok)continue;
+      const x=e.v;
+      if(typeof x==="string"){const t=x.trim();if(t)ids.add(t)}
+      else if(typeof x==="number"&&Number.isFinite(x))ids.add(String(x))}
+    return list.filter(x=>{
+      const id=safeGet(x,"id");
+      if(id===UNREADABLE||id===null||id===undefined)return false;
+      const s=batchStr(id);return s!==null&&ids.has(s)})}
+  const instrV=safeGet(b,"instruction");
+  if(instrV===UNREADABLE)return[];
+  const text=safe(instrV,500);
   if(/全部|所有|全店|采集箱/.test(text))return list.slice();
   if(text){
-    const hits=list.filter(x=>(x.id!=null&&x.id!==""&&text.includes(String(x.id)))||(x.title&&text.includes(x.title))||
-      (x.listingDraft&&x.listingDraft.offerId&&text.includes(x.listingDraft.offerId)));
+    const hits=[];let indeterminate=anyUnread;
+    for(const x of list){
+      let hit=false;
+      const id=safeGet(x,"id");
+      if(id===UNREADABLE)indeterminate=true;
+      else if(id!==null&&id!==undefined&&id!==""){
+        const s=batchStr(id);if(s!==null&&text.includes(s))hit=true}
+      if(!hit){
+        const title=safeGet(x,"title");
+        if(title===UNREADABLE)indeterminate=true;
+        else{const s=batchStr(title);if(s&&text.includes(s))hit=true}}
+      if(!hit){
+        const o=batchDraftOfferId(x);
+        if(o.unreadable)indeterminate=true;
+        else{const s=batchStr(o.value);if(s&&text.includes(s))hit=true}}
+      if(hit)hits.push(x)}
     if(hits.length)return hits;
+    if(indeterminate)return[];
     const kw=text.replace(/上架|批量|表格|定时|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|提交|草稿/gi,"").trim();
-    if(kw.length>=2)return list.filter(x=>String(x.title||"").includes(kw)||String(x.shop||"").includes(kw));
+    if(kw.length>=2)return list.filter(x=>{
+      const t=batchStr(safeGet(x,"title")),sh=batchStr(safeGet(x,"shop"));
+      return(t!==null&&t.includes(kw))||(sh!==null&&sh.includes(kw))});
   }
   return[]}
+
 const TABLE_ALIASES={itemId:["itemid","item_id","商品id","id"],title:["title","商品标题","标题","中文标题"],store:["store","店铺"],
   offerId:["offerid","offer_id","货号","商品编号"],titleRu:["titleru","title_ru","俄文标题","俄语标题","俄文名称","名称","name","название"],
   categoryId:["categoryid","category_id","类目id","类目"],typeId:["typeid","type_id","类型id","类型"],warehouseId:["warehouseid","warehouse_id","仓库id","仓库"],
@@ -965,28 +1037,142 @@ function tableRowToDraft(row,template,item){
     if(!subUnread.price.has("old")&&!has(priceVal("old")))d.price.old=draftHighest*2}
   return d}
 function batchPreview(items,body,templates){
-  const tpl=findPrevByBodyId(templates,body&&body.templateId)||null;
-  let selected=selectBatchItems(items,body),tableRows=null;
-  if(body&&(body.tableText||body.tableRows)){
-    const parsed=Array.isArray(body.tableRows)?{rows:body.tableRows}:parseTableRows(body.tableText);
+  const b=batchClassify(body)==="obj"?body:{};
+  const tableTextV=safeGet(b,"tableText"),tableRowsV=safeGet(b,"tableRows");
+  if(tableTextV===UNREADABLE||tableRowsV===UNREADABLE)
+    return{ok:false,status:400,message:"批量预览请求不可读"};
+  const templateIdV=safeGet(b,"templateId");
+  if(templateIdV===UNREADABLE)return{ok:false,status:400,message:"批量预览请求不可读"};
+  let tpl=null;
+  if(typeof templateIdV==="string"&&templateIdV.trim()){
+    const want=templateIdV.trim(),scan=batchScanArr(templates);
+    if(!scan)return{ok:false,status:400,message:"配置模板不可读"};
+    let seenUnread=scan.length>10000;
+    for(const e of scan.entries){
+      if(!e.ok){seenUnread=true;continue}
+      const c=batchClassify(e.v);
+      if(c==="unreadable"){seenUnread=true;continue}
+      if(c!=="obj")continue;
+      const id=safeGet(e.v,"id");
+      if(id===UNREADABLE){seenUnread=true;continue}
+      if(id===want){
+        if(seenUnread)return{ok:false,status:400,message:"配置模板不可读"};
+        tpl=e.v;break}}
+    if(!tpl&&seenUnread)return{ok:false,status:400,message:"配置模板不可读"}}
+  const{list:itemList}=batchItemList(items);
+  let selected,tableRows=null;
+  const snapItem=it=>{
+    const r=snapOwn(it,null);
+    if(r.ok)return r.out;
+    const o={};
+    for(const k of["id","title","shop"]){
+      const v=safeGet(it,k);
+      if(v===UNREADABLE)markUnreadable(o,k);else if(v!==undefined)o[k]=v}
+    return o};
+  if(tableTextV||tableRowsV){
+    let tableRowsIsArr=false;
+    try{tableRowsIsArr=Array.isArray(tableRowsV)}catch(_e){return{ok:false,status:400,message:"批量预览请求不可读"}}
+    const rowsScan=batchScanArr(tableRowsV);
+    if(tableRowsIsArr&&!rowsScan)return{ok:false,status:400,message:"批量预览请求不可读"};
+    if(rowsScan&&rowsScan.length>10000)return{ok:false,status:400,message:"表格行超过10000，须分批"};
+    let parsed;
+    if(rowsScan)parsed={rows:rowsScan.entries.map(e=>e.ok?e.v:null)};
+    else{
+      let tt="";try{tt=typeof tableTextV==="string"?tableTextV:String(tableTextV||"")}catch(_e){tt=""}
+      parsed=parseTableRows(tt)}
     if(parsed.error)return{ok:false,status:400,message:parsed.error};
     tableRows=parsed.rows;
-    selected=tableRows.map(row=>{
-      const it=items.find(x=>x.id===row.itemId)||items.find(x=>row.title&&x.title===row.title)||
-        items.find(x=>row.offerId&&x.listingDraft&&x.listingDraft.offerId===row.offerId);
-      return it?{...it,listingDraft:cleanListingDraft(tableRowToDraft(row,tpl,it),it),_tableRow:row}:null}).filter(Boolean);
+    const matchRow=row=>{
+      if(batchClassify(row)!=="obj")return null;
+      const rv={};
+      for(const k of["itemId","title","offerId"]){
+        rv[k]=safeGet(row,k);
+        if(rv[k]===UNREADABLE)return null}
+      for(const k of["itemId","title","offerId"]){
+        if(k!=="itemId"&&!rv[k])continue;
+        let seenUnread=false;
+        for(const x of itemList){
+          let cur;
+          if(k==="offerId"){
+            const o=batchDraftOfferId(x);
+            if(o.unreadable){seenUnread=true;continue}
+            cur=o.value}
+          else{
+            cur=safeGet(x,k==="itemId"?"id":"title");
+            if(cur===UNREADABLE){seenUnread=true;continue}}
+          if(cur===rv[k]){
+            if(seenUnread)return null;
+            return x}}
+        if(seenUnread)return null}
+      return null};
+    selected=[];
+    for(const row of tableRows){
+      const it=matchRow(row);
+      if(!it)continue;
+      const o=snapItem(it);
+      o.listingDraft=cleanListingDraft(tableRowToDraft(row,tpl,it),it);
+      o._tableRow=row;selected.push(o)}
     if(!selected.length)return{ok:false,status:422,message:"表格行未匹配到采集箱商品（按商品ID/标题/offerId 匹配）",tableRows}}
-  else if(tpl)selected=selected.map(it=>({...it,listingDraft:cleanListingDraft(applyTemplateToDraft(tpl,it.listingDraft),it)}));
+  else{
+    selected=selectBatchItems(items,b);
+    if(tpl)selected=selected.map(it=>{
+      const o=snapItem(it);
+      const dv=safeGet(it,"listingDraft");
+      let draftIn;
+      if(dv===UNREADABLE){draftIn={};markUnreadable(draftIn,"store")}
+      else draftIn=dv;
+      o.listingDraft=cleanListingDraft(applyTemplateToDraft(tpl,draftIn),it);
+      return o})}
   if(!selected.length)return{ok:false,status:422,message:"口头指令未选中商品：说“全部”或商品标题/offerId，或粘贴表格"};
+  selected=selected.map(it=>{
+    const o=snapItem(it);
+    const dv=safeGet(o,"listingDraft");
+    if(batchClassify(dv)==="obj"){
+      const r=snapOwn(dv,null);
+      if(r.ok){snapDraftNested(r.out,r.unread);o.listingDraft=r.out}
+      else{const d={};markUnreadable(d,"store");o.listingDraft=d}}
+    return o});
   const selectedTotal=selected.length,truncated=selectedTotal>100,omittedCount=Math.max(0,selectedTotal-100);
   const entries=selected.slice(0,100).map(it=>{
-    const built=buildOzonImportItems(it);
-    const offerIds=[...(built.ok?built.items.map(x=>x&&x.offer_id):[]),
-      it.listingDraft&&it.listingDraft.offerId,
-      ...((it.listingDraft&&it.listingDraft.variants)||[]).map(v=>v&&v.offerId)].filter(Boolean);
-    return{itemId:it.id,title:safe(it.title,120),store:it.listingDraft&&it.listingDraft.store||"",
-      offerId:it.listingDraft&&it.listingDraft.offerId||"",offerIds:[...new Set(offerIds)],ready:built.ok,
-      errors:built.ok?[]:built.errors,importItem:built.ok?built.items[0]:null}});
+    const idV=safeGet(it,"id"),titleV=safeGet(it,"title"),draftV=safeGet(it,"listingDraft");
+    const draftOk=batchClassify(draftV)==="obj";
+    const storeV=draftOk?safeGet(draftV,"store"):undefined;
+    const offerV=draftOk?safeGet(draftV,"offerId"):undefined;
+    const variantsV=draftOk?safeGet(draftV,"variants"):undefined;
+    let unreadField=null;
+    if(idV===UNREADABLE)unreadField="id";
+    else if(draftV===UNREADABLE)unreadField="listingDraft";
+    else if(storeV===UNREADABLE)unreadField="store";
+    else if(offerV===UNREADABLE)unreadField="offerId";
+    else if(variantsV===UNREADABLE)unreadField="variants";
+    const variantOfferIds=[];
+    const vScan=batchScanArr(variantsV);
+    if(vScan&&vScan.length>10000&&!unreadField)unreadField="variants";
+    if(vScan)for(const e of vScan.entries){
+      if(!e.ok){if(!unreadField)unreadField="variants";continue}
+      if(batchClassify(e.v)!=="obj")continue;
+      const ov=safeGet(e.v,"offerId");
+      if(ov===UNREADABLE){if(!unreadField)unreadField="variants";continue}
+      if(ov)variantOfferIds.push(ov)}
+    let built;
+    try{built=buildOzonImportItems(it)}
+    catch(_e){built={ok:false,errors:[{field:"listingDraft",message:"草稿不可读"}]}}
+    if(!built||typeof built!=="object")built={ok:false,errors:[{field:"listingDraft",message:"草稿不可读"}]};
+    const builtOfferIds=[];
+    if(built.ok){
+      const iScan=batchScanArr(built.items);
+      if(iScan)for(const e of iScan.entries){
+        if(e.ok&&batchClassify(e.v)==="obj"){
+          const ov=safeGet(e.v,"offer_id");
+          if(ov&&ov!==UNREADABLE)builtOfferIds.push(ov)}}}
+    const offerIds=[...builtOfferIds,offerV&&offerV!==UNREADABLE?offerV:null,...variantOfferIds].filter(Boolean);
+    const errors=built.ok?[]:(Array.isArray(built.errors)?built.errors:[{field:"listingDraft",message:"草稿未就绪"}]);
+    if(unreadField&&built.ok)errors.push({field:unreadField,message:"字段不可读"});
+    return{itemId:idV===UNREADABLE?null:idV,title:safe(batchStr(titleV)||"",120),
+      store:storeV&&storeV!==UNREADABLE?storeV:"",
+      offerId:offerV&&offerV!==UNREADABLE?offerV:"",offerIds:[...new Set(offerIds)],
+      ready:!!built.ok&&!unreadField,errors,
+      importItem:built.ok&&!unreadField?(Array.isArray(built.items)?built.items[0]:null):null}});
   const seenByStore=new Map();
   for(const e of entries){
     const st=e.store||"";
@@ -1003,6 +1189,7 @@ function batchPreview(items,body,templates){
     message:truncated
       ?"批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+omittedCount+" 件，须分批）；前100中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"
       :"批量预览："+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
+
 async function submitListingBatch(items,body,opts){
   opts=opts||{};const prev=batchPreview(items,body,opts.templates||[]);
   if(!prev.ok)return{...prev,submitted:false};
