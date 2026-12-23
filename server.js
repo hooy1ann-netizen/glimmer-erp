@@ -751,16 +751,115 @@ function cleanListingTemplate_raw(raw,prev){
     offerPrefix:offerPfx.t,
     watermarkEnabled:wmR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
-function applyTemplateToDraft(template,draft){
-  if(!template)return draft||{};
-  const d={...(draft||{})};
-  for(const k of["store","categoryId","categoryName","typeId","warehouseId","warehouseName","descriptionSuffix"])
-    if(template[k]&&!d[k])d[k]=template[k];
-  if(template.stock&&!d.stock)d.stock=template.stock;
-  d.price={...(template.price||{}),...Object.fromEntries(Object.entries(d.price||{}).filter(([,v])=>v!=null&&v!==""))};
-  d.package={...(template.package||{}),...Object.fromEntries(Object.entries(d.package||{}).filter(([,v])=>v!=null&&v!==""))};
-  if((!d.attributes||!d.attributes.length)&&template.attributes)d.attributes=template.attributes;
-  return d}
+/* 模板/表格草稿逐字段快照（2026-12-23）：template/draft/row/item 任一 throwing getter/
+   已撤销 Proxy 不再抛错；每字段只读一次防 TOCTOU；被采用字段不可读以 throwing getter
+   哨兵进 cleanListingDraft 记专属 error fail-closed，未采用字段不读不误报；
+   attributes/price/package/数组断别名不污染模板与原草稿。合并语义不变。 */
+const DRAFT_KNOWN_FIELDS=["store","offerId","titleRu","categoryId","warehouseId","typeId","categoryName","warehouseName","descriptionSuffix","price","stock","package","images","requireEightImages","imageGate","imageApproved","cleanMasterSaved","descriptionRu","hashtags","variants","attributes","contentRating","requiredAttributes","missingRequired","video"];
+function markUnreadable(o,k){Object.defineProperty(o,k,{enumerable:true,configurable:true,get(){throw new Error("unreadable")}})}
+function setField(o,k,v){try{delete o[k]}catch(_e){}o[k]=v}
+function snapOwn(o,known){
+  const out={},unread=new Set();
+  if(o===null||o===undefined)return{out,unread,ok:true};
+  let keys;try{keys=Reflect.ownKeys(o)}catch(_e){return{out,unread,ok:false}}
+  for(const k of keys){if(typeof k!=="string"||k==="__proto__"||k==="constructor"||k==="prototype")continue;
+    let d;try{d=Object.getOwnPropertyDescriptor(o,k)}catch(_e){if(!known||known.includes(k)){unread.add(k);markUnreadable(out,k)}continue}
+    if(!d||!d.enumerable)continue;
+    const v=safeGet(o,k);
+    if(v===UNREADABLE){if(!known||known.includes(k)){unread.add(k);markUnreadable(out,k)}continue}
+    out[k]=v}
+  return{out,unread,ok:true}}
+function snapArrCopy(arr){
+  let isA=false;try{isA=Array.isArray(arr)}catch(_e){return null}
+  if(!isA)return undefined;
+  let len;try{len=arr.length}catch(_e){return null}
+  if(!Number.isInteger(len)||len<0)return null;
+  const out=[];const n=Math.min(len,10000);
+  for(let i=0;i<n;i++){let v;try{v=arr[i]}catch(_e){out.length=i+1;markUnreadable(out,i);continue}out.push(v)}
+  if(len>10000)out.length=10001,markUnreadable(out,10000);
+  return out}
+function mapArrCopy(c,fn){const out=[];out.length=c.length;
+  for(let i=0;i<c.length;i++){let v;try{v=c[i]}catch(_e){markUnreadable(out,i);continue}out[i]=fn(v,i)}return out}
+function snapEntryCopy(e){
+  if(!e||typeof e!=="object"||Array.isArray(e))return e;
+  const r=snapOwn(e,null);if(!r.ok){const o={};markUnreadable(o,"id");return o}
+  return r.out}
+function snapDraftNested(d,unread){
+  const subUnread={price:new Set(),package:new Set()};
+  for(const [field,keys] of [["price",["highest","card","old"]],["package",["length","width","height","weight"]]]){
+    if(unread.has(field))continue;
+    const v=d[field];
+    if(v&&typeof v==="object"&&!Array.isArray(v)){const r=snapOwn(v,keys);d[field]=r.out;subUnread[field]=r.unread;
+      if(!r.ok){const o={};for(const k of keys){subUnread[field].add(k);markUnreadable(o,k)}d[field]=o}}
+    else if(Array.isArray(v)){const c=snapArrCopy(v);if(c)d[field]=c}}
+  for(const field of ["images","hashtags"]){
+    if(unread.has(field))continue;
+    const c=snapArrCopy(d[field]);if(c)d[field]=c;else if(c===null){unread.add(field);markUnreadable(d,field)}}
+  for(const field of ["attributes","requiredAttributes","missingRequired"]){
+    if(unread.has(field))continue;
+    const c=snapArrCopy(d[field]);
+    if(c)d[field]=mapArrCopy(c,e=>snapEntryCopy(e));
+    else if(c===null){unread.add(field);markUnreadable(d,field)}}
+  if(!unread.has("variants")){
+    const c=snapArrCopy(d.variants);
+    if(c)d.variants=mapArrCopy(c,v=>{if(!v||typeof v!=="object"||Array.isArray(v))return v;
+      const r=snapOwn(v,null);if(!r.ok){const o={};markUnreadable(o,"offerId");return o}
+      const o=r.out;
+      if(o.price&&typeof o.price==="object"&&!Array.isArray(o.price))o.price=snapOwn(o.price,["highest","card","old"]).out;
+      const ic=snapArrCopy(o.images);if(ic)o.images=ic;
+      const ac=snapArrCopy(o.attributes);if(ac)o.attributes=mapArrCopy(ac,e=>snapEntryCopy(e));
+      return o});
+    else if(c===null){unread.add("variants");markUnreadable(d,"variants")}}
+  for(const field of ["imageGate","contentRating"]){
+    if(unread.has(field))continue;
+    const v=d[field];
+    if(v&&typeof v==="object"&&!Array.isArray(v)){const r=snapOwn(v,null);
+      if(r.ok)d[field]=r.out;else{unread.add(field);markUnreadable(d,field)}}}
+  return subUnread}
+function applyTemplateToDraftInner(template,draft){
+  const snap=snapOwn(draft,DRAFT_KNOWN_FIELDS);
+  const d=snap.out,unread=snap.unread;
+  if(!snap.ok){unread.add("store");markUnreadable(d,"store")}
+  const subUnread=snapDraftNested(d,unread);
+  if(!template)return{d,unread,subUnread};
+  const tplGet=k=>safeGet(template,k);
+  for(const k of["store","categoryId","categoryName","typeId","warehouseId","warehouseName","descriptionSuffix","stock"]){
+    if(unread.has(k))continue;
+    if(d[k])continue;
+    const v=tplGet(k);
+    if(v===UNREADABLE){unread.add(k);markUnreadable(d,k)}
+    else if(v)d[k]=v}
+  for(const [field,keys] of [["price",["highest","card","old"]],["package",["length","width","height","weight"]]]){
+    const cur=(!unread.has(field)&&d[field]&&typeof d[field]==="object"&&!Array.isArray(d[field]))?d[field]:{};
+    const draftFieldUnread=unread.has(field);
+    const need=draftFieldUnread?[]:keys.filter(k=>!subUnread[field].has(k)&&(cur[k]===null||cur[k]===undefined||cur[k]===""));
+    let merged={};
+    if(!unread.has(field)&&need.length){
+      const tv=tplGet(field);
+      if(tv===UNREADABLE){for(const k of need){subUnread[field].add(k);markUnreadable(merged,k)}}
+      else if(tv&&typeof tv==="object"){
+        for(const k of need){const v=safeGet(tv,k);
+          if(v===UNREADABLE){subUnread[field].add(k);markUnreadable(merged,k)}
+          else if(v!==undefined)merged[k]=v}}}
+    for(const k of Object.keys(cur)){
+      if(subUnread[field].has(k))continue;
+      const v=cur[k];if(v!==null&&v!==undefined&&v!=="")merged[k]=v}
+    if(draftFieldUnread){subUnread[field].add(keys[0]);markUnreadable(merged,keys[0])}
+    for(const k of subUnread[field])markUnreadable(merged,k);
+    setField(d,field,merged);unread.delete(field)}
+  if(!unread.has("attributes")){
+    const cur=d.attributes;
+    let curLen=0;try{curLen=cur&&cur.length?cur.length:0}catch(_e){curLen=0}
+    if(!cur||!curLen){
+      const tv=tplGet("attributes");
+      if(tv===UNREADABLE){unread.add("attributes");markUnreadable(d,"attributes")}
+      else if(tv){
+        const c=snapArrCopy(tv);
+        if(c)d.attributes=mapArrCopy(c,e=>snapEntryCopy(e));
+        else if(c===null){unread.add("attributes");markUnreadable(d,"attributes")}
+        else d.attributes=(tv&&typeof tv==="object")?snapOwn(tv,null).out:tv}}}
+  return{d,unread,subUnread}}
+function applyTemplateToDraft(template,draft){return applyTemplateToDraftInner(template,draft).d}
 function selectBatchItems(items,body){
   body=body&&typeof body==="object"&&!Array.isArray(body)?body:{};
   const list=Array.isArray(items)?items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
@@ -814,24 +913,56 @@ function parseTableRows(text){
   if(!rows.length)return{error:"表格数据行为空"};
   return{rows}}
 function tableRowToDraft(row,template,item){
-  let d=applyTemplateToDraft(template,(item&&item.listingDraft)||{});
+  let draftIn={};
+  if(item&&typeof item==="object"){
+    const lv=safeGet(item,"listingDraft");
+    if(lv===UNREADABLE){draftIn={};markUnreadable(draftIn,"store")}
+    else draftIn=lv||{}}
+  const inner=applyTemplateToDraftInner(template,draftIn);
+  const d=inner.d,unread=inner.unread,subUnread=inner.subUnread;
   const has=v=>v!==undefined&&v!==null&&v!=="";
-  const store=row.store==="new"||row.store==="口袋里的纽扣"||row.store==="Пуговка в кармашке"||row.store==="新店"?"new":row.store==="old"||row.store==="TimeLife Gear"||row.store==="老店"?"old":d.store;
-  d={...d,store,offerId:row.offerId||d.offerId,titleRu:row.titleRu||d.titleRu,
-    categoryId:row.categoryId||d.categoryId,typeId:row.typeId||d.typeId,warehouseId:row.warehouseId||d.warehouseId,
-    stock:has(row.stock)?row.stock:d.stock,
-    price:{...(d.price||{}),...(has(row.highest)?{highest:row.highest}:{}),
-      ...(has(row.card)?{card:row.card}:{}),...(has(row.old)?{old:row.old}:{})},
-    package:{...(d.package||{}),...(has(row.length)?{length:row.length}:{}),
-      ...(has(row.width)?{width:row.width}:{}),...(has(row.height)?{height:row.height}:{}),
-      ...(has(row.weight)?{weight:row.weight}:{})},
-    images:has(row.images)?(typeof row.images==="string"?row.images.split(/[|;；]/).map(x=>x.trim()).filter(Boolean):[]):d.images};
-  const rowHighest=has(row.highest)?optPrice(row.highest):null;
-  if(rowHighest!==null&&!has(row.card))d.price.card=Math.round(rowHighest*0.88*100)/100;
-  if(rowHighest!==null&&!has(row.old))d.price.old=rowHighest*2;
-  const draftHighest=d.price&&has(d.price.highest)?optPrice(d.price.highest):null;
-  if(draftHighest!==null&&!has(d.price.card))d.price.card=Math.round(draftHighest*0.88*100)/100;
-  if(draftHighest!==null&&!has(d.price.old))d.price.old=draftHighest*2;
+  const rowOk=row&&typeof row==="object";
+  const rv=k=>rowOk?safeGet(row,k):undefined;
+  const rowStore=rv("store");
+  if(rowStore===UNREADABLE){unread.add("store");markUnreadable(d,"store")}
+  else{const mapped=rowStore==="new"||rowStore==="口袋里的纽扣"||rowStore==="Пуговка в кармашке"||rowStore==="新店"?"new":
+    rowStore==="old"||rowStore==="TimeLife Gear"||rowStore==="老店"?"old":undefined;
+    if(mapped&&!unread.has("store"))d.store=mapped;
+    else if(mapped&&unread.has("store")){unread.delete("store");setField(d,"store",mapped)}}
+  for(const k of["offerId","titleRu","categoryId","typeId","warehouseId"]){
+    const v=rv(k);
+    if(v===UNREADABLE){unread.add(k);markUnreadable(d,k)}
+    else if(v){unread.delete(k);setField(d,k,v)}}
+  const rowStock=rv("stock");
+  if(rowStock===UNREADABLE){unread.add("stock");markUnreadable(d,"stock")}
+  else if(has(rowStock)){unread.delete("stock");setField(d,"stock",rowStock)}
+  if(unread.has("price")){const o={};subUnread.price.add("highest");markUnreadable(o,"highest");setField(d,"price",o);unread.delete("price")}
+  else if(!d.price||typeof d.price!=="object"||Array.isArray(d.price))d.price={};
+  if(unread.has("package")){const o={};subUnread.package.add("length");markUnreadable(o,"length");setField(d,"package",o);unread.delete("package")}
+  else if(!d.package||typeof d.package!=="object"||Array.isArray(d.package))d.package={};
+  const priceRow={highest:rv("highest"),card:rv("card"),old:rv("old")};
+  for(const k of["highest","card","old"]){
+    const v=priceRow[k];
+    if(v===UNREADABLE){subUnread.price.add(k);markUnreadable(d.price,k)}
+    else if(has(v)){subUnread.price.delete(k);setField(d.price,k,v)}}
+  const pkgRow={length:rv("length"),width:rv("width"),height:rv("height"),weight:rv("weight")};
+  for(const k of["length","width","height","weight"]){
+    const v=pkgRow[k];
+    if(v===UNREADABLE){subUnread.package.add(k);markUnreadable(d.package,k)}
+    else if(has(v)){subUnread.package.delete(k);setField(d.package,k,v)}}
+  const rowImages=rv("images");
+  if(rowImages===UNREADABLE){unread.add("images");markUnreadable(d,"images")}
+  else if(has(rowImages)){unread.delete("images");
+    setField(d,"images",typeof rowImages==="string"?rowImages.split(/[|;；]/).map(x=>x.trim()).filter(Boolean):[])}
+  const priceVal=k=>subUnread.price.has(k)?undefined:d.price[k];
+  const rowHighest=has(priceRow.highest)&&priceRow.highest!==UNREADABLE?optPrice(priceRow.highest):null;
+  if(rowHighest!==null){
+    if(priceRow.card!==UNREADABLE&&!has(priceRow.card)){subUnread.price.delete("card");setField(d.price,"card",Math.round(rowHighest*0.88*100)/100)}
+    if(priceRow.old!==UNREADABLE&&!has(priceRow.old)){subUnread.price.delete("old");setField(d.price,"old",rowHighest*2)}}
+  const draftHighest=has(priceVal("highest"))?optPrice(priceVal("highest")):null;
+  if(draftHighest!==null){
+    if(!subUnread.price.has("card")&&!has(priceVal("card")))d.price.card=Math.round(draftHighest*0.88*100)/100;
+    if(!subUnread.price.has("old")&&!has(priceVal("old")))d.price.old=draftHighest*2}
   return d}
 function batchPreview(items,body,templates){
   const tpl=findPrevByBodyId(templates,body&&body.templateId)||null;
