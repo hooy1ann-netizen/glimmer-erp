@@ -511,16 +511,32 @@ async function pollListingImport(storeName,taskId,opts){
 /* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
 function cleanListingTemplate_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
+  let rawIsObj=false;
+  try{rawIsObj=!!raw&&typeof raw==="object"&&!Array.isArray(raw);if(rawIsObj)Object.getPrototypeOf(raw)}catch(_e){return{error:"配置模板不可读"}}
+  if(!rawIsObj)return{error:"配置模板须为对象"};
   const hasPrev=prev!==undefined&&prev!==null;
-  if(hasPrev&&(typeof prev!=="object"||Array.isArray(prev)))return{error:"模板prev须为对象"};
+  if(hasPrev){
+    let prevIsObj=false;
+    try{prevIsObj=typeof prev==="object"&&!Array.isArray(prev);if(prevIsObj)Object.getPrototypeOf(prev)}catch(_e){return{error:"模板prev不可读"}}
+    if(!prevIsObj)return{error:"模板prev须为对象"};
+  }
   const pv=hasPrev?prev:{};
-  const nameRaw=raw.name===undefined?pv.name:raw.name;
+  const pick=key=>{
+    const v=safeGet(raw,key);
+    if(v===UNREADABLE)return{error:"模板字段 "+key+" 不可读"};
+    if(v!==undefined)return{value:v};
+    const old=safeGet(pv,key);
+    if(old===UNREADABLE)return{error:"模板字段 "+key+" 不可读"};
+    return{value:old};
+  };
+  const namePick=pick("name");if(namePick.error)return namePick;
+  const nameRaw=namePick.value;
   if(nameRaw===undefined||nameRaw===null)return{error:"模板须有名称"};
   if(typeof nameRaw!=="string")return{error:"模板名称(name)须为字符串"};
   const name=safe(nameRaw,80);
   if(!name)return{error:"模板须有名称"};
-  const storeRaw=raw.store===undefined?pv.store:raw.store;
+  const storePick=pick("store");if(storePick.error)return storePick;
+  const storeRaw=storePick.value;
   let store="";
   if(storeRaw===undefined||storeRaw===null){
     store="";
@@ -548,18 +564,20 @@ function cleanListingTemplate_raw(raw,prev){
     }
     return{error:label+"须为正整数数字 ID"};
   };
-  const cat=numId(raw.categoryId===undefined?pv.categoryId:raw.categoryId,"类目 ID");if(cat.error)return cat;
-  const typ=numId(raw.typeId===undefined?pv.typeId:raw.typeId,"类型 ID");if(typ.error)return typ;
-  const wh=numId(raw.warehouseId===undefined?pv.warehouseId:raw.warehouseId,"仓库 ID");if(wh.error)return wh;
-  const priceRaw=raw.price===undefined?pv.price:raw.price;
-  let priceIn={};
-  if(priceRaw===undefined||priceRaw===null){
-    priceIn={};
-  }else if(typeof priceRaw==="object"&&!Array.isArray(priceRaw)){
-    priceIn=priceRaw;
-  }else{
-    return{error:"模板价格(price)须为对象"};
-  }
+  const catPick=pick("categoryId");if(catPick.error)return catPick;
+  const cat=numId(catPick.value,"类目 ID");if(cat.error)return cat;
+  const typPick=pick("typeId");if(typPick.error)return typPick;
+  const typ=numId(typPick.value,"类型 ID");if(typ.error)return typ;
+  const whPick=pick("warehouseId");if(whPick.error)return whPick;
+  const wh=numId(whPick.value,"仓库 ID");if(wh.error)return wh;
+  const readObject=(key,typeError)=>{
+    const p=pick(key);if(p.error)return p;
+    const v=p.value;
+    if(v===undefined||v===null)return{value:{}};
+    if(typeof v!=="object")return{error:typeError};
+    try{if(Array.isArray(v))return{error:typeError};Object.getPrototypeOf(v)}catch(_e){return{error:"模板字段 "+key+" 不可读"}}
+    return{value:v};
+  };
   const parseOptPrice=(v)=>{
     if(v===undefined||v===null)return{ok:true,v:null};
     let n;
@@ -577,9 +595,12 @@ function cleanListingTemplate_raw(raw,prev){
     const r=Math.round(n*100)/100;
     return r>0?{ok:true,v:r}:{ok:false};
   };
+  const priceObj=readObject("price","模板价格(price)须为对象");if(priceObj.error)return priceObj;
   const price={};
   for(const k of["highest","card","old"]){
-    const r=parseOptPrice(priceIn[k]);
+    const v=safeGet(priceObj.value,k);
+    if(v===UNREADABLE)return{error:"模板价格字段 "+k+" 不可读"};
+    const r=parseOptPrice(v);
     if(!r.ok)return{error:"模板价格字段 "+k+" 须为大于零的数字"};
     price[k]=r.v;
   }
@@ -616,83 +637,44 @@ function cleanListingTemplate_raw(raw,prev){
     }
     return{ok:false};
   };
-  const packRaw=raw.package===undefined?pv.package:raw.package;
-  let packIn={};
-  if(packRaw===undefined||packRaw===null){
-    packIn={};
-  }else if(typeof packRaw==="object"&&!Array.isArray(packRaw)){
-    packIn=packRaw;
-  }else{
-    return{error:"模板包装尺寸(package)须为对象"};
-  }
+  const packObj=readObject("package","模板包装尺寸(package)须为对象");if(packObj.error)return packObj;
   const pkg={};
   for(const k of["length","width","height","weight"]){
-    const r=parseOptNum(packIn[k]);
+    const v=safeGet(packObj.value,k);
+    if(v===UNREADABLE)return{error:"模板包装字段 "+k+" 不可读"};
+    const r=parseOptNum(v);
     if(!r.ok||(r.v!==null&&r.v<=0))return{error:"模板包装字段 "+k+" 须为大于零的数字"};
     pkg[k]=r.v;
   }
-  const stockParsed=parseOptPosInt(raw.stock===undefined?pv.stock:raw.stock);
+  const stockPick=pick("stock");if(stockPick.error)return stockPick;
+  const stockParsed=parseOptPosInt(stockPick.value);
   if(!stockParsed.ok)return{error:"模板库存须为大于零整数"};
-  const profitParsed=parseOptNum(raw.profitRate===undefined?pv.profitRate:raw.profitRate);
+  const profitPick=pick("profitRate");if(profitPick.error)return profitPick;
+  const profitParsed=parseOptNum(profitPick.value);
   if(!profitParsed.ok||(profitParsed.v!==null&&(profitParsed.v<0||profitParsed.v>0.95)))return{error:"模板利润率(profitRate)须为 0–0.95 的数字"};
-  const multParsed=parseOptNum(raw.priceMultiplier===undefined?pv.priceMultiplier:raw.priceMultiplier);
+  const multPick=pick("priceMultiplier");if(multPick.error)return multPick;
+  const multParsed=parseOptNum(multPick.value);
   if(!multParsed.ok||(multParsed.v!==null&&(multParsed.v<=0||multParsed.v>100)))return{error:"模板价格倍率(priceMultiplier)须为大于 0 且不超过 100 的数字"};
-  const commParsed=parseOptNum(raw.commissionRate===undefined?pv.commissionRate:raw.commissionRate);
+  const commPick=pick("commissionRate");if(commPick.error)return commPick;
+  const commParsed=parseOptNum(commPick.value);
   if(!commParsed.ok||(commParsed.v!==null&&(commParsed.v<0||commParsed.v>0.9)))return{error:"模板佣金率(commissionRate)须为 0–0.9 的数字"};
-  const attrMeta=cleanListingAttributesMeta(raw.attributes===undefined?pv.attributes:raw.attributes);
+  const attrPick=pick("attributes");if(attrPick.error)return attrPick;
+  const attrMeta=cleanListingAttributesMeta(attrPick.value);
   if(attrMeta.invalid>0)return{error:"模板属性(attributes)含无效条目"};
   if(attrMeta.truncated)return{error:"模板属性(attributes)一次最多 80 条（本次 "+attrMeta.total+" 条），请精简属性"};
-  const wmRaw=raw.watermarkEnabled===undefined?pv.watermarkEnabled:raw.watermarkEnabled;
-  let watermarkEnabled=true;
-  if(wmRaw===undefined){
-    watermarkEnabled=true;
-  }else if(typeof wmRaw==="boolean"){
-    watermarkEnabled=wmRaw;
-  }else{
-    return{error:"模板水印开关(watermarkEnabled)须为布尔值"};
+  const wmR=resolveBoolField(raw,pv,"watermarkEnabled","模板",true);
+  if(wmR.error){
+    if(wmR.error==="模板布尔字段 watermarkEnabled 须为布尔值")return{error:"模板水印开关(watermarkEnabled)须为布尔值"};
+    return wmR;
   }
-  const textField=(key,label,max)=>{
-    const v=raw[key]===undefined?pv[key]:raw[key];
-    if(v===undefined||v===null)return{t:""};
-    if(typeof v!=="string")return{error:"模板文本字段 "+label+" 须为字符串"};
-    return{t:safe(v,max)};
-  };
-  const catName=textField("categoryName","categoryName",120);if(catName.error)return catName;
-  const whName=textField("warehouseName","warehouseName",120);if(whName.error)return whName;
-  const descSuffix=textField("descriptionSuffix","descriptionSuffix",1000);if(descSuffix.error)return descSuffix;
-  const offerPfx=textField("offerPrefix","offerPrefix",40);if(offerPfx.error)return offerPfx;
+  const catName=resolveTextField(raw,pv,"categoryName","模板",120);if(catName.error)return catName;
+  const whName=resolveTextField(raw,pv,"warehouseName","模板",120);if(whName.error)return whName;
+  const descSuffix=resolveTextField(raw,pv,"descriptionSuffix","模板",1000);if(descSuffix.error)return descSuffix;
+  const offerPfx=resolveTextField(raw,pv,"offerPrefix","模板",40);if(offerPfx.error)return offerPfx;
+  const pi=resolvePrevAndId(raw,prev,"模板","tpl_");if(pi.error)return pi;
   const now=new Date().toISOString();
-  let prevId="";
-  if(pv.id===undefined||pv.id===null){
-    prevId="";
-  }else if(typeof pv.id==="string"){
-    prevId=pv.id.trim();
-  }else{
-    return{error:"模板id须为字符串"};
-  }
-  if(raw.id!==undefined){
-    if(typeof raw.id!=="string")return{error:"模板id须为字符串"};
-    const rawId=raw.id.trim();
-    if(!rawId)return{error:"模板id须为字符串"};
-    if(!hasPrev)return{error:"模板id不存在，请去掉id新建或核对id"};
-    if(rawId!==prevId)return{error:"模板id与原模板不一致"};
-  }
-  const id=prevId||("tpl_"+crypto.randomBytes(6).toString("hex"));
-  let createdAt;
-  if(pv.createdAt===undefined||pv.createdAt===null){
-    createdAt=now;
-  }else if(typeof pv.createdAt==="string"){
-    const t=pv.createdAt.trim();
-    if(!t){
-      createdAt=now;
-    }else{
-      createdAt=strictOrigUpdatedAt(t);
-      if(!createdAt)return{error:"模板createdAt须为合法日期字符串"};
-    }
-  }else{
-    return{error:"模板createdAt须为合法日期字符串"};
-  }
-  return{template:{id,name,store,
+  const ca=resolveCreatedAt(pv,"模板",now);if(ca.error)return ca;
+  return{template:{id:pi.id,name,store,
     categoryId:cat.t,categoryName:catName.t,
     typeId:typ.t,warehouseId:wh.t,warehouseName:whName.t,
     price,stock:stockParsed.v,package:pkg,
@@ -702,8 +684,8 @@ function cleanListingTemplate_raw(raw,prev){
     priceMultiplier:multParsed.v,
     commissionRate:commParsed.v,
     offerPrefix:offerPfx.t,
-    watermarkEnabled,
-    createdAt,updatedAt:now}}}
+    watermarkEnabled:wmR.v,
+    createdAt:ca.createdAt,updatedAt:now}}}
 function applyTemplateToDraft(template,draft){
   if(!template)return draft||{};
   const d={...(draft||{})};
@@ -7074,7 +7056,7 @@ function findPrevByBodyId(list,bodyId){
 /* 清洗入口 Proxy/throwing-getter 兜底（Codex审计模式）：入口抛错回该函数既有无效输入默认，合法语义不变 */
 function cleanListingDraft(...a){try{return cleanListingDraft_raw(...a)}catch(_e){try{return cleanListingDraft_raw(a[0],null)}catch(_e2){return cleanListingDraft_raw(null,null)}}}
 function cleanVideo(...a){try{return cleanVideo_raw(...a)}catch(_e){return{error:"视频 video 须为对象"}}}
-function cleanListingTemplate(...a){try{return cleanListingTemplate_raw(...a)}catch(_e){try{return cleanListingTemplate_raw(null,...a.slice(1))}catch(_e2){return cleanListingTemplate_raw({})}}}
+function cleanListingTemplate(...a){try{return cleanListingTemplate_raw(...a)}catch(_e){return{error:"配置模板不可读"}}}
 function cleanListingSchedule(...a){try{return cleanListingSchedule_raw(...a)}catch(_e){return{error:"定时上架不可读"}}}
 function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
 function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a)}catch(_e){try{return cleanListingSubmission_raw(null,...a.slice(1))}catch(_e2){return cleanListingSubmission_raw({})}}}
