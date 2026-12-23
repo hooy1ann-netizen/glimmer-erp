@@ -16,25 +16,33 @@ const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-
 const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0?r:null};
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
   if(!Number.isFinite(n)||n<0)return null;return Math.min(Math.floor(n),cap||999999999)};
-function cleanUrlList(arr,max){const out=[],seen=new Set();if(!Array.isArray(arr))return out;
-  for(const e of arr){if(out.length>=max)break;let u=safe(e,2048);if(!/^https?:\/\//i.test(u))continue;
+function* safeArrayItems(arr){const CAP=10000;let custom=false;try{custom=arr[Symbol.iterator]!==Array.prototype[Symbol.iterator]}catch(_e){return}
+  if(!custom){let len;try{len=arr.length}catch(_e){return}if(!Number.isInteger(len)||len<0)return;
+    const n=Math.min(len,CAP);for(let i=0;i<n;i++){let v;try{v=arr[i]}catch(_e){continue}yield v}return}
+  let it;try{it=arr[Symbol.iterator]()}catch(_e){return}let failed=false;
+  for(let step=0;step<CAP;step++){let v;try{const r=it.next();if(r.done)return;v=r.value;failed=false}catch(_e){if(failed)return;failed=true;continue}yield v}}
+function cleanUrlList(arr,max){const out=[],seen=new Set();try{if(!Array.isArray(arr))return out}catch(_e){return out}
+  for(const e of safeArrayItems(arr)){if(out.length>=max)break;try{let u=safe(e,2048);if(!/^https?:\/\//i.test(u))continue;
     if(/avatar|shop[-_]?logo|company[-_]?logo|wangwang|qrcode|sprite|placeholder|favicon|spacer|blank\.gif|\/(?:icon|icons|logo|banner|avatar)s?\//i.test(u))continue;
     u=u.replace(/(\.(?:jpg|jpeg|png|webp))_\d+x\d+(?:q\d+)?\.(?:jpg|jpeg|png|webp)(?=\?|$)/i,"$1");
-    if(!seen.has(u)){seen.add(u);out.push(u)}}return out}
-function cleanSkus(raw){const out=[],seen=new Set();if(!Array.isArray(raw))return out;
-  for(const e of raw){if(out.length>=200)break;if(!e||typeof e!=="object"||Array.isArray(e))continue;
+    if(!seen.has(u)){seen.add(u);out.push(u)}}catch(_e){continue}}return out}
+function cleanSkus(raw){const out=[],seen=new Set();try{if(!Array.isArray(raw))return out}catch(_e){return out}
+  for(const e of safeArrayItems(raw)){if(out.length>=200)break;try{if(!e||typeof e!=="object"||Array.isArray(e))continue;
     const skuId=safe(typeof e.skuId==="number"?String(e.skuId):e.skuId,80),specName=safe(e.specName,120),
       specValue=safe(typeof e.specValue==="number"?String(e.specValue):e.specValue,200),
       price=optPrice(e.price),stock=optInt(e.stock,999999999),imgRaw=safe(e.image,2048),image=/^https?:\/\//i.test(imgRaw)?imgRaw:"";
     if(!skuId&&!specName&&!specValue&&price===null&&stock===null&&!image)continue;
     const sig=skuId+"\u0001"+specName+"\u0001"+specValue;if(seen.has(sig))continue;seen.add(sig);
-    const rec={specName,specValue,price,stock,image};if(skuId)rec.skuId=skuId;out.push(rec)}return out}
+    const rec={specName,specValue,price,stock,image};if(skuId)rec.skuId=skuId;out.push(rec)}catch(_e){continue}}return out}
 function cleanAttributes(raw){const out=[],seen=new Set();
   const push=(rk,rv)=>{if(out.length>=80)return;const name=safe(rk,60),value=safe(typeof rv==="number"?String(rv):rv,200);
     if(!name||!value||name==="__proto__"||name==="constructor"||name==="prototype")return;
     const sig=name+"\u0001"+value;if(seen.has(sig))return;seen.add(sig);out.push({name,value})};
-  if(Array.isArray(raw)){for(const it of raw){if(out.length>=80)break;if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}}
-  else if(raw&&typeof raw==="object"){for(const k of Object.keys(raw)){if(out.length>=80)break;push(k,raw[k])}}
+  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return out}
+  if(isArr){for(const it of safeArrayItems(raw)){if(out.length>=80)break;try{if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}catch(_e){continue}}}
+  else if(raw&&typeof raw==="object"){let keys;try{keys=Reflect.ownKeys(raw)}catch(_e){return out}
+    for(const k of keys){if(out.length>=80)break;if(typeof k!=="string")continue;
+      try{const d=Object.getOwnPropertyDescriptor(raw,k);if(!d||!d.enumerable)continue;push(k,raw[k])}catch(_e){continue}}}
   return out}
 /* 类目属性填草稿：保留 Ozon 属性 id/字典值 id，自由文本与字典值分开存，真提交时原样组装。 */
 function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
