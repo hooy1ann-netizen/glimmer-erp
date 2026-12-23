@@ -1191,24 +1191,56 @@ function batchPreview(items,body,templates){
       :"批量预览："+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
 
 async function submitListingBatch(items,body,opts){
-  opts=opts||{};const prev=batchPreview(items,body,opts.templates||[]);
+  const o=opts===undefined||opts===null?{}:opts;
+  const templatesV=safeGet(o,"templates");
+  if(templatesV===UNREADABLE)return{ok:false,submitted:false,status:422,message:"批量提交选项 templates 不可读，整批未提交"};
+  const prev=batchPreview(items,body,templatesV||[]);
   if(!prev.ok)return{...prev,submitted:false};
-  if(opts.confirm!==true)return prev;
-  if(prev.truncated&&opts.allowTruncated!==true)
+  const confirmV=safeGet(o,"confirm");
+  if(confirmV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 confirm 不可读，整批未提交"};
+  if(confirmV!==true)return prev;
+  let allowTruncatedV;
+  if(prev.truncated){
+    allowTruncatedV=safeGet(o,"allowTruncated");
+    if(allowTruncatedV===UNREADABLE)return{ok:false,submitted:false,status:422,truncated:true,selectedTotal:prev.selectedTotal,omittedCount:prev.omittedCount,entries:prev.entries,message:"批量提交选项 allowTruncated 不可读，整批未提交"};
+  }
+  if(prev.truncated&&allowTruncatedV!==true)
     return{ok:false,submitted:false,status:422,truncated:true,selectedTotal:prev.selectedTotal,omittedCount:prev.omittedCount,entries:prev.entries,
       message:"共选中 "+prev.selectedTotal+" 件，仅支持单批最多 100 件（漏 "+prev.omittedCount+" 件），整批已拦截未提交；请分批提交，或明确 allowTruncated=true 仅提交前 100 件"};
   const ready=prev.entries.filter(e=>e.ready);
   if(!ready.length)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"没有可提交商品，先修草稿错误"};
-  if(ready.length!==prev.entries.length&&opts.allowPartial!==true)
+  let allowPartialV;
+  if(ready.length!==prev.entries.length){
+    allowPartialV=safeGet(o,"allowPartial");
+    if(allowPartialV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 allowPartial 不可读，整批未提交"};
+  }
+  if(ready.length!==prev.entries.length&&allowPartialV!==true)
     return{ok:false,submitted:false,status:422,entries:prev.entries,
       message:"有 "+(prev.entries.length-ready.length)+" 件未就绪，整批未提交；修好或口头确认 allowPartial=true 只提交就绪件"};
+  const fetchFnV=safeGet(o,"fetchFn");
+  if(fetchFnV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 fetchFn 不可读，整批未提交"};
+  const configOverrideV=safeGet(o,"configOverride");
+  if(configOverrideV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 configOverride 不可读，整批未提交"};
   const byStore={};for(const e of ready)(byStore[e.store]=byStore[e.store]||[]).push(e);
   const results=[];
   for(const[storeName,es]of Object.entries(byStore)){
-    const r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},opts.fetchFn,opts.configOverride);
-    const taskId=r.ok?posSafeInt(r.data&&r.data.result&&r.data.result.task_id):null;
-    results.push({store:storeName,ok:taskId!==null,taskId,itemIds:es.map(e=>e.itemId),
-      offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:((!r.ok&&r.message)||"上游未返回有效 task_id")})}
+    let r=null,reqErr=null;
+    try{r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},fetchFnV,configOverrideV)}
+    catch(e){reqErr=e}
+    if(reqErr){
+      let em="";try{em=typeof reqErr.message==="string"?reqErr.message:""}catch(_e){em=""}
+      results.push({store:storeName,ok:false,unknown:true,taskId:null,itemIds:es.map(e=>e.itemId),
+        offerIds:es.map(e=>e.offerId),message:"上游提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")});
+      continue;
+    }
+    const rOk=r&&typeof r==="object"?safeGet(r,"ok"):undefined;
+    const rData=rOk===true?safeGet(r,"data"):undefined;
+    const rResult=rData&&typeof rData==="object"?safeGet(rData,"result"):undefined;
+    const rawTaskId=rResult&&typeof rResult==="object"?safeGet(rResult,"task_id"):undefined;
+    const taskId=rOk===true&&rawTaskId!==UNREADABLE?posSafeInt(rawTaskId):null;
+    const rMsg=rOk!==true&&r&&typeof r==="object"?safeGet(r,"message"):undefined;
+    results.push({store:storeName,ok:taskId!==null,...(rOk===true&&rawTaskId===UNREADABLE?{unknown:true}:{}),taskId,itemIds:es.map(e=>e.itemId),
+      offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:(rOk===true&&rawTaskId===UNREADABLE?"上游已响应但 task_id 不可读，结果未知请核对后再重试":((typeof rMsg==="string"&&rMsg)||"上游未返回有效 task_id"))})}
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
@@ -1918,47 +1950,112 @@ function normalizeListingOps(raw){
     oglPackTasks:cleanList(get(o,"oglPackTasks"),100,x=>cleanOglPackTask(x,x).task),
     aiSettings:cleanAiSettings(rawAi)}}
 async function processDueSchedules(now,deps){
-  deps=deps||{};const at=now?new Date(now).getTime():Date.now();
+  let at;
+  if(!now){at=Date.now()}
+  else{
+    try{at=new Date(now).getTime()}catch(_e){at=NaN}
+    if(!Number.isFinite(at))return{ok:false,ran:[],ops:null,message:"定时执行时间 now 不合法，未执行任何定时"};
+  }
+  const d=deps===undefined||deps===null?{}:deps;
+  if(typeof d!=="object"&&typeof d!=="function")
+    return{ok:false,ran:[],ops:null,message:"定时执行 deps 须为对象，未执行任何定时"};
+  const depsOps=safeGet(d,"ops");
+  if(depsOps===UNREADABLE)return{ok:false,ran:[],ops:null,message:"定时执行 deps.ops 不可读，未执行任何定时"};
+  if(depsOps!==undefined&&depsOps!==null&&(typeof depsOps!=="object"||Array.isArray(depsOps)))
+    return{ok:false,ran:[],ops:null,message:"定时执行 deps.ops 须为对象，未执行任何定时"};
+  let snapFetchFn,snapConfigOverride,snapItems,hasSnapItems=false;
   const claimDue=async()=>{
-    const ops=normalizeListingOps(deps.ops||await store.getListingOps());
-    const due=[];
-    for(const sch of ops.schedules){
-      if(sch.status!=="pending"||!sch.armed||Date.parse(sch.runAt)>at)continue;
-      sch.status="running";sch.lastRunAt=new Date(at).toISOString();sch.updatedAt=new Date().toISOString();
-      due.push(sch);
+    const ops=depsOps?normalizeListingOps(depsOps):normalizeListingOps(await store.getListingOps());
+    const due=ops.schedules.filter(sch=>sch.status==="pending"&&sch.armed&&Date.parse(sch.runAt)<=at);
+    if(!due.length)return{ops,due};
+    const fV=safeGet(d,"fetchFn");
+    if(fV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.fetchFn 不可读，未执行任何定时"};
+    const cV=safeGet(d,"configOverride");
+    if(cV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.configOverride 不可读，未执行任何定时"};
+    const iV=safeGet(d,"items");
+    if(iV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.items 不可读，未执行任何定时"};
+    snapFetchFn=fV;snapConfigOverride=cV;
+    if(iV!==undefined&&iV!==null){snapItems=iV;hasSnapItems=true}
+    if(depsOps){
+      try{
+        depsOps.templates=ops.templates;depsOps.schedules=ops.schedules;depsOps.records=ops.records;
+        depsOps.autoMessageTemplates=ops.autoMessageTemplates;depsOps.oglPackTasks=ops.oglPackTasks;
+      }catch(_e){return{ops,due:[],error:"定时执行 deps.ops 不可写，未执行任何定时"}}
     }
-    if(due.length&&deps.ops){deps.ops.schedules=ops.schedules}
-    if(due.length&&!deps.ops)await store.putListingOps(ops);
+    for(const sch of due){
+      sch.status="running";sch.lastRunAt=new Date(at).toISOString();sch.updatedAt=new Date().toISOString();
+    }
+    if(!depsOps)await store.putListingOps(ops);
     return{ops,due};
   };
-  const{ops,due}=deps.ops?await claimDue():await withAuthLock(claimDue);
+  let claimed;
+  try{claimed=depsOps?await claimDue():await withAuthLock(claimDue)}
+  catch(e){
+    let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
+    return{ok:false,ran:[],ops:null,message:"定时领取失败，未提交任何定时"+(em?"："+safe(em,200):"")};
+  }
+  const{ops,due}=claimed;
+  if(claimed.error)return{ok:false,ran:[],ops,message:claimed.error};
   if(!due.length)return{ok:true,ran:[],ops};
-  const items=deps.items||await store.list();const ran=[];const newRecords=[];
+  let items=null,itemsErr=null;
+  if(hasSnapItems)items=snapItems;
+  else{try{items=await store.list()}catch(e){itemsErr=e}}
+  const ran=[];const newRecords=[];
   for(const sch of due){
-    const r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
-      templates:ops.templates,fetchFn:deps.fetchFn,configOverride:deps.configOverride});
-    sch.status=r.submitted?"done":"failed";sch.result={ok:r.ok,message:r.message||"",results:r.results||[]};
+    let r;
+    if(itemsErr){
+      let em="";try{em=typeof itemsErr.message==="string"?itemsErr.message:""}catch(_e){em=""}
+      r={ok:false,submitted:false,results:[],message:"读取采集箱失败，定时未提交"+(em?"："+safe(em,200):"")};
+    }else{
+      try{
+        r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
+          templates:ops.templates,fetchFn:snapFetchFn,configOverride:snapConfigOverride});
+      }catch(e){
+        let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
+        r={ok:false,submitted:false,results:[],message:"定时提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
+      }
+    }
+    const rOk=r&&typeof r==="object"?safeGet(r,"ok")===true:false;
+    const rSubmitted=r&&typeof r==="object"?safeGet(r,"submitted")===true:false;
+    const rMsgRaw=r&&typeof r==="object"?safeGet(r,"message"):undefined;
+    const rMessage=typeof rMsgRaw==="string"?rMsgRaw:"";
+    const rResultsRaw=r&&typeof r==="object"?safeGet(r,"results"):undefined;
+    const rResults=Array.isArray(rResultsRaw)?rResultsRaw:[];
+    sch.status=rSubmitted?"done":"failed";sch.result={ok:rOk,message:rMessage,results:rResults};
     sch.updatedAt=new Date().toISOString();
-    for(const res of(r.results||[]))unshiftListingRecord(newRecords,{kind:"schedule",
-      store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
-      status:res.ok?"submitted":"failed",message:res.message,scheduleId:sch.id});
-    if(!(r.results||[]).length)unshiftListingRecord(newRecords,{kind:"schedule",
-      status:"failed",message:r.message||"定时提交失败",scheduleId:sch.id});
-    ran.push({scheduleId:sch.id,status:sch.status,message:r.message})}
-  if(deps.ops){
+    for(const res of rResults){
+      const g=k=>res&&typeof res==="object"?safeGet(res,k):undefined;
+      const resOk=g("ok")===true;
+      unshiftListingRecord(newRecords,{kind:"schedule",
+        store:g("store")===UNREADABLE?undefined:g("store"),taskId:g("taskId")===UNREADABLE?null:g("taskId"),
+        itemIds:g("itemIds")===UNREADABLE?[]:g("itemIds"),offerIds:g("offerIds")===UNREADABLE?[]:g("offerIds"),
+        status:resOk?"submitted":"failed",message:g("message")===UNREADABLE?"":g("message"),scheduleId:sch.id});
+    }
+    if(!rResults.length)unshiftListingRecord(newRecords,{kind:"schedule",
+      status:"failed",message:rMessage||"定时提交失败",scheduleId:sch.id});
+    ran.push({scheduleId:sch.id,status:sch.status,message:rMessage})}
+  if(depsOps){
     ops.records=[...newRecords,...ops.records].slice(0,200);
-    deps.ops.templates=ops.templates;deps.ops.schedules=ops.schedules;deps.ops.records=ops.records;
-    deps.ops.autoMessageTemplates=ops.autoMessageTemplates;deps.ops.oglPackTasks=ops.oglPackTasks;
+    try{
+      depsOps.templates=ops.templates;depsOps.schedules=ops.schedules;depsOps.records=ops.records;
+      depsOps.autoMessageTemplates=ops.autoMessageTemplates;depsOps.oglPackTasks=ops.oglPackTasks;
+    }catch(_e){return{ok:false,ran,ops,message:"定时已执行但 deps.ops 写回失败，请核对提交结果"}}
     return{ok:true,ran,ops};
   }
-  const finalOps=await withAuthLock(async()=>{
-    const latest=normalizeListingOps(await store.getListingOps());
-    const byId=new Map(due.map(s=>[s.id,s]));
-    latest.schedules=latest.schedules.map(s=>byId.get(s.id)||s);
-    latest.records=[...newRecords,...latest.records].slice(0,200);
-    await store.putListingOps(latest);
-    return latest;
-  });
+  let finalOps;
+  try{
+    finalOps=await withAuthLock(async()=>{
+      const latest=normalizeListingOps(await store.getListingOps());
+      const byId=new Map(due.map(s=>[s.id,s]));
+      latest.schedules=latest.schedules.map(s=>byId.get(s.id)||s);
+      latest.records=[...newRecords,...latest.records].slice(0,200);
+      await store.putListingOps(latest);
+      return latest;
+    });
+  }catch(e){
+    let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
+    return{ok:false,ran,ops,message:"定时已执行但结果落盘失败，请核对提交结果"+(em?"："+safe(em,200):"")};
+  }
   return{ok:true,ran,ops:finalOps}}
 
 /* 库存写入：/v2/products/stocks（2026-12-09 TimeLife Gear 实证）。confirm!==true 只 dry-run，绝不写上游。 */
