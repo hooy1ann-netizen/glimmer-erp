@@ -4217,102 +4217,232 @@ function cleanDriveId(v,label){const id=safe(v,128);if(!id)return{id:""};
   if(!DRIVE_ID.test(id))return{error:label+"须为Google网盘ID（字母数字_-，10-128位），不接受本地路径或图片数据"};
   return{id}}
 function cleanAssetLifecycle_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"资产生命周期 assetLifecycle 必须为对象"};
-  for(const k of Object.keys(raw))if(/data|base64|binary|blob|localPath/i.test(k))
+  let rawIsArr=false;
+  try{rawIsArr=Array.isArray(raw)}catch(_e){return{error:"资产生命周期 assetLifecycle 不可读"}}
+  if(!raw||typeof raw!=="object"||rawIsArr)return{error:"资产生命周期 assetLifecycle 必须为对象"};
+  let rawKeys=[];
+  try{rawKeys=Object.keys(raw)}catch(_e){return{error:"资产生命周期 assetLifecycle 不可读"}}
+  for(const k of rawKeys)if(/data|base64|binary|blob|localPath/i.test(k))
     return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
-  const pv=prev&&typeof prev==="object"?prev:{};
-  const folder=cleanDriveId(raw.driveFolderId===undefined?pv.driveFolderId:raw.driveFolderId,"网盘文件夹ID");
+  /* prev 非对象按无 prev（可完整 raw 修复保存）；prev 已撤销 Proxy 保留引用，
+     仅被采用字段经 safeGet 报专属不可读，raw 覆盖不读 prev 同名字段 */
+  let pv={};
+  if(prev&&typeof prev==="object"){try{pv=Array.isArray(prev)?{}:prev}catch(_e){pv=prev}}
+  const label="资产生命周期";
+  const folderR=resolveRawOrPrev(raw,pv,"driveFolderId",label);if(folderR.error)return folderR;
+  const folder=cleanDriveId(folderR.v,"网盘文件夹ID");
   if(folder.error)return folder;
-  let assets=Array.isArray(pv.assets)?pv.assets:[];
-  if(raw.assets!==undefined){if(!Array.isArray(raw.assets))return{error:"assets须为数组"};
-    if(raw.assets.length>60)return{error:"资产数量最多 60 条，请勿超限"};
-    assets=[];const seenIds=new Set();
-    for(const e of raw.assets){
-      if(!e||typeof e!=="object"||Array.isArray(e))continue;
-      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
-      const f=cleanDriveId(e.driveFileId,"资产文件ID");if(f.error||!f.id)return{error:f.error||"每项资产须有网盘文件ID"};
-      if(seenIds.has(f.id))return{error:"资产文件ID重复："+f.id};
-      seenIds.add(f.id);
-      const st=e.status===undefined?"generated":safe(e.status,20);
-      if(!ASSET_STATUS.includes(st))return{error:"资产状态须为 generated/approved/rejected"};
-      const provider=e.provider===undefined?"desktop-gpt":safe(e.provider,30);
-      if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
-      const publicUrl=e.publicUrl===undefined?"":cleanHttpsUrl(e.publicUrl);
-      if(e.publicUrl&&!publicUrl)return{error:"资产公开链接须为 https 链接"};
-      const sharingConfirmed=e.sharingConfirmed===true;
-      const sourceRef=safe(e.sourceRef,300);
-      const promptVersion=safe(e.promptVersion,40);
-      const master=cleanDriveId(e.masterDriveFileId,"干净底稿网盘ID");
-      if(master.error)return master;
-      if(master.id&&master.id===f.id)return{error:"干净底稿网盘ID（masterDriveFileId）不能与成品文件ID（driveFileId）相同"};
-      const ovRaw=e.overlay&&typeof e.overlay==="object"&&!Array.isArray(e.overlay)?e.overlay:{};
-      const overlay={badge:ovRaw.badge===true,logo:ovRaw.logo===true,watermark:ovRaw.watermark===true};
-      const qcRaw=e.qc&&typeof e.qc==="object"&&!Array.isArray(e.qc)?e.qc:{};
-      const cleanMotif=(v,label)=>{
-        if(v===undefined||v===null||v==="")return{val:null};
-        if(typeof v!=="number"&&(typeof v!=="string"||!v.trim()))return{error:label+"须为 0-999 的整数"};
-        const n=Number(v);
-        if(!Number.isInteger(n)||n<0||n>999)return{error:label+"须为 0-999 的整数"};
-        return{val:n}};
-      const expM=cleanMotif(qcRaw.motifCountExpected,"期望元素数量");if(expM.error)return expM;
-      const actM=cleanMotif(qcRaw.motifCountActual,"实际元素数量");if(actM.error)return actM;
-      const qc={fidelityChecked:qcRaw.fidelityChecked===true,motifCountExpected:expM.val,
-        motifCountActual:actM.val,colorChecked:qcRaw.colorChecked===true,notes:safe(qcRaw.notes,300)};
-      if(st==="approved"){
-        if(!qc.fidelityChecked||!qc.colorChecked)
-          return{error:"资产验收通过（approved）须先完成实物还原核对（qc.fidelityChecked）与颜色核对（qc.colorChecked）"};
-        if((qc.motifCountExpected!==null||qc.motifCountActual!==null)&&qc.motifCountActual!==qc.motifCountExpected)
-          return{error:"资产验收通过（approved）须实物元素数量一致（期望"+(qc.motifCountExpected===null?"未填":qc.motifCountExpected)+"，实际"+(qc.motifCountActual===null?"未填":qc.motifCountActual)+"）"};
-        if((overlay.badge||overlay.logo||overlay.watermark)&&!master.id)
-          return{error:"贴徽章/Logo/水印的资产验收通过前须保留干净底稿（masterDriveFileId 不能为空）"}}
-      assets.push({driveFileId:f.id,name:safe(e.name,160).replace(/[\\/]/g,"-"),shotKind:safe(e.shotKind,40),
-        status:st,provider,version:Math.max(1,Math.min(99,parseInt(e.version,10)||1)),
-        publicUrl:publicUrl||"",candidatePublicUrl:drivePublicUrl(f.id),sharingConfirmed,
-        publicStatus:publicUrl&&sharingConfirmed?"confirmed":publicUrl?"unconfirmed":"private",
-        sourceRef,promptVersion,masterDriveFileId:master.id,overlay,qc})}}
-  if(raw.evidenceDriveFolderId!==undefined)
+  const assetsR=resolveRawOrPrev(raw,pv,"assets",label);if(assetsR.error)return assetsR;
+  let assetsSrc=[];
+  if(assetsR.v!==undefined){
+    let assetsIsArr=false;
+    try{assetsIsArr=Array.isArray(assetsR.v)}catch(_e){return{error:"资产生命周期字段 assets 不可读"}}
+    if(!assetsIsArr){if(!assetsR.fromPrev)return{error:"assets须为数组"}}
+    else assetsSrc=assetsR.v}
+  const assetsLen=safeGet(assetsSrc,"length");
+  if(assetsLen===UNREADABLE||typeof assetsLen!=="number")return{error:"资产生命周期字段 assets 不可读"};
+  if(assetsLen>60)return{error:"资产数量最多 60 条，请勿超限"};
+  const assets=[];const seenIds=new Set();
+  for(let i=0;i<Math.min(assetsLen,10000)&&assets.length<60;i++){
+    const e=safeGet(assetsSrc,i);
+    if(e===UNREADABLE)return{error:"资产生命周期字段 assets 不可读"};
+    if(!e||typeof e!=="object")continue;
+    let eIsArr=false;try{eIsArr=Array.isArray(e)}catch(_e2){return{error:"资产 assets 第"+(i+1)+"条不可读"}}
+    if(eIsArr)continue;
+    let eKeys=[];
+    try{eKeys=Object.keys(e)}catch(_e2){return{error:"资产 assets 第"+(i+1)+"条不可读"}}
+    if(eKeys.some(k=>/data|base64|binary|blob|localPath/i.test(k)))return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
+    const ef=k=>{const v=safeGet(e,k);return v};
+    const driveFileIdV=ef("driveFileId");if(driveFileIdV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 driveFileId 不可读"};
+    const f=cleanDriveId(driveFileIdV,"资产文件ID");if(f.error||!f.id)return{error:f.error||"每项资产须有网盘文件ID"};
+    if(seenIds.has(f.id))return{error:"资产文件ID重复："+f.id};
+    seenIds.add(f.id);
+    const statusV=ef("status");if(statusV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 status 不可读"};
+    const st=statusV===undefined?"generated":safe(statusV,20);
+    if(!ASSET_STATUS.includes(st))return{error:"资产状态须为 generated/approved/rejected"};
+    const providerV=ef("provider");if(providerV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 provider 不可读"};
+    const provider=providerV===undefined?"desktop-gpt":safe(providerV,30);
+    if(!DESKTOP_PROVIDERS.includes(provider))return{error:"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）"};
+    const publicUrlV=ef("publicUrl");if(publicUrlV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 publicUrl 不可读"};
+    const publicUrl=publicUrlV===undefined?"":cleanHttpsUrl(publicUrlV);
+    if(publicUrlV&&!publicUrl)return{error:"资产公开链接须为 https 链接"};
+    const sharingV=ef("sharingConfirmed");if(sharingV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 sharingConfirmed 不可读"};
+    const sharingConfirmed=sharingV===true;
+    const sourceRefV=ef("sourceRef");if(sourceRefV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 sourceRef 不可读"};
+    const sourceRef=safe(sourceRefV,300);
+    const promptVersionV=ef("promptVersion");if(promptVersionV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 promptVersion 不可读"};
+    const promptVersion=safe(promptVersionV,40);
+    const masterV=ef("masterDriveFileId");if(masterV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 masterDriveFileId 不可读"};
+    const master=cleanDriveId(masterV,"干净底稿网盘ID");
+    if(master.error)return master;
+    if(master.id&&master.id===f.id)return{error:"干净底稿网盘ID（masterDriveFileId）不能与成品文件ID（driveFileId）相同"};
+    const overlayV=ef("overlay");if(overlayV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 overlay 不可读"};
+    let ovRaw={};
+    if(overlayV&&typeof overlayV==="object"){try{ovRaw=Array.isArray(overlayV)?{}:overlayV}catch(_e2){return{error:"资产 assets 第"+(i+1)+"条字段 overlay 不可读"}}}
+    const overlay={};
+    for(const k of ["badge","logo","watermark"]){const v=safeGet(ovRaw,k);
+      if(v===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 overlay."+k+" 不可读"};overlay[k]=v===true}
+    const qcV=ef("qc");if(qcV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc 不可读"};
+    let qcRaw={};
+    if(qcV&&typeof qcV==="object"){try{qcRaw=Array.isArray(qcV)?{}:qcV}catch(_e2){return{error:"资产 assets 第"+(i+1)+"条字段 qc 不可读"}}}
+    const qcGet=k=>safeGet(qcRaw,k);
+    const cleanMotif=(v,lab)=>{
+      if(v===undefined||v===null||v==="")return{val:null};
+      if(typeof v!=="number"&&(typeof v!=="string"||!v.trim()))return{error:lab+"须为 0-999 的整数"};
+      const n=Number(v);
+      if(!Number.isInteger(n)||n<0||n>999)return{error:lab+"须为 0-999 的整数"};
+      return{val:n}};
+    const expV=qcGet("motifCountExpected");if(expV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc.motifCountExpected 不可读"};
+    const expM=cleanMotif(expV,"期望元素数量");if(expM.error)return expM;
+    const actV=qcGet("motifCountActual");if(actV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc.motifCountActual 不可读"};
+    const actM=cleanMotif(actV,"实际元素数量");if(actM.error)return actM;
+    const fidV=qcGet("fidelityChecked");if(fidV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc.fidelityChecked 不可读"};
+    const colV=qcGet("colorChecked");if(colV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc.colorChecked 不可读"};
+    const notesV=qcGet("notes");if(notesV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc.notes 不可读"};
+    const qc={fidelityChecked:fidV===true,motifCountExpected:expM.val,
+      motifCountActual:actM.val,colorChecked:colV===true,notes:safe(notesV,300)};
+    if(st==="approved"){
+      if(!qc.fidelityChecked||!qc.colorChecked)
+        return{error:"资产验收通过（approved）须先完成实物还原核对（qc.fidelityChecked）与颜色核对（qc.colorChecked）"};
+      if((qc.motifCountExpected!==null||qc.motifCountActual!==null)&&qc.motifCountActual!==qc.motifCountExpected)
+        return{error:"资产验收通过（approved）须实物元素数量一致（期望"+(qc.motifCountExpected===null?"未填":qc.motifCountExpected)+"，实际"+(qc.motifCountActual===null?"未填":qc.motifCountActual)+"）"};
+      if((overlay.badge||overlay.logo||overlay.watermark)&&!master.id)
+        return{error:"贴徽章/Logo/水印的资产验收通过前须保留干净底稿（masterDriveFileId 不能为空）"}}
+    const nameV=ef("name");if(nameV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 name 不可读"};
+    const shotKindV=ef("shotKind");if(shotKindV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 shotKind 不可读"};
+    const versionV=ef("version");if(versionV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 version 不可读"};
+    const versionNum=(typeof versionV==="number"||typeof versionV==="string")?parseInt(versionV,10):NaN;
+    assets.push({driveFileId:f.id,name:safe(nameV,160).replace(/[\\/]/g,"-"),shotKind:safe(shotKindV,40),
+      status:st,provider,version:Math.max(1,Math.min(99,versionNum||1)),
+      publicUrl:publicUrl||"",candidatePublicUrl:drivePublicUrl(f.id),sharingConfirmed,
+      publicStatus:publicUrl&&sharingConfirmed?"confirmed":publicUrl?"unconfirmed":"private",
+      sourceRef,promptVersion,masterDriveFileId:master.id,overlay,qc})}
+  const evidenceDriveFolderIdV=safeGet(raw,"evidenceDriveFolderId");
+  if(evidenceDriveFolderIdV===UNREADABLE)return{error:"资产生命周期字段 evidenceDriveFolderId 不可读"};
+  if(evidenceDriveFolderIdV!==undefined)
     return{error:"证据文件一直存Yandex /evidence-sku/<SKU>/，不接受Google网盘证据文件夹"};
-  const pvEvidence=pv.evidence&&typeof pv.evidence==="object"?pv.evidence:{};
-  const evidenceSku=safe(raw.evidenceSku===undefined?(pvEvidence.sku||pv.evidenceSku||""):raw.evidenceSku,80);
+  const rawEvidenceSkuV=safeGet(raw,"evidenceSku");
+  if(rawEvidenceSkuV===UNREADABLE)return{error:"资产生命周期字段 evidenceSku 不可读"};
+  const rawEvidenceFilesV=safeGet(raw,"evidenceFiles");
+  if(rawEvidenceFilesV===UNREADABLE)return{error:"资产生命周期字段 evidenceFiles 不可读"};
+  let pvEvidenceCache=null;
+  const getPvEvidence=()=>{
+    if(pvEvidenceCache!==null)return pvEvidenceCache;
+    const evV=safeGet(pv,"evidence");
+    if(evV===UNREADABLE)return{error:"资产生命周期字段 evidence 不可读"};
+    let pe={};
+    if(evV&&typeof evV==="object"){try{pe=Array.isArray(evV)?{}:evV}catch(_e){return{error:"资产生命周期字段 evidence 不可读"}}}
+    pvEvidenceCache={v:pe};
+    return pvEvidenceCache};
+  let evidenceSkuRaw=rawEvidenceSkuV;
+  if(evidenceSkuRaw===undefined){
+    const peR=getPvEvidence();if(peR.error)return peR;const pe=peR.v;
+    const peSku=safeGet(pe,"sku");
+    if(peSku===UNREADABLE)return{error:"资产生命周期字段 evidence.sku 不可读"};
+    if(peSku){evidenceSkuRaw=peSku}
+    else{const pvSku=safeGet(pv,"evidenceSku");
+      if(pvSku===UNREADABLE)return{error:"资产生命周期字段 evidenceSku 不可读"};
+      evidenceSkuRaw=pvSku||""}}
+  const evidenceSku=safe(evidenceSkuRaw,80);
   if(evidenceSku&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(evidenceSku))
     return{error:"证据SKU只能含字母数字 . _ -，用于Yandex路径 /evidence-sku/<SKU>/"};
   const evidencePath=evidenceSku?"/evidence-sku/"+evidenceSku+"/":"";
-  let evidenceFiles=Array.isArray(pvEvidence.files)?pvEvidence.files
-    :(Array.isArray(pv.evidenceFiles)?pv.evidenceFiles.map(e=>({kind:safe(e&&e.kind,40),name:safe(e&&e.name,160).replace(/[\\/]/g,"-")})).filter(e=>e.kind||e.name):[]);
-  if(raw.evidenceFiles!==undefined){if(!Array.isArray(raw.evidenceFiles))return{error:"evidenceFiles须为数组"};evidenceFiles=[];
-    for(const e of raw.evidenceFiles){if(evidenceFiles.length>=60)break;
-      if(!e||typeof e!=="object"||Array.isArray(e))continue;
-      if(Object.keys(e).some(k=>/data|base64|binary|blob|localPath|driveFileId/i.test(k)))
-        return{error:"证据存Yandex，ERP只存文件名/类型，不存二进制、本地路径或Google网盘ID"};
-      const kind=safe(e.kind,40),name=safe(e.name,160).replace(/[\\/]/g,"-");
-      if(kind||name)evidenceFiles.push({kind,name,path:evidencePath?name?evidencePath+name:"":""})}}
-  else evidenceFiles=evidenceFiles.map(e=>({kind:safe(e.kind,40),name:safe(e.name,160).replace(/[\\/]/g,"-"),
-    path:evidencePath&&e.name?evidencePath+safe(e.name,160).replace(/[\\/]/g,"-"):""}));
-  const evidenceStatus=raw.evidenceStatus===undefined?(pv.evidenceStatus||"pending"):safe(raw.evidenceStatus,20);
+  let evidenceFilesSrc=[];let evidenceFilesFromPrev=false;
+  if(rawEvidenceFilesV!==undefined){
+    let isArr=false;try{isArr=Array.isArray(rawEvidenceFilesV)}catch(_e){return{error:"资产生命周期字段 evidenceFiles 不可读"}}
+    if(!isArr)return{error:"evidenceFiles须为数组"};
+    evidenceFilesSrc=rawEvidenceFilesV;
+  }else{
+    evidenceFilesFromPrev=true;
+    const peR=getPvEvidence();if(peR.error)return peR;const pe=peR.v;
+    const peFiles=safeGet(pe,"files");
+    if(peFiles===UNREADABLE)return{error:"资产生命周期字段 evidence.files 不可读"};
+    let peFilesIsArr=false;
+    try{peFilesIsArr=Array.isArray(peFiles)}catch(_e){return{error:"资产生命周期字段 evidence.files 不可读"}}
+    if(peFilesIsArr)evidenceFilesSrc=peFiles;
+    else{const pvFiles=safeGet(pv,"evidenceFiles");
+      if(pvFiles===UNREADABLE)return{error:"资产生命周期字段 evidenceFiles 不可读"};
+      let pvFilesIsArr=false;
+      try{pvFilesIsArr=Array.isArray(pvFiles)}catch(_e){return{error:"资产生命周期字段 evidenceFiles 不可读"}}
+      if(pvFilesIsArr)evidenceFilesSrc=pvFiles}}
+  const evidenceFilesLen=safeGet(evidenceFilesSrc,"length");
+  if(evidenceFilesLen===UNREADABLE||typeof evidenceFilesLen!=="number")return{error:"资产生命周期字段 evidenceFiles 不可读"};
+  const evidenceFiles=[];
+  for(let i=0;i<Math.min(evidenceFilesLen,10000)&&evidenceFiles.length<60;i++){
+    const e=safeGet(evidenceFilesSrc,i);
+    if(e===UNREADABLE)return{error:"资产生命周期字段 evidenceFiles 不可读"};
+    if(!e||typeof e!=="object")continue;
+    let eIsArr=false;try{eIsArr=Array.isArray(e)}catch(_e2){return{error:"证据文件 evidenceFiles 第"+(i+1)+"条不可读"}}
+    if(eIsArr)continue;
+    {let eKeys=[];
+     try{eKeys=Object.keys(e)}catch(_e2){return{error:"证据文件 evidenceFiles 第"+(i+1)+"条不可读"}}
+     if(eKeys.some(k=>/data|base64|binary|blob|localPath|driveFileId/i.test(k)))
+       return{error:"证据存Yandex，ERP只存文件名/类型，不存二进制、本地路径或Google网盘ID"}}
+    const kindV=safeGet(e,"kind");if(kindV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 kind 不可读"};
+    const nameV=safeGet(e,"name");if(nameV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 name 不可读"};
+    const kind=safe(kindV,40),name=safe(nameV,160).replace(/[\\/]/g,"-");
+    if(kind||name)evidenceFiles.push({kind,name,path:evidencePath&&name?evidencePath+name:""})}
+  const evidenceStatusR=resolveRawOrPrev(raw,pv,"evidenceStatus",label);if(evidenceStatusR.error)return evidenceStatusR;
+  const evidenceStatus=evidenceStatusR.fromPrev?(evidenceStatusR.v||"pending"):safe(evidenceStatusR.v,20);
   if(!["pending","ready"].includes(evidenceStatus))return{error:"证据状态须为 pending/ready"};
   const approved=assets.filter(a=>a.status==="approved").length;
   if(evidenceStatus==="ready"&&(!approved||!evidencePath||!evidenceFiles.length))
     return{error:"证据就绪须先有验收通过的Google网盘原图，以及Yandex /evidence-sku/<SKU>/ 下的证据文件"};
-  const listingStatus=raw.listingStatus===undefined?(pv.listingStatus||"not_listed"):safe(raw.listingStatus,20);
+  const listingStatusR=resolveRawOrPrev(raw,pv,"listingStatus",label);if(listingStatusR.error)return listingStatusR;
+  const listingStatus=listingStatusR.fromPrev?(listingStatusR.v||"not_listed"):safe(listingStatusR.v,20);
   if(!["not_listed","listed"].includes(listingStatus))return{error:"上架状态须为 not_listed/listed"};
   if(listingStatus==="listed"&&evidenceStatus!=="ready")
     return{error:"上架前须先完成证据文件（证据未就绪不能标记已上架）"};
-  const archived=raw.archived===undefined?pv.archived===true:raw.archived===true;
+  const archivedR=resolveRawOrPrev(raw,pv,"archived",label);if(archivedR.error)return archivedR;
+  const archived=archivedR.v===true;
   const now=new Date().toISOString();
-  let cleanup=pv.cleanup&&typeof pv.cleanup==="object"
-    ?{scope:"google-drive-originals",status:pv.cleanup.status||"none",driveFolderId:pv.cleanup.driveFolderId||"",
-      fileIds:Array.isArray(pv.cleanup.fileIds)?pv.cleanup.fileIds.filter(id=>assets.some(a=>a.driveFileId===id)):[],
-      queuedAt:pv.cleanup.queuedAt||null,completedAt:pv.cleanup.completedAt||null}
-    :{scope:"google-drive-originals",status:"none",driveFolderId:"",fileIds:[],queuedAt:null,completedAt:null};
-  let evidenceCleanup=pv.evidenceCleanup&&typeof pv.evidenceCleanup==="object"?pv.evidenceCleanup
-    :{storage:"yandex",path:evidencePath,status:"none",queuedAt:null,completedAt:null};
-  if(raw.cleanupStatus!==undefined){
-    const cs=safe(raw.cleanupStatus,20);
+  const cleanupStatusV=safeGet(raw,"cleanupStatus");
+  const evidenceCleanupStatusV=safeGet(raw,"evidenceCleanupStatus");
+  const cleanCleanupSub=(key,skipStatus)=>{
+    const v=safeGet(pv,key);
+    if(v===UNREADABLE)return{error:"资产生命周期字段 "+key+" 不可读"};
+    let sub={};
+    if(v&&typeof v==="object"){try{sub=Array.isArray(v)?{}:v}catch(_e){return{error:"资产生命周期字段 "+key+" 不可读"}}}
+    const get=k=>safeGet(sub,k);
+    let status="none";
+    if(!skipStatus){const statusV=get("status");if(statusV===UNREADABLE)return{error:"资产生命周期字段 "+key+".status 不可读"};
+      status=["none","pending","done","failed"].includes(statusV)?statusV:"none"}
+    const queuedV=get("queuedAt");if(queuedV===UNREADABLE)return{error:"资产生命周期字段 "+key+".queuedAt 不可读"};
+    const completedV=get("completedAt");if(completedV===UNREADABLE)return{error:"资产生命周期字段 "+key+".completedAt 不可读"};
+    return{sub,status,queuedAt:strictOrigUpdatedAt(queuedV)||null,completedAt:strictOrigUpdatedAt(completedV)||null}};
+  const cleanupBase=cleanCleanupSub("cleanup",cleanupStatusV!==undefined&&cleanupStatusV!==UNREADABLE);if(cleanupBase.error)return cleanupBase;
+  let cleanupDriveFolderId="";
+  {const v=safeGet(cleanupBase.sub,"driveFolderId");
+   if(v===UNREADABLE)return{error:"资产生命周期字段 cleanup.driveFolderId 不可读"};
+   const cd=cleanDriveId(v,"网盘文件夹ID");cleanupDriveFolderId=cd.error?"":cd.id}
+  let cleanupFileIds=[];
+  {const v=safeGet(cleanupBase.sub,"fileIds");
+   if(v===UNREADABLE)return{error:"资产生命周期字段 cleanup.fileIds 不可读"};
+   let isArr=false;try{isArr=Array.isArray(v)}catch(_e){return{error:"资产生命周期字段 cleanup.fileIds 不可读"}}
+   if(isArr){const len=safeGet(v,"length");
+     if(len===UNREADABLE||typeof len!=="number")return{error:"资产生命周期字段 cleanup.fileIds 不可读"};
+     for(let i=0;i<Math.min(len,10000)&&cleanupFileIds.length<60;i++){
+       const id=safeGet(v,i);
+       if(id===UNREADABLE)return{error:"资产生命周期字段 cleanup.fileIds 不可读"};
+       if(typeof id==="string"&&assets.some(a=>a.driveFileId===id)&&!cleanupFileIds.includes(id))cleanupFileIds.push(id)}}}
+  let cleanup={scope:"google-drive-originals",status:cleanupBase.status,driveFolderId:cleanupDriveFolderId,
+    fileIds:cleanupFileIds,queuedAt:cleanupBase.queuedAt,completedAt:cleanupBase.completedAt};
+  const evidenceCleanupBase=cleanCleanupSub("evidenceCleanup",evidenceCleanupStatusV!==undefined&&evidenceCleanupStatusV!==UNREADABLE);if(evidenceCleanupBase.error)return evidenceCleanupBase;
+  let evidenceCleanupPath=evidencePath;
+  {const v=safeGet(evidenceCleanupBase.sub,"path");
+   if(v===UNREADABLE)return{error:"资产生命周期字段 evidenceCleanup.path 不可读"};
+   if(typeof v==="string"&&v)evidenceCleanupPath=safe(v,200)}
+  let evidenceCleanup={storage:"yandex",path:evidenceCleanupPath,status:evidenceCleanupBase.status,
+    queuedAt:evidenceCleanupBase.queuedAt,completedAt:evidenceCleanupBase.completedAt};
+  if(cleanupStatusV===UNREADABLE)return{error:"资产生命周期字段 cleanupStatus 不可读"};
+  if(cleanupStatusV!==undefined){
+    const cs=safe(cleanupStatusV,20);
     if(!["pending","done","failed"].includes(cs))return{error:"Drive原图清理状态须为 pending/done/failed"};
     if(!archived)return{error:"未归档不能清理Google网盘原图（原图保留到归档）"};
     cleanup={...cleanup,status:cs,completedAt:cs==="done"?now:cleanup.completedAt||null}}
-  if(raw.evidenceCleanupStatus!==undefined){
-    const cs=safe(raw.evidenceCleanupStatus,20);
+  if(evidenceCleanupStatusV===UNREADABLE)return{error:"资产生命周期字段 evidenceCleanupStatus 不可读"};
+  if(evidenceCleanupStatusV!==undefined){
+    const cs=safe(evidenceCleanupStatusV,20);
     if(!["pending","done","failed"].includes(cs))return{error:"Yandex证据清理状态须为 pending/done/failed"};
     if(!archived)return{error:"未归档不能清理Yandex证据"};
     evidenceCleanup={...evidenceCleanup,storage:"yandex",path:evidencePath,status:cs,
@@ -4329,15 +4459,21 @@ function cleanAssetLifecycle_raw(raw,prev){
   const stage=archived?(cleanup.status==="done"?"archived_drive_cleaned":"archived_cleanup_"+cleanup.status)
     :listingStatus==="listed"?"listed":evidenceStatus==="ready"?"evidence_ready"
     :approved?"approved":assets.length?"generated":"planning";
+  let listedAt=null,archivedAt=null;
+  if(listingStatus==="listed"){const v=safeGet(pv,"listedAt");
+    if(v===UNREADABLE)return{error:"资产生命周期字段 listedAt 不可读"};
+    listedAt=strictOrigUpdatedAt(v)||now}
+  if(archived){const v=safeGet(pv,"archivedAt");
+    if(v===UNREADABLE)return{error:"资产生命周期字段 archivedAt 不可读"};
+    archivedAt=strictOrigUpdatedAt(v)||now}
   return{assetLifecycle:{originalsStorage:"google-drive",evidenceStorage:"yandex",
     localLongTermStorage:false,tempProcessing:{deleteAfterUploadVerify:true,retainLocalCopies:false},
     generation:{primary:"desktop-gpt",fallback:"desktop-gemini"},
     driveFolderId:folder.id,assets,
     evidence:{storage:"yandex",sku:evidenceSku,path:evidencePath,status:evidenceStatus,files:evidenceFiles},
     evidenceStatus,evidenceSku,evidencePath,evidenceFiles,
-    listingStatus,listedAt:listingStatus==="listed"?(pv.listedAt||now):null,
-    archived,archivedAt:archived?(pv.archivedAt||now):null,cleanup,evidenceCleanup,stage,updatedAt:now}}}
-
+    listingStatus,listedAt,
+    archived,archivedAt,cleanup,evidenceCleanup,stage,updatedAt:now}}}
 /* ---------- 存储层 ---------- */
 /* 旧 account 迁移门禁：仅规范小写邮箱 username + 合法 salt/hash 才迁移为超管；
    email 恒等于 username（脏/异邮箱不让迁移账号变无效），只白名单字段、extra 一律丢弃，
@@ -7158,7 +7294,7 @@ function cleanLotmiCredential(...a){try{return cleanLotmiCredential_raw(...a)}ca
 function cleanHashtags(...a){try{return cleanHashtags_raw(...a)}catch(_e){try{return cleanHashtags_raw(null,...a.slice(1))}catch(_e2){return cleanHashtags_raw({})}}}
 function cleanPricing(...a){try{return cleanPricing_raw(...a)}catch(_e){try{return cleanPricing_raw(null,...a.slice(1))}catch(_e2){return cleanPricing_raw({})}}}
 function cleanImagePlan(...a){try{return cleanImagePlan_raw(...a)}catch(_e){return{error:"生图策划 imagePlan 不可读"}}}
-function cleanAssetLifecycle(...a){try{return cleanAssetLifecycle_raw(...a)}catch(_e){try{return cleanAssetLifecycle_raw(null,...a.slice(1))}catch(_e2){return cleanAssetLifecycle_raw({})}}}
+function cleanAssetLifecycle(...a){try{return cleanAssetLifecycle_raw(...a)}catch(_e){return{error:"资产生命周期 assetLifecycle 不可读"}}}
 function publicAccount(...a){try{return publicAccount_raw(...a)}catch(_e){try{return publicAccount_raw(null,...a.slice(1))}catch(_e2){return publicAccount_raw({})}}}
 function publicInvite(...a){try{return publicInvite_raw(...a)}catch(_e){return null}}
 function cleanAuthSession(...a){try{return cleanAuthSession_raw(...a)}catch(_e){try{return cleanAuthSession_raw(null,...a.slice(1))}catch(_e2){return cleanAuthSession_raw({})}}}
