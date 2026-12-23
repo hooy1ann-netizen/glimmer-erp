@@ -10949,6 +10949,78 @@ function listedMaintenanceGate(input){try{return listedMaintenanceGate_raw(input
    listedMaintenanceGate 输入。索引以 sku 与 offerId 双键登记；双键指向不同记录、重复键、
    来源缺失、checkedAt 过期/未来/非法一律不喂（保持 unknown fail-closed）并给诊断，
    不静默选一、不跨店复用未限定店铺的索引。纯函数 executed=false，不证明来源可信。 */
+/* 签名索引判准（2026-12-23）：权利声明文件名标识签名状态——
+   rights-declaration-signed.pdf=已签、rights-declaration-unsigned.pdf=未签，
+   旧名 rights-declaration.pdf 签名未知 unknown fail-closed 不喂（不猜已签/未签）。
+   signed=true 须同时带 declarationFile 已签标识与 signatureVerify 校验方式枚举
+   （pdf-signature-image-checked 已下载验签名图/registry 签名登记表核对；
+   filename-marker 仅命名标识、单独不足以喂 signed，防改名冒充），
+   来源 source 与 checkedAt 新鲜度由索引层既有规则把关；
+   冲突（双标识/旗标与文件名矛盾/路径 SKU 不符）、跨店、过期一律不喂。
+   兼容存量：present=true/signed=false 且未带 declarationFile（无声明文件/旧索引形状）
+   仍按未签喂入；present=false 缺失照旧喂入。纯判定，不证明授权真实性。 */
+const SIGNATURE_VERIFY_METHODS=["pdf-signature-image-checked","registry"];
+function classifyDeclarationFile(name){
+  if(typeof name!=="string"||!name||name!==name.trim())return{kind:"invalid"};
+  const raw=name;
+  if(raw.endsWith("/")||raw.endsWith("\\"))return{kind:"invalid"};
+  const parts=raw.split(/[\\/]+/).filter(Boolean);
+  if(parts.some(x=>x===".."||x==="."))return{kind:"invalid"};
+  const base=parts.length?parts[parts.length-1]:"";
+  const evAt=parts.indexOf("evidence-sku");
+  const pathSku=evAt>=0&&parts[evAt+1]&&parts[evAt+1]!==base?parts[evAt+1]:null;
+  if(base==="rights-declaration-signed.pdf")return{kind:"signed",file:base,pathSku};
+  if(base==="rights-declaration-unsigned.pdf")return{kind:"unsigned",file:base,pathSku};
+  if(base==="rights-declaration.pdf")return{kind:"unknown",file:base,pathSku};
+  return{kind:"invalid",file:base,pathSku}}
+function classifySignatureIndexRecord(rec,present,signed,sku){
+  const fileRaw=pureField(rec,"declarationFile"),filesRaw=pureField(rec,"declarationFiles"),
+    methodRaw=pureField(rec,"signatureVerify");
+  if(fileRaw===UNREADABLE||filesRaw===UNREADABLE||methodRaw===UNREADABLE)
+    return{ok:false,code:"SIGNATURE_PROVENANCE_MISSING",detail:"签名索引 declarationFile/signatureVerify 不可读，不喂"};
+  let names=[];
+  if(filesRaw!==undefined&&filesRaw!==null){
+    if(!Array.isArray(filesRaw)||filesRaw.length>20||filesRaw.some(x=>typeof x!=="string"))
+      return{ok:false,code:"DECLARATION_FILENAME_INVALID",detail:"declarationFiles 须为文件名数组，不喂"};
+    names=filesRaw.slice()}
+  if(fileRaw!==undefined&&fileRaw!==null){
+    if(typeof fileRaw!=="string")
+      return{ok:false,code:"DECLARATION_FILENAME_INVALID",detail:"declarationFile 须为文件名字符串，不喂"};
+    names.push(fileRaw)}
+  const kinds=names.map(classifyDeclarationFile);
+  if(kinds.some(k=>k.kind==="invalid"))
+    return{ok:false,code:"DECLARATION_FILENAME_INVALID",
+      detail:"权利声明文件名不合规范（须 rights-declaration-signed.pdf / -unsigned.pdf 精确名），不喂"};
+  if(sku&&kinds.some(k=>k.pathSku&&k.pathSku!==sku))
+    return{ok:false,code:"DECLARATION_FILENAME_CONFLICT",detail:"声明文件路径 SKU 与本款不符（疑跨款/跨店复用），不喂"};
+  const distinct=[...new Set(kinds.map(k=>k.kind))];
+  if(distinct.length>1)
+    return{ok:false,code:"DECLARATION_FILENAME_CONFLICT",detail:"已签/未签/旧名声明文件并存冲突，不喂"};
+  const kind=distinct.length?distinct[0]:null;
+  const file=kinds.length?kinds[0].file:null;
+  const method=typeof methodRaw==="string"&&methodRaw.trim()?methodRaw.trim():null;
+  if(methodRaw!==undefined&&methodRaw!==null&&!method)
+    return{ok:false,code:"SIGNATURE_METHOD_INVALID",detail:"signatureVerify 须为校验方式枚举字符串，不喂"};
+  if(method&&!SIGNATURE_VERIFY_METHODS.includes(method))
+    return{ok:false,code:"SIGNATURE_METHOD_INVALID",
+      detail:"signatureVerify 须为 pdf-signature-image-checked/registry（filename-marker 仅命名标识不足以喂 signed），不喂"};
+  if(!present){
+    if(signed||kind)
+      return{ok:false,code:"DECLARATION_FILENAME_CONFLICT",detail:"证据缺失却带已签标识/声明文件，矛盾不喂"};
+    return{ok:true}}
+  if(kind==="unknown")
+    return{ok:false,code:"DECLARATION_UNKNOWN",
+      detail:"旧名 rights-declaration.pdf 签名状态未知，不喂（改名 -signed/-unsigned 并带校验方式后才喂）"};
+  if(signed){
+    if(!kind||!method)
+      return{ok:false,code:"SIGNATURE_PROVENANCE_MISSING",
+        detail:"signed=true 须带 declarationFile=rights-declaration-signed.pdf 与 signatureVerify 校验方式，不喂"};
+    if(kind!=="signed")
+      return{ok:false,code:"DECLARATION_FILENAME_CONFLICT",detail:"signed=true 与未签声明文件名矛盾，不喂"};
+    return{ok:true,declarationFile:file,signatureVerify:method}}
+  if(kind==="signed")
+    return{ok:false,code:"DECLARATION_FILENAME_CONFLICT",detail:"signed=false 与已签声明文件名矛盾，不喂"};
+  return{ok:true,declarationFile:file,signatureVerify:method}}
 function buildMaintenanceFeed_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
   const diagnostics=[];
@@ -11026,9 +11098,13 @@ function buildMaintenanceFeed_raw(input){
     if(freshOk){
       const hit=pick(evIdx,sku,offer,label);
       if(hit){const present=pureField(hit.rec,"present"),signed=pureField(hit.rec,"signed");
-        if(typeof present==="boolean"&&typeof signed==="boolean"){
-          out.evidence={present,signed,source:hit.source,checkedAt:hit.checkedAt};fedEvidence++}
-        else diag("EVIDENCE_RECORD_INVALID",label,"证据索引 present/signed 须严格布尔，不喂")}
+        if(typeof present!=="boolean"||typeof signed!=="boolean")
+          diag("EVIDENCE_RECORD_INVALID",label,"证据索引 present/signed 须严格布尔，不喂");
+        else{const sig=classifySignatureIndexRecord(hit.rec,present,signed,sku);
+          if(sig.ok){out.evidence={present,signed,source:hit.source,checkedAt:hit.checkedAt,
+            ...(sig.declarationFile?{declarationFile:sig.declarationFile}:{}),
+            ...(sig.signatureVerify?{signatureVerify:sig.signatureVerify}:{})};fedEvidence++}
+          else diag(sig.code,label,sig.detail)}}
       else{const ex=pureField(it,"evidence");
         if(ex!==undefined&&!(ex&&typeof ex==="object"&&cleanSrc(pureField(ex,"source"))))
           diag("EVIDENCE_EXISTING_NO_SOURCE",label,"已有证据无来源标注且索引未命中，门禁侧核")}}
@@ -11232,4 +11308,4 @@ function marketDataStage7Gate(input){try{return marketDataStage7Gate_raw(input)}
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
