@@ -4578,7 +4578,17 @@ async function fetchContentRating(storeName,skus,opts){
     :(allPass?"评级全部 >80":"评级未达 >80，须补视频/属性/图片/简介后复核");
   return{ok:true,store:storeName,requested,products,missingSkus,complete,allPass,message}}
 async function buildOralListing(item,parsed,ops,opts){
-  opts=opts||{};const missing=[],notes=[];
+  /* opts 门禁（2026-12-23）：门控字段入口单读快照不可读 422 不调上游；
+     fetchFn/configOverride 仅被采用时单读缓存（开关全关不读），杜绝 {...opts} 展开与整传 */
+  const oSnap=optsSnap(opts,["templateId","useAi","fetchCategory","fetchAttributes","fetchDictionary"]);
+  const badPreview=k=>{const m="口头上架预览选项 "+k+" 不可读";
+    return{ok:false,status:422,code:"invalid_options",ready:false,itemId:(item&&item.id)||null,
+      missing:[m],notes:[],draft:null,assetLifecyclePatch:null,specSelection:null,pricing:null,message:m}};
+  if(oSnap.bad)return badPreview(oSnap.bad);
+  const rawOpts=opts;opts=oSnap.v;const missing=[],notes=[];
+  let fetchFnCache,configCache;
+  const adoptedFetchFn=()=>{if(fetchFnCache===undefined)fetchFnCache=optsRead(rawOpts,"fetchFn");return fetchFnCache};
+  const adoptedConfig=()=>{if(configCache===undefined)configCache=optsRead(rawOpts,"configOverride");return configCache};
   const templates=(ops&&ops.templates)||[];
   const tpl=(opts.templateId&&findPrevByBodyId(templates,opts.templateId))||
     (parsed.templateName&&templates.find(t=>t.name.includes(parsed.templateName)))||
@@ -4596,7 +4606,8 @@ async function buildOralListing(item,parsed,ops,opts){
   missing.push(...copy.missing);
   let aiUsed=false,aiNote="";
   if(opts.useAi!==false){
-    try{const ai=await deepseekCopy(item,copy,ops,opts.fetchFn);
+    const aiFetchFn=adoptedFetchFn();if(aiFetchFn===UNREADABLE)return badPreview("fetchFn");
+    try{const ai=await deepseekCopy(item,copy,ops,aiFetchFn);
       if(ai){const colorValues=[...new Set(Object.values(RU_COLORS))].sort((a,b)=>b.length-a.length);
         const aiVariants=copy.variants.map((v,idx)=>{const colorRu=ruColorOf(v.color);
           let t=ai.titleRu;
@@ -4625,16 +4636,19 @@ async function buildOralListing(item,parsed,ops,opts){
   let categoryId=parsed.overrides.categoryId||(tpl&&tpl.categoryId)||(item.listingDraft&&item.listingDraft.categoryId)||"";
   let typeId=parsed.overrides.typeId||(tpl&&tpl.typeId)||(item.listingDraft&&item.listingDraft.typeId)||"";
   let categoryName=(tpl&&tpl.categoryName)||(item.listingDraft&&item.listingDraft.categoryName)||"";
-  if((!categoryId||!typeId)&&opts.fetchCategory!==false){
+  if((!categoryId||!typeId)&&opts.fetchCategory!==false&&(categoryId||typeId||copy.facts.category)){
+    /* 仅真正调上游才采用 fetchFn/configOverride（Codex 互查收紧） */
+    const catFetchFn=adoptedFetchFn();if(catFetchFn===UNREADABLE)return badPreview("fetchFn");
+    const catConfig=adoptedConfig();if(catConfig===UNREADABLE)return badPreview("configOverride");
     try{
       if(categoryId||typeId){ /* 已有类目只缺 typeId：按 categoryId 反查补齐，不换类目 */
-        const e=await resolveCategoryType(storeName,categoryId,typeId,copy.facts.category,opts);
+        const e=await resolveCategoryType(storeName,categoryId,typeId,copy.facts.category,{fetchFn:catFetchFn,configOverride:catConfig});
         if(e){categoryId=e.categoryId;typeId=e.typeId;if(e.categoryName)categoryName=e.categoryName;
           notes.push("typeId 已按类目 "+categoryId+" 反查类目树补齐："+typeId)}
         else missing.push("类目 "+(categoryId||typeId)+" 反查类目树未能唯一补 typeId，请口头补类型ID")}
       else if(copy.facts.category){
         const r=await fetchCategorySearch(storeName,copy.facts.category,5,
-          {fetchFn:opts.fetchFn,configOverride:opts.configOverride});
+          {fetchFn:catFetchFn,configOverride:catConfig});
         const e=r.ok&&r.entries&&r.entries[0];
         if(e){categoryId=e.categoryId;typeId=e.typeId;categoryName=e.path}
         else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}}
@@ -4643,9 +4657,11 @@ async function buildOralListing(item,parsed,ops,opts){
   // 类目必填属性
   let attributes=[],requiredAttributes=[],missingRequired=[],variantAttributes=copy.variants.map(()=>[]),categoryAttrTotal=0;
   if(categoryId&&typeId&&opts.fetchAttributes!==false){
+    const attrFetchFn=adoptedFetchFn();if(attrFetchFn===UNREADABLE)return badPreview("fetchFn");
+    const attrConfig=adoptedConfig();if(attrConfig===UNREADABLE)return badPreview("configOverride");
     try{const r=await lotmiRequest(storeName,"/v1/description-category/attribute",
         {description_category_id:Number(categoryId),type_id:Number(typeId),language:"RU"},
-        opts.fetchFn,opts.configOverride);
+        attrFetchFn,attrConfig);
       if(r.ok){const schema=(Array.isArray(r.data&&r.data.result)?r.data.result:[])
           .filter(a=>a&&(a.is_required||a.required));
         requiredAttributes=schema.map(a=>({id:Number(a.id),name:safe(a.name,120),
@@ -4659,7 +4675,7 @@ async function buildOralListing(item,parsed,ops,opts){
             message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});continue}
           if(a.dictionary_id&&opts.fetchDictionary!==false){
             const dv=await fetchDictionaryValues(storeName,categoryId,typeId,id,
-              {...opts,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
+              {fetchFn:attrFetchFn,configOverride:attrConfig,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
                maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5});
             if(!dv.ok){missingRequired.push({id,name,
               message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});continue}
@@ -6973,7 +6989,14 @@ function verifyListingLive(input){
   return{ok,verified,missing,failed,ratingBelow,countMismatch,ratingUnknown,ready:ok};
 }
 async function verifyListingImportOnline(storeName,opts){
-  opts=opts||{};
+  /* opts 门禁（2026-12-23）：全部被采用字段拉取前单读快照，不可读 422 不调上游，
+     不再误报分页异常；importItems 等核实字段同样拉取前拦截 */
+  const snap=optsSnap(opts,["fetchFn","configOverride","maxPages","limit","visibility",
+    "importItems","expectedOfferIds","expectedCount","minRating"]);
+  if(snap.bad){const m="上架在线核实选项 "+snap.bad+" 不可读";
+    return{ok:false,status:422,code:"invalid_options",ready:false,unverified:true,pages:0,
+      truncated:false,reason:m,message:m}}
+  opts=snap.v;
   try{
     const lr=await fetchAllOnlineProducts(storeName,{
       fetchFn:opts.fetchFn,configOverride:opts.configOverride,
