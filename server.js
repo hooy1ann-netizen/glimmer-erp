@@ -2247,6 +2247,21 @@ function evaluateWriteResult(requestedItems,rawResult,opts){
 }
 function optsRead(o,k){return o===null||o===undefined?undefined:safeGet(o,k)}
 function optsNum(v){try{return Number(v)}catch(_e){return UNREADABLE}}
+/* 只读入口 opts 门禁（2026-12-23）：被采用字段单读快照、不可读 422 不调上游，未采用不读；
+   透传用 lazy 快照（字段首次被下游采用时单读缓存，不可读抛错由下游 optsRead 捕获成其 422），
+   杜绝 {...opts} 展开读全部自有字段与 stateful getter 多读。 */
+function optsSnap(o,fields){const v={};for(const k of fields){const x=optsRead(o,k);
+  if(x===UNREADABLE)return{bad:k};v[k]=x}return{v}}
+function optsLazy(o,fields){const cache=Object.create(null),out={};
+  for(const k of fields)Object.defineProperty(out,k,{enumerable:true,get(){
+    if(!(k in cache))cache[k]=optsRead(o,k);
+    if(cache[k]===UNREADABLE)throw new Error("选项 "+k+" 不可读");return cache[k]}});
+  return out}
+function optsBad(label,k,extra){return{ok:false,status:422,code:"invalid_options",
+  message:label+"选项 "+k+" 不可读",...(extra||{})}}
+/* limit 单次转换：boolean/数组保 clampLimit 既有默认语义，其余只 Number 一次防 stateful valueOf 二读 */
+function optsLim(v){try{if(typeof v==="boolean"||Array.isArray(v))return v}catch(_e){return UNREADABLE}
+  return optsNum(v)}
 function writeUnknown(label,detail){return{ok:false,status:502,code:"write_result_unknown",dryRun:false,submitted:false,unknown:true,
   message:label+"写入结果未知请直读核实后再重试"+(detail?"："+detail:"")}}
 async function updateStocks(storeName,raw,opts){
@@ -2737,15 +2752,17 @@ function normalizeMarket_raw(data){
   }),totals:cleanMarketMetrics(res.totals)};
 }
 async function fetchMarket(storeName,days,opts){
-  opts=opts||{};
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
-  const name=storeName;
+  const name=storeName,o=opts===null||opts===undefined?{}:opts;
+  const snap=optsSnap(o,["fetchFn","useCache","cacheScope","now"]);
+  if(snap.bad)return optsBad("市场数据",snap.bad,{store:name});
   const rawDays=(days===null||days===undefined||days==="")?NaN:Number(days);
   const d=Number.isFinite(rawDays)&&rawDays>0?Math.min(30,Math.max(1,Math.trunc(rawDays))):7;
-  const useCache=!opts.fetchFn||opts.useCache===true;
-  const key=name+":"+d+(opts.cacheScope?":"+safe(opts.cacheScope,40):"");
-  const now=Number(opts.now)||Date.now();
+  const useCache=!snap.v.fetchFn||snap.v.useCache===true;
+  const key=name+":"+d+(snap.v.cacheScope?":"+safe(snap.v.cacheScope,40):"");
+  const nowN=optsNum(snap.v.now);if(nowN===UNREADABLE)return optsBad("市场数据","now",{store:name});
+  const now=nowN||Date.now();
   const entry=useCache?marketCache[key]:null;
   if(entry&&entry.value&&now-entry.at<60000)
     return{ok:true,store:name,days:d,cached:true,stale:false,...entry.value};
@@ -2756,12 +2773,14 @@ async function fetchMarket(storeName,days,opts){
     return{ok:false,status:429,code:"market_rate_limited",store:name,days:d,retryAfterSeconds,
       message:"市场数据上游限流，约 "+retryAfterSeconds+" 秒后可重试"}};
   if(useCache&&marketInflight[key])return marketInflight[key];
+  const cfgV=optsRead(o,"configOverride");
+  if(cfgV===UNREADABLE)return optsBad("市场数据","configOverride",{store:name});
   const run=(async()=>{
     const toYmd=zonedYmd(new Date(now),"Europe/Moscow");
     const fromYmd=shiftYmd(toYmd,-(d-1));
     const r=await lotmiRequest(name,"/v1/analytics/data",
       {date_from:fromYmd,date_to:toYmd,metrics:["ordered_units","revenue","delivered_units"],
-       dimension:["day"],limit:100,offset:0},opts.fetchFn,opts.configOverride);
+       dimension:["day"],limit:100,offset:0},snap.v.fetchFn,cfgV);
     if(!r.ok){
       if(useCache&&(r.status===429||r.status>=500)){
         const prev=marketCache[key]||{};
@@ -2833,20 +2852,21 @@ function flattenCategoryTree(data,query,limit){
     ?(out.length?"结果已截断，可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树扫描截断未搜完，请缩小关键词或改用类目/类型 ID 再搜")
     :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜");
   return{ok:true,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,message}}
-async function fetchCategorySearch(storeName,query,limit,opts){opts=opts||{};
+async function fetchCategorySearch(storeName,query,limit,opts){
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
-  const name=storeName;
-  const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},opts.fetchFn,opts.configOverride);
+  const name=storeName,snap=optsSnap(opts,["fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("类目搜索",snap.bad,{store:name});
+  const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{store:name,readOnly:true,...flattenCategoryTree(r.data,query,limit)}}
 /* typeId 缺失按 categoryId 反查类目树补 typeId（叶子成对）；categoryId 实为 typeId 时也纠正成对。
    同类目多叶子时用品类词 hint 匹配 typeName/path，仍多义不乱选返回 null。 */
 async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
-  opts=opts||{};const cat=String(categoryId||""),typ=String(typeId||"");
+  const cat=String(categoryId||""),typ=String(typeId||"");
   if(cat&&typ&&Number(typ)>0)return{categoryId:cat,typeId:typ};
   const q=cat||typ;if(!q)return null;
-  const r=await fetchCategorySearch(storeName,q,100,{fetchFn:opts.fetchFn,configOverride:opts.configOverride});
+  const r=await fetchCategorySearch(storeName,q,100,optsLazy(opts,["fetchFn","configOverride"]));
   if(!r.ok||!r.entries||!r.entries.length)return null;
   if(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"))return null;
   let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
@@ -2856,17 +2876,20 @@ async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
     if(m.length)pool=m}
   if(pool.length!==1)return null;
   const e=pool[0];return{categoryId:e.categoryId,typeId:e.typeId,categoryName:e.path}}
-async function fetchSelectionData(storeName,days,keyword,opts){opts=opts||{};
+async function fetchSelectionData(storeName,days,keyword,opts){
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const name=storeName;
+  const lazy=optsLazy(opts,["fetchFn","configOverride","useCache","cacheScope","now"]);
+  const snap=optsSnap(lazy,["fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("选品数据",snap.bad,{store:name});
   const rawDays=(days===null||days===undefined||days===""||typeof days==="boolean")?NaN:Number(days);
   const d=Number.isFinite(rawDays)&&rawDays>0?Math.min(30,Math.max(1,Math.trunc(rawDays))):7;
   const kw=typeof keyword==="string"?safe(keyword,120):"";
   const [market,cats]=await Promise.all([
-    overviewSection(()=>fetchMarket(name,d,opts)),
+    overviewSection(()=>fetchMarket(name,d,lazy)),
     overviewSection(async()=>{const r=await lotmiRequest(name,
-      "/v1/description-category/tree",{language:"RU"},opts.fetchFn,opts.configOverride);
+      "/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
       return{ok:true,...countCategoryTree(r.data)}})]);
   const totals=market.ok&&Array.isArray(market.totals)?market.totals:[];
@@ -2943,35 +2966,43 @@ function normalizePromotionProducts_raw(data){
     items:list.slice(0,100).map(x=>({productId:cleanPromoId(x.id!=null?x.id:x.product_id),offerId:cleanPromoStr(x.offer_id,200),sku:cleanPromoId(x.sku),
       price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
       minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))}}
-async function fetchPromotions(storeName,opts){opts=opts||{};
+async function fetchPromotions(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
-  const r=await lotmiRequest(storeName,"/v1/actions",{},opts.fetchFn,opts.configOverride,"GET");
+  const snap=optsSnap(opts,["fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("促销活动",snap.bad,{store:storeName});
+  const r=await lotmiRequest(storeName,"/v1/actions",{},snap.v.fetchFn,snap.v.configOverride,"GET");
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:storeName};
   return{ok:true,store:storeName,readOnly:true,...normalizePromotions(r.data)}}
-async function fetchPromotionProducts(storeName,actionId,limit,lastId,opts){opts=opts||{};
+async function fetchPromotionProducts(storeName,actionId,limit,lastId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const id=(typeof actionId==="number"||(typeof actionId==="string"&&/^\d{1,15}$/.test(actionId.trim())))?Number(actionId):NaN;
   if(!Number.isInteger(id)||id<=0)return{ok:false,status:400,message:"actionId 须为正整数"};
   const limRaw=(typeof limit==="number"||(typeof limit==="string"&&limit.trim()!==""))?Math.floor(Number(limit)):NaN;
   const lim=Number.isFinite(limRaw)?Math.min(100,Math.max(1,limRaw)):50;
+  const snap=optsSnap(opts,["fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("促销商品",snap.bad,{store:storeName,actionId:id});
   const r=await lotmiRequest(storeName,"/v2/actions/products",
     {action_id:id,limit:lim,last_id:cleanPromoStr(lastId,200)},
-    opts.fetchFn,opts.configOverride);
+    snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:storeName,actionId:id};
   return{ok:true,store:storeName,actionId:id,readOnly:true,...normalizePromotionProducts(r.data)}}
 /* 促销活动商品全量只读分页拉取：按 last_id 翻页（每页最多 100），去重 productId/offerId，
    防死循环（空/重复 last_id 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllPromotionProducts(storeName,actionId,opts){opts=opts||{};
+async function fetchAllPromotionProducts(storeName,actionId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const id=(typeof actionId==="number"||(typeof actionId==="string"&&/^\d{1,15}$/.test(actionId.trim())))?Number(actionId):NaN;
   if(!Number.isInteger(id)||id<=0)return{ok:false,status:400,message:"actionId 须为正整数"};
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(opts.limit))||100));
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
+  const snap=optsSnap(opts,["limit","maxPages","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("促销商品",snap.bad,{store:storeName,actionId:id,pages:0,total:0});
+  const limitN=optsNum(snap.v.limit);if(limitN===UNREADABLE)return optsBad("促销商品","limit",{store:storeName,actionId:id,pages:0,total:0});
+  const maxPagesN=optsNum(snap.v.maxPages);if(maxPagesN===UNREADABLE)return optsBad("促销商品","maxPages",{store:storeName,actionId:id,pages:0,total:0});
+  const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   let lastId="",pages=0,truncated=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(storeName,"/v2/actions/products",
-      {action_id:id,limit,last_id:lastId},opts.fetchFn,opts.configOverride);
+      {action_id:id,limit,last_id:lastId},snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,actionId:id,pages,total:0};
     pages+=1;
     const n=normalizePromotionProducts(r.data);
@@ -3180,30 +3211,37 @@ function normalizeChatHistory_raw(data){
         createdAt:strictOrigUpdatedAt(row.created_at)||null,
         authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
         text:safe(textOf(row),1000)}})}}
-async function fetchChats(storeName,opts){opts=opts||{};
+async function fetchChats(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
-  const name=storeName;
-  const body={limit:clampLimit(opts.limit,50),
-    filter:{chat_status:["All","Opened","Closed"].includes(opts.chatStatus)?opts.chatStatus:"All",
-      unread_only:opts.unreadOnly===true}};
-  if(opts.cursor)body.cursor=safe(opts.cursor,500);
-  const r=await lotmiRequest(name,"/v3/chat/list",body,opts.fetchFn,opts.configOverride);
+  const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("客服会话",snap.bad,{store:name});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
+  const body={limit:clampLimit(limV,50),
+    filter:{chat_status:["All","Opened","Closed"].includes(snap.v.chatStatus)?snap.v.chatStatus:"All",
+      unread_only:snap.v.unreadOnly===true}};
+  if(snap.v.cursor)body.cursor=safe(snap.v.cursor,500);
+  const r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{ok:true,store:name,readOnly:true,...normalizeChats(r.data)}}
 /* 全量拉取客服会话：/v3/chat/list 按 cursor 翻页合并，按 chatId 去重并全量重算 unreadChats；
    防死循环（空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllChats(storeName,opts){opts=opts||{};
+async function fetchAllChats(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
-  const limit=clampLimit(opts.limit,100);
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
-  const chatStatus=["All","Opened","Closed"].includes(opts.chatStatus)?opts.chatStatus:"All";
-  const unreadOnly=opts.unreadOnly===true;
+  const snap=optsSnap(opts,["limit","maxPages","chatStatus","unreadOnly","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("客服会话",snap.bad,{store:storeName,pages:0,total:0});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:storeName,pages:0,total:0});
+  const maxPagesN=optsNum(snap.v.maxPages);
+  if(maxPagesN===UNREADABLE)return optsBad("客服会话","maxPages",{store:storeName,pages:0,total:0});
+  const limit=clampLimit(limV,100);
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
+  const chatStatus=["All","Opened","Closed"].includes(snap.v.chatStatus)?snap.v.chatStatus:"All";
+  const unreadOnly=snap.v.unreadOnly===true;
   let cursor="",pages=0,truncated=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
     const body={limit,filter:{chat_status:chatStatus,unread_only:unreadOnly}};
     if(cursor)body.cursor=cursor;
-    const r=await lotmiRequest(storeName,"/v3/chat/list",body,opts.fetchFn,opts.configOverride);
+    const r=await lotmiRequest(storeName,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeChats(r.data);
@@ -3221,33 +3259,40 @@ async function fetchAllChats(storeName,opts){opts=opts||{};
   const unreadChats=items.filter(x=>x.unreadCount>0).length;
   return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,items,pages,truncated,cursor:""};
 }
-async function fetchChatHistory(storeName,chatId,opts){opts=opts||{};
+async function fetchChatHistory(storeName,chatId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   if(typeof chatId!=="string")return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 须为字符串"};
   const id=safe(chatId,200);if(!id)return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 不能为空"};
   if(/[\/\\?#]|\.\./.test(id))return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 含非法字符"};
-  const name=storeName;
+  const name=storeName,snap=optsSnap(opts,["limit","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("客服历史",snap.bad,{store:name,chatId:id});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服历史","limit",{store:name,chatId:id});
   const r=await lotmiRequest(name,"/v3/chat/history",
-    {chat_id:id,limit:clampLimit(opts.limit,50),direction:"Backward"},
-    opts.fetchFn,opts.configOverride);
+    {chat_id:id,limit:clampLimit(limV,50),direction:"Backward"},
+    snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,chatId:id};
   return{ok:true,store:name,chatId:id,readOnly:true,...normalizeChatHistory(r.data)}}
 /* 全量拉取客服会话历史：/v3/chat/history 按 from_message_id 游标向后翻页合并（每页最多 100），
    按 messageId 去重；防死循环（空页、游标无进展/重复或达到页数上限即停并标 truncated），
    任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllChatHistory(storeName,chatId,opts){opts=opts||{};
+async function fetchAllChatHistory(storeName,chatId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   if(typeof chatId!=="string")return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 须为字符串"};
   const id=safe(chatId,200);if(!id)return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 不能为空"};
   if(/[\/\\?#]|\.\./.test(id))return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 含非法字符"};
-  const limit=clampLimit(opts.limit,100);
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
+  const snap=optsSnap(opts,["limit","maxPages","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("客服历史",snap.bad,{store:storeName,chatId:id,pages:0,total:0});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服历史","limit",{store:storeName,chatId:id,pages:0,total:0});
+  const maxPagesN=optsNum(snap.v.maxPages);
+  if(maxPagesN===UNREADABLE)return optsBad("客服历史","maxPages",{store:storeName,chatId:id,pages:0,total:0});
+  const limit=clampLimit(limV,100);
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   let fromMessageId=null,pages=0,truncated=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
     const body={chat_id:id,limit,direction:"Backward"};
     if(fromMessageId!=null)body.from_message_id=fromMessageId;
-    const r=await lotmiRequest(storeName,"/v3/chat/history",body,opts.fetchFn,opts.configOverride);
+    const r=await lotmiRequest(storeName,"/v3/chat/history",body,snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,chatId:id,pages,total:0};
     pages+=1;
     const n=normalizeChatHistory(r.data);
@@ -3302,31 +3347,38 @@ function normalizeDiscountTasks_raw(data){
     lastId=String(lt);
   }
   return{total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100}}
-async function fetchDiscountTasks(storeName,opts){opts=opts||{};
+async function fetchDiscountTasks(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
-  const name=storeName;
+  const name=storeName,snap=optsSnap(opts,["status","limit","lastId","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("议价申请",snap.bad,{store:name});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("议价申请","limit",{store:name});
   const status=["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"]
-    .includes(opts.status)?opts.status:"NEW";
-  const body={status,limit:clampLimit(opts.limit,50)};
-  if(opts.lastId)body.last_id=safe(opts.lastId,200);
-  const r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,opts.fetchFn,opts.configOverride);
+    .includes(snap.v.status)?snap.v.status:"NEW";
+  const body={status,limit:clampLimit(limV,50)};
+  if(snap.v.lastId)body.last_id=safe(snap.v.lastId,200);
+  const r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{ok:true,store:name,status,readOnly:true,...normalizeDiscountTasks(r.data)}}
 /* 全量拉取买家议价申请：/v2/actions/discounts-task/list 按 last_id 翻页合并（每页最多 100），
    按 taskId 去重；防死循环（空/重复 last_id、空页或达到页数上限即停并标 truncated），
    任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllDiscountTasks(storeName,opts){opts=opts||{};
+async function fetchAllDiscountTasks(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
+  const snap=optsSnap(opts,["status","limit","maxPages","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("议价申请",snap.bad,{store:storeName,pages:0,total:0});
+  const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("议价申请","limit",{store:storeName,pages:0,total:0});
+  const maxPagesN=optsNum(snap.v.maxPages);
+  if(maxPagesN===UNREADABLE)return optsBad("议价申请","maxPages",{store:storeName,pages:0,total:0});
   const status=["NEW","SEEN","APPROVED","PARTLY_APPROVED","DECLINED","AUTO_DECLINED"]
-    .includes(opts.status)?opts.status:"NEW";
-  const limit=clampLimit(opts.limit,100);
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
+    .includes(snap.v.status)?snap.v.status:"NEW";
+  const limit=clampLimit(limV,100);
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   let lastId="",pages=0,truncated=false;
   const seenLastIds=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
     const body={status,limit};
     if(lastId)body.last_id=lastId;
-    const r=await lotmiRequest(storeName,"/v2/actions/discounts-task/list",body,opts.fetchFn,opts.configOverride);
+    const r=await lotmiRequest(storeName,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeDiscountTasks(r.data);
@@ -3388,15 +3440,17 @@ function normalizeAccrualDay(date,accruals,typeNames){
       b.byService[label]=Math.round(((b.byService[label]||0)+sa)*100)/100;
       if(tid===45||tid===59)b.returns=Math.round((b.returns+sa)*100)/100;}}
   return{date,accruals:validCount,byCurrency:Object.values(byCurrency)}}
-async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
+async function fetchDailyProfit(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
-  const name=storeName;
+  const name=storeName,snap=optsSnap(opts,["now","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("利润日报",snap.bad,{store:name});
+  const nowN=optsNum(snap.v.now);if(nowN===UNREADABLE)return optsBad("利润日报","now",{store:name});
   const rawDays=(days===null||days===undefined||days===""||typeof days==="boolean")?NaN:Number(days);
   const d=(!Number.isFinite(rawDays)||rawDays<=0)?7:Math.min(31,Math.max(1,Math.trunc(rawDays)));
-  const today=zonedYmd(new Date(Number(opts.now)||Date.now()),"Asia/Shanghai");
+  const today=zonedYmd(new Date(nowN||Date.now()),"Asia/Shanghai");
   const dates=[];for(let i=d-1;i>=0;i--)dates.push(shiftYmd(today,-i));
   let typeNames={};
-  const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},opts.fetchFn,opts.configOverride);
+  const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},snap.v.fetchFn,snap.v.configOverride);
   if(tr.ok)for(const e of (Array.isArray(tr.data&&tr.data.accrual_types)?tr.data.accrual_types:[]))
     if(e&&Number.isInteger(e.id))typeNames[e.id]=safe(e.description||e.name||"",120);
   const rows=[],errors=[],truncatedDates=[];
@@ -3404,7 +3458,7 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
     const accruals=[];let lastId="",failed=null,dayTruncated=false;
     for(let page=0;page<50;page++){
       const body={date};if(lastId)body.last_id=lastId;
-      const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,opts.fetchFn,opts.configOverride);
+      const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,snap.v.fetchFn,snap.v.configOverride);
       if(!r.ok){failed=r;break}
       const batch=Array.isArray(r.data&&r.data.accruals)?r.data.accruals:[];
       const nextRaw=r.data&&r.data.last_id;
@@ -3538,16 +3592,20 @@ async function overviewSection(fn){try{return await fn()}catch(e){
   return{ok:false,message:safe(e&&e.message,200)||"加载失败"}}}
 /* 线上商品全量只读分页拉取：按 last_id 翻页（每页最多 100），去重 productId/offerId，
    防死循环（空/重复 last_id 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
-async function fetchAllOnlineProducts(storeName,opts){opts=opts||{};
+async function fetchAllOnlineProducts(storeName,opts){
   const name=storeName==="new"?"new":"old";
-  const visibility=["ALL","VISIBLE","INVISIBLE","EMPTY_STOCK","ARCHIVED"].includes(opts.visibility)?opts.visibility:"ALL";
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(opts.limit))||100));
-  const maxPages=Math.min(50,Math.max(1,Math.floor(Number(opts.maxPages))||20));
+  const snap=optsSnap(opts,["visibility","limit","maxPages","fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("线上商品",snap.bad,{pages:0,total:0});
+  const limitN=optsNum(snap.v.limit);if(limitN===UNREADABLE)return optsBad("线上商品","limit",{pages:0,total:0});
+  const maxPagesN=optsNum(snap.v.maxPages);if(maxPagesN===UNREADABLE)return optsBad("线上商品","maxPages",{pages:0,total:0});
+  const visibility=["ALL","VISIBLE","INVISIBLE","EMPTY_STOCK","ARCHIVED"].includes(snap.v.visibility)?snap.v.visibility:"ALL";
+  const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
+  const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   let lastId="",pages=0,upstreamTotal=null,truncated=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(name,"/v3/product/list",
-      {filter:{visibility},last_id:lastId,limit},opts.fetchFn,opts.configOverride);
+      {filter:{visibility},last_id:lastId,limit},snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const rawRes=(r.data&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:null;
@@ -3578,27 +3636,30 @@ function formatLotmiProductsResponse(rawStore,r){
   }
   return{status:200,body:{ok:true,store:rawStore,readOnly:true,total:r.total,items:r.items,pages:r.pages,truncated:r.truncated,lastId:"",data:{result:{items:r.items,total:r.total,last_id:""}}}};
 }
-async function fetchOverview(storeName,days,opts){opts=opts||{};
+async function fetchOverview(storeName,days,opts){
   const name=storeName==="new"?"new":"old";
   const d=Math.min(30,Math.max(1,Number(days)||7));
   const to=new Date(),from=new Date(Date.now()-d*86400000);
+  const lazy=optsLazy(opts,["visibility","limit","maxPages","dir","status","filter",
+    "useCache","cacheScope","now","fetchFn","configOverride"]);
   const [products,orders,returns,market]=await Promise.all([
-    overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,opts);
+    overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
         pages:r.pages,truncated:r.truncated}}),
-    overviewSection(async()=>{const r=await fetchAllOrders(name,{...opts,since:from.toISOString(),to:to.toISOString()});
+    overviewSection(async()=>{const r=await fetchAllOrders(name,
+      Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       const byStatus={},amounts={};
       for(const o of r.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
         for(const pr of o.products){const cur=pr.currency||"?";
           amounts[cur]=Math.round(((amounts[cur]||0)+(Number(pr.price)||0)*(Number(pr.quantity)||0))*100)/100}}
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated,byStatus,amountsByCurrency:amounts}}),
-    overviewSection(async()=>{const r=await fetchAllReturns(name,opts);
+    overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated}}),
-    overviewSection(()=>fetchMarket(name,d,opts))]);
+    overviewSection(()=>fetchMarket(name,d,lazy))]);
   const truncated=Boolean(products.truncated||orders.truncated||returns.truncated);
   return{ok:true,store:name,days:d,readOnly:true,truncated,generatedAt:new Date().toISOString(),
     products,orders,returns,
@@ -3607,17 +3668,25 @@ async function fetchOverview(storeName,days,opts){opts=opts||{};
       :{ok:false,code:market.code,message:market.message}}}
 /* 店铺健康：微光自算分（非平台官方），扣分项逐条列明，可复核。
    查授权/仓库/商品/逾期发货/退货/未读客服，单项失败扣分并标注。 */
-async function fetchStoreHealth(storeName,opts){opts=opts||{};
+async function fetchStoreHealth(storeName,opts){
   const name=storeName==="new"?"new":"old";
-  let authorized=opts.authorized;
-  if(authorized===undefined){const cfg=opts.configOverride||await lotmiConfig(name);
+  const lazy=optsLazy(opts,["visibility","limit","maxPages","dir","status","filter",
+    "chatStatus","fetchFn","configOverride"]);
+  const authSnap=optsSnap(opts,["authorized"]);
+  if(authSnap.bad)return optsBad("店铺健康",authSnap.bad,{store:name});
+  let authorized=authSnap.v.authorized;
+  if(authorized===undefined){const cfgSnap=optsSnap(lazy,["configOverride"]);
+    if(cfgSnap.bad)return optsBad("店铺健康",cfgSnap.bad,{store:name});
+    const cfg=cfgSnap.v.configOverride||await lotmiConfig(name);
     authorized=Boolean(cfg.configured)}
+  const whSnap=optsSnap(lazy,["fetchFn","configOverride"]);
+  if(whSnap.bad)return optsBad("店铺健康",whSnap.bad,{store:name});
   const risks=[];let score=100;
   const deduct=(pts,msg)=>{score-=pts;risks.push({points:pts,message:msg})};
   if(!authorized)deduct(60,"店铺未授权或密钥不可用");
   const [warehouses,products,orders,returns,chats]=await Promise.all([
     overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/warehouse/list",{},
-      opts.fetchFn,opts.configOverride);
+      whSnap.v.fetchFn,whSnap.v.configOverride);
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
       const list=Array.isArray(r.data&&r.data.result)?r.data.result:[];
       return{ok:true,total:list.length,
@@ -3625,14 +3694,15 @@ async function fetchStoreHealth(storeName,opts){opts=opts||{};
         disabled:list.filter(w=>w.status!=="created").length,
         items:list.slice(0,20).map(w=>({warehouseId:w.warehouse_id||null,
           name:safe(w.name,120),status:w.status||""}))}}),
-    overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,opts);
+    overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
         noStockFlagSampled:r.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length,
         pages:r.pages,truncated:r.truncated}}),
     overviewSection(async()=>{const to=new Date(),from=new Date(Date.now()-30*86400000);
-      const r=await fetchAllOrders(name,{...opts,since:from.toISOString(),to:to.toISOString()});
+      const r=await fetchAllOrders(name,
+        Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       const now=Date.now();
       const pending=r.items.filter(o=>/awaiting|in_process|posting/i.test(o.status));
@@ -3640,10 +3710,10 @@ async function fetchStoreHealth(storeName,opts){opts=opts||{};
       return{ok:true,total:r.total,pending:pending.length,overdue:overdue.length,
         overduePostings:overdue.slice(0,20).map(o=>o.postingNumber),
         pages:r.pages,truncated:r.truncated}}),
-    overviewSection(async()=>{const r=await fetchAllReturns(name,opts);
+    overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated}}),
-    overviewSection(()=>fetchAllChats(name,{...opts,unreadOnly:true}))]);
+    overviewSection(()=>fetchAllChats(name,Object.assign(Object.create(lazy),{unreadOnly:true})))]);
   const sections={warehouses,products,orders,returns,chats};
   for(const[k,v]of Object.entries(sections))
     if(!v.ok)deduct(10,k+" 查询失败："+(v.message||v.code||"未知"));
@@ -4357,21 +4427,32 @@ function dictionaryCandidates(values,desired,attrName,limit){
     return[...list].sort((a,b)=>dist(a)-dist(b)||a.value.length-b.value.length)
       .slice(0,lim).map(v=>v.value)}
   return list.slice(0,lim).map(v=>v.value)}
-async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opts){opts=opts||{};
+async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opts){
   const out=[];let last=0,pages=0,truncated=false;
-  const maxPages=Math.max(1,Math.min(60,Number(opts.maxPages)||5));
-  const want=(opts.matchDesiredList||(opts.matchDesired?[opts.matchDesired]:[])).filter(Boolean);
+  const snap=optsSnap(opts,["maxPages","matchDesiredList","fetchFn","configOverride"]);
+  if(snap.bad)return{...optsBad("字典拉取",snap.bad),values:out,pages,truncated:true};
+  const maxPagesN=optsNum(snap.v.maxPages);
+  if(maxPagesN===UNREADABLE)return{...optsBad("字典拉取","maxPages"),values:out,pages,truncated:true};
+  const maxPages=Math.max(1,Math.min(60,maxPagesN||5));
+  let wantRaw=snap.v.matchDesiredList;
+  if(!wantRaw){const md=optsRead(opts,"matchDesired");
+    if(md===UNREADABLE)return{...optsBad("字典拉取","matchDesired"),values:out,pages,truncated:true};
+    wantRaw=md?[md]:[]}
+  const want=wantRaw.filter(Boolean);
+  let attrName;
+  if(want.length){attrName=optsRead(opts,"attrName");
+    if(attrName===UNREADABLE)return{...optsBad("字典拉取","attrName"),values:out,pages,truncated:true}}
   for(let page=0;page<maxPages;page++){
     const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
       {description_category_id:Number(categoryId),type_id:Number(typeId)||0,attribute_id:Number(attributeId),
-       limit:100,last_value_id:last,language:"RU"},opts.fetchFn,opts.configOverride);
+       limit:100,last_value_id:last,language:"RU"},snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out,pages,truncated:true};
     pages++;
     const vals=(r.data&&r.data.result)||[];
     if(!Array.isArray(vals)||!vals.length)break;
     out.push(...vals);
     /* 品牌等大字典：逐页搜目标变体，命中即停，不必拉满 */
-    if(want.length&&want.every(w=>matchDictionaryValue(out,w,opts.attrName)))break;
+    if(want.length&&want.every(w=>matchDictionaryValue(out,w,attrName)))break;
     if(vals.length<100)break;
     const lastId=Number(vals[vals.length-1]&&(vals[vals.length-1].id??vals[vals.length-1].dictionary_value_id));
     if(!Number.isInteger(lastId)||lastId<=last){truncated=true;break;}
@@ -4471,10 +4552,11 @@ function estimateContentRating(input){
       otherAttributes:{rating:other,weight:30,filled,total,fillRate:Math.round(fillRate*1000)/1000}},
     improve}}
 async function fetchContentRating(storeName,skus,opts){
-  opts=opts||{};
   const list=[...new Set((Array.isArray(skus)?skus:[skus]).map(Number).filter(n=>Number.isInteger(n)&&n>0))];
   if(!list.length)return{ok:false,message:"评级直读须传 SKU"};
-  const r=await lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},opts.fetchFn,opts.configOverride);
+  const snap=optsSnap(opts,["fetchFn","configOverride"]);
+  if(snap.bad)return optsBad("评级直读",snap.bad,{store:storeName});
+  const r=await lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
   const requestedSet=new Set(list);
   const bySku=new Map();
