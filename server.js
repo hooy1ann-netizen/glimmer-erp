@@ -3149,7 +3149,9 @@ async function fetchCategorySearch(storeName,query,limit,opts){
 /* typeId 缺失按 categoryId 反查类目树补 typeId（叶子成对）；categoryId 实为 typeId 时也纠正成对。
    同类目多叶子时用品类词 hint 匹配 typeName/path，仍多义不乱选返回 null。 */
 async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
-  const cat=String(categoryId||""),typ=String(typeId||"");
+  const safeStr=v=>{try{return String(v||"")}catch(_e){return null}};
+  const cat=safeStr(categoryId),typ=safeStr(typeId);
+  if(cat===null||typ===null)return null;
   if(cat&&typ&&Number(typ)>0)return{categoryId:cat,typeId:typ};
   const q=cat||typ;if(!q)return null;
   const r=await fetchCategorySearch(storeName,q,100,optsLazy(opts,["fetchFn","configOverride"]));
@@ -3157,7 +3159,7 @@ async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
   if(r.inputUnreadable||(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"||r.truncatedReason==="unreadable")))return null;
   let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
   if(!pool.length)pool=r.entries;
-  if(pool.length>1&&hint){const h=String(hint).toLowerCase();
+  if(pool.length>1&&hint){const hs=safeStr(hint);const h=hs===null?"":hs.toLowerCase();
     const m=pool.filter(e=>(e.typeName||"").toLowerCase()===h||e.path.toLowerCase().includes(h));
     if(m.length)pool=m}
   if(pool.length!==1)return null;
@@ -3386,6 +3388,47 @@ function generateOfferId(cfg,date,seq){
   const seqPart=String(seqN).padStart(snap.seqDigits,"0");
   return[snap.prefix,dp.part,seqPart].filter(x=>x!=="").join(snap.separator)}
 function allocateOfferIds(cfg,count,date,confirm){
+  /* 回显门禁（2026-12-23 Antigravity做设计、小胖娃儿落盘）：config/nextConfig 不回显 raw cfg
+     （撤销 Proxy/throwing getter 会让下游 JSON 序列化/落盘抛错）；用安全快照，读不到回 {}。
+     调用方错误时也可能把 config 写回存储，快照保原内容防清空。 */
+  let snapCache;
+  /* extra 嵌套深拷贝（Codex互查）：只保留 JSON 纯数据，嵌套不可读键省略/数组元回 null，
+     深度上限 10、节点上限 10000、环省略，防浅拷贝回显仍抛。 */
+  const safeDeep=(v,depth,seen,budget)=>{
+    if(v===null||typeof v==="string"||typeof v==="boolean")return v;
+    if(typeof v==="number")return Number.isFinite(v)?v:null;
+    if(typeof v!=="object"||depth>10||budget.n<=0)return UNREADABLE;
+    if(seen.has(v))return UNREADABLE;seen.add(v);budget.n--;
+    let isArr;try{isArr=Array.isArray(v)}catch(_e){return UNREADABLE}
+    if(isArr){let len;try{len=v.length}catch(_e){return UNREADABLE}
+      if(!Number.isInteger(len)||len<0||len>10000)return UNREADABLE;
+      const out=[];for(let i=0;i<len;i++){const e=safeGet(v,i);
+        const d=e===UNREADABLE?UNREADABLE:safeDeep(e,depth+1,seen,budget);
+        out.push(d===UNREADABLE?null:d)}
+      return out}
+    let keys;try{keys=Reflect.ownKeys(v)}catch(_e){return UNREADABLE}
+    const out={};
+    for(const k of keys){if(typeof k!=="string"||k==="__proto__"||k==="constructor"||k==="prototype")continue;
+      let desc;try{desc=Object.getOwnPropertyDescriptor(v,k)}catch(_e){continue}
+      if(!desc||!desc.enumerable)continue;
+      const e=safeGet(v,k);if(e===UNREADABLE)continue;
+      const d=safeDeep(e,depth+1,seen,budget);if(d===UNREADABLE)continue;
+      Object.defineProperty(out,k,{value:d,writable:true,enumerable:true,configurable:true})}
+    return out};
+  const safeEcho=()=>{const snap=snapCache!==undefined?snapCache:offerCfgSnap(cfg);if(!snap)return{};
+    let keys;try{keys=Reflect.ownKeys(cfg)}catch(_e){return{...snap}}
+    const extra={};
+    for(const k of keys){if(typeof k!=="string")continue;
+      if(["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"].includes(k))continue;
+      let desc;try{desc=Object.getOwnPropertyDescriptor(cfg,k)}catch(_e){return{...snap}}
+      if(!desc||!desc.enumerable)continue;
+      const v=safeGet(cfg,k);if(v===UNREADABLE)return{...snap};
+      const d=safeDeep(v,0,new Set(),{n:10000});if(d===UNREADABLE)continue;
+      Object.defineProperty(extra,k,{value:d,writable:true,enumerable:true,configurable:true})}
+    const out={...extra,...snap};
+    for(const k of["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"])
+      if(out[k]===undefined)delete out[k];
+    return out};
   let n=1;
   if(count!==undefined){
     let parsed=null;
@@ -3399,13 +3442,14 @@ function allocateOfferIds(cfg,count,date,confirm){
       }
     }
     if(parsed===null){
-      const err="分配数量须为 1-100 整数";
-      return{error:err,offerIds:[],consumed:false,config:cfg,nextConfig:cfg,message:err};
+      const err="分配数量须为 1-100 整数";const echo=safeEcho();
+      return{error:err,offerIds:[],consumed:false,config:echo,nextConfig:echo,message:err};
     }
     n=parsed;
   }
-  const fail=msg=>({error:msg,offerIds:[],consumed:false,config:cfg,nextConfig:cfg,message:msg});
-  const snap=offerCfgSnap(cfg);if(!snap)return fail("货号配置不可读，未分配");
+  const fail=msg=>{const echo=safeEcho();
+    return{error:msg,offerIds:[],consumed:false,config:echo,nextConfig:echo,message:msg}};
+  const snap=offerCfgSnap(cfg);snapCache=snap;if(!snap)return fail("货号配置不可读，未分配");
   const nextSeq=typeof snap.nextSeq==="string"&&/^\d+$/.test(snap.nextSeq.trim())?Number(snap.nextSeq.trim()):snap.nextSeq;
   if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return fail("货号配置下一序号无效，未分配");
   const rawLastDate=snap.lastDate;
@@ -3421,7 +3465,9 @@ function allocateOfferIds(cfg,count,date,confirm){
     let desc;try{desc=Object.getOwnPropertyDescriptor(cfg,k)}catch(_e){return fail("货号配置不可读，未分配")}
     if(!desc||!desc.enumerable)continue;
     const v=safeGet(cfg,k);if(v===UNREADABLE)return fail("货号配置不可读，未分配");
-    Object.defineProperty(extra,k,{value:v,writable:true,enumerable:true,configurable:true})}
+    const d=safeDeep(v,0,new Set(),{n:10000});
+    if(d===UNREADABLE)return fail("货号配置不可读，未分配");
+    Object.defineProperty(extra,k,{value:d,writable:true,enumerable:true,configurable:true})}
   const dp=offerDatePart(snap,date);if(!dp)return fail("货号日期无效，未分配");
   const start=(snap.dateFormat!=="none"&&snap.lastDate&&snap.lastDate!==dp.ymd)?1:nextSeq;
   const offerIds=[];
@@ -3430,7 +3476,10 @@ function allocateOfferIds(cfg,count,date,confirm){
   const next={...extra,...snap,nextSeq:start+n,lastDate:snap.dateFormat==="none"?rawLastDate:dp.ymd,
     updatedAt:new Date().toISOString()};
   const confirmed=confirm===true;
-  return{offerIds,consumed:confirmed,config:confirmed?next:cfg,nextConfig:next,
+  const previewCfg={...extra,...snap};
+  for(const k of["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"])
+    if(previewCfg[k]===undefined)delete previewCfg[k];
+  return{offerIds,consumed:confirmed,config:confirmed?next:previewCfg,nextConfig:next,
     message:confirmed?"已分配 "+n+" 个货号并推进序号":"预览货号，未消费序号；确认分配须 confirm=true"}}
 /* 水印管理：只存模板参数（文字/透明度/角度/位置），打水印仍在生图流水线执行；
    默认值对齐既有双层水印可见层（斜铺 -28°、不透明度 0.12）。 */
@@ -3773,6 +3822,7 @@ function accrualServices(acc){
     for(const f of safeArrayItems(arrField(e,"fees")))pushSvc(f);}
   return out;}
 function normalizeAccrualDay(date,accruals,typeNames){
+  if(typeof date!=="string"||!date)return{date:"",accruals:0,byCurrency:{}};
   const byCurrency={};let list;try{list=Array.isArray(accruals)?accruals:[]}catch(_e){list=[]}
   let validCount=0;
   const bucket=cur=>byCurrency[cur]||(byCurrency[cur]={currency:cur,income:0,expenses:0,net:0,
@@ -6838,7 +6888,7 @@ function publicLotmiStore(storeName,rec){
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured"}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed"}:decryptSecretResult(clean.apiKeyEnc);
   const configured=hasRec&&dec.ok;
   const status=configured?"configured":hasRec?dec.code:"not_configured";
-  return{store:storeName,configured,authorized:configured,status,
+  return{store:typeof storeName==="string"?storeName:"",configured,authorized:configured,status,
     errorCode:configured?null:status,
     message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
@@ -7403,7 +7453,7 @@ const server=http.createServer(async(req,res)=>{try{
           const ops2=normalizeListingOps(await store.getListingOps());
           const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
           const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
-          ops2.offerNoConfigs[r.store]=alloc.config;
+          if(!alloc.error)ops2.offerNoConfigs[r.store]=alloc.config;
           unshiftListingRecord(ops2.records,{kind:"oral",store:r.store,taskId:r.taskId,
             itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
             status:"submitted",message:r.message});
