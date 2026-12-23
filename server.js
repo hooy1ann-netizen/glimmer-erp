@@ -4659,24 +4659,46 @@ function calcPricingTiers(p){
   if(!snap){const e={error:"定价测算输入不可读或须为有效数字"};return{now25:e,vat20:{...e}}}
   return{now25:calcPricingByRate(snap,0.25,"profitRate"),vat20:calcPricingByRate(snap,0.20,"profitRateAfterVat")}}
 function cleanPricing_raw(raw){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定价测算 pricing 必须为对象"};
+  /* 字段单读门禁（2026-12-23 Antigravity做设计、小胖娃儿落盘）：按原校验顺序逐字段
+     safeGet 单读快照，前字段无效不读后字段、别名只在落选时读；被采用字段不可读回
+     专属 error fail-closed 不产假定价、不误报「必须为对象」；合法语义/文案不变。 */
+  let rawIsArr;try{rawIsArr=Array.isArray(raw)}catch(_e){return{error:"定价测算 pricing 字段不可读"}}
+  if(!raw||typeof raw!=="object"||rawIsArr)return{error:"定价测算 pricing 必须为对象"};
   const num=(v,min,max)=>{const n=parsePrice(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null};
-  const purchasePrice=num(raw.purchasePrice,0.01,1e7),weightG=num(raw.weightG,1,200000);
+  const unreadable={error:"定价测算 pricing 字段不可读"};
+  const rawPurchase=safeGet(raw,"purchasePrice");if(rawPurchase===UNREADABLE)return unreadable;
+  const purchasePrice=num(rawPurchase,0.01,1e7);
   if(purchasePrice===null)return{error:"采购价须为大于 0 的数字"};
+  const rawWeight=safeGet(raw,"weightG");if(rawWeight===UNREADABLE)return unreadable;
+  const weightG=num(rawWeight,1,200000);
   if(weightG===null)return{error:"毛重(g)须为 1–200000 的数字"};
   const hasDim=v=>v!==null&&v!==undefined&&v!=="";
-  const dim=v=>!hasDim(v)?null:num(v,0.1,1000);
-  const lenCm=dim(raw.lenCm),widCm=dim(raw.widCm),heiCm=dim(raw.heiCm);
-  if((hasDim(raw.lenCm)&&lenCm===null)||(hasDim(raw.widCm)&&widCm===null)||(hasDim(raw.heiCm)&&heiCm===null))return{error:"包装长宽高(cm)须为大于 0 的数字"};
-  const commissionRate=num(raw.commissionRate,0,0.9);
+  const dims={};
+  for(const k of["lenCm","widCm","heiCm"]){
+    const v=safeGet(raw,k);if(v===UNREADABLE)return unreadable;
+    dims[k]=!hasDim(v)?null:num(v,0.1,1000);
+    if(hasDim(v)&&dims[k]===null)return{error:"包装长宽高(cm)须为大于 0 的数字"};
+  }
+  const lenCm=dims.lenCm,widCm=dims.widCm,heiCm=dims.heiCm;
+  const rawCommission=safeGet(raw,"commissionRate");if(rawCommission===UNREADABLE)return unreadable;
+  const commissionRate=num(rawCommission,0,0.9);
   if(commissionRate===null)return{error:"佣金率须填 0–90%（小数，如 0.205），上架后按直读回填"};
-  const cardRatio=raw.cardRatio===undefined||raw.cardRatio===""?0.88:num(raw.cardRatio,0.1,1);
+  const rawCardRatio=safeGet(raw,"cardRatio");if(rawCardRatio===UNREADABLE)return unreadable;
+  const cardRatio=rawCardRatio===undefined||rawCardRatio===""?0.88:num(rawCardRatio,0.1,1);
   if(cardRatio===null)return{error:"卡价比须为 10%–100%（默认 88%）"};
-  const mode=raw.mode==="rate"?"rate":"card";
-  const rawTargetCard=raw.targetCard!==undefined&&raw.targetCard!==""?raw.targetCard:(raw.salePrice!==undefined&&raw.salePrice!==""?raw.salePrice:raw.elasticCardPrice);
+  const rawMode=safeGet(raw,"mode");if(rawMode===UNREADABLE)return unreadable;
+  const mode=rawMode==="rate"?"rate":"card";
+  let rawTargetCard=safeGet(raw,"targetCard");if(rawTargetCard===UNREADABLE)return unreadable;
+  if(rawTargetCard===undefined||rawTargetCard===""){
+    rawTargetCard=safeGet(raw,"salePrice");if(rawTargetCard===UNREADABLE)return unreadable;
+    if(rawTargetCard===undefined||rawTargetCard===""){
+      rawTargetCard=safeGet(raw,"elasticCardPrice");if(rawTargetCard===UNREADABLE)return unreadable;
+    }
+  }
   const targetCard=mode==="card"?num(rawTargetCard,0.01,1e7):(rawTargetCard?num(rawTargetCard,0.01,1e7):null);
-  const targetRate=mode==="rate"?num(raw.targetRate,0,0.95):(raw.targetRate!==undefined&&raw.targetRate!==""?num(raw.targetRate,0,0.95):null);
   if(mode==="card"&&targetCard===null)return{error:"目标卡价须为大于 0 的数字"};
+  const rawTargetRate=safeGet(raw,"targetRate");if(rawTargetRate===UNREADABLE)return unreadable;
+  const targetRate=mode==="rate"?num(rawTargetRate,0,0.95):(rawTargetRate!==undefined&&rawTargetRate!==""?num(rawTargetRate,0,0.95):null);
   if(mode==="rate"&&targetRate===null)return{error:"目标纯利润率须填 0–95%（小数，如 0.25）"};
   const pricing={purchasePrice:r2(purchasePrice),weightG:Math.ceil(weightG),lenCm,widCm,heiCm,
     commissionRate,cardRatio,mode,targetCard,targetRate};
@@ -6262,10 +6284,32 @@ function newInviteCode(){const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";const 
   return"GLM-"+raw.slice(0,4)+"-"+raw.slice(4,8)+"-"+raw.slice(8,12)}
 let authQueue=Promise.resolve();
 function withAuthLock(fn){const run=authQueue.then(fn,fn);authQueue=run.catch(()=>{});return run}
-function publicAccount_raw(a){return{email:cleanInviteEmail(a&&a.email)||cleanInviteEmail(a&&a.username),role:a&&a.role==="superadmin"?"superadmin":"user",createdAt:strictOrigUpdatedAt(a&&a.createdAt)||null}}
+function publicAccount_raw(a){
+  /* 逐字段单读容错（2026-12-23）：单字段不可读不丢合法字段；email 不可读/非法才读
+     username 回落，role 不可读回 user 不冒充 superadmin，createdAt 不可读回 null。 */
+  const src=a&&typeof a==="object"?a:{};
+  const emailRaw=safeGet(src,"email");
+  let email=emailRaw===UNREADABLE?null:cleanInviteEmail(emailRaw);
+  if(!email){const userRaw=safeGet(src,"username");email=userRaw===UNREADABLE?null:cleanInviteEmail(userRaw)}
+  const roleRaw=safeGet(src,"role");
+  const createdRaw=safeGet(src,"createdAt");
+  return{email,role:roleRaw==="superadmin"?"superadmin":"user",
+    createdAt:createdRaw===UNREADABLE?null:(strictOrigUpdatedAt(createdRaw)||null)}}
 function cleanInviteEmail(v){if(typeof v!=="string")return null;const s=v.trim().toLowerCase();return s&&s.length<=254&&EMAIL_RE.test(s)?s:null}
 function cleanInviteId(v){if(typeof v!=="string")return null;const s=v.trim();return/^[A-Za-z0-9_-]{1,80}$/.test(s)?s:null}
-function publicInvite_raw(c){if(!c||typeof c!=="object"||Array.isArray(c))return null;const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
+function publicInvite_raw(c){
+  /* 逐字段单读快照（2026-12-23）：单字段不可读不整件回 null、不丢合法字段；不可读按
+     脏 truthy 存在性 fail-closed（revokedAt 不可读→revoked、usedBy 不可读→used，防码
+     复活），expiresAt 不可读按缺失→expired；status 与回显字段同源快照不矛盾。 */
+  let cIsArr;try{cIsArr=Array.isArray(c)}catch(_e){return null}
+  if(!c||typeof c!=="object"||cIsArr)return null;
+  const snap={};
+  for(const k of["id","createdAt","expiresAt","usedBy","usedAt","revokedAt"]){
+    const v=safeGet(c,k);
+    snap[k]=v===UNREADABLE?((k==="revokedAt"||k==="usedBy")?true:undefined):v;
+  }
+  c=snap;
+  const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
   return{id:cleanInviteId(c&&c.id),createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:cleanInviteEmail(c&&c.usedBy),usedAt:strictOrigUpdatedAt(c.usedAt)||null,
   revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
 function cleanSessionsContainer_raw(raw,nowMs=Date.now()){
