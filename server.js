@@ -877,9 +877,17 @@ function resolveTextField(raw,pv,key,label,max){
   if(rawV===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
   const v=rawV===undefined?safeGet(pv,key):rawV;
   if(v===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
-  if(v===undefined||v===null)return{t:""};
+  if(v===undefined||v===null)return{t:"",fromPrev:rawV===undefined};
   if(typeof v!=="string")return{error:label+"文本字段 "+key+" 须为字符串"};
-  return{t:safe(v,max)};
+  return{t:safe(v,max),fromPrev:rawV===undefined};
+}
+function resolveRawOrPrev(raw,pv,key,label){
+  const rv=safeGet(raw,key);
+  if(rv===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
+  if(rv!==undefined)return{v:rv,fromPrev:false};
+  const pvv=safeGet(pv,key);
+  if(pvv===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
+  return{v:pvv,fromPrev:true};
 }
 function resolveBoolField(raw,pv,key,label,def){
   const rawV=safeGet(raw,key);
@@ -2435,7 +2443,7 @@ function allocateOfferIds(cfg,count,date,confirm){
 /* 水印管理：只存模板参数（文字/透明度/角度/位置），打水印仍在生图流水线执行；
    默认值对齐既有双层水印可见层（斜铺 -28°、不透明度 0.12）。 */
 function cleanWatermark_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"水印模板须为对象"};
+  {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"水印模板不可读"}}if(!_ok)return{error:"水印模板须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"水印模板","wm_");if(pi.error)return pi;
   const pv=pi.pv;
   const nameR=resolveTextField(raw,pv,"name","水印模板",80);if(nameR.error)return nameR;
@@ -2445,7 +2453,7 @@ function cleanWatermark_raw(raw,prev){
   const text=textR.t;
   if(!text)return{error:"水印文字不能为空"};
   const storeR=resolveTextField(raw,pv,"store","水印模板",10);if(storeR.error)return storeR;
-  const store=raw.store===undefined?(storeR.t||"all"):storeR.t;
+  const store=storeR.fromPrev?(storeR.t||"all"):storeR.t;
   if(!["old","new","all"].includes(store))return{error:"水印店铺须为 old/new/all"};
   const parseDec=v=>{
     if(typeof v==="number")return Number.isFinite(v)?v:NaN;
@@ -2455,18 +2463,21 @@ function cleanWatermark_raw(raw,prev){
     if(typeof v==="number")return Number.isInteger(v)?v:NaN;
     if(typeof v==="string"){const s=v.trim();if(/^\d+$/.test(s)){const n=Number(s);if(Number.isInteger(n))return n}}
     return NaN};
-  const opacity=parseDec(raw.opacity===undefined?(pv.opacity==null?0.12:pv.opacity):raw.opacity);
+  const _op=resolveRawOrPrev(raw,pv,"opacity","水印模板");if(_op.error)return _op;
+  const opacity=parseDec(_op.fromPrev&&_op.v==null?0.12:_op.v);
   if(!Number.isFinite(opacity)||opacity<0||opacity>1)return{error:"不透明度须为 0-1"};
-  const angle=parseDec(raw.angle===undefined?(pv.angle==null?-28:pv.angle):raw.angle);
+  const _an=resolveRawOrPrev(raw,pv,"angle","水印模板");if(_an.error)return _an;
+  const angle=parseDec(_an.fromPrev&&_an.v==null?-28:_an.v);
   if(!Number.isFinite(angle)||angle<-180||angle>180)return{error:"角度须为 -180 到 180"};
   const positionR=resolveTextField(raw,pv,"position","水印模板",20);if(positionR.error)return positionR;
-  const position=raw.position===undefined?(positionR.t||"tile"):positionR.t;
+  const position=positionR.fromPrev?(positionR.t||"tile"):positionR.t;
   if(!["tile","center","top-left","top-right","bottom-left","bottom-right"].includes(position))
     return{error:"水印位置不合法"};
-  const fontSize=parseIntStrict(raw.fontSize===undefined?(pv.fontSize==null?28:pv.fontSize):raw.fontSize);
+  const _fs=resolveRawOrPrev(raw,pv,"fontSize","水印模板");if(_fs.error)return _fs;
+  const fontSize=parseIntStrict(_fs.fromPrev&&_fs.v==null?28:_fs.v);
   if(!Number.isInteger(fontSize)||fontSize<8||fontSize>200)return{error:"字号须为 8-200 整数"};
   const colorR=resolveTextField(raw,pv,"color","水印模板",20);if(colorR.error)return colorR;
-  const color=raw.color===undefined?(colorR.t||"#ffffff"):colorR.t;
+  const color=colorR.fromPrev?(colorR.t||"#ffffff"):colorR.t;
   if(!/^#[0-9a-fA-F]{6}$/.test(color))return{error:"颜色须为 #RRGGBB"};
   const enabledR=resolveBoolField(raw,pv,"enabled","水印模板",true);if(enabledR.error)return enabledR;
   const now=new Date().toISOString();
@@ -2477,7 +2488,7 @@ function cleanWatermark_raw(raw,prev){
     createdAt:ca.createdAt,updatedAt:now}}}
 /* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
 function cleanDescriptionSuffix_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"简介后缀须为对象"};
+  {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"简介后缀不可读"}}if(!_ok)return{error:"简介后缀须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"简介后缀","sfx_");if(pi.error)return pi;
   const pv=pi.pv;
   const nameR=resolveTextField(raw,pv,"name","简介后缀",80);if(nameR.error)return nameR;
@@ -2487,7 +2498,7 @@ function cleanDescriptionSuffix_raw(raw,prev){
   const content=contentR.t;
   if(!content)return{error:"简介后缀内容不能为空"};
   const storeR=resolveTextField(raw,pv,"store","简介后缀",10);if(storeR.error)return storeR;
-  const store=raw.store===undefined?(storeR.t||"all"):storeR.t;
+  const store=storeR.fromPrev?(storeR.t||"all"):storeR.t;
   if(!["old","new","all"].includes(store))return{error:"后缀店铺须为 old/new/all"};
   const enabledR=resolveBoolField(raw,pv,"enabled","简介后缀",true);if(enabledR.error)return enabledR;
   const now=new Date().toISOString();
@@ -2799,17 +2810,17 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
 const AUTO_MSG_TRIGGERS=["order_created","order_shipped","order_delivered","return_created","manual"];
 const AUTO_MSG_VARS=["postingNumber","storeName","productName","offerId","deliveryDate"];
 function cleanAutoMessageTemplate_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"自动消息模板须为对象"};
+  {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"自动消息模板不可读"}}if(!_ok)return{error:"自动消息模板须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"自动消息模板","msg_");if(pi.error)return pi;
   const pv=pi.pv;
   const nameR=resolveTextField(raw,pv,"name","自动消息模板",80);if(nameR.error)return nameR;
   const name=nameR.t;
   if(!name)return{error:"自动消息模板须有名称"};
   const storeR=resolveTextField(raw,pv,"store","自动消息模板",10);if(storeR.error)return storeR;
-  const store=raw.store===undefined?(storeR.t||"all"):storeR.t.toLowerCase();
+  const store=storeR.fromPrev?(storeR.t||"all"):storeR.t.toLowerCase();
   if(!["old","new","all"].includes(store))return{error:"模板店铺须为 old/new/all"};
   const triggerR=resolveTextField(raw,pv,"trigger","自动消息模板",40);if(triggerR.error)return triggerR;
-  const trigger=raw.trigger===undefined?(triggerR.t||"manual"):triggerR.t.toLowerCase();
+  const trigger=triggerR.fromPrev?(triggerR.t||"manual"):triggerR.t.toLowerCase();
   if(!AUTO_MSG_TRIGGERS.includes(trigger))return{error:"触发条件须为 "+AUTO_MSG_TRIGGERS.join("/")};
   const contentR=resolveTextField(raw,pv,"content","自动消息模板",2000);if(contentR.error)return contentR;
   const content=contentR.t;
@@ -2817,7 +2828,8 @@ function cleanAutoMessageTemplate_raw(raw,prev){
   const vars=[...content.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)].map(m=>m[1]);
   const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
   if(bad.length)return{error:"未知变量 {{"+bad[0]+"}}，可用："+AUTO_MSG_VARS.join("、")};
-  const rawDelay=raw.delayMinutes===undefined?pv.delayMinutes:raw.delayMinutes;
+  const _dl=resolveRawOrPrev(raw,pv,"delayMinutes","自动消息模板");if(_dl.error)return _dl;
+  const rawDelay=_dl.v;
   let delayMinutes=0;
   if(rawDelay!==undefined){
     if(typeof rawDelay==="number")delayMinutes=rawDelay;
@@ -7071,12 +7083,12 @@ function normalizeMarket(...a){try{return normalizeMarket_raw(...a)}catch(_e){tr
 function normalizePromotions(...a){try{return normalizePromotions_raw(...a)}catch(_e){try{return normalizePromotions_raw(null,...a.slice(1))}catch(_e2){return normalizePromotions_raw({})}}}
 function normalizePromotionProducts(...a){try{return normalizePromotionProducts_raw(...a)}catch(_e){try{return normalizePromotionProducts_raw(null,...a.slice(1))}catch(_e2){return normalizePromotionProducts_raw({})}}}
 function cleanOfferNoConfig(...a){try{return cleanOfferNoConfig_raw(...a)}catch(_e){return cleanOfferNoConfig_raw(null,typeof a[1]==="string"?a[1]:undefined)}}
-function cleanWatermark(...a){try{return cleanWatermark_raw(...a)}catch(_e){try{return cleanWatermark_raw(null,...a.slice(1))}catch(_e2){return cleanWatermark_raw({})}}}
-function cleanDescriptionSuffix(...a){try{return cleanDescriptionSuffix_raw(...a)}catch(_e){try{return cleanDescriptionSuffix_raw(null,...a.slice(1))}catch(_e2){return cleanDescriptionSuffix_raw({})}}}
+function cleanWatermark(...a){try{return cleanWatermark_raw(...a)}catch(_e){return{error:"水印模板不可读"}}}
+function cleanDescriptionSuffix(...a){try{return cleanDescriptionSuffix_raw(...a)}catch(_e){return{error:"简介后缀不可读"}}}
 function normalizeChats(...a){try{return normalizeChats_raw(...a)}catch(_e){try{return normalizeChats_raw(null,...a.slice(1))}catch(_e2){return normalizeChats_raw({})}}}
 function normalizeChatHistory(...a){try{return normalizeChatHistory_raw(...a)}catch(_e){try{return normalizeChatHistory_raw(null,...a.slice(1))}catch(_e2){return normalizeChatHistory_raw({})}}}
 function normalizeDiscountTasks(...a){try{return normalizeDiscountTasks_raw(...a)}catch(_e){try{return normalizeDiscountTasks_raw(null,...a.slice(1))}catch(_e2){return normalizeDiscountTasks_raw({})}}}
-function cleanAutoMessageTemplate(...a){try{return cleanAutoMessageTemplate_raw(...a)}catch(_e){try{return cleanAutoMessageTemplate_raw(null,...a.slice(1))}catch(_e2){return cleanAutoMessageTemplate_raw({})}}}
+function cleanAutoMessageTemplate(...a){try{return cleanAutoMessageTemplate_raw(...a)}catch(_e){return{error:"自动消息模板不可读"}}}
 function cleanOglPackTask(...a){try{return cleanOglPackTask_raw(...a)}catch(_e){try{return cleanOglPackTask_raw(null,...a.slice(1))}catch(_e2){return cleanOglPackTask_raw({})}}}
 function cleanLotmiCredential(...a){try{return cleanLotmiCredential_raw(...a)}catch(_e){try{return cleanLotmiCredential_raw(null,...a.slice(1))}catch(_e2){return cleanLotmiCredential_raw({})}}}
 function cleanHashtags(...a){try{return cleanHashtags_raw(...a)}catch(_e){try{return cleanHashtags_raw(null,...a.slice(1))}catch(_e2){return cleanHashtags_raw({})}}}
