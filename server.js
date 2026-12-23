@@ -9687,4 +9687,190 @@ function priceStockWriteRehearsalGate(input){try{return priceStockWriteRehearsal
     nextActions:["input：改价/库存预演输入不可读，直读后再预演"]}}}
 
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+/* 桌面生图实测回传验收门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：
+   桌面 GPT(主)/Gemini(辅) 样张回传后判定可否呈用户批图、批后批量是否解锁。
+   纯函数不真生图/不写库/不上架，executed 恒 false；assetDrafts 仅整次无 blocker
+   时输出，落库仍须 cleanAssetLifecycle 复验、approved 仍须用户批图后另走。 */
+function desktopImageReturnGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const blockers=[],nextActions=[];
+  const addBlock=(code,item,detail)=>{blockers.push({code,item,detail});nextActions.push(item+"："+detail)};
+  const finish=(stage,extra)=>({ok:blockers.length===0&&stage!=="awaiting_sample",
+    stage,readOnly:true,executed:false,
+    sampleApprovedByUser:extra&&extra.approved===true,
+    batchComplete:!!(extra&&extra.batchComplete),
+    counts:(extra&&extra.counts)||{sampleReturned:0,batchReturned:0,batchTotal:0},
+    assetDrafts:blockers.length===0&&extra&&extra.drafts?extra.drafts:[],
+    blockers,nextActions,
+    note:"回传门禁只判定样张/批量状态，不真生图、不写库、不上架；批图须用户本人确认"});
+  /* 禁用字段递归扫描（键名）：二进制/本地路径/Cookie 不进 ERP */
+  let forbidden=false,scanBad=false;
+  const seenNodes=new WeakSet();let nodeCount=0;
+  const scan=(v,depth)=>{
+    if(forbidden||scanBad||depth>8)return;
+    if(!v||typeof v!=="object")return;
+    if(seenNodes.has(v))return;seenNodes.add(v);
+    if(++nodeCount>10000){scanBad=true;return}
+    let keys;try{keys=Object.keys(v)}catch(_e){scanBad=true;return}
+    for(const k of keys){
+      if(/base64|localpath|cookie/i.test(k)||/^(data|binary|blob)$/i.test(k)){forbidden=true;return}
+      let child;try{child=v[k]}catch(_e){scanBad=true;return}
+      scan(child,depth+1);if(forbidden||scanBad)return}};
+  scan(o,0);
+  if(scanBad){addBlock("INVALID_INPUT","input","回传输入不可读，fail-closed 不解锁批量");return finish("awaiting_sample")}
+  if(forbidden){addBlock("FORBIDDEN_FIELD","input","回传含二进制/本地路径/Cookie 字段，ERP 只存 Google 网盘 ID 与 https 链接");return finish("awaiting_sample")}
+  const packetRaw=pureField(o,"packet"),returnsRaw=pureField(o,"returns"),
+    approvedRaw=pureField(o,"sampleApprovedByUser"),badgeExpRaw=pureField(o,"categoryBadgeExpected");
+  if(packetRaw===UNREADABLE||returnsRaw===UNREADABLE||approvedRaw===UNREADABLE||badgeExpRaw===UNREADABLE){
+    addBlock("INVALID_INPUT","input","回传门禁输入不可读");return finish("awaiting_sample")}
+  let approved=false;
+  if(approvedRaw===true)approved=true;
+  else if(approvedRaw!==undefined&&approvedRaw!==false)
+    addBlock("INVALID_BOOLEAN","sampleApprovedByUser","批图须用户明确布尔 true，不强转");
+  const badgeExpected=(typeof badgeExpRaw==="string"&&badgeExpRaw.trim())?badgeExpRaw.trim()
+    :(badgeExpRaw===null?null:undefined);
+  if(badgeExpRaw!==undefined&&badgeExpRaw!==null&&badgeExpected===undefined)
+    addBlock("BADGE_MISMATCH","categoryBadgeExpected","预期徽章须为徽章原文或 null（未定不贴）");
+  const packet=pureObj(packetRaw)?packetRaw:null;
+  if(!packet){addBlock("PACKET_NOT_READY","packet","缺桌面生图任务包，先 buildDesktopImageJobPacket");return finish("awaiting_sample",{approved})}
+  const readyRaw=pureField(packet,"ready"),packetBlockersRaw=pureField(packet,"blockers"),
+    slotsRaw=pureField(packet,"returnSlots"),sampleShotRaw=pureField(packet,"sampleShot");
+  if(readyRaw!==true)addBlock("PACKET_NOT_READY","packet","任务包未 ready（缺参考图/分镜），不进入桌面生图实测");
+  const pbSnap=packetBlockersRaw===undefined?{items:[]}:pureArr(packetBlockersRaw,100);
+  if(pbSnap.bad||pbSnap.truncated||pbSnap.items.length)
+    addBlock("PACKET_NOT_READY","packet","任务包带 blockers，先清任务包阻断");
+  const slotSnap=pureArr(slotsRaw,60);
+  const slots=new Map();let sampleSlotId=null,sampleSlotCount=0;
+  if(slotSnap.notArray||slotSnap.bad||slotSnap.truncated||!slotSnap.items.length)
+    addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","任务包回传槽位缺失/不可读");
+  for(const sl of slotSnap.items){
+    if(!pureObj(sl)){addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","槽位条目非法");continue}
+    const idRaw=pureField(sl,"slotId"),isSampleRaw=pureField(sl,"isSample");
+    const id=(typeof idRaw==="string"&&idRaw.trim())?idRaw.trim():"";
+    if(!id||slots.has(id)){addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","槽位 slotId 缺失或重复");continue}
+    if(isSampleRaw!==true&&isSampleRaw!==false&&isSampleRaw!==undefined)
+      addBlock("INVALID_BOOLEAN",id,"槽位 isSample 须为布尔");
+    slots.set(id,{slotId:id,isSample:isSampleRaw===true});
+    if(isSampleRaw===true){sampleSlotCount++;sampleSlotId=id}}
+  if(slots.size&&sampleSlotCount!==1)
+    addBlock(sampleSlotCount>1?"SAMPLE_MULTIPLE":"INVALID_SLOT_MAPPING","packet.returnSlots",
+      "样张槽位须恰好 1 个（当前 "+sampleSlotCount+" 个），先批一张样张再批量");
+  if(pureObj(sampleShotRaw)){
+    const ssId=pureField(sampleShotRaw,"slotId");
+    if(typeof ssId==="string"&&ssId.trim()&&sampleSlotId&&ssId.trim()!==sampleSlotId)
+      addBlock("INVALID_SLOT_MAPPING","packet.sampleShot","样张分镜与样张槽位不一致")}
+  const batchTotal=[...slots.values()].filter(s=>!s.isSample).length;
+  const retSnap=pureArr(returnsRaw,60);
+  if(retSnap.notArray||retSnap.bad||retSnap.truncated)
+    addBlock("INVALID_INPUT","returns","回传清单须为数组且可读");
+  const strictBool=(v,item,field)=>{
+    if(v===true)return true;
+    if(v===false||v===undefined)return false;
+    addBlock("INVALID_BOOLEAN",item,field+" 须为布尔，不强转");return false};
+  const seenSlots=new Set(),seenDriveIds=new Map();
+  const drafts=[];let sampleReturned=0,batchReturned=0,sampleValid=false;
+  const sampleBlockerStart=blockers.length;
+  for(const r of retSnap.items){
+    if(!pureObj(r)){addBlock("INVALID_INPUT","returns","回传条目非法");continue}
+    const slotRaw=pureField(r,"slotId");
+    const slotId=(typeof slotRaw==="string"&&slotRaw.trim())?slotRaw.trim():"";
+    const item=slotId||"returns";
+    if(!slotId||!slots.has(slotId)){addBlock("UNKNOWN_SLOT",item,"回传 slotId 不在任务包槽位内，不认领");continue}
+    if(seenSlots.has(slotId)){addBlock("DUPLICATE_SLOT",slotId,"同槽位重复回传，不选一掩盖");continue}
+    seenSlots.add(slotId);
+    const isSample=slots.get(slotId).isSample;
+    if(isSample)sampleReturned++;else batchReturned++;
+    const before=blockers.length;
+    const providerRaw=pureField(r,"provider"),driveRaw=pureField(r,"driveFileId"),
+      masterRaw=pureField(r,"masterDriveFileId"),urlRaw=pureField(r,"publicUrl"),
+      sharingRaw=pureField(r,"sharingConfirmed"),overlayRaw=pureField(r,"overlay"),
+      qcRaw=pureField(r,"qc"),sourceRaw=pureField(r,"sourceRef"),promptRaw=pureField(r,"promptVersion"),
+      nameRaw=pureField(r,"name"),kindRaw=pureField(r,"shotKind");
+    if([providerRaw,driveRaw,masterRaw,urlRaw,sharingRaw,overlayRaw,qcRaw,sourceRaw,promptRaw,nameRaw,kindRaw].includes(UNREADABLE)){
+      addBlock("INVALID_INPUT",slotId,"回传字段不可读");continue}
+    const provider=typeof providerRaw==="string"?providerRaw.trim():"";
+    if(!DESKTOP_PROVIDERS.includes(provider))
+      addBlock("INVALID_PROVIDER",slotId,"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）");
+    const driveId=typeof driveRaw==="string"?driveRaw.trim():"";
+    if(!DRIVE_ID_RE.test(driveId))
+      addBlock("INVALID_DRIVE_ID",slotId,"成品须为 Google 网盘文件 ID，不接受本地路径/图片数据");
+    else if(seenDriveIds.has(driveId))
+      addBlock("DUPLICATE_DRIVE_ID",slotId,"网盘文件 ID 与 "+seenDriveIds.get(driveId)+" 重复，每槽位专属成品/底稿");
+    else seenDriveIds.set(driveId,slotId);
+    const masterId=(typeof masterRaw==="string"&&masterRaw.trim())?masterRaw.trim():"";
+    if(masterRaw!==undefined&&masterRaw!==null&&masterRaw!==""&&!DRIVE_ID_RE.test(masterId))
+      addBlock("INVALID_DRIVE_ID",slotId,"干净底稿须为 Google 网盘文件 ID");
+    if(masterId&&driveId&&masterId===driveId)
+      addBlock("MASTER_EQUALS_ASSET",slotId,"干净底稿不能与成品同一文件");
+    else if(masterId&&seenDriveIds.has(masterId))
+      addBlock("DUPLICATE_DRIVE_ID",slotId,"干净底稿 ID 与 "+seenDriveIds.get(masterId)+" 重复");
+    else if(masterId)seenDriveIds.set(masterId,slotId+"底稿");
+    const ov=pureObj(overlayRaw)?overlayRaw:{};
+    const overlay={badge:strictBool(pureField(ov,"badge"),slotId,"overlay.badge"),
+      logo:strictBool(pureField(ov,"logo"),slotId,"overlay.logo"),
+      watermark:strictBool(pureField(ov,"watermark"),slotId,"overlay.watermark")};
+    const badgeTextRaw=pureField(ov,"badgeText");
+    const badgeText=typeof badgeTextRaw==="string"?badgeTextRaw.trim():"";
+    if((overlay.badge||overlay.logo||overlay.watermark)&&!masterId)
+      addBlock("CLEAN_MASTER_REQUIRED",slotId,"贴徽章/Logo/水印前须保留无贴标干净底稿存 Google 网盘");
+    if(badgeExpected===null&&overlay.badge)
+      addBlock("BADGE_MISMATCH",slotId,"类目徽章未定不乱贴，先问用户定徽章");
+    if(typeof badgeExpected==="string"&&(!overlay.badge||badgeText!==badgeExpected))
+      addBlock("BADGE_MISMATCH",slotId,"徽章须按类目贴「"+badgeExpected+"」右上角，原文照贴不 AI 重绘");
+    const publicUrl=(typeof urlRaw==="string"&&urlRaw.trim())?cleanHttpsUrl(urlRaw.trim()):"";
+    if(urlRaw!==undefined&&urlRaw!==null&&urlRaw!==""&&!publicUrl)
+      addBlock("INVALID_PUBLIC_URL",slotId,"成品公开链接须为 https");
+    const sharingConfirmed=strictBool(sharingRaw,slotId,"sharingConfirmed");
+    if(publicUrl&&!sharingConfirmed)
+      addBlock("SHARING_NOT_CONFIRMED",slotId,"Drive 分享未确认（知道链接的人可查看）不冒充公开图");
+    const qcObj=pureObj(qcRaw)?qcRaw:{};
+    const fidelityChecked=strictBool(pureField(qcObj,"fidelityChecked"),slotId,"qc.fidelityChecked");
+    const colorChecked=strictBool(pureField(qcObj,"colorChecked"),slotId,"qc.colorChecked");
+    if(!fidelityChecked||!colorChecked)
+      addBlock("QC_INCOMPLETE",slotId,"须逐项核实物还原与颜色（对照原商品图/特写）后回传");
+    const expRaw=pureField(qcObj,"motifCountExpected"),actRaw=pureField(qcObj,"motifCountActual");
+    const motifOk=v=>Number.isInteger(v)&&v>=0&&v<=999;
+    if(!motifOk(expRaw)||!motifOk(actRaw))
+      addBlock("QC_INCOMPLETE",slotId,"元素数量须逐项数清填整数（无元素填 0/0）");
+    else if(expRaw!==actRaw)
+      addBlock("MOTIF_COUNT_MISMATCH",slotId,"元素数量不一致（期望 "+expRaw+"，实际 "+actRaw+"），不符重做");
+    const sourceRef=typeof sourceRaw==="string"?sourceRaw.trim():"";
+    const promptVersion=typeof promptRaw==="string"?promptRaw.trim():"";
+    if(!sourceRef||!promptVersion)
+      addBlock("MISSING_TRACEABILITY",slotId,"回传须带原图参照 sourceRef 与提示词版本 promptVersion 可追溯");
+    const notesRaw=pureField(qcObj,"notes");
+    if(blockers.length===before){
+      if(isSample)sampleValid=true;
+      drafts.push({slotId,isSample,driveFileId:driveId,
+        name:safe(nameRaw,160).replace(/[\\/]/g,"-"),shotKind:safe(kindRaw,40),
+        status:"generated",provider,version:1,publicUrl,sharingConfirmed,
+        sourceRef:safe(sourceRef,300),promptVersion:safe(promptVersion,40),
+        masterDriveFileId:masterId,overlay,
+        qc:{fidelityChecked,colorChecked,motifCountExpected:expRaw,motifCountActual:actRaw,
+          notes:safe(notesRaw,300)}})}}
+  if(sampleSlotId&&sampleReturned===0)
+    addBlock("SAMPLE_MISSING",sampleSlotId,"样张未回传，先桌面生成 1 张样张呈批，批量不抢跑");
+  if(batchReturned>0&&!approved)
+    addBlock("BATCH_BEFORE_APPROVAL","returns","用户未批样张，批量回传不解锁（先批一张样张再批量）");
+  if(approved&&!sampleValid)
+    addBlock("APPROVAL_WITHOUT_VALID_SAMPLE","sampleApprovedByUser","无有效样张不能批图解锁批量");
+  const packetBlocked=blockers.slice(0,sampleBlockerStart).length>0;
+  let stage="awaiting_sample";
+  if(sampleValid&&!packetBlocked)stage=approved?"batch_unlocked":"ready_for_user_approval";
+  if(stage==="awaiting_sample")nextActions.push("桌面生图工位（GPT 主/Gemini 辅）按任务包生成 1 张样张，干净底稿存 Google 网盘后回传");
+  if(stage==="ready_for_user_approval")nextActions.push("样张呈用户批图：实物/颜色/元素数量/徽章Logo 对照原图，批前不批量");
+  if(stage==="batch_unlocked")nextActions.push("批量解锁：其余分镜逐张生成回传 QC，证据与上架另走门禁");
+  return finish(stage,{approved,drafts,
+    batchComplete:stage==="batch_unlocked"&&batchReturned===batchTotal,
+    counts:{sampleReturned,batchReturned,batchTotal}})}
+function desktopImageReturnGate(input){try{return desktopImageReturnGate_raw(input)}catch(_e){
+  return{ok:false,stage:"awaiting_sample",readOnly:true,executed:false,
+    sampleApprovedByUser:false,batchComplete:false,
+    counts:{sampleReturned:0,batchReturned:0,batchTotal:0},assetDrafts:[],
+    inputUnreadable:true,
+    blockers:[{code:"INVALID_INPUT",item:"input",detail:"桌面生图回传输入不可读"}],
+    nextActions:["input：桌面生图回传输入不可读，直读后再判定"],
+    note:"回传门禁只判定样张/批量状态，不真生图、不写库、不上架"}}}
+
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
