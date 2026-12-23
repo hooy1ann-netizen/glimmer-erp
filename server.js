@@ -261,9 +261,61 @@ function convertImagePublicLinks(item,confirm){
     ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
   return{ok:true,dryRun:false,submitted:true,links,images,assets,
     message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
-function cleanListingDraft_raw(raw,item){
-  raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}; item=item||{};
+function cleanListingDraft_raw(rawIn,itemIn){
   const errors=[], add=(field,message)=>errors.push({field,message});
+  /* 入口逐字段快照（2026-12-23）：raw/item 任一 throwing getter/撤销 Proxy 不再经 wrapper
+     重试整草稿清空/丢上下文；被采用字段不可读记专属 error 且 fail-closed，合法字段保留。
+     后续逻辑只读快照，防 TOCTOU 二次读。 */
+  const unreadSeen=new Set();
+  const unread=(field,label)=>{const m=label+"不可读";if(!unreadSeen.has(field+m)){unreadSeen.add(field+m);add(field,m)}};
+  const isObj=v=>{try{return !!v&&typeof v==="object"&&!Array.isArray(v)}catch(_e){return false}};
+  const snapObj=(o,keys,field,label)=>{const out={};if(!isObj(o))return out;
+    for(const k of keys){const v=safeGet(o,k);if(v===UNREADABLE)unread(field,label+"字段 "+k+" ");else if(v!==undefined)out[k]=v}return out};
+  const snapArr=(arr,field,label)=>{let isA=false;try{isA=Array.isArray(arr)}catch(_e){unread(field,label);return[]}
+    if(!isA)return arr;let len;try{len=arr.length}catch(_e){unread(field,label);return[]}
+    if(!Number.isInteger(len)||len<0){unread(field,label);return[]}
+    if(len>10000)unread(field,label+"条目过多（"+len+"）");
+    const out=[];for(let i=0;i<Math.min(len,10000);i++){let v;try{v=arr[i]}catch(_e){unread(field,label+"第"+(i+1)+"条");out.push(undefined);continue}out.push(v)}return out};
+  const snapEntry=(o,field,label)=>{if(!isObj(o))return o;const out={};let keys=[];
+    try{keys=Reflect.ownKeys(o)}catch(_e){unread(field,label);return out}
+    for(const k of keys){if(typeof k!=="string"||k==="__proto__"||k==="constructor"||k==="prototype")continue;
+      let d;try{d=Object.getOwnPropertyDescriptor(o,k)}catch(_e){unread(field,label+"字段 "+k+" ");continue}
+      if(!d||!d.enumerable)continue;const v=safeGet(o,k);
+      if(v===UNREADABLE){unread(field,label+"字段 "+k+" ");continue}out[k]=v}return out};
+  let rawIsObj=false;try{rawIsObj=!!rawIn&&typeof rawIn==="object"&&!Array.isArray(rawIn)}catch(_e){unread("listingDraft","草稿 ")}
+  const raw=rawIsObj?snapObj(rawIn,["store","offerId","titleRu","categoryId","warehouseId","typeId","categoryName","warehouseName","price","stock","package","images","requireEightImages","imageGate","descriptionRu","hashtags","variants","attributes","contentRating","requiredAttributes","missingRequired","video"],"listingDraft","草稿"):{};
+  if(isObj(raw.price))raw.price=snapObj(raw.price,["highest","card","old"],"price","价格");
+  if(isObj(raw.package))raw.package=snapObj(raw.package,["length","width","height","weight"],"package","包装");
+  if(isObj(raw.imageGate))raw.imageGate=snapObj(raw.imageGate,["imageApproved","cleanMasterSaved"],"imagesGate","图片门禁");
+  else if(rawIsObj){for(const k of["imageApproved","cleanMasterSaved"]){const v=safeGet(rawIn,k);
+    if(v===UNREADABLE)unread("imagesGate","草稿字段 "+k+" ");else if(v!==undefined)raw[k]=v}}
+  if(isObj(raw.contentRating))raw.contentRating=snapObj(raw.contentRating,["rating"],"contentRating","内容评级");
+  if(Array.isArray(raw.images))raw.images=snapArr(raw.images,"images","图片");
+  if(Array.isArray(raw.hashtags))raw.hashtags=snapArr(raw.hashtags,"hashtags","标签");
+  if(Array.isArray(raw.attributes))raw.attributes=snapArr(raw.attributes,"attributes","属性").map(a=>snapEntry(a,"attributes","属性条目"));
+  if(Array.isArray(raw.requiredAttributes))raw.requiredAttributes=snapArr(raw.requiredAttributes,"requiredAttributes","必填属性清单").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"requiredAttributes","必填属性条目"):a);
+  if(Array.isArray(raw.missingRequired))raw.missingRequired=snapArr(raw.missingRequired,"missingRequired","缺失必填属性").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"missingRequired","缺失必填条目"):a);
+  if(Array.isArray(raw.variants))raw.variants=snapArr(raw.variants,"variants","变体").map(v=>{
+    if(!isObj(v))return v;const out=snapObj(v,["offerId","titleRu","color","size","price","stock","images","primaryImage","attributes"],"variants","变体");
+    if(isObj(out.price))out.price=snapObj(out.price,["highest","card","old"],"variants","变体价格");
+    if(Array.isArray(out.images))out.images=snapArr(out.images,"variants","变体图片");
+    if(Array.isArray(out.attributes))out.attributes=snapArr(out.attributes,"variants","变体属性").map(a=>snapEntry(a,"variants","变体属性条目"));
+    return out});
+  let itemIsObj=false;try{itemIsObj=!!itemIn&&typeof itemIn==="object"&&!Array.isArray(itemIn)}catch(_e){unread("item","商品上下文 ")}
+  const item=itemIsObj?snapObj(itemIn,["assetLifecycle","pricing","skus","specSelection","skuCount","specs"],"item","商品上下文"):{};
+  if(itemIsObj&&raw.video===undefined){const vv=safeGet(itemIn,"video");
+    if(vv===UNREADABLE)unread("video","商品上下文字段 video ");else if(vv!==undefined)item.video=vv}
+  if(isObj(item.assetLifecycle)){const lc=snapObj(item.assetLifecycle,["evidenceStatus","assets"],"evidence","资产生命周期");
+    if(Array.isArray(lc.assets))lc.assets=snapArr(lc.assets,"originals","原图").map(a=>isObj(a)?snapObj(a,["status"],"originals","原图条目"):a);
+    item.assetLifecycle=lc}
+  if(Array.isArray(item.skus))item.skus=snapArr(item.skus,"selectedSkus","规格明细").map(a=>snapEntry(a,"selectedSkus","规格条目"));
+  if(isObj(item.specSelection)){const sel=snapObj(item.specSelection,["matchedSkuCount","axes"],"selectedSkus","规格筛选");
+    if(isObj(sel.axes)){let aks=[];try{aks=Reflect.ownKeys(sel.axes)}catch(_e){unread("selectedSkus","规格筛选轴 ")}
+      const axes={};for(const k of aks){if(typeof k!=="string")continue;const v=safeGet(sel.axes,k);
+        if(v===UNREADABLE){unread("selectedSkus","规格筛选轴 "+k+" ");continue}
+        axes[k]=Array.isArray(v)?snapArr(v,"selectedSkus","规格筛选轴值"):v}
+      sel.axes=axes}
+    item.specSelection=sel}
   const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=safe(raw.titleRu,300);
   const parsePositiveSafeId=v=>{
     if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?String(v):null;
@@ -3048,10 +3100,33 @@ async function fetchStoreHealth(storeName,opts){opts=opts||{};
     scoreNote:"微光自算分（非平台官方），扣分项见 risks",
     truncated,risks,sections,generatedAt:new Date().toISOString()}}
 function refreshListingDraft(cur,patch,hasDraft){
-  const raw=hasDraft?patch.listingDraft:cur.listingDraft;
-  if(raw&&(hasDraft||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")))
-    patch.listingDraft=cleanListingDraft(raw,{...cur,...patch});
-  return patch;
+  /* 逐字段安全读（2026-12-23）：patch/cur throwing getter/撤销 Proxy 不抛错、不 spread；
+     被采用字段不可读以哨兵对象进 cleanListingDraft 记专属 error，绝不产假 ready。 */
+  const p=patch&&typeof patch==="object"?patch:{};
+  const c=cur&&typeof cur==="object"?cur:{};
+  const has=(o,k)=>{try{return Object.prototype.hasOwnProperty.call(o,k)}catch(_e){return true}};
+  const get=(o,k)=>safeGet(o,k);
+  const draftV=hasDraft?get(p,"listingDraft"):get(c,"listingDraft");
+  const trigger=hasDraft||has(p,"pricing")||has(p,"assetLifecycle")||has(p,"specSelection");
+  if(!trigger)return p;
+  if(draftV!==UNREADABLE&&!draftV)return p;
+  const ctx={};
+  for(const k of["assetLifecycle","pricing","video","skus","specSelection","skuCount","specs"]){
+    const pv=has(p,k)?get(p,k):undefined;
+    const v=pv!==undefined?pv:get(c,k);
+    if(v===UNREADABLE)Object.defineProperty(ctx,k,{enumerable:true,get(){throw new Error("unreadable")}});
+    else if(v!==undefined)ctx[k]=v;
+  }
+  let raw=draftV;
+  if(draftV===UNREADABLE){raw={};Object.defineProperty(raw,"store",{enumerable:true,get(){throw new Error("unreadable")}})}
+  const cleaned=cleanListingDraft(raw,ctx);
+  try{p.listingDraft=cleaned;if(safeGet(p,"listingDraft")===cleaned)return p}catch(_e){}
+  try{Object.defineProperty(p,"listingDraft",{value:cleaned,writable:true,enumerable:true,configurable:true});
+    if(safeGet(p,"listingDraft")===cleaned)return p}catch(_e){}
+  const out={};let keys=[];try{keys=Reflect.ownKeys(p)}catch(_e){}
+  for(const k of keys){if(typeof k!=="string"||k==="listingDraft")continue;
+    try{const d=Object.getOwnPropertyDescriptor(p,k);if(d&&d.enumerable)out[k]=p[k]}catch(_e){}}
+  out.listingDraft=cleaned;return out;
 }
 /* 上架草稿口头指令：用户口头选店/类目/仓库（如“口袋里的纽扣 类目<真实类目ID> <类目名> 仓库1020005039648100 广州捷达”），
    助手解析后经 PATCH listingInstruction 落库；不做勾选选择 UI。 */
