@@ -2853,21 +2853,34 @@ function renderAutoMessage(template,vars){
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
    不冒充已提交物流；状态推进只改本地任务，提交须后续接口核实+口头确认。 */
 function cleanOglPackTask_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"组包任务须为对象"};
+  {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"组包任务不可读"}}if(!_ok)return{error:"组包任务须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"组包任务","ogl_");if(pi.error)return pi;
   const pv=pi.pv;
-  if(prev&&raw!==prev&&(pv.status==="done"||pv.status==="cancelled"))
-    return{error:"已完成或已取消的组包任务不可再编辑"};
+  if(pi.hasPrev&&raw!==prev){
+    const prevStatus=safeGet(pv,"status");
+    if(prevStatus===UNREADABLE)return{error:"组包任务字段 status 不可读"};
+    if(typeof prevStatus==="string"&&["done","cancelled"].includes(prevStatus.trim().toLowerCase()))
+      return{error:"已完成或已取消的组包任务不可再编辑"};
+  }
   const storeR=resolveTextField(raw,pv,"store","组包任务",10);if(storeR.error)return storeR;
-  const store=raw.store===undefined?(storeR.t||"old"):storeR.t;
+  const store=storeR.fromPrev?(storeR.t||"old"):storeR.t;
   if(!["old","new"].includes(store))return{error:"组包店铺须为 old/new"};
-  const rawList=raw.postingNumbers===undefined?pv.postingNumbers:raw.postingNumbers;
-  if(rawList!==undefined&&rawList!==null&&!Array.isArray(rawList)&&typeof rawList!=="string")
+  const listR=resolveRawOrPrev(raw,pv,"postingNumbers","组包任务");if(listR.error)return listR;
+  const rawList=listR.v;
+  let isArray=false;
+  try{isArray=Array.isArray(rawList)}catch(_e){return{error:"组包任务字段 postingNumbers 不可读"}}
+  if(rawList!==undefined&&rawList!==null&&!isArray&&typeof rawList!=="string")
     return{error:"订单号须为数组或字符串"};
-  if(Array.isArray(rawList)&&rawList.some(x=>typeof x!=="string"))
-    return{error:"组包任务订单号 postingNumbers 元素须为字符串"};
-  const list=(Array.isArray(rawList)?rawList:String(rawList||"").split(/[\s,，;；]+/))
-    .map(x=>safe(x,80)).filter(Boolean);
+  let list;
+  if(isArray){
+    try{
+      if(rawList.some(x=>typeof x!=="string"))
+        return{error:"组包任务订单号 postingNumbers 元素须为字符串"};
+      list=rawList.map(x=>safe(x,80)).filter(Boolean);
+    }catch(_e){return{error:"组包任务字段 postingNumbers 不可读"}}
+  }else{
+    list=String(rawList||"").split(/[\s,，;；]+/).map(x=>safe(x,80)).filter(Boolean);
+  }
   const postingNumbers=[...new Set(list)];
   if(!postingNumbers.length)return{error:"组包任务须至少一个订单号 postingNumber"};
   if(postingNumbers.length>100)return{error:"单组包任务最多 100 单"};
@@ -2875,7 +2888,7 @@ function cleanOglPackTask_raw(raw,prev){
   const warehouseId=whIdR.t;
   if(warehouseId&&!/^\d+$/.test(warehouseId))return{error:"仓库 ID 须为数字"};
   const statusR=resolveTextField(raw,pv,"status","组包任务",20);if(statusR.error)return statusR;
-  const status=raw.status===undefined?(statusR.t||"draft"):statusR.t;
+  const status=statusR.fromPrev?(statusR.t||"draft"):statusR.t;
   if(!["draft","ready","done","cancelled"].includes(status))
     return{error:"组包状态须为 draft/ready/done/cancelled"};
   const whNameR=resolveTextField(raw,pv,"warehouseName","组包任务",120);if(whNameR.error)return whNameR;
@@ -7089,7 +7102,7 @@ function normalizeChats(...a){try{return normalizeChats_raw(...a)}catch(_e){try{
 function normalizeChatHistory(...a){try{return normalizeChatHistory_raw(...a)}catch(_e){try{return normalizeChatHistory_raw(null,...a.slice(1))}catch(_e2){return normalizeChatHistory_raw({})}}}
 function normalizeDiscountTasks(...a){try{return normalizeDiscountTasks_raw(...a)}catch(_e){try{return normalizeDiscountTasks_raw(null,...a.slice(1))}catch(_e2){return normalizeDiscountTasks_raw({})}}}
 function cleanAutoMessageTemplate(...a){try{return cleanAutoMessageTemplate_raw(...a)}catch(_e){return{error:"自动消息模板不可读"}}}
-function cleanOglPackTask(...a){try{return cleanOglPackTask_raw(...a)}catch(_e){try{return cleanOglPackTask_raw(null,...a.slice(1))}catch(_e2){return cleanOglPackTask_raw({})}}}
+function cleanOglPackTask(...a){try{return cleanOglPackTask_raw(...a)}catch(_e){return{error:"组包任务不可读"}}}
 function cleanLotmiCredential(...a){try{return cleanLotmiCredential_raw(...a)}catch(_e){try{return cleanLotmiCredential_raw(null,...a.slice(1))}catch(_e2){return cleanLotmiCredential_raw({})}}}
 function cleanHashtags(...a){try{return cleanHashtags_raw(...a)}catch(_e){try{return cleanHashtags_raw(null,...a.slice(1))}catch(_e2){return cleanHashtags_raw({})}}}
 function cleanPricing(...a){try{return cleanPricing_raw(...a)}catch(_e){try{return cleanPricing_raw(null,...a.slice(1))}catch(_e2){return cleanPricing_raw({})}}}
