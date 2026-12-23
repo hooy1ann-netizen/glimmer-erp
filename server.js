@@ -6848,7 +6848,7 @@ function parseStrictStock(v){
   }
   return null;
 }
-function buildSetMergePreview(components){
+function buildSetMergePreview_raw(components){
   const list=Array.isArray(components)?components.filter(c=>c&&typeof c==="object"):[];
   if(list.length<2)return{ok:false,ready:false,variants:[],dropped:[],incomplete:[],message:"至少需要2个组件才能合并成套装"};
   const comps=list.map((c,idx)=>{
@@ -6903,6 +6903,9 @@ function buildSetMergePreview(components){
   return{ok:true,ready,variants,dropped,incomplete,message:ready?"":"部分尺码缺少成本、毛重或库存，请补齐后再上架"};
 }
 
+/* 导出纯函数入参门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报 ready */
+function buildSetMergePreview(components){try{return buildSetMergePreview_raw(components)}catch(_e){
+  const r=buildSetMergePreview_raw([]);r.inputUnreadable=true;r.message="套装合并输入不可读";return r}}
 /* ---------- G4: 提交后直读验证 verifyListingLive（纯函数，只读） ---------- */
 function verifyListingLive_raw(input){
   const cfg=(input&&typeof input==="object")?input:{};
@@ -7042,31 +7045,30 @@ async function verifyListingImportOnline(storeName,opts){
 }
 
 /* ---------- G5: 弹性加入复算守线 elasticJoinCheck（绝不自动加入，只复算拦截） ---------- */
-function elasticJoinCheck(input){
+function elasticJoinCheck_raw(input){
   const cfg=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const num=v=>{if(v==null||v==="")return null;const n=parsePrice(v);return Number.isFinite(n)?n:null};
   const hasVal=v=>v!==undefined&&v!==null&&v!=="";
 
-  const rawJoinMax=hasVal(cfg.joinMaxPrice)?cfg.joinMaxPrice
-    :(hasVal(cfg.actionMaxPrice)?cfg.actionMaxPrice
-    :(hasVal(cfg.promoMaxPrice)?cfg.promoMaxPrice
-    :(hasVal(cfg.requiredMaxPrice)?cfg.requiredMaxPrice:undefined)));
-  const rawTargetCard=hasVal(cfg.targetCard)?cfg.targetCard
-    :(hasVal(cfg.salePrice)?cfg.salePrice
-    :(hasVal(cfg.elasticCardPrice)?cfg.elasticCardPrice:undefined));
-
-  const currentMaxPrice=num(cfg.currentMaxPrice!=null?cfg.currentMaxPrice:cfg.maxPrice);
+  const pick=(...keys)=>{for(const k of keys){const v=cfg[k];if(hasVal(v))return v}return undefined};
+  const rawJoinMax=pick("joinMaxPrice","actionMaxPrice","promoMaxPrice","requiredMaxPrice");
+  const rawTargetCard=rawJoinMax===undefined?pick("targetCard","salePrice","elasticCardPrice"):undefined;
+  const rawCurrentMax=cfg.currentMaxPrice;
+  const currentMaxPrice=num(rawCurrentMax!=null?rawCurrentMax:cfg.maxPrice);
   const purchasePrice=num(cfg.purchasePrice);
   const commissionRate=num(cfg.commissionRate);
-  const hasCardRatio=hasVal(cfg.cardRatio);
-  const cardRatioParsed=hasCardRatio?num(cfg.cardRatio):0.88;
+  const rawCardRatio=cfg.cardRatio;
+  const hasCardRatio=hasVal(rawCardRatio);
+  const cardRatioParsed=hasCardRatio?num(rawCardRatio):0.88;
   const cardRatioValid=cardRatioParsed!==null&&cardRatioParsed>=0.1&&cardRatioParsed<=1;
   const cardRatio=cardRatioValid?cardRatioParsed:null;
-  const freightOverride=num(cfg.freight);
+  const rawFreight=cfg.freight;
+  const freightOverride=num(rawFreight);
   const weightGParsed=num(cfg.weightG);
   const weightG=weightGParsed!=null?weightGParsed:100;
   const tier=cfg.tier==="vat20"?"vat20":"now25";
-  const minProfit=num(cfg.minProfit!=null?cfg.minProfit:cfg.minNetProfit);
+  const rawMinProfit=cfg.minProfit;
+  const minProfit=num(rawMinProfit!=null?rawMinProfit:cfg.minNetProfit);
 
   const blockers=[];
   if(!cardRatioValid)blockers.push("卡价比 cardRatio 须为 0.1–1（默认 0.88）");
@@ -7080,7 +7082,7 @@ function elasticJoinCheck(input){
     joinMaxPrice=num(rawJoinMax);
     if(joinMaxPrice===null||joinMaxPrice<=0)blockers.push("缺少有效的活动要求价 joinMaxPrice");
   }else if(hasVal(rawTargetCard)){
-    const inv=elasticHighestForCard(rawTargetCard,hasCardRatio?cfg.cardRatio:0.88);
+    const inv=elasticHighestForCard(rawTargetCard,hasCardRatio?rawCardRatio:0.88);
     if(inv.error){
       if(cardRatioValid)blockers.push(inv.error);
       else{
@@ -7099,7 +7101,7 @@ function elasticJoinCheck(input){
 
   if(purchasePrice===null||purchasePrice<=0)blockers.push("缺少有效的采购价 purchasePrice");
   if(commissionRate===null||commissionRate<0||commissionRate>0.9)blockers.push("缺少有效的佣金率 commissionRate");
-  if(hasVal(cfg.freight)){
+  if(hasVal(rawFreight)){
     if(freightOverride===null||freightOverride<0)blockers.push("缺少有效的配送费 freight");
   }else if(weightGParsed===null||weightGParsed<=0){
     blockers.push("缺少配送费 freight 或毛重 weightG");
@@ -7165,6 +7167,9 @@ function elasticJoinCheck(input){
   };
 }
 
+/* 导出纯函数入参门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报 ok */
+function elasticJoinCheck(input){try{return elasticJoinCheck_raw(input)}catch(_e){
+  const r=elasticJoinCheck_raw({});r.inputUnreadable=true;r.blockers.unshift("弹性加入复算输入不可读");return r}}
 /* ---------- G6: 价守望登记 buildPriceWatchEntry ---------- */
 function normalizeWatchStoreName(raw){
   if(typeof raw!=="string")return"";
@@ -7174,7 +7179,7 @@ function normalizeWatchStoreName(raw){
   if(s==="new"||s==="新店"||s==="口袋里的纽扣"||s==="Пуговка в кармашке")return"口袋里的纽扣";
   return"";
 }
-function buildPriceWatchEntry(input){
+function buildPriceWatchEntry_raw(input){
   const cfg=(input&&typeof input==="object")?input:{};
   const num=v=>{
     if(typeof v==="number")return Number.isFinite(v)?v:null;
@@ -7186,7 +7191,7 @@ function buildPriceWatchEntry(input){
     }
     return null;
   };
-  const _rawOid=cfg.offerId!=null?cfg.offerId:cfg.offer_id;const offerId=typeof _rawOid==="string"?_rawOid.trim():"";
+  const _oid=cfg.offerId;const _rawOid=_oid!=null?_oid:cfg.offer_id;const offerId=typeof _rawOid==="string"?_rawOid.trim():"";
   const store=normalizeWatchStoreName(cfg.store);
   const posR2=v=>{const n=num(v);if(n===null||n<=0||n>1e7)return null;const r=r2(n);return r>0&&r<=1e7?r:null;};
   const nonNegR2=v=>{const n=num(v);if(n===null||n<0||n>1e7)return null;const r=r2(n);return r>=0&&r<=1e7?(r===0?0:r):null;};
@@ -7216,13 +7221,13 @@ function buildPriceWatchEntry(input){
     commissionRate,
     maxPrice,
     stock,
-    registeredAt:(()=>{const now=Date.now(),s=typeof cfg.registeredAt==="string"?cfg.registeredAt.trim():"",m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);if(m){const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),c=new Date(Date.UTC(y,mo-1,d,h,mi,se));if(c.getUTCFullYear()===y&&c.getUTCMonth()===mo-1&&c.getUTCDate()===d&&h<24&&mi<60&&se<60&&(m[7]==="Z"||(+m[8]<24&&+m[9]<60))){const t=Date.parse(s);if(!Number.isNaN(t)&&t>=Date.UTC(2020,0,1)&&t<=now+300000)return new Date(t).toISOString();}}return new Date(now).toISOString();})(),
+    registeredAt:(()=>{const now=Date.now(),s=(()=>{const _ra=cfg.registeredAt;return typeof _ra==="string"?_ra.trim():""})(),m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);if(m){const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),c=new Date(Date.UTC(y,mo-1,d,h,mi,se));if(c.getUTCFullYear()===y&&c.getUTCMonth()===mo-1&&c.getUTCDate()===d&&h<24&&mi<60&&se<60&&(m[7]==="Z"||(+m[8]<24&&+m[9]<60))){const t=Date.parse(s);if(!Number.isNaN(t)&&t>=Date.UTC(2020,0,1)&&t<=now+300000)return new Date(t).toISOString();}}return new Date(now).toISOString();})(),
     complete,
     missing,
     excludedZeroStock
   };
 }
-function priceWatchFromItem(it,storeCode){
+function priceWatchFromItem_raw(it,storeCode){
   const item=(it&&typeof it==="object"&&!Array.isArray(it))?it:{};
   let p=null,pc=null;
   try{
@@ -7253,6 +7258,11 @@ function priceWatchFromItem(it,storeCode){
   });
 }
 
+/* 导出纯函数入参门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报 complete */
+function buildPriceWatchEntry(input){try{return buildPriceWatchEntry_raw(input)}catch(_e){
+  const r=buildPriceWatchEntry_raw({});r.inputUnreadable=true;return r}}
+function priceWatchFromItem(it,storeCode){try{return priceWatchFromItem_raw(it,storeCode)}catch(_e){
+  const r=buildPriceWatchEntry_raw({store:storeCode});r.inputUnreadable=true;return r}}
 /* 阶段4 桌面生图实测任务包（纯函数）：不真生图、不存凭证/Cookie/二进制/本地路径。
    先做1张样张，批样张前其余批量分镜 locked=true；复用 buildImagePlanPrompt 与不可关闭默认规则。 */
 const DESKTOP_IMAGE_QC_CHECKLIST=[
