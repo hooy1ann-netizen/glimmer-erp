@@ -64,7 +64,7 @@ function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
       if(cx!==null)rec.complexId=cx;
       out.push(rec)}}
   return {attributes:out,truncated:total>80,total,invalid}}
-function cleanListingAttributes(raw){return cleanListingAttributesMeta(raw).attributes}
+function cleanListingAttributes_raw(raw){return cleanListingAttributesMeta(raw).attributes}
 function mergeCategoryAttributes(schema,existing){
   const list=Array.isArray(schema)?schema:(schema&&Array.isArray(schema.result)?schema.result:[]);
   const have=cleanListingAttributes(existing);const haveIds=new Set(have.map(a=>a.id));
@@ -181,7 +181,7 @@ function validateImageFidelityGate(input){
     }
   };
 }
-function cleanVideo(raw,prev){
+function cleanVideo_raw(raw,prev){
   if(raw===undefined)return{video:prev||null};
   if(raw===null||raw===""||(raw&&typeof raw==="object"&&!Object.keys(raw).length))return{video:null};
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"视频 video 须为对象"};
@@ -234,7 +234,7 @@ function convertImagePublicLinks(item,confirm){
     ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
   return{ok:true,dryRun:false,submitted:true,links,images,assets,
     message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
-function cleanListingDraft(raw,item){
+function cleanListingDraft_raw(raw,item){
   raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{}; item=item||{};
   const errors=[], add=(field,message)=>errors.push({field,message});
   const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=safe(raw.titleRu,300);
@@ -496,7 +496,7 @@ async function pollListingImport(storeName,taskId,opts){
 
 /* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
-function cleanListingTemplate(raw,prev){
+function cleanListingTemplate_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"配置模板须为对象"};
   const hasPrev=prev!==undefined&&prev!==null;
   if(hasPrev&&(typeof prev!=="object"||Array.isArray(prev)))return{error:"模板prev须为对象"};
@@ -877,7 +877,7 @@ function resolveBoolField(raw,pv,key,label,def){
   if(typeof v==="boolean")return{v};
   return{error:label+"布尔字段 "+key+" 须为布尔值"};
 }
-function cleanListingSchedule(raw,prev){
+function cleanListingSchedule_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定时上架须为对象"};
   const pi=resolvePrevAndId(raw,prev,"定时上架","sch_");if(pi.error)return pi;
   const pv=pi.pv;
@@ -1016,7 +1016,7 @@ function cleanScheduleResult(raw){
     results
   };
 }
-function cleanListingSubmission(raw){
+function cleanListingSubmission_raw(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
   const cleanDate=v=>{
     if(typeof v!=="string")return null;
@@ -1277,7 +1277,7 @@ function cleanPricingCalcForRead(pricing){
   const r=cleanPricing(pricing);
   return r&&!r.error&&r.calc?r.calc:null;
 }
-function publicInboxItem(item){
+function publicInboxItem_raw(item){
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
   for(const k of Object.keys(item)){if(k!=="assetLifecycle"&&k!=="imagePlan"&&k!=="specSelection"&&k!=="pricingCalc")out[k]=item[k];}
@@ -1323,12 +1323,12 @@ function publicInboxItem(item){
   if(Object.prototype.hasOwnProperty.call(item,"listingDraft")){
     const d=item.listingDraft;
     /* 读路径兜底：单条坏草稿清洗抛错只置 null，不拖垮整个 inbox/export 列表 */
-    try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft(d,out):null;}
+    try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft_raw(d,out):null;}
     catch{out.listingDraft=null;}
   }
   return out;
 }
-function cleanListingRecord(raw){
+function cleanListingRecord_raw(raw){
   raw=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};const now=new Date().toISOString();
   const id=(typeof raw.id==="string"&&raw.id.trim().slice(0,80))||("rec_"+crypto.randomBytes(6).toString("hex"));
   const taskId=posSafeInt(raw.taskId);
@@ -1477,7 +1477,7 @@ function parseStrictStockInt(v){
   if(typeof v==="string"&&/^\d+$/.test(v)){const n=Number(v);return Number.isSafeInteger(n)?n:NaN;}
   return NaN;
 }
-function cleanStockUpdates(raw){
+function cleanStockUpdates_raw(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"stocks 须为 1-100 条数组"};
   const out=[];
   const seen=new Set();
@@ -1603,7 +1603,7 @@ async function updateStocks(storeName,raw,opts){
     message:"库存已写入 "+c.stocks.length+" 条"};
 }
 /* 线上商品维护只读列表：/v3/product/list 归一化，不写任何字段。 */
-function normalizeOnlineProducts(data){
+function normalizeOnlineProducts_raw(data){
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result))?data.result:{};
   const rawItems=Array.isArray(res.items)?res.items:[];
   const items=rawItems.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
@@ -1626,7 +1626,7 @@ function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?Math.
 function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
-function normalizeOrders(data){
+function normalizeOrders_raw(data){
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
@@ -1641,7 +1641,7 @@ function normalizeOrders(data){
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
-function normalizeReturns(data){
+function normalizeReturns_raw(data){
   const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
   const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
@@ -1725,7 +1725,7 @@ async function fetchAllReturns(storeName,opts){opts=opts||{};
 }
 /* 价格维护：读 /v5/product/info/prices；写 /v1/product/import/prices，
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
-function normalizePrices(data){
+function normalizePrices_raw(data){
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result)&&data.result)||{};
   const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
@@ -1783,7 +1783,7 @@ function priceToCents(v){
   const n=optPrice(v);
   return n===null?null:Math.round(n*100);
 }
-function cleanPriceUpdates(raw){
+function cleanPriceUpdates_raw(raw){
   if(!Array.isArray(raw)||!raw.length||raw.length>100)return{error:"prices 须为 1-100 条数组"};
   const out=[],seenOfferIds=new Set(),seenProductIds=new Set();
   const isBlankPid=v=>v===undefined||v===null||(typeof v==="string"&&!v.trim());
@@ -1984,7 +1984,7 @@ function cleanMarketMetrics(arr){
     return Number.isFinite(n)?n:null;
   });
 }
-function normalizeMarket(data){
+function normalizeMarket_raw(data){
   const res=(data&&data.result)||{};
   const rows=Array.isArray(res.data)?res.data:[];
   return{rows:rows.slice(0,100).map(r=>{
@@ -2156,7 +2156,7 @@ function creditRecords(auth){
   const clean=cleanAuthContainer(auth);
   const invites=Object.values(clean.inviteCodes)
     .sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt)))
-    .map(c=>({...publicInvite(c||{}),createdBy:cleanInviteEmail(c&&c.createdBy)}));
+    .filter(c=>c&&typeof c==="object").map(c=>({...publicInvite(c),createdBy:cleanInviteEmail(c.createdBy)}));
   const summary={total:invites.length,active:0,used:0,expired:0,revoked:0};
   for(const c of invites)if(summary[c.status]!=null)summary[c.status]++;
   return{ok:true,readOnly:true,
@@ -2187,7 +2187,7 @@ function moneyText(v){
   if(typeof raw==="string"){const s=raw.trim();return s&&Number.isFinite(Number(s))&&Number(s)>=0?safe(s,32):null}
   return null;
 }
-function normalizePromotions(data){
+function normalizePromotions_raw(data){
   const raw=Array.isArray(data&&data.result)?data.result:(Array.isArray(data&&data.actions)?data.actions:(Array.isArray(data)?data:[]));
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const items=list.slice(0,1000).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
@@ -2197,7 +2197,7 @@ function normalizePromotions(data){
     participatingProductsCount:cleanPromoInt(x.participating_products_count),
     potentialProductsCount:cleanPromoInt(x.potential_products_count)}));
   return{total:list.length,truncated:list.length>items.length,items}}
-function normalizePromotionProducts(data){
+function normalizePromotionProducts_raw(data){
   const res=(data&&typeof data==="object"&&!Array.isArray(data)&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))
     ?data.result:(data&&typeof data==="object"&&!Array.isArray(data)?data:{});
   const raw=Array.isArray(res.products)?res.products:(Array.isArray(res.items)?res.items:[]);
@@ -2268,7 +2268,7 @@ function defaultOfferNoConfig(storeName){
   return storeName==="new"
     ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}
     :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}}
-function cleanOfferNoConfig(raw,storeName,prev){
+function cleanOfferNoConfig_raw(raw,storeName,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"货号配置须为对象"};
   const name=storeName==="new"?"new":"old";
   if(raw.store!==undefined&&raw.store!==name)return{error:"货号配置店铺与目标店铺不一致"};
@@ -2335,7 +2335,7 @@ function allocateOfferIds(cfg,count,date,confirm){
     message:confirmed?"已分配 "+n+" 个货号并推进序号":"预览货号，未消费序号；确认分配须 confirm=true"}}
 /* 水印管理：只存模板参数（文字/透明度/角度/位置），打水印仍在生图流水线执行；
    默认值对齐既有双层水印可见层（斜铺 -28°、不透明度 0.12）。 */
-function cleanWatermark(raw,prev){
+function cleanWatermark_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"水印模板须为对象"};
   const pi=resolvePrevAndId(raw,prev,"水印模板","wm_");if(pi.error)return pi;
   const pv=pi.pv;
@@ -2377,7 +2377,7 @@ function cleanWatermark(raw,prev){
     enabled:enabledR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
 /* 简介后缀：上架时拼到俄文简介末尾的模板；apply 幂等，已含后缀不重复拼。 */
-function cleanDescriptionSuffix(raw,prev){
+function cleanDescriptionSuffix_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"简介后缀须为对象"};
   const pi=resolvePrevAndId(raw,prev,"简介后缀","sfx_");if(pi.error)return pi;
   const pv=pi.pv;
@@ -2407,7 +2407,7 @@ function clampLimit(v,def=50){
   const n=Number(v);
   return Number.isFinite(n)&&n>0?Math.min(100,Math.max(1,Math.floor(n))):def}
 function msgId(v){if(typeof v==="number")return(Number.isSafeInteger(v)&&v>0)?v:null;if(typeof v==="string"){const t=v.trim();return(t&&t.length<=200&&/^\S+$/.test(t))?t:null}return null}
-function normalizeChats(data){
+function normalizeChats_raw(data){
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
   const items=list.slice(0,100).map(x=>{
@@ -2426,7 +2426,7 @@ function normalizeChats(data){
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items}}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
-function normalizeChatHistory(data){
+function normalizeChatHistory_raw(data){
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.messages)?res.messages:(Array.isArray(data&&data.messages)?data.messages:[]);
   const textOf=m=>{if(typeof m.text==="string")return m.text;
@@ -2539,7 +2539,7 @@ function safeMoneyText(v){
   const t=raw.trim();
   return /^\d+(\.\d+)?$/.test(t)&&Number(t)<1e9?t:null}
 /* 单页上限 100（全量拉取由 fetchAllDiscountTasks 按 last_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
-function normalizeDiscountTasks(data){
+function normalizeDiscountTasks_raw(data){
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.tasks)?res.tasks:(Array.isArray(res.items)?res.items:
     (Array.isArray(data&&data.tasks)?data.tasks:[]));
@@ -2699,7 +2699,7 @@ async function fetchDailyProfit(storeName,days,opts){opts=opts||{};
    真发送须口头确认并走客服写接口（当前客服只读）。 */
 const AUTO_MSG_TRIGGERS=["order_created","order_shipped","order_delivered","return_created","manual"];
 const AUTO_MSG_VARS=["postingNumber","storeName","productName","offerId","deliveryDate"];
-function cleanAutoMessageTemplate(raw,prev){
+function cleanAutoMessageTemplate_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"自动消息模板须为对象"};
   const pi=resolvePrevAndId(raw,prev,"自动消息模板","msg_");if(pi.error)return pi;
   const pv=pi.pv;
@@ -2741,7 +2741,7 @@ function renderAutoMessage(template,vars){
     message:"仅预览，未发送；真发送须口头确认"}}
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
    不冒充已提交物流；状态推进只改本地任务，提交须后续接口核实+口头确认。 */
-function cleanOglPackTask(raw,prev){
+function cleanOglPackTask_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"组包任务须为对象"};
   const pi=resolvePrevAndId(raw,prev,"组包任务","ogl_");if(pi.error)return pi;
   const pv=pi.pv;
@@ -3180,7 +3180,7 @@ function calcPricing(p){ // p 已清洗；mode=card 按目标卡价(弹性后售
 function calcPricingTiers(p){
   const base={...p,cardRatio:p&&p.cardRatio!=null?p.cardRatio:0.88};
   return{now25:calcPricingByRate(base,0.25,"profitRate"),vat20:calcPricingByRate(base,0.20,"profitRateAfterVat")}}
-function cleanPricing(raw){
+function cleanPricing_raw(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定价测算 pricing 必须为对象"};
   const num=(v,min,max)=>{const n=parsePrice(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null};
   const purchasePrice=num(raw.purchasePrice,0.01,1e7),weightG=num(raw.weightG,1,200000);
@@ -3346,7 +3346,7 @@ function validatePenguinHashtags(tags,f){
   if(f&&(f.audience||f.kids)&&!list.some(t=>/(?:девоч|мальч|детск|малыш|женск|мужск)/.test(t)))
     errs.push("标签须必带人群词");
   return errs}
-function cleanHashtags(list){
+function cleanHashtags_raw(list){
   const out=[];for(const raw of list||[]){
     let t=safe(raw,60).toLowerCase().replace(/^#+/,"").replace(/[\s-]+/g,"_").replace(/[^а-яё0-9_]/g,"")
       .replace(/^_+|_+$/g,"").replace(/_+/g,"_");
@@ -4004,7 +4004,7 @@ async function buildOralListing(item,parsed,ops,opts){
 /* 阶段4 生图策划：只存策划（分镜/文案/状态），生图 API 后接，不假装已生成。
    口头指令经 PATCH imagePlan / imagePlanInstruction 落库，无勾选。 */
 const IMAGE_PLAN_STATUS=["draft","approved","done"];
-function cleanImagePlan(raw,prev){
+function cleanImagePlan_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"生图策划 imagePlan 必须为对象"};
   const status=raw.status===undefined?(prev&&prev.status)||"draft":safe(raw.status,20);
   if(!IMAGE_PLAN_STATUS.includes(status))return{error:"生图策划状态须为 draft/approved/done"};
@@ -4037,7 +4037,7 @@ const DESKTOP_PROVIDERS=["desktop-gpt","desktop-gemini"];
 function cleanDriveId(v,label){const id=safe(v,128);if(!id)return{id:""};
   if(!DRIVE_ID.test(id))return{error:label+"须为Google网盘ID（字母数字_-，10-128位），不接受本地路径或图片数据"};
   return{id}}
-function cleanAssetLifecycle(raw,prev){
+function cleanAssetLifecycle_raw(raw,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"资产生命周期 assetLifecycle 必须为对象"};
   for(const k of Object.keys(raw))if(/data|base64|binary|blob|localPath/i.test(k))
     return{error:"ERP不存图片二进制/本地路径，只存Google网盘ID"};
@@ -4173,7 +4173,7 @@ function migrateLegacyAccount(old){
     const acct={username,email:username,role:"superadmin",salt,hash};
     const createdAt=strictOrigUpdatedAt(old.createdAt);if(createdAt)acct.createdAt=createdAt;
     return acct}catch(_e){return null}}
-function cleanFileState(raw){
+function cleanFileState_raw(raw){
   const out={account:null,sessions:{},items:[],deletedKeys:[]};
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return out;
   const get=k=>{try{return raw[k]}catch(_e){return undefined}};
@@ -4322,7 +4322,7 @@ async function issueSession(username,role){
   const token=crypto.randomBytes(32).toString("hex");const now=Date.now(),sessions=cleanSessionsContainer(await store.getSessions(),now);
   sessions[sha(token)]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};await store.putSessions(sessions);
   return{token,expiresAt:new Date(now+SESSION_MS).toISOString()}}
-function cleanAuthSession(sess,acct,nowMs=Date.now()){
+function cleanAuthSession_raw(sess,acct,nowMs=Date.now()){
   if(!sess||typeof sess!=="object"||Array.isArray(sess)||!acct||typeof acct!=="object"||Array.isArray(acct))return null;
   const username=sess.username;if(!username||cleanInviteEmail(username)!==username||acct.username!==username)return null;
   const exp=sess.exp;if(!Number.isSafeInteger(exp)||exp<=nowMs||exp>nowMs+SESSION_MS+300000)return null;
@@ -4348,20 +4348,20 @@ function newInviteCode(){const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";const 
   return"GLM-"+raw.slice(0,4)+"-"+raw.slice(4,8)+"-"+raw.slice(8,12)}
 let authQueue=Promise.resolve();
 function withAuthLock(fn){const run=authQueue.then(fn,fn);authQueue=run.catch(()=>{});return run}
-function publicAccount(a){return{email:cleanInviteEmail(a&&a.email)||cleanInviteEmail(a&&a.username),role:a&&a.role==="superadmin"?"superadmin":"user",createdAt:strictOrigUpdatedAt(a&&a.createdAt)||null}}
+function publicAccount_raw(a){return{email:cleanInviteEmail(a&&a.email)||cleanInviteEmail(a&&a.username),role:a&&a.role==="superadmin"?"superadmin":"user",createdAt:strictOrigUpdatedAt(a&&a.createdAt)||null}}
 function cleanInviteEmail(v){if(typeof v!=="string")return null;const s=v.trim().toLowerCase();return s&&s.length<=254&&EMAIL_RE.test(s)?s:null}
 function cleanInviteId(v){if(typeof v!=="string")return null;const s=v.trim();return/^[A-Za-z0-9_-]{1,80}$/.test(s)?s:null}
-function publicInvite(c){const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
+function publicInvite_raw(c){if(!c||typeof c!=="object"||Array.isArray(c))return null;const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
   return{id:cleanInviteId(c&&c.id),createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:cleanInviteEmail(c&&c.usedBy),usedAt:strictOrigUpdatedAt(c.usedAt)||null,
   revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
-function cleanSessionsContainer(raw,nowMs=Date.now()){
+function cleanSessionsContainer_raw(raw,nowMs=Date.now()){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{};
   const out={};let keys;try{keys=Object.keys(raw)}catch(_e){return{}}
   for(const k of keys){if(!/^[0-9a-f]{64}$/.test(k))continue;
     try{const v=raw[k],c=cleanAuthSession(v,{username:v&&v.username},nowMs);
       if(c)out[k]={username:c.username,role:v.role==="superadmin"?"superadmin":"user",exp:v.exp}}catch(_e){}}
   return out}
-function cleanAuthContainer(raw){
+function cleanAuthContainer_raw(raw){
   const plain=v=>{if(!v||typeof v!=="object"||Array.isArray(v))return false;
     const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null};
   const get=(o,k)=>{try{return o[k]}catch(_e){return undefined}};
@@ -4392,7 +4392,7 @@ function cleanAuthContainer(raw){
     if(has(c,"createdBy"))out.createdBy=cleanInviteEmail(get(c,"createdBy"));
     inviteCodes[k]=out}
   return{accounts,inviteCodes}}
-function cleanItemsContainer(raw){
+function cleanItemsContainer_raw(raw){
   if(!Array.isArray(raw))return[];
   const out=[],len=raw.length;
   for(let i=0;i<len;i++){try{const it=raw[i];
@@ -4401,7 +4401,7 @@ function cleanItemsContainer(raw){
     const id=it.id,dk=it.dedupeKey;
     if(typeof id==="string"&&id.length>0&&typeof dk==="string"&&dk.length>0)out.push(it)}catch(_e){}}
   return out}
-function cleanDeletedKeysContainer(raw){
+function cleanDeletedKeysContainer_raw(raw){
   if(!Array.isArray(raw))return[];
   const out=[],seen=new Set(),len=raw.length;
   for(let i=0;i<len;i++){try{const k=raw[i];
@@ -4974,7 +4974,7 @@ function cleanLotmiStoresContainer(raw){
     if(clean)out[k]=clean;
   }
   return out}
-function cleanLotmiCredential(body){
+function cleanLotmiCredential_raw(body){
   if(!body||typeof body!=="object"||Array.isArray(body))return{error:"请求体格式不正确"};
   const storeName=body.store==="new"?"new":body.store==="old"?"old":"";
   const clientId=typeof body.clientId==="string"?body.clientId.trim():"";
@@ -5102,7 +5102,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/admin/invite-codes"){
       const auth=cleanAuthContainer(await store.getAuth());
-      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).map(c=>publicInvite(c||{})),
+      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).filter(c=>c&&typeof c==="object").map(c=>publicInvite(c)),
         accounts:Object.values(auth.accounts).sort((a,b)=>String(a&&a.createdAt).localeCompare(String(b&&b.createdAt))).map(publicAccount)})}
     if(req.method==="GET"&&p==="/api/v1/admin/credit-records"){
       return send(res,200,creditRecords(cleanAuthContainer(await store.getAuth())))}
@@ -6950,4 +6950,43 @@ function findPrevByBodyId(list,bodyId){
   return id?list.find(x=>x&&x.id===id):undefined;
 }
 
+/* 清洗入口 Proxy/throwing-getter 兜底（Codex审计模式）：入口抛错回该函数既有无效输入默认，合法语义不变 */
+function cleanListingDraft(...a){try{return cleanListingDraft_raw(...a)}catch(_e){try{return cleanListingDraft_raw(a[0],null)}catch(_e2){return cleanListingDraft_raw(null,null)}}}
+function cleanVideo(...a){try{return cleanVideo_raw(...a)}catch(_e){return{error:"视频 video 须为对象"}}}
+function cleanListingTemplate(...a){try{return cleanListingTemplate_raw(...a)}catch(_e){try{return cleanListingTemplate_raw(null,...a.slice(1))}catch(_e2){return cleanListingTemplate_raw({})}}}
+function cleanListingSchedule(...a){try{return cleanListingSchedule_raw(...a)}catch(_e){try{return cleanListingSchedule_raw(null,...a.slice(1))}catch(_e2){return cleanListingSchedule_raw({})}}}
+function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
+function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a)}catch(_e){try{return cleanListingSubmission_raw(null,...a.slice(1))}catch(_e2){return cleanListingSubmission_raw({})}}}
+function publicInboxItem(...a){try{return publicInboxItem_raw(...a)}catch(_e){return{}}}
+function cleanStockUpdates(...a){try{return cleanStockUpdates_raw(...a)}catch(_e){try{return cleanStockUpdates_raw(null,...a.slice(1))}catch(_e2){return cleanStockUpdates_raw({})}}}
+function normalizeOnlineProducts(...a){try{return normalizeOnlineProducts_raw(...a)}catch(_e){try{return normalizeOnlineProducts_raw(null,...a.slice(1))}catch(_e2){return normalizeOnlineProducts_raw({})}}}
+function normalizeOrders(...a){try{return normalizeOrders_raw(...a)}catch(_e){try{return normalizeOrders_raw(null,...a.slice(1))}catch(_e2){return normalizeOrders_raw({})}}}
+function normalizeReturns(...a){try{return normalizeReturns_raw(...a)}catch(_e){try{return normalizeReturns_raw(null,...a.slice(1))}catch(_e2){return normalizeReturns_raw({})}}}
+function normalizePrices(...a){try{return normalizePrices_raw(...a)}catch(_e){try{return normalizePrices_raw(null,...a.slice(1))}catch(_e2){return normalizePrices_raw({})}}}
+function cleanPriceUpdates(...a){try{return cleanPriceUpdates_raw(...a)}catch(_e){try{return cleanPriceUpdates_raw(null,...a.slice(1))}catch(_e2){return cleanPriceUpdates_raw({})}}}
+function normalizeMarket(...a){try{return normalizeMarket_raw(...a)}catch(_e){try{return normalizeMarket_raw(null,...a.slice(1))}catch(_e2){return normalizeMarket_raw({})}}}
+function normalizePromotions(...a){try{return normalizePromotions_raw(...a)}catch(_e){try{return normalizePromotions_raw(null,...a.slice(1))}catch(_e2){return normalizePromotions_raw({})}}}
+function normalizePromotionProducts(...a){try{return normalizePromotionProducts_raw(...a)}catch(_e){try{return normalizePromotionProducts_raw(null,...a.slice(1))}catch(_e2){return normalizePromotionProducts_raw({})}}}
+function cleanOfferNoConfig(...a){try{return cleanOfferNoConfig_raw(...a)}catch(_e){return cleanOfferNoConfig_raw(null,typeof a[1]==="string"?a[1]:undefined)}}
+function cleanWatermark(...a){try{return cleanWatermark_raw(...a)}catch(_e){try{return cleanWatermark_raw(null,...a.slice(1))}catch(_e2){return cleanWatermark_raw({})}}}
+function cleanDescriptionSuffix(...a){try{return cleanDescriptionSuffix_raw(...a)}catch(_e){try{return cleanDescriptionSuffix_raw(null,...a.slice(1))}catch(_e2){return cleanDescriptionSuffix_raw({})}}}
+function normalizeChats(...a){try{return normalizeChats_raw(...a)}catch(_e){try{return normalizeChats_raw(null,...a.slice(1))}catch(_e2){return normalizeChats_raw({})}}}
+function normalizeChatHistory(...a){try{return normalizeChatHistory_raw(...a)}catch(_e){try{return normalizeChatHistory_raw(null,...a.slice(1))}catch(_e2){return normalizeChatHistory_raw({})}}}
+function normalizeDiscountTasks(...a){try{return normalizeDiscountTasks_raw(...a)}catch(_e){try{return normalizeDiscountTasks_raw(null,...a.slice(1))}catch(_e2){return normalizeDiscountTasks_raw({})}}}
+function cleanAutoMessageTemplate(...a){try{return cleanAutoMessageTemplate_raw(...a)}catch(_e){try{return cleanAutoMessageTemplate_raw(null,...a.slice(1))}catch(_e2){return cleanAutoMessageTemplate_raw({})}}}
+function cleanOglPackTask(...a){try{return cleanOglPackTask_raw(...a)}catch(_e){try{return cleanOglPackTask_raw(null,...a.slice(1))}catch(_e2){return cleanOglPackTask_raw({})}}}
+function cleanLotmiCredential(...a){try{return cleanLotmiCredential_raw(...a)}catch(_e){try{return cleanLotmiCredential_raw(null,...a.slice(1))}catch(_e2){return cleanLotmiCredential_raw({})}}}
+function cleanHashtags(...a){try{return cleanHashtags_raw(...a)}catch(_e){try{return cleanHashtags_raw(null,...a.slice(1))}catch(_e2){return cleanHashtags_raw({})}}}
+function cleanPricing(...a){try{return cleanPricing_raw(...a)}catch(_e){try{return cleanPricing_raw(null,...a.slice(1))}catch(_e2){return cleanPricing_raw({})}}}
+function cleanImagePlan(...a){try{return cleanImagePlan_raw(...a)}catch(_e){try{return cleanImagePlan_raw(null,...a.slice(1))}catch(_e2){return cleanImagePlan_raw({})}}}
+function cleanAssetLifecycle(...a){try{return cleanAssetLifecycle_raw(...a)}catch(_e){try{return cleanAssetLifecycle_raw(null,...a.slice(1))}catch(_e2){return cleanAssetLifecycle_raw({})}}}
+function publicAccount(...a){try{return publicAccount_raw(...a)}catch(_e){try{return publicAccount_raw(null,...a.slice(1))}catch(_e2){return publicAccount_raw({})}}}
+function publicInvite(...a){try{return publicInvite_raw(...a)}catch(_e){return null}}
+function cleanAuthSession(...a){try{return cleanAuthSession_raw(...a)}catch(_e){try{return cleanAuthSession_raw(null,...a.slice(1))}catch(_e2){return cleanAuthSession_raw({})}}}
+function cleanSessionsContainer(...a){try{return cleanSessionsContainer_raw(...a)}catch(_e){try{return cleanSessionsContainer_raw(null,...a.slice(1))}catch(_e2){return cleanSessionsContainer_raw({})}}}
+function cleanAuthContainer(...a){try{return cleanAuthContainer_raw(...a)}catch(_e){try{return cleanAuthContainer_raw(null,...a.slice(1))}catch(_e2){return cleanAuthContainer_raw({})}}}
+function cleanItemsContainer(...a){try{return cleanItemsContainer_raw(...a)}catch(_e){try{return cleanItemsContainer_raw(null,...a.slice(1))}catch(_e2){return cleanItemsContainer_raw({})}}}
+function cleanDeletedKeysContainer(...a){try{return cleanDeletedKeysContainer_raw(...a)}catch(_e){try{return cleanDeletedKeysContainer_raw(null,...a.slice(1))}catch(_e2){return cleanDeletedKeysContainer_raw({})}}}
+function cleanFileState(...a){try{return cleanFileState_raw(...a)}catch(_e){try{return cleanFileState_raw(null,...a.slice(1))}catch(_e2){return cleanFileState_raw({})}}}
+function cleanListingAttributes(...a){try{return cleanListingAttributes_raw(...a)}catch(_e){try{return cleanListingAttributes_raw(null,...a.slice(1))}catch(_e2){return cleanListingAttributes_raw({})}}}
 module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
