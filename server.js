@@ -556,47 +556,149 @@ function cleanListingDraft_raw(rawIn,itemIn){
 }
 /* 阶段5真提交准备：只生成dry-run payload，不调外部接口、不真上架。ready才生成。 */
 function buildListingPayload(item){
-  const d=item&&item.listingDraft;
-  if(!d||d.status!=="ready_to_submit")return {dryRun:true,ok:false,errors:(d&&d.errors)||[{field:"listingDraft",message:"草稿未就绪"}]};
-  return {dryRun:true,ok:true,store:d.store,items:[{offer_id:d.offerId,name:d.titleRu,description_category_id:Number(d.categoryId),...(d.typeId?{type_id:Number(d.typeId)}:{}),warehouse_id:Number(d.warehouseId),price:String(d.price.highest),old_price:String(d.price.old),card_price:d.price.card,stock:d.stock,package:{length:d.package.length,width:d.package.width,height:d.package.height,weight:d.package.weight},images:d.images.map(v=>/^https:/.test(v)?{url:v}:{driveFileId:v}),attributes:d.attributes,descriptionRu:d.descriptionRu||"",hashtags:d.hashtags||[],variants:d.variants||[],video:d.video||null,selectedSkus:d.selectedSkus}]};
+  const fail=(field,message)=>({dryRun:true,ok:false,errors:[{field,message}]});
+  const read=(o,k)=>{try{return o[k]}catch(_e){return UNREADABLE}};
+  let d;
+  if(!item)d=undefined;
+  else{d=read(item,"listingDraft");if(d===UNREADABLE)return fail("listingDraft","草稿不可读")}
+  let status;
+  if(d){status=read(d,"status");if(status===UNREADABLE)return fail("status","草稿状态不可读")}
+  if(!d||status!=="ready_to_submit"){
+    let errs;
+    if(d){errs=read(d,"errors");if(errs===UNREADABLE)errs=undefined}
+    if(Array.isArray(errs)){
+      let len;try{len=errs.length}catch(_e){len=-1}
+      if(!Number.isInteger(len)||len<0||len>10000)errs=undefined;
+      else{const copy=[];let bad=false;
+        for(let i=0;i<len;i++){const e=read(errs,i);if(e===UNREADABLE){bad=true;break}copy.push(e)}
+        errs=bad?undefined:copy}}
+    return {dryRun:true,ok:false,errors:errs||[{field:"listingDraft",message:"草稿未就绪"}]}}
+  const F={};
+  const take=k=>{F[k]=read(d,k);return F[k]===UNREADABLE?fail(k,"草稿字段 "+k+" 不可读"):null};
+  const num=(v,field)=>{try{return{value:Number(v)}}catch(_e){return{error:fail(field,"草稿字段 "+field+" 不可读")}}};
+  const str=(v,field)=>{try{return{value:String(v)}}catch(_e){return{error:fail(field,"草稿字段 "+field+" 不可读")}}};
+  for(const k of ["store","offerId","titleRu","categoryId"]){const e=take(k);if(e)return e}
+  const cat=num(F.categoryId,"categoryId");if(cat.error)return cat.error;
+  {const e=take("typeId");if(e)return e}
+  let typeId;if(F.typeId){const t=num(F.typeId,"typeId");if(t.error)return t.error;typeId=t.value}
+  {const e=take("warehouseId");if(e)return e}
+  const wh=num(F.warehouseId,"warehouseId");if(wh.error)return wh.error;
+  for(const k of ["price","stock"]){const e=take(k);if(e)return e}
+  if(!F.price||typeof F.price!=="object")return fail("price","草稿定价不可读");
+  const price={};
+  for(const k of ["highest","old","card"]){price[k]=read(F.price,k);
+    if(price[k]===UNREADABLE)return fail("price."+k,"草稿定价 "+k+" 不可读")}
+  const pHigh=str(price.highest,"price.highest");if(pHigh.error)return pHigh.error;
+  const pOld=str(price.old,"price.old");if(pOld.error)return pOld.error;
+  {const e=take("package");if(e)return e}
+  if(!F.package||typeof F.package!=="object")return fail("package","草稿包装不可读");
+  const pkg={};
+  for(const k of ["length","width","height","weight"]){pkg[k]=read(F.package,k);
+    if(pkg[k]===UNREADABLE)return fail("package."+k,"草稿包装 "+k+" 不可读")}
+  {const e=take("images");if(e)return e}
+  let imgIsArr=false;try{imgIsArr=Array.isArray(F.images)}catch(_e){}
+  if(!imgIsArr)return fail("images","草稿图片不可读");
+  let imgLen;try{imgLen=F.images.length}catch(_e){return fail("images","草稿图片不可读")}
+  if(!Number.isInteger(imgLen)||imgLen<0||imgLen>10000)return fail("images","草稿图片不可读或超限");
+  const images=[];
+  for(let i=0;i<imgLen;i++){const v=read(F.images,i);
+    if(v===UNREADABLE)return fail("images["+i+"]","草稿图片不可读");
+    let isHttps=false;try{isHttps=/^https:/.test(v)}catch(_e){return fail("images["+i+"]","草稿图片不可读")}
+    images.push(isHttps?{url:v}:{driveFileId:v})}
+  for(const k of ["attributes","descriptionRu","hashtags","variants","video","selectedSkus"]){const e=take(k);if(e)return e}
+  return {dryRun:true,ok:true,store:F.store,items:[{offer_id:F.offerId,name:F.titleRu,description_category_id:cat.value,...(F.typeId?{type_id:typeId}:{}),warehouse_id:wh.value,price:pHigh.value,old_price:pOld.value,card_price:price.card,stock:F.stock,package:pkg,images,attributes:F.attributes,descriptionRu:F.descriptionRu||"",hashtags:F.hashtags||[],variants:F.variants||[],video:F.video||null,selectedSkus:F.selectedSkus}]};
 }
 /* 真提交组装：Ozon /v3/product/import。图片必须是 https 公开链接，Drive ID 不能直接提交。 */
 function buildOzonImportItems(item){
   const p=buildListingPayload(item);if(!p.ok)return p;
+  const fail=(field,message)=>({dryRun:true,ok:false,errors:[{field,message}]});
+  const read=(o,k)=>{try{return o[k]}catch(_e){return UNREADABLE}};
   const it=p.items[0],urls=it.images.filter(i=>i.url).map(i=>i.url);
   const errors=[];
   if(urls.length!==it.images.length)errors.push({field:"images",message:"真提交图片须为 https 公开链接，Google 网盘文件 ID 需先转公开链接"});
   if(!it.type_id)errors.push({field:"typeId",message:"真提交须填写类型 ID（type_id），先查类目树核实"});
-  const attrs=(it.attributes||[]).map(a=>({complex_id:a.complexId||0,id:a.id,
-    values:[a.dictionaryValueId?{dictionary_value_id:a.dictionaryValueId,value:String(a.value||"")}:{value:String(a.value||"")}]}));
   if(errors.length)return{dryRun:true,ok:false,errors};
-  const toAttrs=list=>(list||[]).map(a=>({complex_id:a.complexId||0,id:a.id,
-    values:[a.dictionaryValueId?{dictionary_value_id:a.dictionaryValueId,value:String(a.value||"")}:{value:String(a.value||"")}]}));
-  if(Array.isArray(it.variants)&&it.variants.length){
-    const seenOffers=new Set(),dupOffers=[],badImgOffers=[];
-    for(const v of it.variants){
-      if(seenOffers.has(v.offerId))dupOffers.push(v.offerId);else seenOffers.add(v.offerId);
-      if(Array.isArray(v.images)&&v.images.length&&!v.images.some(u=>/^https:/.test(u)))badImgOffers.push(v.offerId);
-    }
+  const snapAttrs=(list,field)=>{
+    if(list===null||list===undefined)return{value:[]};
+    let isArr=false;try{isArr=Array.isArray(list)}catch(_e){}
+    if(!isArr)return{error:fail(field,"属性不可读")};
+    let len;try{len=list.length}catch(_e){return{error:fail(field,"属性不可读")}}
+    if(!Number.isInteger(len)||len<0||len>10000)return{error:fail(field,"属性不可读或超限")};
+    const out=[];
+    for(let i=0;i<len;i++){const a=read(list,i);
+      if(a===UNREADABLE||!a||typeof a!=="object")return{error:fail(field+"["+i+"]","属性条目不可读")};
+      const rec={};
+      for(const k of ["complexId","id","dictionaryValueId","value"]){rec[k]=read(a,k);
+        if(rec[k]===UNREADABLE)return{error:fail(field+"["+i+"]."+k,"属性字段不可读")}}
+      let val;try{val=String(rec.value||"")}catch(_e){return{error:fail(field+"["+i+"].value","属性值不可读")}}
+      out.push({id:rec.id,mapped:{complex_id:rec.complexId||0,id:rec.id,
+        values:[rec.dictionaryValueId?{dictionary_value_id:rec.dictionaryValueId,value:val}:{value:val}]}})}
+    return{value:out}};
+  let varIsArr=false;try{varIsArr=Array.isArray(it.variants)}catch(_e){}
+  let varLen=0;
+  if(varIsArr){try{varLen=it.variants.length}catch(_e){return fail("variants","变体不可读")}
+    if(!Number.isInteger(varLen)||varLen<0||varLen>10000)return fail("variants","变体不可读或超限")}
+  if(varIsArr&&varLen){
+    const seenOffers=new Set(),dupOffers=[],badImgOffers=[],firstPass=[];
+    for(let i=0;i<varLen;i++){const v=read(it.variants,i);
+      if(v===UNREADABLE||!v||typeof v!=="object")return fail("variants["+i+"]","变体条目不可读");
+      const offerId=read(v,"offerId");
+      if(offerId===UNREADABLE)return fail("variants["+i+"].offerId","变体 offerId 不可读");
+      const vImages=read(v,"images");
+      if(vImages===UNREADABLE)return fail("variants["+i+"].images","变体图片不可读");
+      let vUrls=null;
+      let vImgIsArr=false;try{vImgIsArr=Array.isArray(vImages)}catch(_e){}
+      if(vImgIsArr){
+        let n;try{n=vImages.length}catch(_e){return fail("variants["+i+"].images","变体图片不可读")}
+        if(!Number.isInteger(n)||n<0||n>10000)return fail("variants["+i+"].images","变体图片不可读或超限");
+        if(n){vUrls=[];
+          for(let j=0;j<n;j++){const u=read(vImages,j);
+            if(u===UNREADABLE)return fail("variants["+i+"].images["+j+"]","变体图片不可读");
+            let isHttps=false;try{isHttps=/^https:/.test(u)}catch(_e){return fail("variants["+i+"].images["+j+"]","变体图片不可读")}
+            if(isHttps)vUrls.push(u)}}}
+      firstPass.push({v,offerId,vUrls});
+      if(seenOffers.has(offerId))dupOffers.push(offerId);else seenOffers.add(offerId);
+      if(vUrls&&!vUrls.length)badImgOffers.push(offerId);}
     if(dupOffers.length)return{dryRun:true,ok:false,errors:[{field:"variants",message:"同一批次存在重复 offer_id："+[...new Set(dupOffers)].join("、")}]};
     if(badImgOffers.length)return{dryRun:true,ok:false,errors:[{field:"variants",message:`变体 ${badImgOffers.join("、")} 的专属图片须为 https 公开链接，Google 网盘文件 ID 需先转公开链接（共 ${badImgOffers.length} 个变体待转）`}]};
-    return{dryRun:false,ok:true,store:p.store,items:it.variants.map(v=>{
-      const vUrls=Array.isArray(v.images)&&v.images.length?v.images.filter(u=>/^https:/.test(u)):null;
-      return{offer_id:v.offerId,name:v.titleRu,
-      description_category_id:it.description_category_id,type_id:it.type_id,
-      price:String(v.price.highest),old_price:String(v.price.old),currency_code:"CNY",vat:"0",
-      dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
-      height:it.package.height,weight:it.package.weight,
-      images:vUrls||urls,
-      primary_image:vUrls?((v.primaryImage&&/^https:/.test(v.primaryImage))?v.primaryImage:vUrls[0]):urls[0],
-      attributes:toAttrs([...(it.attributes||[]).filter(a=>!(v.attributes||[]).some(x=>x.id===a.id)),...(v.attributes||[])])};
-    }),
+    const topAttrs=snapAttrs(it.attributes,"attributes");if(topAttrs.error)return topAttrs.error;
+    const items=[];
+    for(let i=0;i<firstPass.length;i++){const{v,offerId,vUrls}=firstPass[i];
+      const titleRu=read(v,"titleRu");
+      if(titleRu===UNREADABLE)return fail("variants["+i+"].titleRu","变体标题不可读");
+      const vPrice=read(v,"price");
+      if(vPrice===UNREADABLE||!vPrice||typeof vPrice!=="object")return fail("variants["+i+"].price","变体定价不可读");
+      const highest=read(vPrice,"highest"),old=read(vPrice,"old");
+      if(highest===UNREADABLE)return fail("variants["+i+"].price.highest","变体定价不可读");
+      if(old===UNREADABLE)return fail("variants["+i+"].price.old","变体定价不可读");
+      let priceStr,oldStr;
+      try{priceStr=String(highest);oldStr=String(old)}catch(_e){return fail("variants["+i+"].price","变体定价不可读")}
+      let primaryImage;
+      if(vUrls&&vUrls.length){const prim=read(v,"primaryImage");
+        if(prim===UNREADABLE)return fail("variants["+i+"].primaryImage","变体主图不可读");
+        let primHttps=false;try{primHttps=Boolean(prim&&/^https:/.test(prim))}catch(_e){return fail("variants["+i+"].primaryImage","变体主图不可读")}
+        primaryImage=primHttps?prim:vUrls[0]}
+      else primaryImage=urls[0];
+      const vAttrsRaw=read(v,"attributes");
+      if(vAttrsRaw===UNREADABLE)return fail("variants["+i+"].attributes","变体属性不可读");
+      const vAttrs=snapAttrs(vAttrsRaw,"variants["+i+"].attributes");if(vAttrs.error)return vAttrs.error;
+      const vIds=new Set(vAttrs.value.map(a=>a.id));
+      items.push({offer_id:offerId,name:titleRu,
+        description_category_id:it.description_category_id,type_id:it.type_id,
+        price:priceStr,old_price:oldStr,currency_code:"CNY",vat:"0",
+        dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
+        height:it.package.height,weight:it.package.weight,
+        images:vUrls&&vUrls.length?vUrls:urls,
+        primary_image:primaryImage,
+        attributes:[...topAttrs.value.filter(a=>!vIds.has(a.id)).map(a=>a.mapped),...vAttrs.value.map(a=>a.mapped)]})}
+    return{dryRun:false,ok:true,store:p.store,items,
       video:it.video||null,videoNote:it.video?"视频属性 ID 须按类目核实，未擅自拼 complex_attributes":null}}
+  const attrs=snapAttrs(it.attributes,"attributes");if(attrs.error)return attrs.error;
   return{dryRun:false,ok:true,store:p.store,items:[{offer_id:it.offer_id,name:it.name,
     description_category_id:it.description_category_id,type_id:it.type_id,
     price:String(it.price),old_price:String(it.old_price),currency_code:"CNY",vat:"0",
     dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
-    height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
+    height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs.value.map(a=>a.mapped)}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
 }
 const oralSubmitInFlight=new Set();
 let batchSubmitInFlight=false;
@@ -6670,18 +6772,25 @@ function lotmiMasterKey(){const raw=String(process.env.GLIMMER_ENCRYPTION_KEY||"
   try{const b=Buffer.from(raw,"base64");return b.length===32?b:null}catch(_e){return null}}
 function encryptionKeyError(){const e=new Error("encryption_key_not_configured");e.code="encryption_key_not_configured";return e}
 function encryptSecret(plain){const key=lotmiMasterKey();if(!key)throw encryptionKeyError();
+  if(typeof plain!=="string"){const e=new Error("invalid_secret_plain");e.code="invalid_secret_plain";throw e}
   const iv=crypto.randomBytes(12);
   const c=crypto.createCipheriv("aes-256-gcm",key,iv);
-  const enc=Buffer.concat([c.update(String(plain),"utf8"),c.final()]);
+  const enc=Buffer.concat([c.update(plain,"utf8"),c.final()]);
   return{v:1,alg:"aes-256-gcm",iv:iv.toString("base64"),tag:c.getAuthTag().toString("base64"),data:enc.toString("base64")}}
 function decryptSecretResult(rec){
-  if(!rec||rec.alg!=="aes-256-gcm"||!rec.iv||!rec.tag||!rec.data)return{ok:false,code:"lotmi_decrypt_failed",value:""};
+  const fail={ok:false,code:"lotmi_decrypt_failed",value:""};
+  if(!rec)return fail;
+  const read=k=>{try{return rec[k]}catch(_e){return UNREADABLE}};
+  const alg=read("alg");if(alg!=="aes-256-gcm")return fail;
+  const iv=read("iv");if(iv===UNREADABLE||!iv)return fail;
+  const tag=read("tag");if(tag===UNREADABLE||!tag)return fail;
+  const data=read("data");if(data===UNREADABLE||!data)return fail;
   const key=lotmiMasterKey();if(!key)return{ok:false,code:"encryption_key_not_configured",value:""};
-  try{const d=crypto.createDecipheriv("aes-256-gcm",key,Buffer.from(rec.iv,"base64"));
-    d.setAuthTag(Buffer.from(rec.tag,"base64"));
-    const value=Buffer.concat([d.update(Buffer.from(rec.data,"base64")),d.final()]).toString("utf8");
-    return value.length>=16?{ok:true,code:"ok",value}:{ok:false,code:"lotmi_decrypt_failed",value:""}}
-  catch(_e){return{ok:false,code:"lotmi_decrypt_failed",value:""}}}
+  try{const d=crypto.createDecipheriv("aes-256-gcm",key,Buffer.from(iv,"base64"));
+    d.setAuthTag(Buffer.from(tag,"base64"));
+    const value=Buffer.concat([d.update(Buffer.from(data,"base64")),d.final()]).toString("utf8");
+    return value.length>=16?{ok:true,code:"ok",value}:fail}
+  catch(_e){return fail}}
 function decryptSecret(rec){return decryptSecretResult(rec).value}
 function cleanLotmiStoreEntry(rec){
   if(!isObjSafe(rec))return null;
