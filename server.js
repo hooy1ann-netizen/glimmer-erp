@@ -359,7 +359,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   if(Array.isArray(raw.requiredAttributes))raw.requiredAttributes=snapArr(raw.requiredAttributes,"requiredAttributes","必填属性清单").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"requiredAttributes","必填属性条目"):a);
   if(Array.isArray(raw.missingRequired))raw.missingRequired=snapArr(raw.missingRequired,"missingRequired","缺失必填属性").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"missingRequired","缺失必填条目"):a);
   if(Array.isArray(raw.variants))raw.variants=snapArr(raw.variants,"variants","变体").map(v=>{
-    if(!isObj(v))return v;const out=snapObj(v,["offerId","titleRu","color","size","price","stock","images","primaryImage","attributes"],"variants","变体");
+    if(!isObj(v))return v;const out=snapObj(v,["offerId","titleRu","color","size","spec","price","stock","images","primaryImage","attributes"],"variants","变体");
     if(isObj(out.price))out.price=snapObj(out.price,["highest","card","old"],"variants","变体价格");
     if(Array.isArray(out.images))out.images=snapArr(out.images,"variants","变体图片");
     if(Array.isArray(out.attributes))out.attributes=snapArr(out.attributes,"variants","变体属性").map(a=>snapEntry(a,"variants","变体属性条目"));
@@ -472,7 +472,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
     const rawVImgs=Array.isArray(v&&v.images)?v.images:[];
     return {
     offerId:safe(v&&v.offerId,80),titleRu:safe(v&&v.titleRu,300),
-    color:safe(v&&v.color,80),size:safe(v&&v.size,80),
+    color:safe(v&&v.color,80),size:safe(v&&v.size,80),spec:safe(v&&v.spec,80),
     price:{highest:optPrice(v&&v.price&&v.price.highest),card:optPrice(v&&v.price&&v.price.card),old:optPrice(v&&v.price&&v.price.old)},
     stock:v&&vStockOk(v.stock)?(typeof v.stock==="number"?v.stock:Number(v.stock.trim())):null,
     images:[...new Set(rawVImgs.filter(imgOk))],
@@ -513,12 +513,12 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const normSpecPart=s=>String(s||"").trim().replace(/\s+/g," ");
   const specGroups=new Map();
   for(const v of variants){
-    const cRaw=normSpecPart(v.color),sRaw=normSpecPart(v.size);
-    if(!cRaw&&!sRaw)continue;
-    const key=cRaw.toLowerCase()+"|"+sRaw.toLowerCase();
+    const cRaw=normSpecPart(v.color),sRaw=normSpecPart(v.size),pRaw=normSpecPart(v.spec);
+    if(!cRaw&&!sRaw&&!pRaw)continue;
+    const key=cRaw.toLowerCase()+"|"+sRaw.toLowerCase()+"|"+pRaw.toLowerCase();
     const cur=specGroups.get(key);
     if(cur)cur.count++;
-    else specGroups.set(key,{count:1,label:cRaw&&sRaw?(cRaw+"/"+sRaw):(cRaw||sRaw)});
+    else specGroups.set(key,{count:1,label:[cRaw,sRaw,pRaw].filter(Boolean).join("/")});
   }
   const dupSpecs=[...specGroups.values()].filter(g=>g.count>1).map(g=>g.label);
   if(dupSpecs.length)add("variants","变体规格重复（"+dupSpecs.length+" 组）："+dupSpecs.join("、")+"，请核对颜色/尺码");
@@ -4816,18 +4816,23 @@ const RU_COLORS={"白色":"белый","宝蓝色":"синий","深蓝":"тём
   "深灰色":"тёмно-серый","浅灰色":"светло-серый","灰色":"серый","杏色":"абрикосовый","米白":"молочный",
   "绿色":"зелёный","草绿":"зелёный","紫色":"фиолетовый","黄色":"жёлтый","藏青":"тёмно-синий","卡其":"бежевый",
   "白黑":"белый с чёрным","黑白":"чёрный с белым","白粉":"белый с розовым","粉白":"розовый с белым",
-  "蓝白":"синий с белым","红白":"красный с белым"};
-const RU_CATEGORY=[["显微镜","Микроскоп"],["金属探测仪","Металлоискатель"],["水晶种植","Набор для выращивания кристаллов"],
-  ["火箭投影仪","Проектор"],["投影手电筒","Фонарь-проектор"],["投影仪","Проектор"],["磁力方块","Магнитный конструктор"],
-  ["DIY小屋","Конструктор домик"],["小屋模型","Конструктор домик"],["实验套装","Набор для опытов"],
+  "蓝白":"синий с белым","红白":"красный с белым","黄黑":"жёлтый с чёрным","黑黄":"чёрный с жёлтым",
+  "银金":"серебристый с золотистым","金银":"золотистый с серебристым","浪漫粉":"розовый",
+  "清新绿":"зелёный","香芋紫":"фиолетовый"};
+const RU_CATEGORY=[["显微镜","Микроскоп"],["金属探测仪","Металлоискатель"],["金属探测器","Металлоискатель"],
+  ["金属探测","Металлоискатель"],["水晶种植","Набор для выращивания кристаллов"],
+  ["火箭投影仪","Проектор звёздного неба"],["投影手电筒","Фонарь-проектор"],["投影仪","Проектор"],
+  ["磁力方块","Магнитный конструктор"],["磁力积木","Магнитный конструктор"],
+  ["DIY小屋","Конструктор домик"],["diy小屋","Конструктор домик"],["小屋模型","Конструктор домик"],
+  ["小木屋","Конструктор домик"],["微缩模型","Конструктор домик"],["实验套装","Набор для опытов"],
   ["磁力片","Магнитный конструктор"],["开衫","Кардиган"],["连衣裙","Платье"],
   ["睡衣","Пижама"],["睡袍","Халат"],["套装","Костюм"],["卫衣","Толстовка"],["外套","Куртка"],
   ["衬衫","Рубашка"],["毛衣","Свитер"],["针织衫","Джемпер"],["裤子","Брюки"],["短裤","Шорты"],
   ["裙子","Юбка"],["玩具","Игрушка"],["娃娃","Кукла"],["鞋","Обувь"],["帽子","Шапка"],["包","Сумка"]];
-const RU_MATERIAL=[["纯棉","хлопок"],["全棉","хлопок"],["棉","хлопок"],["针织","вязаный"],
+const RU_MATERIAL=[["ABS材质","АБС-пластик"],["纯棉","хлопок"],["全棉","хлопок"],["棉","хлопок"],["针织","вязаный"],
   ["毛圈","махровый"],["羊毛","шерсть"],
   ["亚麻","лён"],["牛仔","джинсовый"],["雪纺","шифон"],["丝绸","шёлк"]];
-const RU_AUDIENCE=[["女童","для девочки"],["男童","для мальчика"],["儿童","детский"],
+const RU_AUDIENCE=[["女童","для девочки"],["男童","для мальчика"],["亲子","детский"],["儿童","детский"],
   ["宝宝","для малыша"],["女","женский"],["男","мужской"]];
 function ruFromDict(text,dict){for(const[k,v]of dict)if(text.includes(k))return v;return""}
 const RU_CRAFT=[["绣花","с цветочной вышивкой"],["刺绣","с вышивкой"],["蕾丝","с кружевом"],
@@ -4889,24 +4894,38 @@ function itemFacts(item){
     const v=it?safeGet(it,k):undefined;
     if(v===UNREADABLE)unread=true;else evidence.push(v)}
   const attrText=attrs.map(a=>a.name+" "+a.value).join(" ");
-  const all=title+" "+attrText;
+  /* 变体规格文本也是实物证据（手提盒/彩盒装/200颗等只写在规格里，标题没有） */
+  let skuText="";
+  const skusV=it?safeGet(it,"skus"):undefined;
+  if(skusV===UNREADABLE)unread=true;
+  else if(Array.isArray(skusV)){
+    const parts=[];
+    for(const sku of skusV.slice(0,200)){
+      if(!sku||typeof sku!=="object"||Array.isArray(sku))continue;
+      for(const k of["specValue","规格","款式","name"]){
+        const v=safeGet(sku,k);
+        if(v===UNREADABLE){unread=true;continue}
+        if(typeof v==="string")parts.push(v)}}
+    skuText=parts.join(" ")}
+  const all=title+" "+attrText+" "+skuText;
   const materialAttr=attrs.find(a=>/材质|成分|面料/.test(a.name));
   const decorCraft=ruFromDict(craftEvidenceText(attrs,evidence),DECOR_CRAFT);
   const craft=decorCraft||ruFromDict(all,RU_CRAFT.filter(([k])=>["针织","毛圈"].includes(k)));
   const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
-  const out={title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
+  const out={title,category:/火箭/.test(all)&&/投影/.test(all)?"Проектор звёздного неба":ruFromDict(all,RU_CATEGORY),
+    audience:ruFromDict(all,RU_AUDIENCE),
     material:materialAttr?ruFromDict(materialAttr.value,RU_MATERIAL):ruFromDict(title,RU_MATERIAL),
     materialKnown:!unread&&Boolean(materialAttr||RU_MATERIAL.some(([k])=>title.includes(k))),
     pureCotton:/纯棉|全棉|100%\s*棉|棉\s*100%/.test(all),
     craft,craftKnown:!unread&&Boolean(decorCraft),knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
     dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
-    kids:/女童|男童|儿童|宝宝|童装|女孩|男孩/.test(all),
+    kids:/女童|男童|儿童|宝宝|童装|女孩|男孩|亲子/.test(all),
     season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
     selling:craft?"повседневный":"удобный повседневный",
     spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":"",
-    teachingGift:!unread&&/显微镜|金属探测|水晶种植|投影仪|投影手电|磁力方块|磁力片|DIY小屋|小屋模型|实验套装|科学实验|益智玩具|教学玩具/.test(all)
+    teachingGift:!unread&&/显微镜|金属探测|水晶种植|投影仪|投影手电|磁力方块|磁力片|磁力积木|diy小屋|小屋模型|小木屋|微缩模型|实验套装|科学实验|益智玩具|教学玩具/i.test(all)
       &&!/T恤|短袖|连衣裙|开衫|卫衣|睡衣|睡袍|衬衫|毛衣|外套|夹克|裤子|短裤|裙子|鞋|帽子|皮带|手机壳|包包/.test(all),
-    giftPackaging:!unread&&/礼盒|礼品盒|礼物包装|подарочн/i.test(all),
+    giftPackaging:!unread&&/礼盒|礼品盒|礼物包装|手提盒|подарочн/i.test(all),
     portable:!unread&&/便携|портатив/i.test(all)};
   if(unread)out.inputUnreadable=true;
   return out}
@@ -4923,7 +4942,7 @@ function penguinSpec(f,size){
   if(sz)return"размер "+sz.replace(/cm$/i," см");
   if(snap.dimension)return"размер "+snap.dimension;
   return""}
-function penguinTitle(f,colorRu,size){
+function penguinTitle(f,colorRu,size,specRu){
   let snap=factsSnap(f,["category","audience","material","craft","season","dimension"],
     ["materialKnown","pureCotton","buttons","spring","kids","knit","inputUnreadable",
      "teachingGift","giftPackaging","portable"]).s;
@@ -4935,14 +4954,19 @@ function penguinTitle(f,colorRu,size){
        赠礼字样仅礼盒证据时写«в подарочной упаковке»，无证据不写（防误解另送赠品） */
     const head=[snap.category,snap.audience,snap.portable?"портативный":"",scalarText(colorRu)]
       .filter(Boolean).join(" ");
-    const pads=["обучающий подарок","для опытов и исследований",
-      ...(snap.giftPackaging?["в подарочной упаковке"]:[]),"для юных исследователей"];
-    let segs=[];
+    const specSeg=scalarText(specRu).trim().toLowerCase();
+    const pads=["обучающий подарок","для опытов и исследований","для юных исследователей"];
+    /* 规格段（200 деталей/24 картинок）与赠礼字样是实物区分段，必保留；填充段按长度增删 */
+    let segs=[...(specSeg?[specSeg]:[]),
+      ...(snap.giftPackaging?["в подарочной упаковке"]:[])];
     const buildT=()=>{const t=[head,...segs].join(", ").toLowerCase();
       return t.charAt(0).toUpperCase()+t.slice(1)};
     const minLen=snap.kids?85:45,maxLen=snap.kids?112:160;
-    for(const pad of pads){if(buildT().length>=minLen)break;segs.push(pad)}
-    while(buildT().length>maxLen&&segs.length)segs.pop();
+    for(const pad of pads){if(buildT().length>=minLen)break;
+      if(!segs.includes(pad))segs.splice(specSeg?1:0,0,pad)}
+    while(buildT().length>maxLen&&segs.length> (specSeg?1:0)+(snap.giftPackaging?1:0)){
+      const idx=segs.findIndex(x=>pads.includes(x));
+      if(idx<0)break;segs.splice(idx,1)}
     return buildT().slice(0,300)}
   const craftAdj=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
   const head=[snap.category||"Товар",snap.audience,craftAdj,scalarText(colorRu)].filter(Boolean).join(" ");
@@ -5068,7 +5092,9 @@ function generateListingCopy_raw(item,selSkus,opts){
       return v===UNREADABLE||typeof v!=="string"?"":v.trim()};
     const colorCn=vals["颜色"]||fb("颜色")||fb("color"),size=vals["尺码"]||fb("尺码")||fb("size");
     const colorRu=ruColorOf(colorCn);
-    return{color:colorCn,size,titleRu:penguinTitle(f,colorRu,size),
+    const specCn=vals["规格"]||vals["款式"]||fb("规格")||fb("款式")||fb("specValue");
+    const specRu=teachingSpecRu(specCn);
+    return{color:colorCn,size,spec:specCn,specRu,titleRu:penguinTitle(f,colorRu,size,specRu),
       purchasePrice:sku?optPrice(sku.price):null,
       stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
   const hashtags=penguinHashtags(f);
@@ -5086,6 +5112,8 @@ function generateListingCopy_raw(item,selSkus,opts){
       "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
     if(descriptionSuffix)desc=appendDescriptionSuffix(desc,{content:descriptionSuffix});
     if(!f.craftKnown)desc=stripCraftDescription(desc);
+    if(variants.length>1&&new Set(variants.map(v=>v.titleRu)).size<variants.length)
+      missing.push("多变体标题未区分（规格/款式名未俄化或颜色未识别），确认前补变体区分段，不机译款式名");
     return{titleRu:variants[0].titleRu,hashtags,descriptionRu:desc,variants,facts:f,missing,source:"rule"}}
   let descriptionRu=[base+".",
     variants.some(v=>v.color)?"Цвета: "+[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))].join(", ")+".":"",
@@ -5101,8 +5129,23 @@ function generateListingCopy(item,selSkus,opts){try{return generateListingCopy_r
   return{ok:false,code:"invalid_options",titleRu:"",hashtags:[],descriptionRu:"",
     variants:[{color:"",size:"",titleRu:"",purchasePrice:null,stock:null}],facts:{},
     missing:["文案生成输入不可读"],source:"rule"}}}}
+/* 教学变体规格俄化：只译有实物证据的计数规格（颗/图案/人仔/颗装），款式名不机译不编造 */
+function teachingSpecRu(specCn){
+  const t=typeof specCn==="string"?specCn:"";if(!t)return"";
+  const parts=[];
+  const grab=(re,unit)=>{const mm=t.match(re);if(mm)parts.push(mm[1]+" "+unit)};
+  grab(/(\d+)\s*颗(?!装)/,"деталей");grab(/(\d+)\s*图案/,"картинок");grab(/(\d+)\s*人仔/,"фигурок");
+  if(!parts.length)grab(/(\d+)\s*颗装/,"шт. в наборе");
+  return parts.join(", ")}
 function ruColorOf(colorCn){
-  return RU_COLORS[colorCn]||(colorCn?ruFromDict(colorCn,Object.entries(RU_COLORS).sort((a,b)=>b[0].length-a[0].length)):"")}
+  if(!colorCn)return"";
+  if(Object.prototype.hasOwnProperty.call(RU_COLORS,colorCn))return RU_COLORS[colorCn];
+  const hit=ruFromDict(colorCn,Object.entries(RU_COLORS).sort((a,b)=>b[0].length-a[0].length));
+  if(hit)return hit;
+  /* 营销色名尾字（浪漫粉/清新绿类未收录变体）：尾字是颜色字才映射，不猜 */
+  const tail={"粉":"розовый","绿":"зелёный","紫":"фиолетовый","黄":"жёлтый","蓝":"синий",
+    "红":"красный","灰":"серый","橙":"оранжевый"}[colorCn.slice(-1)];
+  return tail||""}
 /* 实物原则简介：无工艺证据时按换行与句末标点切句，去掉含绣花/蕾丝/印花/条纹/手工等装饰词的句子（含 вышитый 等变格），保留换行段落 */
 const DECOR_CRAFT_RE=/(?:выши[вть]|кружев|принт|полоск|полосат|ажурн|пайет|страз|аппликац|ручн(?:ой|ая|ую|ые)\s*(?:[_\s]+(?:работ|выши[вть]))?|ручной[_\s]работы)/iu;
 function stripCraftDescription(text){
@@ -5284,9 +5327,17 @@ function desiredAttrValue(name,copy,vals){
   const copyStr=k=>{const v=get(copy,k);return v===UNREADABLE?"":(pureStr(v)||"")};
   if(/бренд|品牌/i.test(name))return "Нет бренда";
   if(/^(название|名称)$/i.test(name.trim()))return copyStr("titleRu");
+  if(/包装尺寸|размер упаковки/i.test(name))return copyStr("packageDims");
+  if(/尺寸，毫米|размер.*мм/i.test(name))return copyStr("packageDimsMm");
+  if(/元件数量|количество деталей/i.test(name)){
+    const sp=valStr("规格")||valStr("款式");if(sp===null)return "";
+    const mm=sp.match(/(\d+)\s*颗(?!装)/);return mm?mm[1]:""}
+  if(/实验数量|количество экспериментов/i.test(name)){
+    const sp=valStr("规格")||valStr("款式");if(sp===null)return "";
+    const mm=sp.match(/(\d+)\s*图案/);return mm?mm[1]:""}
   if(/название цвета|颜色名称/i.test(name)){
     const c=valStr("颜色");if(c===null||!c)return "";
-    const ru=Object.prototype.hasOwnProperty.call(RU_COLORS,c)?RU_COLORS[c]:"";
+    const ru=ruColorOf(c);
     return ru?ru.charAt(0).toUpperCase()+ru.slice(1):""}
   if(/целевая аудитория|目标受众/i.test(name)){
     const k=fact("kids");return k===UNREADABLE?"":k?"Дети":""}
@@ -5313,7 +5364,7 @@ function desiredAttrValue(name,copy,vals){
     const mat=fact("material");return mat===UNREADABLE?"":(pureStr(mat)||"")}
   if(/цвет|商品颜色/i.test(name)){
     const c=valStr("颜色");if(c===null)return "";
-    return Object.prototype.hasOwnProperty.call(RU_COLORS,c)?RU_COLORS[c]:""}
+    return ruColorOf(c)}
   if(/российский размер/i.test(name)){
     const z=valStr("尺码");if(z===null)return "";
     const raw=z.trim(),h=Number((raw.match(/\d{2,3}/)||[])[0]);
@@ -5708,7 +5759,10 @@ async function buildOralListing(item,parsed,ops,opts){
      （结构照真实已上架 payload 核实）；无事实不注入、对应属性不填不编造 */
   const pkgEarly=(tpl&&tpl.package&&tpl.package.weight)?tpl.package:
     (item.listingDraft&&item.listingDraft.package&&item.listingDraft.package.weight)?item.listingDraft.package:null;
-  if(pkgEarly)copy.packageWeightG=pkgEarly.weight;
+  if(pkgEarly){copy.packageWeightG=pkgEarly.weight;
+    if(pkgEarly.length&&pkgEarly.width&&pkgEarly.height){
+      copy.packageDims=pkgEarly.length+"x"+pkgEarly.width+"x"+pkgEarly.height;
+      copy.packageDimsMm=Math.round(pkgEarly.length*10)+"x"+Math.round(pkgEarly.width*10)+"x"+Math.round(pkgEarly.height*10)}}
   const modelKeyEarly=mergeModelKey(item);if(modelKeyEarly)copy.modelName=modelKeyEarly;
   if(item.video&&/^https:/.test(item.video.url||""))copy.videoUrl=item.video.url;
   if(item.video&&/^https:/.test(item.video.coverUrl||""))copy.videoCoverUrl=item.video.coverUrl;
@@ -5769,6 +5823,10 @@ async function buildOralListing(item,parsed,ops,opts){
             const unmatched=[];
             desiredList.forEach((desired,i)=>{
               let m=desired?matchDictionaryValue(dv.values,desired,name):null;
+              if(!m&&id===8229&&Number(typeId)>0){
+                const byId=(dv.values||[]).find(v=>Number(v&&(v.id??v.dictionary_value_id))===Number(typeId));
+                if(byId){m={id:Number(typeId),value:safe(byId.value||byId.name,200)||desired||String(typeId)};
+                  if(i===0)notes.push("类型字典按 dictionary id=typeId="+typeId+" 选值（desired「"+desired+"」未匹配字典文本）")}}
               if(!m&&desired&&isBrandless(desired)&&KNOWN_BRANDLESS[id]){
                 m=KNOWN_BRANDLESS[id];
                 if(i===0)notes.push("品牌字典分页未搜到无品牌，用已知无品牌字典值兜底：属性"+id+"="+m.id+"「"+m.value+"」（现有开衫上架 payload 核实）")}
@@ -5919,7 +5977,7 @@ async function buildOralListing(item,parsed,ops,opts){
        ...(oralImages[0]?{publicUrl:oralImages[0]}:{})}],
       originalsSource:"oral-instruction"}:{})}:null;
   const variants=copy.variants.map((v,i)=>({offerId:alloc.offerIds[i],titleRu:v.titleRu,
-    color:v.color,size:v.size,stock,
+    color:v.color,size:v.size,spec:v.spec||"",stock,
     price:calc?{highest:calc.maxPrice,card:calc.cardPrice,old:calc.listPrice}:{highest:null,card:null,old:null},
     images,primaryImage,attributes:variantAttributes[i]||[]}));
   // 预览字典属性明细：必填逐项名+值+缺项标记，含逐变体属性
