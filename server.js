@@ -4146,22 +4146,60 @@ async function buildOralListing(item,parsed,ops,opts){
    口头指令经 PATCH imagePlan / imagePlanInstruction 落库，无勾选。 */
 const IMAGE_PLAN_STATUS=["draft","approved","done"];
 function cleanImagePlan_raw(raw,prev){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"生图策划 imagePlan 必须为对象"};
-  const status=raw.status===undefined?(prev&&prev.status)||"draft":safe(raw.status,20);
+  let rawIsArr=false;
+  try{rawIsArr=Array.isArray(raw)}catch(_e){return{error:"生图策划 imagePlan 不可读"}}
+  if(!raw||typeof raw!=="object"||rawIsArr)return{error:"生图策划 imagePlan 必须为对象"};
+  /* prev 非对象按无 prev（既有语义，可完整 raw 修复保存）；prev 已撤销 Proxy 时保留引用，
+     仅当某字段被采用自 prev 才经 safeGet 报字段不可读，raw 全覆盖不读 prev */
+  let pv={};
+  if(prev&&typeof prev==="object"){try{pv=Array.isArray(prev)?{}:prev}catch(_e){pv=prev}}
+  const statusR=resolveRawOrPrev(raw,pv,"status","生图策划");if(statusR.error)return statusR;
+  const status=statusR.fromPrev?(statusR.v||"draft"):safe(statusR.v,20);
   if(!IMAGE_PLAN_STATUS.includes(status))return{error:"生图策划状态须为 draft/approved/done"};
-  let shots=prev&&Array.isArray(prev.shots)?prev.shots:[];
-  if(raw.shots!==undefined){
-    if(!Array.isArray(raw.shots))return{error:"分镜 shots 须为数组"};
-    shots=[];
-    for(const e of raw.shots){if(shots.length>=12)break;
-      if(!e||typeof e!=="object"||Array.isArray(e))continue;
-      const shot={kind:safe(e.kind,40),title:safe(e.title,120),copyRu:safe(e.copyRu,200),note:safe(e.note,300)};
-      if(shot.kind||shot.title||shot.copyRu||shot.note)shots.push(shot)}}
-  const designLanguage=raw.designLanguage===undefined?safe(prev&&prev.designLanguage,1000):safe(raw.designLanguage,1000);
-  const instruction=raw.instruction===undefined?safe(prev&&prev.instruction,500):safe(raw.instruction,500);
+  const shotsR=resolveRawOrPrev(raw,pv,"shots","生图策划");if(shotsR.error)return shotsR;
+  let shotsSrc=[];
+  if(shotsR.v!==undefined){
+    let shotsIsArr=false;
+    try{shotsIsArr=Array.isArray(shotsR.v)}catch(_e){return{error:"生图策划字段 shots 不可读"}}
+    if(!shotsIsArr){if(!shotsR.fromPrev)return{error:"分镜 shots 须为数组"}}
+    else shotsSrc=shotsR.v}
+  const shots=[];
+  const shotsLen=safeGet(shotsSrc,"length");
+  if(shotsLen===UNREADABLE||typeof shotsLen!=="number")return{error:"生图策划字段 shots 不可读"};
+  for(let i=0;i<Math.min(shotsLen,10000)&&shots.length<12;i++){
+    const e=safeGet(shotsSrc,i);
+    if(e===UNREADABLE)return{error:"生图策划字段 shots 不可读"};
+    if(!e||typeof e!=="object")continue;
+    let eIsArr=false;try{eIsArr=Array.isArray(e)}catch(_e2){return{error:"生图策划字段 shots 不可读"}}
+    if(eIsArr)continue;
+    const shot={};
+    for(const [k,max] of [["kind",40],["title",120],["copyRu",200],["note",300]]){
+      const v=safeGet(e,k);
+      if(v===UNREADABLE)return{error:"分镜 shots 第"+(i+1)+"条字段 "+k+" 不可读"};
+      shot[k]=safe(v,max)}
+    if(shot.kind||shot.title||shot.copyRu||shot.note)shots.push(shot)}
+  const designR=resolveRawOrPrev(raw,pv,"designLanguage","生图策划");if(designR.error)return designR;
+  const designLanguage=safe(designR.v,1000);
+  const instructionR=resolveRawOrPrev(raw,pv,"instruction","生图策划");if(instructionR.error)return instructionR;
+  const instruction=safe(instructionR.v,500);
   if(status!=="draft"&&!shots.length)return{error:"先写分镜再标记已批图/已完成"};
   /* 默认规则强制注入：raw.rules/raw.prompt 一律忽略，所有用户直接生效、不做开关不需配置 */
-  const colors=Array.isArray(raw.colors)?raw.colors:Array.isArray(raw.selectedColors)?raw.selectedColors:[];
+  const colorsV=safeGet(raw,"colors");
+  if(colorsV===UNREADABLE)return{error:"生图策划字段 colors 不可读"};
+  let colorsSrc=null;
+  try{if(Array.isArray(colorsV))colorsSrc=colorsV}catch(_e){return{error:"生图策划字段 colors 不可读"}}
+  if(!colorsSrc){
+    const selV=safeGet(raw,"selectedColors");
+    if(selV===UNREADABLE)return{error:"生图策划字段 selectedColors 不可读"};
+    try{if(Array.isArray(selV))colorsSrc=selV}catch(_e){return{error:"生图策划字段 selectedColors 不可读"}}}
+  const colors=[];
+  if(colorsSrc){
+    const colorsLen=safeGet(colorsSrc,"length");
+    if(colorsLen===UNREADABLE||typeof colorsLen!=="number")return{error:"生图策划字段 colors 不可读"};
+    for(let i=0;i<Math.min(colorsLen,10000)&&colors.length<100;i++){
+      const c=safeGet(colorsSrc,i);
+      if(c===UNREADABLE)return{error:"生图策划字段 colors 不可读"};
+      colors.push(c)}}
   const plan={status,designLanguage,instruction,shots};
   return{imagePlan:{...plan,rules:imageRulesForColors(colors),
     prompt:buildImagePlanPrompt(plan,colors),updatedAt:new Date().toISOString()}}}
@@ -7119,7 +7157,7 @@ function cleanOglPackTask(...a){try{return cleanOglPackTask_raw(...a)}catch(_e){
 function cleanLotmiCredential(...a){try{return cleanLotmiCredential_raw(...a)}catch(_e){try{return cleanLotmiCredential_raw(null,...a.slice(1))}catch(_e2){return cleanLotmiCredential_raw({})}}}
 function cleanHashtags(...a){try{return cleanHashtags_raw(...a)}catch(_e){try{return cleanHashtags_raw(null,...a.slice(1))}catch(_e2){return cleanHashtags_raw({})}}}
 function cleanPricing(...a){try{return cleanPricing_raw(...a)}catch(_e){try{return cleanPricing_raw(null,...a.slice(1))}catch(_e2){return cleanPricing_raw({})}}}
-function cleanImagePlan(...a){try{return cleanImagePlan_raw(...a)}catch(_e){try{return cleanImagePlan_raw(null,...a.slice(1))}catch(_e2){return cleanImagePlan_raw({})}}}
+function cleanImagePlan(...a){try{return cleanImagePlan_raw(...a)}catch(_e){return{error:"生图策划 imagePlan 不可读"}}}
 function cleanAssetLifecycle(...a){try{return cleanAssetLifecycle_raw(...a)}catch(_e){try{return cleanAssetLifecycle_raw(null,...a.slice(1))}catch(_e2){return cleanAssetLifecycle_raw({})}}}
 function publicAccount(...a){try{return publicAccount_raw(...a)}catch(_e){try{return publicAccount_raw(null,...a.slice(1))}catch(_e2){return publicAccount_raw({})}}}
 function publicInvite(...a){try{return publicInvite_raw(...a)}catch(_e){return null}}
