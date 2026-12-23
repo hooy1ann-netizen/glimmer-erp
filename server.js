@@ -2492,7 +2492,72 @@ async function updateStocks(storeName,raw,opts){
     message:"库存已写入 "+c.stocks.length+" 条"};
 }
 /* 线上商品维护只读列表：/v3/product/list 归一化，不写任何字段。 */
+
+/* normalize 条目懒单读快照（2026-12-23 Codex做设计、小胖娃儿落盘）：容器/条目只声明
+   原逻辑会访问的字段，首次访问才 safeGet 原对象一次并缓存——单读、别名未采用不读、
+   stateful getter 不再前后不一致；被采用字段不可读回 undefined 走原有默认值/回落链，
+   不再任一条目坏字段整表回空。嵌套对象/数组同样懒包装；数组 length 单读校验、逐索引
+   容错、只保留展示上限内条目并以占位保 total/truncated 语义。任一不可读标
+   inputUnreadable 且 truncated 置 true（数据不完整可观察，不冒充全量）；合法稳定输入
+   输出与基线等价。 */
+function normIsObj(v){try{return !!v&&typeof v==="object"&&!Array.isArray(v)}catch(_e){return null}}
+function normLazy(src,spec,st){
+  const out={};
+  for(const k of Object.keys(spec)){
+    let done=false,val;
+    Object.defineProperty(out,k,{enumerable:true,get(){
+      if(!done){done=true;const raw=safeGet(src,k);
+        if(raw===UNREADABLE){st.bad=true;val=undefined}
+        else{const t=spec[k];try{val=t?t(raw,st):raw}catch(_e){st.bad=true;val=undefined}}}
+      return val}});
+  }
+  return out;
+}
+function normWrap(spec){return (v,st)=>{const o=normIsObj(v);if(o===null){st.bad=true;return{}}return o?normLazy(v,spec,st):v}}
+function normArr(entrySpec,keep,mode){return (v,st)=>{
+  let isArr;try{isArr=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
+  if(!isArr)return v;
+  const len=safeGet(v,"length");
+  if(len===UNREADABLE||!Number.isInteger(len)||len<0){st.bad=true;return undefined}
+  const scan=Math.min(len,100000);if(len>scan)st.bad=true;
+  const out=[];let objCount=0;
+  for(let i=0;i<scan;i++){
+    let e=safeGet(v,String(i));
+    if(e===UNREADABLE){st.bad=true;e={}}
+    if(mode==="filtered"){
+      const o=normIsObj(e);
+      if(o===null){st.bad=true;objCount++;if(out.length<keep)out.push({});continue}
+      if(!o)continue;
+      objCount++;if(out.length<keep)out.push(normLazy(e,entrySpec,st));
+    }else if(i<keep){
+      if(!entrySpec)out.push(e);
+      else{const o=normIsObj(e);
+        if(o===null){st.bad=true;out.push({})}
+        else out.push(o?normLazy(e,entrySpec,st):e)}
+    }
+  }
+  if(mode==="filtered"){while(out.length<objCount)out.push({});return out}
+  while(out.length<scan)out.push({});
+  return out;
+}}
+function normData(data,spec,st){
+  if(!data||typeof data!=="object")return data;
+  const o=normIsObj(data);
+  if(o===null){st.bad=true;return{}}
+  if(!o)return data;
+  return normLazy(data,spec,st);
+}
+function normFinish(out,st){
+  if(st.bad){out.inputUnreadable=true;if("truncated"in out)out.truncated=true}
+  return out;
+}
+const normMoney=normWrap({amount:null,currency:null});
+const normGuardNum=v=>typeof v==="symbol"?undefined:v;
+const normGuardStr=(v,st)=>{if(v==null)return v;try{return String(v)}catch(_e){st.bad=true;return undefined}};
+
 function normalizeOnlineProducts_raw(data){
+  const _st={bad:false};
+  data=normData(data,{result:normWrap({items:normArr({product_id:null,offer_id:null,archived:null,sku:null,has_fbs_stocks:null,has_fbo_stocks:null},100,"filtered"),total:null,last_id:null})},_st);
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result))?data.result:{};
   const rawItems=Array.isArray(res.items)?res.items:[];
   const items=rawItems.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
@@ -2501,11 +2566,11 @@ function normalizeOnlineProducts_raw(data){
   const lastId=typeof res.last_id==="string"?safe(res.last_id,200):"";
   const sliced=items.slice(0,100);
   const truncated=items.length>100||total>sliced.length;
-  return{total,lastId,truncated,
+  return normFinish({total,lastId,truncated,
     items:sliced.map(x=>({productId:posInt(x.product_id),
       offerId:typeof x.offer_id==="string"?safe(x.offer_id,200):"",
       archived:x.archived===true,sku:posInt(x.sku),
-      hasFbsStocks:x.has_fbs_stocks===true,hasFboStocks:x.has_fbo_stocks===true}))};
+      hasFbsStocks:x.has_fbs_stocks===true,hasFboStocks:x.has_fbo_stocks===true}))},_st);
 }
 
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
@@ -2516,31 +2581,38 @@ function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?Str
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
 function normalizeOrders_raw(data){
+  const _st={bad:false};
+  const _ordEntry={posting_number:null,order_id:null,status:null,substatus:null,in_process_at:null,shipment_date:null,analytics_data:normWrap({delivery_date_end:null}),delivering_date:null,products:normArr({offer_id:null,sku:null,name:null,quantity:null,price:null,currency_code:null},20,"filtered")};
+  data=normData(data,{postings:normArr(_ordEntry,100,"filtered"),result:normWrap({postings:normArr(_ordEntry,100,"filtered")}),has_next:null,cursor:null},_st);
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:(data&&data.has_next)===true,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
+  return normFinish({total:list.length,hasNext:(data&&data.has_next)===true,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
       inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date,true),
       deliveringDate:_ordDate(x.analytics_data&&typeof x.analytics_data==="object"?x.analytics_data.delivery_date_end:null,true)||_ordDate(x.delivering_date,true),
       products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
         offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
-        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)}))}))};
+        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)}))}))},_st);
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
 function normalizeReturns_raw(data){
+  const _st={bad:false};
+  const _retEntry={product:normWrap({offer_id:null,sku:null,name:null}),state:normWrap({state:null}),return_id:null,id:null,posting_number:null,status:null,return_reason_name:null,reason:null,created_at:null,creation_date:null,offer_id:null,sku:null,name:null};
+  const _retArr=normArr(_retEntry,100,"filtered");
+  data=normData(data,{result:(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return{}}return a?_retArr(v,st):normWrap({returns:_retArr,has_next:null})(v,st)},returns:_retArr,has_next:null},_st);
   const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
   const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
+  return normFinish({total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
       const st=x.state&&typeof x.state==="object"?x.state.state:"";
       return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
         status:_ordStr(x.status||st,60),reason:_ordStr(x.return_reason_name||x.reason,200),
         createdAt:_ordDate(x.created_at)||_ordDate(x.creation_date),
-        product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}}})};
+        product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}}})},_st);
 }
 /* 订单全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 postingNumber，
    防死循环（hasNext=false 停；空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
@@ -2644,19 +2716,22 @@ async function fetchAllReturns(storeName,opts){
 /* 价格维护：读 /v5/product/info/prices；写 /v1/product/import/prices，
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
 function normalizePrices_raw(data){
+  const _st={bad:false};
+  const _priceArr=normArr({price:normWrap({price:null,old_price:null,min_price:null,currency_code:null,marketing_price:null,auto_action_enabled:null}),product_id:null,offer_id:null},100,"filtered");
+  data=normData(data,{result:normWrap({items:_priceArr,cursor:null}),items:_priceArr,cursor:null},_st);
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result)&&data.result)||{};
   const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const cursor=typeof res.cursor==="string"?res.cursor:(typeof (data&&data.cursor)==="string"?data.cursor:"");
   const priceStr=v=>{if(typeof v==="number")return(Number.isFinite(v)&&v>=0&&v<1e9)?String(v):null;
     if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
-  return{total:list.length,cursor,truncated:list.length>100,
+  return normFinish({total:list.length,cursor,truncated:list.length>100,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
       return{productId:posSafeInt(x.product_id),offerId:(typeof x.offer_id==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(x.offer_id.trim()))?x.offer_id.trim():"",
         price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
         minPrice:priceStr(pr.min_price),currency:(typeof pr.currency_code==="string"&&/^[A-Za-z]{3}$/.test(pr.currency_code.trim()))?pr.currency_code.trim().toUpperCase():"",
         marketingPrice:priceStr(pr.marketing_price),
-        autoActionEnabled:typeof pr.auto_action_enabled==="boolean"?pr.auto_action_enabled:(typeof pr.auto_action_enabled==="string"&&/^(ENABLED|DISABLED)$/.test(pr.auto_action_enabled.trim().toUpperCase()))?pr.auto_action_enabled.trim().toUpperCase():null}})};
+        autoActionEnabled:typeof pr.auto_action_enabled==="boolean"?pr.auto_action_enabled:(typeof pr.auto_action_enabled==="string"&&/^(ENABLED|DISABLED)$/.test(pr.auto_action_enabled.trim().toUpperCase()))?pr.auto_action_enabled.trim().toUpperCase():null}})},_st);
 }
 /* 线上价格全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 productId/offerId，
    防死循环（空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
@@ -3017,9 +3092,12 @@ function cleanMarketMetrics(arr){
   });
 }
 function normalizeMarket_raw(data){
+  const _st={bad:false};
+  const _metrics=normArr(null,3,"raw");
+  data=normData(data,{result:normWrap({data:normArr({dimensions:normArr({id:normGuardStr,name:null},10,"raw"),metrics:_metrics},100,"raw"),totals:_metrics})},_st);
   const res=(data&&data.result)||{};
   const rows=Array.isArray(res.data)?res.data:[];
-  return{rows:rows.slice(0,100).map(r=>{
+  return normFinish({rows:rows.slice(0,100).map(r=>{
     const row=r&&typeof r==="object"?r:{};
     const dims=Array.isArray(row.dimensions)?row.dimensions:[];
     return{
@@ -3029,7 +3107,7 @@ function normalizeMarket_raw(data){
       }),
       metrics:cleanMarketMetrics(row.metrics)
     };
-  }),totals:cleanMarketMetrics(res.totals)};
+  }),totals:cleanMarketMetrics(res.totals)},_st);
 }
 async function fetchMarket(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")
@@ -3271,6 +3349,10 @@ function moneyText(v){
   return null;
 }
 function normalizePromotions_raw(data){
+  const _st={bad:false};
+  const _promoArr=normArr({id:null,action_id:null,title:null,name:null,action_type:null,type:null,date_start:null,start_date:null,date_end:null,end_date:null,discount_type:null,discount_value:normMoney,participating_products_count:normGuardNum,potential_products_count:normGuardNum},1000,"filtered");
+  let _dataIsArr=false;try{_dataIsArr=Array.isArray(data)}catch(_e){_st.bad=true}
+  data=_dataIsArr?_promoArr(data,_st):normData(data,{result:_promoArr,actions:_promoArr},_st);
   const raw=Array.isArray(data&&data.result)?data.result:(Array.isArray(data&&data.actions)?data.actions:(Array.isArray(data)?data:[]));
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
   const items=list.slice(0,1000).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
@@ -3279,16 +3361,19 @@ function normalizePromotions_raw(data){
     discountType:cleanPromoStr(x.discount_type,80),discountValue:moneyText(x.discount_value),
     participatingProductsCount:cleanPromoInt(x.participating_products_count),
     potentialProductsCount:cleanPromoInt(x.potential_products_count)}));
-  return{total:list.length,truncated:list.length>items.length,items}}
+  return normFinish({total:list.length,truncated:list.length>items.length,items},_st)}
 function normalizePromotionProducts_raw(data){
+  const _st={bad:false};
+  const _ppArr=normArr({id:null,product_id:null,offer_id:null,sku:null,price:normMoney,action_price:normMoney,max_action_price:normMoney,min_action_price:normMoney,currency_code:null},100,"filtered");
+  data=normData(data,{result:normWrap({products:_ppArr,items:_ppArr,last_id:null}),products:_ppArr,items:_ppArr,last_id:null},_st);
   const res=(data&&typeof data==="object"&&!Array.isArray(data)&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))
     ?data.result:(data&&typeof data==="object"&&!Array.isArray(data)?data:{});
   const raw=Array.isArray(res.products)?res.products:(Array.isArray(res.items)?res.items:[]);
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return{total:list.length,lastId:cleanPromoStr(res.last_id,200),
+  return normFinish({total:list.length,lastId:cleanPromoStr(res.last_id,200),
     items:list.slice(0,100).map(x=>({productId:cleanPromoId(x.id!=null?x.id:x.product_id),offerId:cleanPromoStr(x.offer_id,200),sku:cleanPromoId(x.sku),
       price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
-      minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))}}
+      minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))},_st)}
 async function fetchPromotions(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const snap=optsSnap(opts,["fetchFn","configOverride"]);
@@ -3329,6 +3414,7 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,actionId:id,pages,total:0};
     pages+=1;
     const n=normalizePromotionProducts(r.data);
+    if(n.inputUnreadable)truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -3596,6 +3682,9 @@ function clampLimit(v,def=50){
   return Number.isFinite(n)&&n>0?Math.min(100,Math.max(1,Math.floor(n))):def}
 function msgId(v){if(typeof v==="number")return(Number.isSafeInteger(v)&&v>0)?v:null;if(typeof v==="string"){const t=v.trim();return(t&&t.length<=200&&/^\S+$/.test(t))?t:null}return null}
 function normalizeChats_raw(data){
+  const _st={bad:false};
+  const _chatArr=normArr({chat:normWrap({chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null}),unread_count:null,chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null,last_message_id:null},100,"raw");
+  data=normData(data,{result:normWrap({chats:_chatArr,cursor:null}),chats:_chatArr,cursor:null},_st);
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
   const items=list.slice(0,100).map(x=>{
@@ -3610,24 +3699,29 @@ function normalizeChats_raw(data){
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
-  return{total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
+  return normFinish({total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
-    items}}
+    items},_st)}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
 function normalizeChatHistory_raw(data){
+  const _st={bad:false};
+  const _textData=(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
+    return a?normArr({text:null},1000,"raw")(v,st):normWrap({text:null})(v,st)};
+  const _msgArr=normArr({text:null,data:_textData,message_id:null,id:null,created_at:null,user:normWrap({type:null}),author_type:null},100,"raw");
+  data=normData(data,{result:normWrap({messages:_msgArr,has_next:null}),messages:_msgArr,has_next:null},_st);
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.messages)?res.messages:(Array.isArray(data&&data.messages)?data.messages:[]);
   const textOf=m=>{if(typeof m.text==="string")return m.text;
     if(typeof m.data==="string")return m.data;
     if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&typeof d==="object"&&typeof d.text==="string"?d.text:"")).filter(Boolean).join(" ");
     return (m.data&&typeof m.data==="object"&&typeof m.data.text==="string")?m.data.text:""};
-  return{total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
+  return normFinish({total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
       return{messageId:msgId(row.message_id)??msgId(row.id),
         createdAt:strictOrigUpdatedAt(row.created_at)||null,
         authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
-        text:safe(textOf(row),1000)}})}}
+        text:safe(textOf(row),1000)}})},_st)}
 async function fetchChats(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
@@ -3742,6 +3836,9 @@ function safeMoneyText(v){
   return /^\d+(\.\d+)?$/.test(t)&&Number(t)<1e9?t:null}
 /* 单页上限 100（全量拉取由 fetchAllDiscountTasks 按 last_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
 function normalizeDiscountTasks_raw(data){
+  const _st={bad:false};
+  const _taskArr=normArr({id:null,task_id:null,status:null,product_id:null,sku:null,offer_id:null,name:null,product_name:null,price:normMoney,requested_price:normMoney,discount_price:normMoney,quantity:null,requested_quantity:null,currency_code:null,created_at:null,expired_at:null,expires_at:null},100,"raw");
+  data=normData(data,{result:normWrap({tasks:_taskArr,items:_taskArr,last_id:null,lastId:null}),tasks:_taskArr,items:_taskArr,last_id:null,lastId:null},_st);
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.tasks)?res.tasks:(Array.isArray(res.items)?res.items:
     (Array.isArray(data&&data.tasks)?data.tasks:[]));
@@ -3763,7 +3860,7 @@ function normalizeDiscountTasks_raw(data){
   if(!lastId&&lt!=null&&String(lt)!=="0"){
     lastId=String(lt);
   }
-  return{total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100}}
+  return normFinish({total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100},_st)}
 async function fetchDiscountTasks(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["status","limit","lastId","fetchFn","configOverride"]);
@@ -4067,6 +4164,7 @@ async function fetchAllOnlineProducts(storeName,opts){
       upstreamTotal=Math.floor(rawRes.total);}
     const n=normalizeOnlineProducts(r.data);
     const rawItemsCount=rawRes&&Array.isArray(rawRes.items)?rawRes.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).length:0;
+    if(n.inputUnreadable)truncated=true;
     if(n.truncated&&(rawItemsCount>n.items.length||upstreamTotal===null))truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
