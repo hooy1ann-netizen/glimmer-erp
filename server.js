@@ -91,7 +91,8 @@ function mergeCategoryAttributes(schema,existing){
    必须 confirm=true 才写回草稿与资产，绝不把未确认分享的 ID 冒充公开图。 */
 function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/.test(t))return t;
   const m=t.match(/drive\.google\.com\/(?:file\/d\/|open\?[^#]*\bid=|uc\?[^#]*\bid=)([A-Za-z0-9_-]{10,128})/i);return m?m[1]:""}
-function drivePublicUrl(id){return DRIVE_ID_RE.test(String(id||""))?"https://drive.google.com/uc?export=view&id="+id:""}
+function drivePublicUrl(id){let t;try{t=typeof id==="string"?id:String(id||"")}catch(_e){return""}
+  return DRIVE_ID_RE.test(t)?"https://drive.google.com/uc?export=view&id="+t:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
 function validateImageGate_raw(images,opts){
@@ -3205,7 +3206,9 @@ function cleanDescriptionSuffix_raw(raw,prev){
     enabled:enabledR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
 function appendDescriptionSuffix(description,suffix){
-  const desc=safe(description,10000),content=safe(suffix&&suffix.content,2000);
+  const desc=safe(description,10000);
+  let rawContent;try{rawContent=suffix?suffix.content:undefined}catch(_e){return desc}
+  const content=safe(rawContent,2000);
   if(!content)return desc;if(desc.includes(content))return desc;
   return desc?desc+"\n\n"+content:content}
 /* 客服只读：/v3/chat/list + /v3/chat/history（本地连接器实证；v1/v2 已删）。
@@ -3459,37 +3462,49 @@ function moneyCurrency(v){
   if(cur===UNREADABLE||typeof cur!=="string")return"";
   return safe(cur,16).toUpperCase()}
 function accrualServices(acc){
-  if(!acc||typeof acc!=="object"||Array.isArray(acc))return[];
-  const out=[];const posting=(acc.posting&&typeof acc.posting==="object")?acc.posting:{};
-  for(const pr of (Array.isArray(posting.products)?posting.products:[])){
-    if(!pr||typeof pr!=="object")continue;
-    const delivery=(pr.delivery&&typeof pr.delivery==="object")?pr.delivery:{};
-    for(const sv of (Array.isArray(delivery.services)?delivery.services:[]))
-      if(sv&&typeof sv==="object"&&!Array.isArray(sv))out.push(sv);}
-  const itemFees=(acc.item_fees&&typeof acc.item_fees==="object")?acc.item_fees:{};
-  for(const e of (Array.isArray(itemFees.fees)?itemFees.fees:[])){
-    if(!e||typeof e!=="object")continue;
-    for(const f of (Array.isArray(e.fees)?e.fees:[]))
-      if(f&&typeof f==="object"&&!Array.isArray(f))out.push(f);}
+  let accIsArr;try{accIsArr=Array.isArray(acc)}catch(_e){return[]}
+  if(!acc||typeof acc!=="object"||accIsArr)return[];
+  const out=[];
+  const objField=(o,k)=>{let v;try{v=o?o[k]:undefined}catch(_e){return null}
+    if(!v||typeof v!=="object")return null;
+    try{if(Array.isArray(v))return null}catch(_e){return null}return v};
+  const arrField=(o,k)=>{let v;try{v=o?o[k]:undefined}catch(_e){return[]}
+    try{return Array.isArray(v)?v:[]}catch(_e){return[]}};
+  const pushSvc=sv=>{try{if(sv&&typeof sv==="object"&&!Array.isArray(sv))out.push(sv)}catch(_e){}};
+  const posting=objField(acc,"posting");
+  for(const pr of safeArrayItems(arrField(posting,"products"))){
+    const delivery=objField(pr,"delivery");
+    for(const sv of safeArrayItems(arrField(delivery,"services")))pushSvc(sv);}
+  const itemFees=objField(acc,"item_fees");
+  for(const e of safeArrayItems(arrField(itemFees,"fees"))){
+    for(const f of safeArrayItems(arrField(e,"fees")))pushSvc(f);}
   return out;}
 function normalizeAccrualDay(date,accruals,typeNames){
-  const byCurrency={};const list=Array.isArray(accruals)?accruals:[];let validCount=0;
+  const byCurrency={};let list;try{list=Array.isArray(accruals)?accruals:[]}catch(_e){list=[]}
+  let validCount=0;
   const bucket=cur=>byCurrency[cur]||(byCurrency[cur]={currency:cur,income:0,expenses:0,net:0,
     count:0,byCategory:{},byService:{},returns:0});
-  for(const acc of list){
-    if(!acc||typeof acc!=="object"||Array.isArray(acc))continue;
+  for(const acc of safeArrayItems(list)){
+    let accIsArr;try{accIsArr=Array.isArray(acc)}catch(_e){continue}
+    if(!acc||typeof acc!=="object"||accIsArr)continue;
+    let totalAmt;try{totalAmt=acc.total_amount}catch(_e){continue}
     validCount++;
-    const cur=moneyCurrency(acc.total_amount)||"RUB";
-    const b=bucket(cur),amt=moneyAmount(acc.total_amount);
+    const cur=moneyCurrency(totalAmt)||"RUB";
+    const b=bucket(cur),amt=moneyAmount(totalAmt);
     b.count++;b.net=Math.round((b.net+amt)*100)/100;
     if(amt>=0)b.income=Math.round((b.income+amt)*100)/100;
     else b.expenses=Math.round((b.expenses+amt)*100)/100;
-    const cat=(typeof acc.accrued_category==="string"&&safe(acc.accrued_category,64))||"UNKNOWN";
+    let rawCat;try{rawCat=acc.accrued_category}catch(_e){rawCat=undefined}
+    const cat=(typeof rawCat==="string"&&safe(rawCat,64))||"UNKNOWN";
     b.byCategory[cat]=Math.round(((b.byCategory[cat]||0)+amt)*100)/100;
     for(const sv of accrualServices(acc)){
-      const tid=sv.type_id;if(!Number.isInteger(tid))continue;
-      const sa=moneyAmount(sv.accrued);
-      const label=typeNames&&typeNames[tid]?tid+" — "+typeNames[tid]:String(tid);
+      let tid,accrued;try{tid=sv.type_id}catch(_e){continue}
+      if(!Number.isInteger(tid))continue;
+      try{accrued=sv.accrued}catch(_e){continue}
+      const sa=moneyAmount(accrued);
+      let tn;try{tn=typeNames?typeNames[tid]:undefined}catch(_e){tn=undefined}
+      const label=(typeof tn==="string"&&tn)||typeof tn==="number"||typeof tn==="boolean"
+        ?tid+" — "+tn:String(tid);
       b.byService[label]=Math.round(((b.byService[label]||0)+sa)*100)/100;
       if(tid===45||tid===59)b.returns=Math.round((b.returns+sa)*100)/100;}}
   return{date,accruals:validCount,byCurrency:Object.values(byCurrency)}}
@@ -3582,9 +3597,17 @@ function cleanAutoMessageTemplate_raw(raw,prev){
     content,delayMinutes,enabled:enabledR.v,
     sendPolicy:"preview_only",createdAt:ca.createdAt,updatedAt:now}}}
 function renderAutoMessage(template,vars){
-  const vmap=(vars&&typeof vars==="object"&&!Array.isArray(vars))?vars:{};const missing=[];
-  const text=String(template&&template.content||"").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
-    const v=vmap[k];if(v==null||v===""||typeof v==="object"){missing.push(k);return m}return safe(String(v),300)});
+  let varsIsArr;try{varsIsArr=Array.isArray(vars)}catch(_e){varsIsArr=true}
+  const vmap=(vars&&typeof vars==="object"&&!varsIsArr)?vars:{};const missing=[];
+  let rawContent;try{rawContent=template?template.content:undefined}catch(_e){rawContent=undefined}
+  let contentText;try{contentText=String(rawContent||"")}catch(_e){contentText=""}
+  const varCache=Object.create(null);
+  const text=contentText.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
+    if(k in varCache){const c=varCache[k];if(c===null){missing.push(k);return m}return c}
+    let v;try{v=vmap[k]}catch(_e){varCache[k]=null;missing.push(k);return m}
+    if(v==null||v===""||typeof v==="object"){varCache[k]=null;missing.push(k);return m}
+    let vs;try{vs=String(v)}catch(_e){varCache[k]=null;missing.push(k);return m}
+    const out=safe(vs,300);varCache[k]=out;return out});
   return{text,missing:[...new Set(missing)],sent:false,
     message:"仅预览，未发送；真发送须口头确认"}}
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
@@ -5638,8 +5661,12 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   async remove(id){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
     const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
     this.state.deletedKeys=cleanDeletedKeysContainer([...this.state.deletedKeys,it.dedupeKey]);this.save();return it}}
-function stripSecret(s,conn){let m=String(s||"");if(conn){m=m.split(conn).join("[redacted]");
-  try{const u=new URL(conn);for(const raw of [u.password,u.username]){if(!raw)continue;const vs=new Set([raw]);try{vs.add(decodeURIComponent(raw))}catch(_e){}
+function stripSecret(s,conn){
+  let m;try{m=String(s||"")}catch(_e){return"[redacted]"}
+  if(conn&&typeof conn!=="string")return"[redacted]";
+  const connText=conn||"";
+  if(connText){m=m.split(connText).join("[redacted]");
+  try{const u=new URL(connText);for(const raw of [u.password,u.username]){if(!raw)continue;const vs=new Set([raw]);try{vs.add(decodeURIComponent(raw))}catch(_e){}
     for(const v of [...vs])vs.add(encodeURIComponent(v));for(const v of [...vs].sort((x,y)=>y.length-x.length))if(v)m=m.split(v).join("[redacted]")}}catch(_e){}}
   return m.replace(/postgres(?:ql)?:\/\/\S+/gi,"[redacted]").slice(0,240)}
 function pickEndpoint(override,host){const d="https://"+host+"/sql";const o=String(override||"").trim();if(!o)return d;
@@ -5831,15 +5858,28 @@ function cleanDeletedKeysContainer_raw(raw){
     if(typeof k==="string"&&k.length>0&&!seen.has(k)){seen.add(k);out.push(k)}}catch(_e){}}
   return out}
 function isValidAccount(acct,key){
-  if(!acct||typeof acct!=="object"||Array.isArray(acct))return false;
-  if(typeof key!=="string"||!key||cleanInviteEmail(key)!==key||acct.username!==key)return false;
-  if(acct.email!==undefined&&acct.email!==null&&acct.email!==""&&cleanInviteEmail(acct.email)!==key)return false;
-  return typeof acct.salt==="string"&&/^[0-9a-f]{32}$/.test(acct.salt)&&typeof acct.hash==="string"&&/^[0-9a-f]{128}$/.test(acct.hash)}
+  let acctIsArr;try{acctIsArr=Array.isArray(acct)}catch(_e){return false}
+  if(!acct||typeof acct!=="object"||acctIsArr)return false;
+  if(typeof key!=="string"||!key||cleanInviteEmail(key)!==key)return false;
+  let username,email,salt,hash;
+  try{username=acct.username}catch(_e){return false}
+  if(username!==key)return false;
+  try{email=acct.email}catch(_e){return false}
+  if(email!==undefined&&email!==null&&email!==""&&cleanInviteEmail(email)!==key)return false;
+  try{salt=acct.salt}catch(_e){return false}
+  if(typeof salt!=="string"||!/^[0-9a-f]{32}$/.test(salt))return false;
+  try{hash=acct.hash}catch(_e){return false}
+  return typeof hash==="string"&&/^[0-9a-f]{128}$/.test(hash)}
 function verifyPassword(pw,acct){
-  if(typeof pw!=="string"||!acct||typeof acct!=="object"||Array.isArray(acct))return false;
-  if(typeof acct.salt!=="string"||!/^[0-9a-f]{32}$/.test(acct.salt)||typeof acct.hash!=="string"||!/^[0-9a-f]{128}$/.test(acct.hash))return false;
-  try{const h=crypto.scryptSync(pw,acct.salt,64);
-    return crypto.timingSafeEqual(h,Buffer.from(acct.hash,"hex"))}catch(_e){return false}}
+  let acctIsArr;try{acctIsArr=Array.isArray(acct)}catch(_e){return false}
+  if(typeof pw!=="string"||!acct||typeof acct!=="object"||acctIsArr)return false;
+  let salt,hash;
+  try{salt=acct.salt}catch(_e){return false}
+  if(typeof salt!=="string"||!/^[0-9a-f]{32}$/.test(salt))return false;
+  try{hash=acct.hash}catch(_e){return false}
+  if(typeof hash!=="string"||!/^[0-9a-f]{128}$/.test(hash))return false;
+  try{const h=crypto.scryptSync(pw,salt,64);
+    return crypto.timingSafeEqual(h,Buffer.from(hash,"hex"))}catch(_e){return false}}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
@@ -8437,9 +8477,14 @@ function buildFastLanePlan(input){try{return buildFastLanePlan_raw(input)}catch(
   r.ok=false;r.ready=false;r.previewReady=false;r.submitReady=false;r.autoSubmit=false;r.autoJoinElastic=false;return r}}
 
 function findPrevByBodyId(list,bodyId){
-  if(!Array.isArray(list)||typeof bodyId!=="string")return undefined;
-  const id=bodyId.trim();
-  return id?list.find(x=>x&&x.id===id):undefined;
+  let isArr;try{isArr=Array.isArray(list)}catch(_e){return undefined}
+  if(!isArr||typeof bodyId!=="string")return undefined;
+  const id=bodyId.trim();if(!id)return undefined;
+  for(const x of safeArrayItems(list)){
+    if(!x)continue;
+    let xid;try{xid=x.id}catch(_e){continue}
+    if(xid===id)return x}
+  return undefined;
 }
 
 /* 清洗入口 Proxy/throwing-getter 兜底（Codex审计模式）：入口抛错回该函数既有无效输入默认，合法语义不变 */
