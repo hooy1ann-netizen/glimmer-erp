@@ -5149,11 +5149,13 @@ function parseOralListInstruction(text,items){
 const IMAGE_GENERATION_RULES=[
  "实物与特写参考：生图前必须先读懂原商品图，这是最基本根据；原商品是啥样，生成图就用那种，不随意想象、不画蛇添足。刺绣/图案/工艺/结构等细节卖点，先从原商品图裁出特写参考图（必要时拼成合成参考图）并作为生图参考传入，完全按特写样式生成；数量、位置、样式、颜色、针法/材质在提示词里写死（如绣花几朵、左右各几朵、几瓣、线圈还是平绣），生成后逐项数、逐项核，不符重做。无实物证据不添加（纯色款不加绣花）；标题/标签/简介同此，无证据工艺词不写。",
  "卖点特写详情图：刺绣等细节卖点，详情图单独有一张特写展示（放大该细节、纹理针法清晰、配柔和俄文小字），不只在主图/场景图里带过；特写同样按原商品特写参考生成、同色不串色。",
- "Logo 与徽章贴入：Logo 用店铺原图（透明底）后期贴入，不让 AI 重绘、不生成文字版 Logo；生成图先出无 Logo 无徽章的干净原图并保留底稿，再贴入——季节徽章右上角、店铺 Logo 右下角；贴前先批一张样张再批量。",
+ "Logo 与徽章贴入：Logo 用店铺原图（透明底）后期贴入，不让 AI 重绘、不生成文字版 Logo；生成图先出无 Logo 无徽章的干净原图并保留底稿，再贴入——徽章右上角、店铺 Logo 右下角；贴前先批一张样张再批量。徽章按类目（2026-12-23 定）：只有服装类用2027春季新款徽章«НОВИНКА 2027 ВЕСНА»，教学礼物类（显微镜/实验/玩具等）用«ЛУЧШИЙ ОБУЧАЮЩИЙ ПОДАРОК 2027»，其他类目未定不乱贴、问用户。",
  "单色上架：只上架一个颜色时，全部图片（主图/详情/场景/特写）都用这个颜色，不混其他颜色规格图；多颜色时每规格专属主图、详情图不得串色。",
  "场景与模特：多用场景图生成；模特图尽可能贴近生活（放学路、窗边看书、幼儿园、早餐等日常抓拍），姿势每张不同，不要生硬摆拍。",
  "内容评级强制 >80：所有上架商品评分必须 80 分以上，预览估算 ≤80 拦截提交并补分，上架后直读核分。",
- "多变体合并：同商品多变体自动带同合并键（属性 8292 Название модели 同值）并成一卡。"];
+ "多变体合并：同商品多变体自动带同合并键（属性 8292 Название модели 同值）并成一卡；每变体专属主图、规格标注区分、不串色。",
+ "赠礼字样同步：礼盒装标题与主图标注同用«в подарочной упаковке»；无额外赠品证据禁用«в подарок»防误解另送赠品。",
+ "跨境证书与检测参数图：原商品跨境证书区逐份核，覆盖型号含本款且PASS才可详情图加检测参数图（标准/机构/报告号照原文）并在简介列参数；无证书或型号不含，文案不写检测结论、不写EAC、不写成分无毒。规格名与规格图实物对不上必须停下等用户选款确认，不擅自提交。上架后弹性候选滞后巡查出现即加入守卡价；ERP提交价翻倍须API调回并直读验证。"];
 /* 导出纯函数入参门禁（2026-12-23 Antigravity claude-sonnet-5-5-low 做设计、小胖娃儿落盘）：
    撤销 Proxy/throwing getter/throwing toString/valueOf 不抛错；被采用字段单读、未采用不读；
    不可读 fail-closed 不编造（颜色未知不误判单色、合并键不可读不与他人同键、字典不误命中、
@@ -5465,6 +5467,7 @@ async function deepseekCopy(item,copy,ops,fetchFn){
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
     "ERP默认规则（所有用户直接生效、不可关闭）：先读懂原商品图，细节卖点按原图特写核实后写，数量/样式写死、不画蛇添足；刺绣等卖点详情图单独特写、Logo原图贴入不重绘（徽章右上、Logo右下）；单色上架文案只写该颜色、多生活场景；评级须>80、多变体同合并键并卡。"+
     "实物原则：绣花/刺绣/蕾丝/印花/条纹/手工等装饰工艺词，只在采集属性明确写明或有图片证据时才进标题/标签/简介；仅采集标题含手工绣花而无证据时按纯色款，不写 с вышивкой。"+
+    "徽章按类目：只有服装类春季新款徽章，教学礼物类教学礼物徽章。礼盒装标题赠礼字样用«в подарочной упаковке»与图片标注同步，无额外赠品证据禁用«в подарок»。跨境证书未逐份核实覆盖本款型号前，文案不写检测结论/EN71/ASTM/EAC、不写成分无毒。"+
     "标题公式：[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点如100% хлопок]+[季节/场景如весна 2027]+[рост X см结尾]；"+
     "童装85-112字符，首字母大写其余小写，只用逗号连字符，颜色紧跟品类工艺，尺码最末只写单码，无品牌无emoji，尺寸乘号用×。"+
     "标签公式4-8个全小写下划线：[品类_人群]+[属性_品类]+[品类_材质/颜色/工艺]+[上位类目/场景]，人群词必带，禁截断词禁无下划线连写，单条≤30字符。"+
@@ -8207,6 +8210,140 @@ function elasticJoinCheck_raw(input){
 /* 导出纯函数入参门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报 ok */
 function elasticJoinCheck(input){try{return elasticJoinCheck_raw(input)}catch(_e){
   const r=elasticJoinCheck_raw({});r.inputUnreadable=true;r.blockers.unshift("弹性加入复算输入不可读");return r}}
+/* ---------- 今日上架实操新学（2026-12-23 用户令搬进微光） ----------
+   6款实操：显微镜/火箭SD505/金属探测仪/水晶/磁力方块/投影手电筒。
+   纯函数门禁，入参不可读 fail-closed 不编造、不误报通过。 */
+const BADGE_SPRING_2027="НОВИНКА 2027 ВЕСНА";
+const BADGE_TEACHING_GIFT_2027="ЛУЧШИЙ ОБУЧАЮЩИЙ ПОДАРОК 2027";
+const GIFT_PACKAGING_RU="в подарочной упаковке";
+/* 1 徽章按类目：只有服装春季徽章；教学礼物类教学徽章；其他未定不乱贴问用户 */
+function badgeForCategory_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const catRaw=pureField(o,"category"),titleRaw=pureField(o,"title");
+  if(catRaw===UNREADABLE||titleRaw===UNREADABLE)
+    return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认"};
+  const text=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")).toLowerCase();
+  const clothing=/服装|童装|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат/.test(text);
+  const teaching=/教学|玩具|实验|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
+  if(clothing&&teaching)
+    return{badge:null,kind:"ambiguous",position:"top-right",blocker:"类目同时命中服装与教学礼物，徽章待用户确认，不静默取一"};
+  if(clothing)return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};
+  if(teaching)return{badge:BADGE_TEACHING_GIFT_2027,kind:"teaching-gift",position:"top-right",blocker:null};
+  return{badge:null,kind:"undecided",position:"top-right",blocker:"类目徽章未定，不乱贴春季徽章，待用户确认"}}
+function badgeForCategory(input){try{return badgeForCategory_raw(input)}catch(_e){
+  return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认",inputUnreadable:true}}}
+/* 2 赠礼字样标题图片同步；无额外赠品证据禁用«в подарок» */
+function giftWordingCheck_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const tRaw=pureField(o,"titleRu"),aRaw=pureField(o,"imageAnnotationRu"),gRaw=pureField(o,"extraGiftEvidence"),pkRaw=pureField(o,"packagingEvidence");
+  if(tRaw===UNREADABLE||aRaw===UNREADABLE||gRaw===UNREADABLE||pkRaw===UNREADABLE)
+    return{ok:false,blockers:["赠礼字样输入不可读，未核"]};
+  const title=(pureStr(tRaw)||"").toLowerCase(),ann=(pureStr(aRaw)||"").toLowerCase();
+  const blockers=[];
+  const misleading=s=>/в подарок(?![а-яё])/.test(s)&&!s.includes(GIFT_PACKAGING_RU);
+  if(!gRaw&&(misleading(title)||misleading(ann)))
+    blockers.push("无额外赠品证据禁用«в подарок»，礼盒装用«"+GIFT_PACKAGING_RU+"»");
+  const inTitle=title.includes(GIFT_PACKAGING_RU),inAnn=ann.includes(GIFT_PACKAGING_RU);
+  if(pkRaw===false&&(inTitle||inAnn))blockers.push("无礼盒装证据不得用赠礼字样");
+  if(inTitle!==inAnn)blockers.push("赠礼字样标题与图片标注须同步（标题"+(inTitle?"有":"无")+"/图片"+(inAnn?"有":"无")+"）");
+  return{ok:blockers.length===0,phrase:GIFT_PACKAGING_RU,inTitle,inAnnotation:inAnn,blockers}}
+function giftWordingCheck(input){try{return giftWordingCheck_raw(input)}catch(_e){
+  return{ok:false,blockers:["赠礼字样输入不可读，未核"],inputUnreadable:true}}}
+/* 3 跨境证书逐份核：覆盖型号含本款+PASS才可展示检测参数；无证书不写检测结论 */
+function certClaimGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const mRaw=pureField(o,"model"),cRaw=pureField(o,"certificates");
+  if(mRaw===UNREADABLE||cRaw===UNREADABLE)
+    return{claimsAllowed:false,paramImageAllowed:false,verified:[],blockers:["证书输入不可读，文案不写检测结论"]};
+  const model=(pureStr(mRaw)||"").trim();
+  const snap=pureArr(cRaw,100);
+  if(snap.notArray||snap.bad||snap.truncated||!model)
+    return{claimsAllowed:false,paramImageAllowed:false,verified:[],blockers:["证书未逐份核实或型号未明，文案不写检测结论"]};
+  const verified=[];
+  for(const c of snap.items){
+    if(!pureObj(c))continue;
+    const modelsRaw=pureField(c,"models"),stdRaw=pureField(c,"standard"),
+      resRaw=pureField(c,"result"),orgRaw=pureField(c,"org"),noRaw=pureField(c,"reportNo");
+    if([modelsRaw,stdRaw,resRaw,orgRaw,noRaw].includes(UNREADABLE))continue;
+    const ms=pureArr(modelsRaw,1000);
+    if(ms.notArray||ms.bad||ms.truncated)continue;
+    const covers=ms.items.some(x=>String(x).trim().toUpperCase()===model.toUpperCase());
+    const pass=/^pass$/i.test((pureStr(resRaw)||"").trim());
+    if(covers&&pass&&(pureStr(stdRaw)||"").trim()&&(pureStr(orgRaw)||"").trim()&&(pureStr(noRaw)||"").trim())verified.push({standard:pureStr(stdRaw)||"",org:pureStr(orgRaw)||"",
+      reportNo:pureStr(noRaw)||"",model,result:"PASS"})}
+  if(!verified.length)
+    return{claimsAllowed:false,paramImageAllowed:false,verified:[],
+      blockers:["无覆盖型号"+model+"且PASS的跨境证书，文案不写检测结论、不做检测参数图"]};
+  return{claimsAllowed:true,paramImageAllowed:true,verified,
+    paramImageNote:"检测参数图照证书原文：标准/机构/报告号/PASS，不写EAC、不写成分无毒",blockers:[]}}
+function certClaimGate(input){try{return certClaimGate_raw(input)}catch(_e){
+  return{claimsAllowed:false,paramImageAllowed:false,verified:[],blockers:["证书输入不可读，文案不写检测结论"],inputUnreadable:true}}}
+/* 4 规格实物对不上拦截：规格名≠规格图实物停下等用户确认 */
+function specPhysicalMismatchGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const sRaw=pureField(o,"specName"),pRaw=pureField(o,"physicalName"),cRaw=pureField(o,"userConfirmed");
+  if(sRaw===UNREADABLE||pRaw===UNREADABLE||cRaw===UNREADABLE)
+    return{ok:false,blockers:["规格/实物输入不可读，未核，不提交"]};
+  const spec=(pureStr(sRaw)||"").trim(),phys=(pureStr(pRaw)||"").trim();
+  if(!spec||!phys)return{ok:false,blockers:["规格名或实物未核，不提交"]};
+  if(spec!==phys&&!cRaw)
+    return{ok:false,blockers:["规格与实物对不上（规格「"+spec+"」/实物「"+phys+"」），停下等用户选款确认，不擅自提交"]};
+  return{ok:true,blockers:[]}}
+function specPhysicalMismatchGate(input){try{return specPhysicalMismatchGate_raw(input)}catch(_e){
+  return{ok:false,blockers:["规格/实物输入不可读，未核，不提交"],inputUnreadable:true}}}
+/* 5 合并变体专属主图：每变体一张、互不重复 */
+function variantMainImageGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const vRaw=pureField(o,"variants");
+  if(vRaw===UNREADABLE)return{ok:false,blockers:["变体输入不可读，未核"]};
+  const snap=pureArr(vRaw,1000);
+  if(snap.notArray||snap.bad||snap.truncated||!snap.items.length)
+    return{ok:false,blockers:["变体未明，每变体专属主图未核"]};
+  const seen=new Map(),blockers=[];
+  snap.items.forEach((v,i)=>{
+    if(!pureObj(v)){blockers.push("变体"+(i+1)+"不可读");return}
+    const nameRaw=pureField(v,"name"),imgRaw=pureField(v,"mainImage");
+    if(nameRaw===UNREADABLE||imgRaw===UNREADABLE){blockers.push("变体"+(i+1)+"主图不可读");return}
+    const name=pureStr(nameRaw)||("变体"+(i+1));
+    const img=(pureStr(imgRaw)||"").trim().toLowerCase().split(/[?#]/)[0].replace(/\/+$/,"");
+    if(!img){blockers.push("变体「"+name+"」无专属主图");return}
+    if(seen.has(img))blockers.push("变体「"+name+"」与「"+seen.get(img)+"」共用主图，须专属主图不串色");
+    else seen.set(img,name)});
+  return{ok:blockers.length===0,variantCount:snap.items.length,blockers}}
+function variantMainImageGate(input){try{return variantMainImageGate_raw(input)}catch(_e){
+  return{ok:false,blockers:["变体输入不可读，未核"],inputUnreadable:true}}}
+/* 6 弹性候选滞后巡查：候选未生成排巡查，出现即加入守卡价 */
+function elasticPatrolPlan_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const inRaw=pureField(o,"inElastic"),candRaw=pureField(o,"candidateLimit"),cardRaw=pureField(o,"targetCardPrice");
+  if(inRaw===UNREADABLE||candRaw===UNREADABLE||cardRaw===UNREADABLE)
+    return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"]};
+  if(inRaw)return{action:"none",note:"已在弹性内，巡查守卡价",blockers:[]};
+  const cand=typeof candRaw==="number"&&Number.isFinite(candRaw)&&candRaw>0?candRaw:null;
+  const card=typeof cardRaw==="number"&&Number.isFinite(cardRaw)&&cardRaw>0?cardRaw:null;
+  if(cand===null)return{action:"patrol",note:"弹性候选名单滞后未生成，巡查候选出现即加入守卡价"+(card?"¥"+card:""),blockers:[]};
+  return{action:"join",candidateLimit:cand,targetCardPrice:card,
+    note:"候选已出现，以限价¥"+cand+"加入守卡价"+(card?"¥"+card:"")+"；限价守不住先抬最高价换限价",blockers:[]}}
+function elasticPatrolPlan(input){try{return elasticPatrolPlan_raw(input)}catch(_e){
+  return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"],inputUnreadable:true}}}
+/* 7 ERP价格翻倍修正：实际≈2倍预期须API调回+直读验证 */
+function priceDoublingCheck_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const eRaw=pureField(o,"expectedMaxPrice"),aRaw=pureField(o,"actualMaxPrice");
+  if(eRaw===UNREADABLE||aRaw===UNREADABLE)
+    return{doubled:false,action:"recheck",blockers:["价格输入不可读，直读后再定"]};
+  const exp=typeof eRaw==="number"&&Number.isFinite(eRaw)&&eRaw>0?eRaw:null;
+  const act=typeof aRaw==="number"&&Number.isFinite(aRaw)&&aRaw>0?aRaw:null;
+  if(exp===null||act===null)return{doubled:false,action:"recheck",blockers:["预期/实际最高价未明，直读后再定"]};
+  const ratio=act/exp;
+  if(ratio>=1.8&&ratio<=2.2)
+    return{doubled:true,ratio,action:"api-correct",
+      note:"ERP提交价疑翻倍（预期¥"+exp+"/实际¥"+act+"），API调回预期并直读验证，盯价格回写",blockers:[]};
+  if(Math.abs(ratio-1)>0.05)
+    return{doubled:false,ratio,action:"review",note:"实际最高价偏离预期"+Math.round((ratio-1)*100)+"%，直读核活动状态",blockers:[]};
+  return{doubled:false,ratio,action:"none",blockers:[]}}
+function priceDoublingCheck(input){try{return priceDoublingCheck_raw(input)}catch(_e){
+  return{doubled:false,action:"recheck",blockers:["价格输入不可读，直读后再定"],inputUnreadable:true}}}
 /* ---------- G6: 价守望登记 buildPriceWatchEntry ---------- */
 function normalizeWatchStoreName(raw){
   if(typeof raw!=="string")return"";
@@ -8307,7 +8444,10 @@ const DESKTOP_IMAGE_QC_CHECKLIST=[
   {id:"color",label:"颜色核对",required:true,detail:"与原商品图及目标颜色一致，无色偏、无串色"},
   {id:"motif_count",label:"元素数量",required:true,detail:"刺绣/图案/纽扣等元素数量逐项数清（motifCountExpected === motifCountActual）"},
   {id:"single_color_consistency",label:"单色同色",required:true,detail:"单色上架全套图片同色不混色；多色按规格对应不串色"},
-  {id:"badge_logo_original_overlay",label:"徽章右上Logo右下原图贴入",required:true,detail:"季节徽章右上角、店铺Logo右下角，使用店铺原图后期贴入，禁止AI重绘文字Logo"},
+  {id:"badge_logo_original_overlay",label:"徽章右上Logo右下原图贴入",required:true,detail:"徽章按类目：服装类春季新款、教学礼物类教学礼物徽章，右上角；店铺Logo右下角原图贴入，禁止AI重绘文字Logo"},
+  {id:"gift_wording_sync",label:"赠礼字样标题图片同步",required:true,detail:"礼盒装标题与主图标注同用«в подарочной упаковке»，无赠品证据不用«в подарок»"},
+  {id:"cert_param_image",label:"检测参数图证书核实",required:false,detail:"跨境证书逐份核覆盖型号含本款且PASS才做检测参数图，参数照原文；无证书不写检测结论"},
+  {id:"variant_main_image",label:"合并变体专属主图",required:true,detail:"多变体合并一卡每变体专属主图、规格标注区分、不串色"},
   {id:"clean_master",label:"干净底稿",required:true,detail:"先保留无Logo/无徽章/无水印的干净底稿（cleanMasterDriveId）存Google网盘"},
   {id:"watermark_sample_first",label:"水印样张先批",required:true,detail:"先生成1张样张并审批通过后，再解锁批量8图生成与贴标/水印"}
 ];
@@ -9171,4 +9311,4 @@ function cleanItemsContainer(...a){try{return cleanItemsContainer_raw(...a)}catc
 function cleanDeletedKeysContainer(...a){try{return cleanDeletedKeysContainer_raw(...a)}catch(_e){try{return cleanDeletedKeysContainer_raw(null,...a.slice(1))}catch(_e2){return cleanDeletedKeysContainer_raw({})}}}
 function cleanFileState(...a){try{return cleanFileState_raw(...a)}catch(_e){try{return cleanFileState_raw(null,...a.slice(1))}catch(_e2){return cleanFileState_raw({})}}}
 function cleanListingAttributes(...a){try{return cleanListingAttributes_raw(...a)}catch(_e){try{return cleanListingAttributes_raw(null,...a.slice(1))}catch(_e2){return cleanListingAttributes_raw({})}}}
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
