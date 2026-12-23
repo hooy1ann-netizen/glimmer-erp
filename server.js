@@ -5351,6 +5351,9 @@ function desiredAttrValue(name,copy,vals){
   if(/json|富内容/i.test(name))return copyStr("richContentJson");
   if(/размер производителя|производителя.*размер/i.test(name)){
     const z=valStr("尺码");return z===null?"":z.replace(/\s*cm$/i,"").trim()}
+  /* 11650 заводских упаковок/23249 товара в УЕИ：每 SKU 一件一包为定义值，
+     不因标题含套装留空（2026-12-23 live 21 款均填 1）；其余数量仍走证据门禁 */
+  if(/заводских упаковок|товара в уеи|原厂包装数量|统一计量单位/i.test(name))return "1";
   if(/количество|кол-?во|штук в упаковке|包装数量|商品数量/i.test(name)){
     const t=fact("title");if(t===UNREADABLE)return "";
     return /套装|件套|多入|组合装|\d+\s*件|\d+\s*个装/.test(pureStr(t)||"")?"":"1"}
@@ -5783,10 +5786,14 @@ async function buildOralListing(item,parsed,ops,opts){
         {description_category_id:Number(categoryId),type_id:Number(typeId),language:"RU"},
         attrFetchFn,attrConfig);
       if(r.ok){const allAttrs=Array.isArray(r.data&&r.data.result)?r.data.result:[];
-        /* 评级分母=全量 schema 有效去重属性 ID（2026-12-23 干跑修复：原 categoryAttrTotal 恒0，
-           其他属性组恒0分、最高70分、ready 永假） */
+        /* 评级分母校准（2026-12-23 live 直读 7 款分组反推）：平台 other_attributes
+           分母不含系统/媒体/文本组属性——类型8229、视频21841/21837/22273/21845、
+           PDF8789/8790、HS22232、相似合并22390；分子不含简介4191/Rich11254。
+           验证：显微镜13/16=81%→100、火箭11/15=73%→100、DIY17/26=65%→50，
+           与 live 分组逐款吻合；全量 schema 分母会系统性低估（干跑 59.5 vs live 85-100） */
+        const RATING_SYSTEM_ATTR_IDS=new Set([8229,21841,21837,22273,21845,8789,8790,22232,22390]);
         for(const a of allAttrs){const aid=Number(a&&a.id);
-          if(Number.isInteger(aid)&&aid>0)categoryAttrIds.add(aid)}
+          if(Number.isInteger(aid)&&aid>0&&!RATING_SYSTEM_ATTR_IDS.has(aid))categoryAttrIds.add(aid)}
         categoryAttrTotal=categoryAttrIds.size;
         attrFetchState=categoryAttrTotal?"ok":"empty-schema";
         const schema=allAttrs.filter(a=>a&&(a.is_required||a.required));
@@ -5997,6 +6004,9 @@ async function buildOralListing(item,parsed,ops,opts){
     return{id:d.id,name:d.name,value:d.values.join(" / "),values:d.values,scope:d.scope,
       dictionaryValueIds:d.dictionaryValueIds,required:requiredAttributes.some(r=>Number(r.id)===d.id),
       missing:Boolean(m)||!d.values.length,message:m?m.message:(!d.values.length?"必填属性未填，待补":"")}});
+  /* 9024 Код продавца=货号本身（定义值，live 款均填）；schema 有此项才填 */
+  if(categoryAttrIds.has(9024)&&alloc.offerIds[0]&&!attributes.some(a=>Number(a.id)===9024))
+    attributes.push({id:9024,name:"Код продавца",value:alloc.offerIds[0]});
   /* 简介/标签落属性 4191/23171，否则提交后文本组与填充率拿不到分 */
   if(copy.descriptionRu&&!attributes.some(a=>Number(a.id)===4191))
     attributes.push({id:4191,name:"Аннотация",value:copy.descriptionRu});
@@ -6007,7 +6017,7 @@ async function buildOralListing(item,parsed,ops,opts){
   const filledAttrIds=new Set([...attributes.filter(hasVal).map(a=>Number(a.id)),
     ...variantAttributes.flatMap(list=>list.filter(hasVal).map(a=>Number(a.id)))]);
   /* 分子只数 schema 内已填 ID，schema 外/重复 ID 不抬高填充率；总数未知时不误报通过 */
-  const filledInSchema=categoryAttrTotal?[...filledAttrIds].filter(id=>categoryAttrIds.has(id)).length:0;
+  const filledInSchema=categoryAttrTotal?[...filledAttrIds].filter(id=>categoryAttrIds.has(id)&&id!==4191&&id!==11254).length:0;
   if(!categoryAttrTotal)missing.push("类目属性总数未核（"+({ "not-fetched":"类目未定或未拉取属性","fetch-failed":"属性拉取失败","empty-schema":"类目属性schema为空"}[attrFetchState]||attrFetchState)+"），评级其他属性组无法评估，不视为通过");
   const contentRating=estimateContentRating({imageCount:images.length,
     hasVideo:Boolean(item.video&&(item.video.url||item.video.coverUrl)),
