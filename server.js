@@ -4094,91 +4094,149 @@ const RU_MATERIAL_ADJ={"хлопок":"хлопковый","шерсть":"ше�
    明确写明、或有图片证据标记（craftEvidence/imageEvidence）时才进标题/标签/简介；
    仅采集标题含「手工绣花」而属性/图片无证据时不写 с вышивкой，默认按纯色款。针织/毛圈为结构面料词不受此限。 */
 const DECOR_CRAFT=RU_CRAFT.filter(([k])=>!["针织","毛圈"].includes(k));
-function craftEvidenceText(item){
-  const it=item&&typeof item==="object"&&!Array.isArray(item)?item:{};
-  const attrs=Array.isArray(it.attributes)?it.attributes.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)&&typeof a.name==="string"&&typeof a.value==="string"):[];
+/* 文案/标题纯函数入参门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：
+   已撤销 Proxy/throwing getter/throwing toString 不再抛错；被采用字段单读快照、
+   未采用不读，缺失/合法非字符串与不可读区分；不可读 fail-closed 不编造
+   工艺/材质已知性，inputUnreadable 传播到 validate* 拦截。合法语义不变。 */
+function factsSnap(f,strFields,boolFields){
+  const out={},unread=new Set();
+  const isObj=f!==null&&(typeof f==="object"||typeof f==="function");
+  for(const k of strFields){if(!isObj){out[k]="";continue}
+    const v=safeGet(f,k);
+    if(v===UNREADABLE){unread.add(k);out[k]=""}else out[k]=typeof v==="string"?v:""}
+  for(const k of boolFields){if(!isObj){out[k]=false;continue}
+    const v=safeGet(f,k);
+    if(v===UNREADABLE){unread.add(k);out[k]=false}else out[k]=Boolean(v)}
+  return{s:out,unread}}
+function scalarText(v){return typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v)&&v?String(v):"")}
+function craftEvidenceText(attrs,evidence){
   const attr=attrs
     .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素/.test(a.name))
     .map(a=>a.name+" "+a.value).join(" ");
-  const img=[it.craftEvidence,it.imageEvidence,it.imageCraft]
-    .filter(x=>typeof x==="string").join(" ");
-  return attr+" "+img}
+  return attr+" "+evidence.filter(x=>typeof x==="string").join(" ")}
 function itemFacts(item){
-  const it=item&&typeof item==="object"&&!Array.isArray(item)?item:{};
-  const title=typeof it.title==="string"?it.title:"";
-  const attrs=Array.isArray(it.attributes)?it.attributes.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)&&typeof a.name==="string"&&typeof a.value==="string"):[];
+  let unread=false,it=null;
+  if(item&&typeof item==="object"){
+    let isA=false;try{isA=Array.isArray(item)}catch(_e){unread=true}
+    if(!isA&&!unread)it=item}
+  const titleV=it?safeGet(it,"title"):undefined;
+  if(titleV===UNREADABLE)unread=true;
+  const title=typeof titleV==="string"?titleV:"";
+  const attrs=[];const attrsV=it?safeGet(it,"attributes"):undefined;
+  if(attrsV===UNREADABLE)unread=true;
+  else if(attrsV!==undefined&&attrsV!==null){
+    let isA=false;try{isA=Array.isArray(attrsV)}catch(_e){unread=true}
+    if(isA){
+      let len;try{len=attrsV.length}catch(_e){unread=true}
+      if(!Number.isInteger(len)||len<0)unread=true;
+      else{
+        if(len>10000)unread=true;
+        const n=Math.min(len,10000);
+        for(let i=0;i<n;i++){
+          let a;try{a=attrsV[i]}catch(_e){unread=true;continue}
+          if(!a||typeof a!=="object")continue;
+          let aIsA=false;try{aIsA=Array.isArray(a)}catch(_e){unread=true;continue}
+          if(aIsA)continue;
+          const nv=safeGet(a,"name"),vv=safeGet(a,"value");
+          if(nv===UNREADABLE||vv===UNREADABLE){unread=true;continue}
+          if(typeof nv==="string"&&typeof vv==="string")attrs.push({name:nv,value:vv})}}}}
+  const evidence=[];
+  for(const k of["craftEvidence","imageEvidence","imageCraft"]){
+    const v=it?safeGet(it,k):undefined;
+    if(v===UNREADABLE)unread=true;else evidence.push(v)}
   const attrText=attrs.map(a=>a.name+" "+a.value).join(" ");
   const all=title+" "+attrText;
   const materialAttr=attrs.find(a=>/材质|成分|面料/.test(a.name));
-  const decorCraft=ruFromDict(craftEvidenceText(it),DECOR_CRAFT);
+  const decorCraft=ruFromDict(craftEvidenceText(attrs,evidence),DECOR_CRAFT);
   const craft=decorCraft||ruFromDict(all,RU_CRAFT.filter(([k])=>["针织","毛圈"].includes(k)));
   const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
-  return{title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
+  const out={title,category:ruFromDict(all,RU_CATEGORY),audience:ruFromDict(all,RU_AUDIENCE),
     material:materialAttr?ruFromDict(materialAttr.value,RU_MATERIAL):ruFromDict(title,RU_MATERIAL),
-    materialKnown:Boolean(materialAttr||RU_MATERIAL.some(([k])=>title.includes(k))),
+    materialKnown:!unread&&Boolean(materialAttr||RU_MATERIAL.some(([k])=>title.includes(k))),
     pureCotton:/纯棉|全棉|100%\s*棉|棉\s*100%/.test(all),
-    craft,craftKnown:Boolean(decorCraft),knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
+    craft,craftKnown:!unread&&Boolean(decorCraft),knit:/针织|毛衣/.test(all),buttons:/纽扣|开衫/.test(all),
     dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
     kids:/女童|男童|儿童|宝宝|童装|女孩|男孩/.test(all),
     season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
     selling:craft?"повседневный":"удобный повседневный",
-    spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":""}}
+    spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":""};
+  if(unread)out.inputUnreadable=true;
+  return out}
 /* 企鹅标题/标签命名逻辑（15款样本提炼，见 custom-skills/penguin-title-tags）：
    标题=[品类+人群]+[工艺/款式]+[颜色]，逗号属性串+[材质/卖点]+[季节/场景]+[рост X см 结尾]；
    童装85-112字符、首字母大写其余小写、只用逗号连字符、颜色紧跟品类工艺、尺码最末单码、无品牌无emoji、×不丢失。
    标签4-8个全小写下划线：[品类_人群]+[属性_品类]+[品类_材质/颜色/工艺]+[上位类目/场景]，禁截断禁连写。 */
 function penguinSpec(f,size){
-  const sz=String(size||"").trim();
+  const snap=factsSnap(f,["dimension"],["kids"]).s;
+  const sz=scalarText(size).trim();
   if(sz&&/[×xX*]/.test(sz))return"размер "+sz.replace(/\s*[xX*]\s*/g,"×").replace(/cm$/i," см");
   const num=sz.match(/\d+(?:[.,]\d+)?/);
-  if(num&&f.kids)return"рост "+num[0]+" см";
+  if(num&&snap.kids)return"рост "+num[0]+" см";
   if(sz)return"размер "+sz.replace(/cm$/i," см");
-  if(f.dimension)return"размер "+f.dimension;
+  if(snap.dimension)return"размер "+snap.dimension;
   return""}
 function penguinTitle(f,colorRu,size){
-  const craftAdj=f.knit?"вязаный":(f.craft&&!f.craft.startsWith("с ")?f.craft:"");
-  const head=[f.category||"Товар",f.audience,craftAdj,colorRu].filter(Boolean).join(" ");
-  const materialSeg=f.materialKnown&&f.material?(f.pureCotton?"100% хлопок":f.material):"";
-  const craftSeg=[f.craft&&f.craft.startsWith("с ")?f.craft:"",f.buttons?"на пуговицах":""].filter(Boolean).join(" ");
-  const seasonSeg=f.spring?"весна 2027":f.season;
-  const spec=penguinSpec(f,size);
+  let snap=factsSnap(f,["category","audience","material","craft","season","dimension"],
+    ["materialKnown","pureCotton","buttons","spring","kids","knit","inputUnreadable"]).s;
+  if(snap.inputUnreadable)snap={category:"",audience:"",material:"",craft:"",season:"",
+    dimension:"",materialKnown:false,pureCotton:false,buttons:false,spring:false,kids:false,knit:false};
+  const craftAdj=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
+  const head=[snap.category||"Товар",snap.audience,craftAdj,scalarText(colorRu)].filter(Boolean).join(" ");
+  const materialSeg=snap.materialKnown&&snap.material?(snap.pureCotton?"100% хлопок":snap.material):"";
+  const craftSeg=[snap.craft&&snap.craft.startsWith("с ")?snap.craft:"",snap.buttons?"на пуговицах":""].filter(Boolean).join(" ");
+  const seasonSeg=snap.spring?"весна 2027":snap.season;
+  const spec=penguinSpec(snap,size);
   let segs=[materialSeg,craftSeg,seasonSeg].filter(Boolean);
   const build=()=>{const t=[head,...segs,spec].filter(Boolean).join(", ").toLowerCase();
     return t.charAt(0).toUpperCase()+t.slice(1)};
-  if(f.kids){for(const pad of["повседневный","на каждый день","мягкий и удобный","удобный крой"]){
+  if(snap.kids){for(const pad of["повседневный","на каждый день","мягкий и удобный","удобный крой"]){
     if(build().length>=85)break;if(!segs.includes(pad))segs.push(pad)}
     /* 超长先删填充/季节段，有证据的工艺段保留 */
     for(const drop of["удобный крой","мягкий и удобный","на каждый день","повседневный",seasonSeg,materialSeg]){
       if(build().length<=112)break;if(drop&&segs.includes(drop))segs=segs.filter(x=>x!==drop)}}
   return build().slice(0,300)}
 function penguinHashtags(f){
-  const root=(f.category||"товар").toLowerCase().replace(/\s+/g,"_");
-  const aud=f.audience==="для девочки"?"для_девочки":f.audience==="для мальчика"?"для_мальчика":
-    f.audience==="для малыша"?"для_малыша":f.audience==="женский"?"женский":f.audience==="мужской"?"мужской":"";
-  const audTag=f.audience==="для девочки"?root+"_для_девочки":f.audience==="для мальчика"?root+"_для_мальчика":
-    f.audience==="для малыша"?root+"_для_малыша":f.audience==="женский"?"женский_"+root:f.audience==="мужской"?"мужской_"+root:"";
-  const matAdj=RU_MATERIAL_ADJ[f.material]||"";
-  const craftAdj=f.knit?"вязаный":(f.craft&&!f.craft.startsWith("с ")?f.craft:"");
-  const upper=/девочк/.test(f.audience)?"одежда_для_девочек":/мальчик/.test(f.audience)?
-    "одежда_для_мальчиков":f.kids?"детская_одежда":f.audience==="женский"?"женская_одежда":
-    f.audience==="мужской"?"мужская_одежда":"повседневный_стиль";
+  let snap=factsSnap(f,["category","audience","material","craft"],
+    ["knit","kids","buttons","spring","inputUnreadable"]).s;
+  if(snap.inputUnreadable)snap={category:"",audience:"",material:"",craft:"",
+    knit:false,kids:false,buttons:false,spring:false};
+  const root=(snap.category||"товар").toLowerCase().replace(/\s+/g,"_");
+  const aud=snap.audience==="для девочки"?"для_девочки":snap.audience==="для мальчика"?"для_мальчика":
+    snap.audience==="для малыша"?"для_малыша":snap.audience==="женский"?"женский":
+    snap.audience==="мужской"?"мужской":"";
+  const audTag=snap.audience==="для девочки"?root+"_для_девочки":snap.audience==="для мальчика"?root+"_для_мальчика":
+    snap.audience==="для малыша"?root+"_для_малыша":snap.audience==="женский"?"женский_"+root:
+    snap.audience==="мужской"?"мужской_"+root:"";
+  const matAdj=RU_MATERIAL_ADJ[snap.material]||"";
+  const craftAdj=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
+  const upper=/девочк/.test(snap.audience)?"одежда_для_девочек":/мальчик/.test(snap.audience)?
+    "одежда_для_мальчиков":snap.kids?"детская_одежда":snap.audience==="женский"?"женская_одежда":
+    snap.audience==="мужской"?"мужская_одежда":"повседневный_стиль";
   const list=[
-    audTag||(f.kids?"детский_"+root:""),
-    (craftAdj||matAdj)?(craftAdj||matAdj)+"_"+root:(f.kids?"детский_"+root:root+"_повседневный"),
-    f.craft&&f.craft.startsWith("с ")?root+"_"+f.craft.replace(/\s+/g,"_"):
+    audTag||(snap.kids?"детский_"+root:""),
+    (craftAdj||matAdj)?(craftAdj||matAdj)+"_"+root:(snap.kids?"детский_"+root:root+"_повседневный"),
+    snap.craft&&snap.craft.startsWith("с ")?root+"_"+snap.craft.replace(/\s+/g,"_"):
       matAdj?matAdj+"_"+root:root+"_повседневный",
     upper,
-    f.kids?"детский_"+root:audTag,
+    snap.kids?"детский_"+root:audTag,
     matAdj?matAdj+"_"+root:"",
-    f.buttons?root+"_на_пуговицах":"",
-    f.spring?"весна_2027":"повседневный_стиль",
+    snap.buttons?root+"_на_пуговицах":"",
+    snap.spring?"весна_2027":"повседневный_стиль",
     root+"_на_каждый_день",
     "модный_"+root];
   return cleanHashtags(list.filter(Boolean))}
 function validatePenguinTitle(title,f,colorRu,size){
-  const errs=[],t=String(title||"");
-  if(f&&f.kids&&(t.length<85||t.length>112))errs.push("童装标题须85-112字符，现"+t.length);
-  if(!f||!f.kids){if(t.length<45||t.length>160)errs.push("标题长度须45-160字符，现"+t.length)}
+  const snapR=factsSnap(f,["category","audience","dimension"],["kids","craftKnown","inputUnreadable"]);
+  const snap=snapR.s;
+  const titleOk=typeof title==="string"||title===null||title===undefined||
+    (typeof title==="number"&&!title)||title===false;
+  const colorOk=typeof colorRu==="string"||colorRu===null||colorRu===undefined||colorRu==="";
+  const sizeOk=typeof size==="string"||typeof size==="number"||size===null||size===undefined;
+  if(snapR.unread.size||snap.inputUnreadable||!titleOk||!colorOk||!sizeOk)
+    return["标题输入不可读"];
+  const errs=[],t=typeof title==="string"?title:"";
+  if(snap.kids&&(t.length<85||t.length>112))errs.push("童装标题须85-112字符，现"+t.length);
+  if(!snap.kids&&(t.length<45||t.length>160))errs.push("标题长度须45-160字符，现"+t.length);
   if(!/^[А-ЯЁ]/.test(t)||/[А-ЯЁ]/.test(t.slice(1)))errs.push("首字母大写其余小写");
   if(/[A-Za-z\u4e00-\u9fff]/.test(t)||/(?:бренд|артикул|арт\.|модель\s*№)/i.test(t))
     errs.push("标题不得含品牌、拉丁/中文或参数品名");
@@ -4186,23 +4244,37 @@ function validatePenguinTitle(title,f,colorRu,size){
     errs.push("只用逗号连字符、无emoji、尺寸乘号须用×");
   if(!t.includes(","))errs.push("须逗号属性串");
   const head=t.split(",")[0].toLowerCase();
-  if(f&&f.category&&!head.startsWith(f.category.toLowerCase()))errs.push("标题须品类开头");
-  if(f&&f.audience&&!head.includes(f.audience))errs.push("标题须带人群");
+  if(snap.category&&!head.startsWith(snap.category.toLowerCase()))errs.push("标题须品类开头");
+  if(snap.audience&&!head.includes(snap.audience))errs.push("标题须带人群");
   if(colorRu&&!head.endsWith(colorRu.toLowerCase()))errs.push("颜色须紧跟品类工艺在逗号前末尾");
-  const spec=f?penguinSpec(f,size):"";
+  const spec=f?penguinSpec(snap,size):"";
   if(spec&&!t.toLowerCase().endsWith(spec))errs.push("尺码规格须最末："+spec);
   if(((t.match(/рост\s+\d/gi)||[]).length+(t.match(/размер\s+\d/gi)||[]).length)>1)errs.push("尺码只写单码");
-  if(f&&!f.craftKnown&&DECOR_CRAFT_RE.test(t))
+  if(f&&!snap.craftKnown&&DECOR_CRAFT_RE.test(t))
     errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标题");
   return errs}
 function validatePenguinHashtags(tags,f){
-  const errs=[],list=Array.isArray(tags)?tags:[];
-  if(f&&!f.craftKnown&&list.some(t=>DECOR_CRAFT_RE.test(t)))
+  const snapR=factsSnap(f,["audience"],["craftKnown","kids","inputUnreadable"]);
+  const snap=snapR.s,errs=[];
+  let isA=false;try{isA=Array.isArray(tags)}catch(_e){return["标签输入不可读"]}
+  const list=[];let len=0,tagsUnread=false;
+  if(isA){
+    try{len=tags.length}catch(_e){tagsUnread=true}
+    if(!Number.isInteger(len)||len<0)tagsUnread=true;
+    else if(len>10000)tagsUnread=true;
+    else for(let i=0;i<len;i++){
+      let t;try{t=tags[i]}catch(_e){tagsUnread=true;continue}
+      list.push(t)}}
+  if(snapR.unread.size||snap.inputUnreadable||tagsUnread)errs.push("标签输入不可读");
+  const strTags=list.filter(t=>typeof t==="string");
+  if(f&&!snap.craftKnown&&strTags.some(t=>DECOR_CRAFT_RE.test(t)))
     errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标签");
-  if(list.length<4||list.length>8)errs.push("标签须4-8个，现"+list.length);
-  for(const t of list)if(!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length-1>30)
-    errs.push("标签须全小写下划线连词且单条≤30字符："+t);
-  if(f&&(f.audience||f.kids)&&!list.some(t=>/(?:девоч|мальч|детск|малыш|женск|мужск)/.test(t)))
+  if(len<4||len>8)errs.push("标签须4-8个，现"+len);
+  for(const t of list){
+    if(typeof t!=="string"||!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length-1>30)
+      errs.push("标签须全小写下划线连词且单条≤30字符："+
+        (typeof t==="string"||typeof t==="number"||typeof t==="boolean"?t:"[非字符串]"))}
+  if(f&&(snap.audience||snap.kids)&&!strTags.some(t=>/(?:девоч|мальч|детск|малыш|женск|мужск)/.test(t)))
     errs.push("标签须必带人群词");
   return errs}
 function cleanHashtags_raw(list){
@@ -4215,6 +4287,9 @@ function cleanHashtags_raw(list){
   return out}
 function generateListingCopy_raw(item,selSkus,opts){
   opts=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};const f=itemFacts(item),missing=[];
+  if(f.inputUnreadable)return{ok:false,code:"invalid_options",titleRu:"",hashtags:[],
+    descriptionRu:"",variants:[{color:"",size:"",titleRu:"",purchasePrice:null,stock:null}],
+    facts:f,missing:["文案生成输入不可读"],source:"rule"};
   if(!f.category)missing.push("品类词未识别（标题里没找到已知品类），俄文标题待人工补");
   if(!f.materialKnown)missing.push("材质成分采集未明写，未编造，简介/属性留空待拿样确认");
   const variants=(Array.isArray(selSkus)&&selSkus.length?selSkus:[null]).map(raw=>{
@@ -4247,7 +4322,9 @@ function ruColorOf(colorCn){
 /* 实物原则简介：无工艺证据时按换行与句末标点切句，去掉含绣花/蕾丝/印花/条纹/手工等装饰词的句子（含 вышитый 等变格），保留换行段落 */
 const DECOR_CRAFT_RE=/(?:выши[вть]|кружев|принт|полоск|полосат|ажурн|пайет|страз|аппликац|ручн(?:ой|ая|ую|ые)\s*(?:[_\s]+(?:работ|выши[вть]))?|ручной[_\s]работы)/iu;
 function stripCraftDescription(text){
-  return String(text||"").split(/\r?\n/).map(line=>line.split(/(?<=[.!?。！？])\s*/)
+  const raw=typeof text==="string"?text:
+    ((typeof text==="number"||typeof text==="boolean")&&text?String(text):"");
+  return raw.split(/\r?\n/).map(line=>line.split(/(?<=[.!?。！？])\s*/)
     .map(s=>s.trim()).filter(s=>s&&!DECOR_CRAFT_RE.test(s)).join(" ").replace(/\s+/g," ").trim())
     .filter(Boolean).join("\n").trim()}
 function parseOralListInstruction(text,items){
