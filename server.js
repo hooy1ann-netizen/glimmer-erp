@@ -10420,6 +10420,85 @@ function collectionFidelityGate_raw(input){
     ?maxAgeRaw:COLLECTION_FIDELITY_DEFAULT_MAX_AGE_MS;
   if(maxAgeRaw!==undefined&&maxAgeRaw!==UNREADABLE&&maxAge!==maxAgeRaw)
     add("FIELD_UNKNOWN","evidenceMaxAgeMs","evidenceMaxAgeMs 非法，按默认 24 小时核","unknown");
+  /* 源库存独立证据通道（2026-12-24加速，Codex设计）：采集箱封顶100不得冒充源库存，
+     逐规格独立证据（源页直读/供应商确认/人工清点）可救封顶规格；证据双键（规格名+源SKU）
+     对齐、stockCapped严格false、读数新鲜度复用now/evidenceMaxAgeMs（默认24h+5min偏差），
+     过期/字段非法unknown，与未封顶采集值冲突blocked，重复/多余/不对齐blocked。
+     无证据规格完全走旧路径（兼容旧输入与混合输入）；有证据必须全校验，不得挑拣忽略坏证据。 */
+  const STOCK_EVIDENCE_TYPES=["source-page-read","supplier-confirmation","manual-count"];
+  const evStats={provided:false,evidenceCount:0,matchedCount:0,passedCount:0,rescuedCount:0,unknownCount:0,blockedCount:0};
+  const evEntries=[];
+  const evRaw=o?pureField(o,"sourceStockEvidence"):undefined;
+  if(evRaw!==undefined){
+    evStats.provided=true;
+    if(!Array.isArray(evRaw)){
+      add("SOURCE_STOCK_EVIDENCE_INVALID","sourceStockEvidence","sourceStockEvidence 须为数组逐规格列证据","unknown");
+      evStats.unknownCount++}
+    else{
+      const elen=pureField(evRaw,"length");
+      if(!Number.isInteger(elen)||elen<0||elen>10000){
+        add("SOURCE_STOCK_EVIDENCE_INVALID","sourceStockEvidence","sourceStockEvidence 条数非法","unknown");
+        evStats.unknownCount++}
+      else{
+        evStats.evidenceCount=elen;const seenKey=new Set();
+        for(let i=0;i<elen;i++){
+          const e=pureField(evRaw,String(i)),item="sourceStockEvidence["+i+"]";
+          if(!e||typeof e!=="object"||Array.isArray(e)){
+            add("SOURCE_STOCK_EVIDENCE_INVALID",item,"证据条目类型非法","unknown");
+            evStats.unknownCount++;continue}
+          const en=str(pureField(e,"name")),esRaw=pureField(e,"sourceSkuId");
+          const es=(typeof esRaw==="string"&&esRaw.trim())?esRaw.trim()
+            :(typeof esRaw==="number"&&Number.isFinite(esRaw)?String(esRaw):null);
+          const entry={item,name:en,sku:es,raw:e,consumed:false};
+          if(!en||!es){
+            add("SOURCE_STOCK_EVIDENCE_INVALID",item,"证据须列规格名与源SKU id双键对齐","unknown");
+            evStats.unknownCount++;entry.consumed=true}
+          else{
+            const key=en+"\u0000"+es;
+            if(seenKey.has(key)){
+              add("SOURCE_STOCK_EVIDENCE_DUPLICATE",item,"同规格证据重复，逐规格只认一条");
+              evStats.blockedCount++;entry.consumed=true}
+            else seenKey.add(key)}
+          evEntries.push(entry)}}}}
+  const validateStockEvidence=entry=>{
+    const e=entry.raw,item=entry.item;let ok=true;
+    const st=str(pureField(e,"sourceType"));
+    if(!st||!STOCK_EVIDENCE_TYPES.includes(st)){
+      add("SOURCE_STOCK_EVIDENCE_INVALID",item+".sourceType",
+        "证据来源须 source-page-read/supplier-confirmation/manual-count 之一","unknown");ok=false}
+    if(pureField(e,"stockCapped")!==false){
+      add("SOURCE_STOCK_EVIDENCE_INVALID",item+".stockCapped",
+        "证据 stockCapped 须严格为 false，封顶值不得冒充源库存","unknown");ok=false}
+    const stock=num(pureField(e,"sourceStock"));
+    const rawStock=(stock!==null&&stock>=0&&Number.isSafeInteger(stock))?stock:null;
+    if(rawStock===null){
+      add("SOURCE_STOCK_EVIDENCE_INVALID",item+".sourceStock","证据源库存须非负安全整数","unknown");ok=false}
+    const at=pureField(e,"readAt");
+    const ms=typeof at==="string"?Date.parse(at):(typeof at==="number"&&Number.isFinite(at)?at:NaN);
+    if(!Number.isFinite(ms)){
+      add("SOURCE_STOCK_EVIDENCE_INVALID",item+".readAt","证据读数时间缺失或非法","unknown");ok=false}
+    else if(!Number.isFinite(nowMs)){
+      add("SOURCE_STOCK_EVIDENCE_INVALID",item+".readAt","now 不可读，证据新鲜度不可核","unknown");ok=false}
+    else if(ms>nowMs+COLLECTION_FIDELITY_SKEW_MS){
+      add("SOURCE_STOCK_EVIDENCE_STALE",item+".readAt","证据读数时间在未来超出偏差，不可信","unknown");ok=false}
+    else if(nowMs-ms>maxAge){
+      add("SOURCE_STOCK_EVIDENCE_STALE",item+".readAt","证据已过期，重新读数再判定","unknown");ok=false}
+    if(!ok)evStats.unknownCount++;
+    return{ok,stock:ok?rawStock:null,rawStock}};
+  const findStockEvidence=(name,sku)=>{
+    if(!name||!sku)return null;
+    let partial=null;
+    for(const entry of evEntries){
+      if(entry.consumed)continue;
+      if(entry.name===name&&entry.sku===sku){
+        entry.consumed=true;evStats.matchedCount++;return entry}
+      if(!partial&&(entry.sku===sku||entry.name===name))partial=entry}
+    if(partial){
+      partial.consumed=true;evStats.matchedCount++;evStats.blockedCount++;
+      add("SOURCE_STOCK_EVIDENCE_MISMATCH",partial.item,
+        "证据规格名/SKU与采集规格不对齐（须双键同时一致）");
+      return{invalid:true}}
+    return null};
   const src=obj(o,"source");
   let sourceVariantCount=null;
   if(!src)add("SOURCE_IDENTITY_UNKNOWN","source","源商品身份缺失，补源页对照证据","unknown");
@@ -10478,7 +10557,19 @@ function collectionFidelityGate_raw(input){
         if(price===null||price<=0)
           add("VARIANT_FIELD_UNKNOWN",item+".purchasePrice","采购价缺失或非法，须源页实价","unknown");
         const capped=pureField(v,"stockCapped"),stock=num(pureField(v,"sourceStock"));
-        if(capped===true)
+        const stockValid=stock!==null&&stock>=0&&Number.isInteger(stock);
+        const ev=findStockEvidence(name,sku);
+        if(ev&&ev.invalid){/* 证据不对齐已 blocked，不回退旧路径 */}
+        else if(ev){
+          const vv=validateStockEvidence(ev);
+          if(vv.rawStock!==null&&capped===false&&stockValid&&stock!==vv.rawStock){
+            add("SOURCE_STOCK_EVIDENCE_CONFLICT",item+".sourceStock",
+              "采集源库存与独立证据冲突（未封顶采集值≠证据值）");
+            evStats.blockedCount++}
+          else if(vv.ok){
+            evStats.passedCount++;
+            if(!(capped===false&&stockValid))evStats.rescuedCount++}}
+        else if(capped===true)
           add("SOURCE_STOCK_CAPPED_OR_UNKNOWN",item+".sourceStock",
             "采集箱封顶值（如100）不得冒充源库存，须独立源库存证据","unknown");
         else if(capped!==false)
@@ -10568,14 +10659,37 @@ function collectionFidelityGate_raw(input){
               if((reason==="user-instruction"||reason==="packaging-not-eligible")&&userConfirmed!==true)
                 add("SUBSET_DECLARATION_INVALID",item+".reason","用户指令/包装不合格剔除须 selectedSubset.userConfirmed 严格为 true",userConfirmed===UNREADABLE||userConfirmed===undefined?"unknown":"fail");
               if(reason==="low-stock"||reason==="out-of-stock"){
-                if(pureField(e,"stockCapped")!==false)
-                  add("SUBSET_DECLARATION_INVALID",item+".stockCapped","库存类剔除须 stockCapped 严格为 false，封顶值不得冒充源库存","unknown");
+                const cappedE=pureField(e,"stockCapped");
                 const st=num(pureField(e,"sourceStock")),th=num(pureField(e,"stockThreshold"));
-                if(reason==="out-of-stock"&&(st!==0))
-                  add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须 sourceStock 严格为 0","unknown");
-                else if(reason==="low-stock"&&(st===null||th===null||!Number.isInteger(st)||st<0||th<=0||st>=th))
-                  add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
-                    "低库存剔除须列源库存与阈值且库存<阈值","unknown")}}}}}}}
+                const stValid=st!==null&&st>=0&&Number.isInteger(st);
+                const ev=(en&&es)?findStockEvidence(en,es):null;
+                if(ev&&ev.invalid){/* 证据不对齐已 blocked */}
+                else if(ev){
+                  const vv=validateStockEvidence(ev);
+                  if(vv.rawStock!==null&&cappedE===false&&stValid&&st!==vv.rawStock){
+                    add("SOURCE_STOCK_EVIDENCE_CONFLICT",item+".sourceStock",
+                      "剔除规格采集库存与独立证据冲突（未封顶采集值≠证据值）");
+                    evStats.blockedCount++}
+                  else if(vv.ok){
+                    if(reason==="out-of-stock"&&vv.stock!==0)
+                      add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须证据源库存严格为 0","unknown");
+                    else if(reason==="low-stock"&&(th===null||th<=0||vv.stock>=th))
+                      add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
+                        "低库存剔除须列阈值且证据源库存<阈值","unknown");
+                    else{
+                      evStats.passedCount++;
+                      if(!(cappedE===false&&stValid))evStats.rescuedCount++}}}
+                else{
+                  if(cappedE!==false)
+                    add("SUBSET_DECLARATION_INVALID",item+".stockCapped","库存类剔除须 stockCapped 严格为 false，封顶值不得冒充源库存","unknown");
+                  if(reason==="out-of-stock"&&(st!==0))
+                    add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须 sourceStock 严格为 0","unknown");
+                  else if(reason==="low-stock"&&(st===null||th===null||!Number.isInteger(st)||st<0||th<=0||st>=th))
+                    add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
+                      "低库存剔除须列源库存与阈值且库存<阈值","unknown")}}}}}}}}
+  for(const entry of evEntries)if(!entry.consumed){
+    entry.consumed=true;evStats.blockedCount++;
+    add("SOURCE_STOCK_EVIDENCE_EXTRA",entry.item,"证据无对应选中/库存剔除规格，多余证据拦截")}
   const imgs=obj(o,"images");
   if(!imgs)add("IMAGE_EVIDENCE_UNKNOWN","images","图片证据缺失，补源页图对照","unknown");
   else{
@@ -10654,13 +10768,13 @@ function collectionFidelityGate_raw(input){
     blockers:blockers.map(({code,item,detail})=>({code,item,detail})),
     nextActions:ready?["可进入口头上架准备；阶段2验收仍须真机实采+用户确认"]
       :blockers.map(b=>b.item+"："+b.detail),
-    summary:{variantCount,sourceVariantCount,selectedCount:variantCount,excludedCount,subsetDeclared,isSubset:subsetDeclared&&excludedCount>0,excludedByReason,readyForOralListingPrep:ready},
+    summary:{variantCount,sourceVariantCount,selectedCount:variantCount,excludedCount,subsetDeclared,isSubset:subsetDeclared&&excludedCount>0,excludedByReason,sourceStockEvidence:evStats,readyForOralListingPrep:ready},
     note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}
 function collectionFidelityGate(input){try{return collectionFidelityGate_raw(input)}catch(_e){
   return{status:"unknown",ready:false,ok:false,readOnly:true,executed:false,inputUnreadable:true,
     blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"采集保真证据输入不可读"}],
     nextActions:["input：采集保真证据输入不可读，真机实采后再判定"],
-    summary:{variantCount:0,sourceVariantCount:null,readyForOralListingPrep:false},
+    summary:{variantCount:0,sourceVariantCount:null,sourceStockEvidence:{provided:false,evidenceCount:0,matchedCount:0,passedCount:0,rescuedCount:0,unknownCount:0,blockedCount:0},readyForOralListingPrep:false},
     note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}}
 
 /* ---------- 阶段3定价运费真机准备门禁（2026-12-23，Codex设计/Antigravity降档查） ----------
