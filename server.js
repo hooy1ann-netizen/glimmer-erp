@@ -10712,4 +10712,191 @@ function listedMaintenanceGate(input){try{return listedMaintenanceGate_raw(input
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示巡查证据齐全可呈用户决策，不等于阶段6验收通过；改价/加弹性/归档等动作须用户确认后另走，本门禁不执行。"}}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+function marketDataStage7Gate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  const blockers=[],decisions=[];
+  const add=(code,item,detail,kind)=>blockers.push({code,item,detail,kind:kind||"fail"});
+  const obj=(p,k)=>{const v=p?pureField(p,k):UNREADABLE;
+    return(v&&typeof v==="object"&&!Array.isArray(v))?v:null};
+  const arr=(p,k)=>{const v=p?pureField(p,k):UNREADABLE;return Array.isArray(v)?v:null};
+  const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
+  const str=v=>typeof v==="string"&&v.trim()?v.trim():null;
+  const ms=v=>typeof v==="string"?Date.parse(v)
+    :(typeof v==="number"&&Number.isFinite(v)?v:NaN);
+  const summary={candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,
+    priceInBand:0,top100Rows:0};
+  if(!o)add("INPUT_UNREADABLE","input","市场数据证据包不可读，补直读证据","unknown");
+  if(o){
+    const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
+    if(w===true)add("WRITE_ATTEMPTED","input","市场数据核查出现写入尝试，整体不通过");
+    else if(w!==false)add("FIELD_UNKNOWN","input","writeAttempted 须严格为 false","unknown");
+    if(c===true)add("CONFIRM_FORBIDDEN","input","出现 confirm=true，上架/采购须用户拍板后另走");
+    else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");}
+  const nowMs=o?ms(pureField(o,"now")):NaN;
+  if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，新鲜度不可核","unknown");
+  const ack=obj(o,"acknowledgements")||{};
+  const acked=k=>pureField(ack,k)===true;
+  const snap=obj(o,"snapshot");
+  if(!snap)add("SNAPSHOT_MISSING","snapshot","直读快照缺失，旧表旧快照不得汇报","unknown");
+  else{
+    const src=str(pureField(snap,"source"));
+    if(src!=="live-read"&&src!=="api-live")
+      add("SNAPSHOT_SOURCE_INVALID","snapshot.source","快照来源须为当时直读 live-read/api-live","unknown");
+    if(pureField(snap,"complete")!==true)
+      add("SNAPSHOT_INCOMPLETE","snapshot.complete","快照完整性未证实，不得冒充全量","unknown");
+    const trunc=pureField(snap,"truncated");
+    if(trunc===true)add("SNAPSHOT_TRUNCATED","snapshot.truncated","快照已截断，翻完分页再核");
+    else if(trunc!==false)add("FIELD_UNKNOWN","snapshot.truncated","truncated 须严格为 false","unknown");
+    const maxAgeRaw=pureField(o,"maxAgeMinutes");
+    const maxAge=(maxAgeRaw===undefined||maxAgeRaw===null)?30:num(maxAgeRaw);
+    if(!(maxAge>0&&maxAge<=1440))add("FIELD_UNKNOWN","maxAgeMinutes","新鲜度上限须为 1–1440 分钟","unknown");
+    const atMs=ms(pureField(snap,"checkedAt"));
+    if(!Number.isFinite(atMs))add("SNAPSHOT_TIME_UNKNOWN","snapshot.checkedAt","快照直读时间缺失","unknown");
+    else if(Number.isFinite(nowMs)&&maxAge>0){
+      if(atMs>nowMs+5*60*1000)add("SNAPSHOT_TIME_INVALID","snapshot.checkedAt","快照时间在未来");
+      else if(nowMs-atMs>maxAge*60*1000)
+        add("SNAPSHOT_STALE","snapshot.checkedAt","快照超新鲜度上限，重新直读后再汇报","unknown");}}
+  const rate=obj(o,"exchangeRate");
+  if(!rate)add("RATE_MISSING","exchangeRate","汇率缺失，卢布数不得汇报","unknown");
+  else{
+    const v=num(pureField(rate,"cnyRub"));
+    if(v===null||!(v>0))add("RATE_INVALID","exchangeRate.cnyRub","汇率须为正数","unknown");
+    else if(Math.abs(v-5.96)<0.005)
+      add("RATE_LEGACY_5_96","exchangeRate.cnyRub","旧汇率 5.96 已作废，永不恢复");
+    if(!str(pureField(rate,"source")))
+      add("RATE_SOURCE_UNKNOWN","exchangeRate.source","汇率须标来源","unknown");
+    const rMs=ms(pureField(rate,"checkedAt"));
+    if(!Number.isFinite(rMs))add("RATE_TIME_UNKNOWN","exchangeRate.checkedAt","汇率核对日期缺失","unknown");
+    else if(Number.isFinite(nowMs)){
+      if(rMs>nowMs+5*60*1000)add("RATE_TIME_INVALID","exchangeRate.checkedAt","汇率日期在未来");
+      else if(nowMs-rMs>31*24*60*60*1000)
+        add("RATE_STALE","exchangeRate.checkedAt","汇率超一月未复核，复核后再汇报","unknown");}}
+  const cands=arr(o,"candidates");
+  if(!cands||cands.length===0)add("CANDIDATES_MISSING","candidates","候选清单缺失或为空","unknown");
+  else if(cands.length>10000)add("CANDIDATES_TOO_MANY","candidates","候选超 10000 条上限，分批核");
+  else{
+    summary.candidateCount=cands.length;
+    const seen=new Set();
+    cands.forEach((raw,idx)=>{
+      const it=(raw&&typeof raw==="object"&&!Array.isArray(raw))?raw:null;
+      const at="candidates["+idx+"]";
+      if(!it){add("CANDIDATE_UNREADABLE",at,"候选条目不可读","unknown");return}
+      const id=str(pureField(it,"id"))||str(pureField(it,"name"));
+      const label=id||at;
+      if(!id)add("CANDIDATE_ID_MISSING",at,"候选 id/名称缺失","unknown");
+      else if(seen.has(id))add("DUPLICATE_CANDIDATE",label,"候选重复");
+      else seen.add(id);
+      const pain=arr(it,"painEvidence");
+      if(!pain)add("PAIN_EVIDENCE_MISSING",label,"痛点证据缺失，无痛点证据不上榜","unknown");
+      else if(pain.length>100)add("PAIN_EVIDENCE_TOO_MANY",label,"痛点证据超 100 条上限，精选独立原文再核");
+      else{
+        let valid=0;const urls=new Set(),quotes=new Set();
+        for(const p of pain){
+          const po=(p&&typeof p==="object"&&!Array.isArray(p))?p:null;
+          if(!po){add("PAIN_EVIDENCE_INVALID",label,"痛点条目不可读","unknown");continue}
+          const quote=str(pureField(po,"quote")),url=str(pureField(po,"url")),
+            platform=str(pureField(po,"platform")),dMs=ms(pureField(po,"date"));
+          if(!quote||quote.length<8||!url||!/^https?:\/\//.test(url)||!platform
+            ||!Number.isFinite(dMs)){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点须附原文+链接+日期+平台");continue}
+          if(Number.isFinite(nowMs)&&dMs>nowMs+24*60*60*1000){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点日期在未来");continue}
+          if(Number.isFinite(nowMs)&&nowMs-dMs>365*24*60*60*1000){
+            add("PAIN_EVIDENCE_STALE",label,"痛点证据超一年，补近期评价原文","unknown");continue}
+          const normUrl=url.split("#")[0].split("?")[0].replace(/\/+$/,"").toLowerCase();
+          const normQuote=quote.replace(/\s+/g," ").toLowerCase();
+          if(urls.has(normUrl)||quotes.has(normQuote)){
+            add("PAIN_EVIDENCE_DUPLICATE",label,"痛点同源/同原文重复，不算独立证据");continue}
+          urls.add(normUrl);quotes.add(normQuote);valid++;}
+        summary.painEvidence+=valid;
+        if(valid<2)add("PAIN_EVIDENCE_INSUFFICIENT",label,
+          "独立痛点原文不足 2 条（现 "+valid+"），无痛点证据不上榜");}
+      const diff=obj(it,"difference");
+      if(!diff)add("DIFFERENCE_UNKNOWN",label,"差异化证据缺失","unknown");
+      else{
+        if(pureField(diff,"existsInProduct")!==true)
+          add("DIFFERENCE_UNPROVEN",label,"差异须产品本身已有，未确认定制不算差异");
+        if(pureField(diff,"counterSearchDone")!==true
+          ||!str(pureField(diff,"counterSearchNote")))
+          add("COUNTER_SEARCH_MISSING",label,"须查俄站同类反证并留记录","unknown");
+        if(pureField(diff,"mainImageVisible")!==true)
+          add("DIFFERENCE_NOT_VISIBLE",label,"差异须主图可见");
+        if(!str(pureField(diff,"ruSellingPoint")))
+          add("RU_SELLING_POINT_MISSING",label,"须附主图俄语卖点","unknown");}
+      const season=str(pureField(it,"seasonFit"));
+      const targetMs=ms(pureField(it,"targetSaleDate"));
+      if(season!=="fit"&&season!=="risk")
+        add("SEASON_UNVERIFIABLE",label,"季节适配未按跨境约30天倒推核实","unknown");
+      if(!Number.isFinite(targetMs))
+        add("SEASON_UNVERIFIABLE",label,"目标销售日期缺失，季节倒推不可核","unknown");
+      else if(Number.isFinite(nowMs)&&targetMs-nowMs<30*24*60*60*1000){
+        summary.seasonRisk++;
+        decisions.push({code:"SEASON_RISK",item:label,
+          detail:"目标销售距今不足跨境约30天，赶不上季节/春节窗口风险"});
+        if(season!=="risk"||!acked("seasonRisk"))
+          add("SEASON_RISK_UNACKNOWLEDGED",label,"季节风险未明示知悉");}
+      else if(season==="risk"){summary.seasonRisk++;
+        decisions.push({code:"SEASON_RISK",item:label,detail:"季节风险已标注，待用户拍板"});
+        if(!acked("seasonRisk"))
+          add("SEASON_RISK_UNACKNOWLEDGED",label,"季节风险未明示知悉");}
+      const comp=obj(it,"compliance");
+      if(!comp)add("COMPLIANCE_UNKNOWN",label,"合规筛查缺失","unknown");
+      else{
+        if(pureField(comp,"screened")!==true)
+          add("COMPLIANCE_UNSCREENED",label,"玩具/儿童用品合规须前置筛查");
+        const eac=pureField(comp,"eacRequired");
+        if(eac!==true&&eac!==false)
+          add("EAC_UNKNOWN",label,"EAC 是否需要未核","unknown");
+        else if(eac===true&&!str(pureField(comp,"note")))
+          add("EAC_UNRESOLVED",label,"需 EAC 但无解决说明，不得上榜");}
+      const card=num(pureField(it,"cardPriceCny")),
+        ceiling=num(pureField(it,"purchaseCeilingCny"));
+      if(!(card>0))add("CARD_PRICE_MISSING",label,"卡价缺失","unknown");
+      else if(card<250||card>400)
+        add("PRICE_OUT_OF_BAND",label,"卡价 ¥"+card+" 不在中高客单主线 ¥250–400，偏离须用户拍板");
+      else summary.priceInBand++;
+      if(!(ceiling>0))add("PURCHASE_CEILING_MISSING",label,"采购价上限缺失","unknown");
+      else if(card>0&&ceiling>=card)
+        add("PURCHASE_CEILING_INVALID",label,"采购价上限不低于卡价，利润不可行");
+      const gaps=arr(it,"dataGaps");
+      if(gaps===null)add("DATA_GAPS_UNKNOWN",label,"数据缺口字段缺失，缺口须如实标注不编数","unknown");
+      else if(gaps.length>0){
+        summary.dataGaps+=gaps.length;
+        decisions.push({code:"DATA_GAPS",item:label,
+          detail:"数据缺口 "+gaps.length+" 项已标注，待用户知悉"});
+        if(pureField(it,"acknowledgedGaps")!==true&&!acked("dataGaps"))
+          add("DATA_GAP_UNACKNOWLEDGED",label,"数据缺口未明示知悉");}});}
+  const top=obj(o,"top100");
+  if(top&&pureField(top,"present")===true){
+    const rows=arr(top,"rows");
+    if(rows){
+      summary.top100Rows=rows.length;
+      if(rows.length!==100)
+        add("TOP100_ROW_COUNT_INVALID","top100.rows","Top100 须恰 100 行（现 "+rows.length+"）");
+      if(rows.length>1000)add("TOP100_TOO_MANY","top100.rows","Top100 行数超 1000 上限，不逐行遍历");
+      else rows.forEach((r,i)=>{
+        const ro=(r&&typeof r==="object"&&!Array.isArray(r))?r:null;
+        const price=ro?num(pureField(ro,"priceRub")):null;
+        if(!(price>500))
+          add("TOP100_PRICE_INVALID","top100.rows["+i+"]","Top100 只收 ₽500 以上（恰500不收）");});}
+    else{
+      const rc=pureField(top,"rowCount"),minP=num(pureField(top,"minPriceRub"));
+      if(rc!==100)add("TOP100_ROW_COUNT_INVALID","top100.rowCount","Top100 须恰 100 行");
+      else summary.top100Rows=100;
+      if(!(minP>500))add("TOP100_PRICE_INVALID","top100.minPriceRub","Top100 只收 ₽500 以上（恰500不收）");
+      add("TOP100_UNVERIFIABLE","top100","只有聚合字段无法逐行验价，附行数据再核","unknown");}
+    const tMs=ms(pureField(top,"checkedAt"));
+    if(!Number.isFinite(tMs))add("TOP100_TIME_UNKNOWN","top100.checkedAt","Top100 拉取日期缺失","unknown");
+    else if(Number.isFinite(nowMs)&&nowMs-tMs>7*24*60*60*1000)
+      add("TOP100_STALE","top100.checkedAt","Top100 超一周，周榜须当周直读","unknown");}
+  const hasFail=blockers.some(b=>b.kind!=="unknown");
+  const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
+  return{status,ready:status==="ready",executed:false,summary,decisions,blockers,
+    note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}
+function marketDataStage7Gate(input){try{return marketDataStage7Gate_raw(input)}catch(_e){
+  return{status:"blocked",ready:false,executed:false,
+    summary:{candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,priceInBand:0,top100Rows:0},
+    decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
+    note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
