@@ -10378,4 +10378,150 @@ function collectionFidelityGate(input){try{return collectionFidelityGate_raw(inp
     summary:{variantCount:0,sourceVariantCount:null,readyForOralListingPrep:false},
     note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+/* ---------- 阶段3定价运费真机准备门禁（2026-12-23，Codex设计/Antigravity降档查） ----------
+   纯函数：判定一份定价测算可否呈用户选档/进入上架准备；ready 不等于阶段3验收通过，
+   真机核价+用户选档为最终判定。费用逐项按 2026-12-17 三方求证定版与 calcAtMax 重算
+   对账到分（0 分容差）；假设（借估毛重/包装、保守佣金）须明示确认，采购价未确认拦截；
+   利润底线现在≥25%、2027含税≥20%，恰达通过，低于须用户明示薄利并显式标记；
+   type122 中介费基数未明不含、note 明示。unknown 不冒充 ready，冻结/throwing getter fail-closed。 */
+const PRICING_FX_MAX_AGE_MS=31*24*60*60*1000;
+function pricingFreightGate_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  const blockers=[];const assumptions=[];
+  const add=(code,item,detail,kind)=>blockers.push({code,item,detail,kind:kind||"fail"});
+  const obj=(parent,key)=>{const v=parent?pureField(parent,key):UNREADABLE;
+    return(v&&typeof v==="object"&&!Array.isArray(v))?v:null};
+  const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
+  const str=v=>typeof v==="string"&&v.trim()?v.trim():null;
+  if(!o)add("INPUT_UNREADABLE","input","输入不可读，补定价测算证据","unknown");
+  if(o){
+    const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
+    if(w===true)add("WRITE_OR_CONFIRM_ATTEMPTED","input","定价准备出现写入尝试，整体不通过");
+    else if(w!==false)add("FIELD_UNKNOWN","input","writeAttempted 须严格为 false","unknown");
+    if(c===true)add("WRITE_OR_CONFIRM_ATTEMPTED","input","定价准备出现 confirm=true，整体不通过");
+    else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");}
+  const nowRaw=o?pureField(o,"now"):UNREADABLE;
+  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
+    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，汇率新鲜度不可核","unknown");
+  const inp=obj(o,"inputs");
+  let snap=null,maxPrice=null;
+  if(!inp)add("INPUT_MISSING","inputs","定价输入缺失，补采购价/毛重/包装/佣金率及来源","unknown");
+  else{
+    const purchasePrice=num(pureField(inp,"purchasePrice"));
+    const weightG=num(pureField(inp,"weightG"));
+    const commissionRate=num(pureField(inp,"commissionRate"));
+    const cardRatioRaw=pureField(inp,"cardRatio");
+    const cardRatio=(cardRatioRaw===undefined||cardRatioRaw===null)?0.88:num(cardRatioRaw);
+    const dims={};let dimCount=0;
+    for(const k of["lenCm","widCm","heiCm"]){const v=pureField(inp,k);
+      dims[k]=(v===undefined||v===null)?null:num(v);if(dims[k]!==null)dimCount++}
+    if(!(purchasePrice>0&&purchasePrice<=1e7))add("INPUT_INVALID","inputs.purchasePrice","采购价须为大于 0 的数字");
+    if(!(weightG>=1&&weightG<=200000))add("INPUT_INVALID","inputs.weightG","毛重(g)须为 1–200000 的数字");
+    if(!(commissionRate>=0&&commissionRate<=0.9))add("INPUT_INVALID","inputs.commissionRate","佣金率须为 0–90% 小数");
+    if(!(cardRatio>=0.1&&cardRatio<=1))add("INPUT_INVALID","inputs.cardRatio","卡价比须为 10%–100%（默认 88%）");
+    if(dimCount>0&&dimCount<3)add("INPUT_INVALID","inputs.packaging","包装长宽高须三项齐全或全缺");
+    for(const k of["lenCm","widCm","heiCm"])
+      if(dims[k]!==null&&!(dims[k]>0&&dims[k]<=1000))add("INPUT_INVALID","inputs."+k,"包装尺寸(cm)须为大于 0 的数字");
+    const srcCheck=(key,allowed,assumedVal,label)=>{
+      const s=str(pureField(inp,key));
+      if(!s||!allowed.includes(s)){add("SOURCE_MISSING","inputs."+key,label+"来源缺失或非法，须明示来源","unknown");return null}
+      if(s===assumedVal)assumptions.push(key+"="+s);
+      return s};
+    const pSrc=srcCheck("purchaseSource",["user-confirmed","source-page","assumed"],"assumed","采购价");
+    if(pSrc==="assumed")add("PURCHASE_UNCONFIRMED","inputs.purchaseSource","采购价为假设值，须用户确认或源页核实后才可呈选档");
+    srcCheck("weightSource",["measured","source-page","borrowed-assumed"],"borrowed-assumed","毛重");
+    if(dimCount===3)srcCheck("packagingSource",["measured","source-page","borrowed-assumed"],"borrowed-assumed","包装");
+    srcCheck("commissionSource",["live-read","conservative-assumed"],"conservative-assumed","佣金率");
+    const fx=num(pureField(inp,"fxRub"));
+    if(fx===null)add("FX_INVALID","inputs.fxRub","汇率缺失，定版 ¥1≈₽10.4","unknown");
+    else if(fx!==FX_RUB)add("FX_INVALID","inputs.fxRub","汇率非定版 10.4，旧汇率口径禁用");
+    const fxAt=pureField(inp,"fxCheckedAt");
+    const fxMs=typeof fxAt==="string"?Date.parse(fxAt):(typeof fxAt==="number"&&Number.isFinite(fxAt)?fxAt:NaN);
+    if(!Number.isFinite(fxMs))add("FX_DATE_MISSING","inputs.fxCheckedAt","汇率核验日期缺失，每月复核","unknown");
+    else if(Number.isFinite(nowMs)){
+      if(fxMs>nowMs+5*60*1000)add("FX_DATE_INVALID","inputs.fxCheckedAt","汇率核验日期在未来");
+      else if(nowMs-fxMs>PRICING_FX_MAX_AGE_MS)add("FX_STALE","inputs.fxCheckedAt","汇率核验超 31 天，须复核后再呈选档","unknown");}
+    if(purchasePrice>0&&weightG>=1&&commissionRate>=0&&cardRatio>=0.1)
+      snap={cardRatio,weightG,lenCm:dims.lenCm,widCm:dims.widCm,heiCm:dims.heiCm,commissionRate,purchasePrice};}
+  const mpRaw=o?pureField(o,"maxPrice"):UNREADABLE;
+  maxPrice=num(mpRaw);
+  if(!(maxPrice>0&&maxPrice<=1e7)){add("INPUT_INVALID","maxPrice","最高价须为大于 0 的数字");maxPrice=null}
+  let recomputed=null;
+  if(snap&&maxPrice){
+    const r=calcAtMax(snap,maxPrice);
+    if(!r||r.error)add("RECALC_FAILED","result","定版重算失败："+((r&&r.error)||"未知"));
+    else recomputed=r;
+    if(recomputed&&(recomputed.tier==="Big"||recomputed.tier==="Premium Big")&&snap.lenCm===null)
+      add("PACKAGING_UNKNOWN","inputs.packaging","Big 档须包装尺寸算体积重，缺失不得默认","unknown");}
+  const result=obj(o,"result");
+  if(!result)add("BREAKDOWN_MISSING","result","费用逐项明细缺失","unknown");
+  else if(recomputed){
+    const money=["maxPrice","cardPrice","listPrice","valueRub","freight","freightP","freightQ",
+      "eService","eServiceRub","acquiring","commission","discount","proceeds","profit",
+      "vat2027","proceedsAfterVat","profitAfterVat"];
+    for(const k of money){const v=num(pureField(result,k));
+      if(v===null)add("BREAKDOWN_MISSING","result."+k,"费用逐项缺失："+k,"unknown");
+      else if(Math.round(v*100)!==Math.round(recomputed[k]*100))
+        add("BREAKDOWN_MISMATCH","result."+k,"与定版重算对账不符（0 分容差）："+k)}
+    for(const k of["profitRate","profitRateAfterVat"]){const v=num(pureField(result,k));
+      if(v===null)add("BREAKDOWN_MISSING","result."+k,"利润率缺失："+k,"unknown");
+      else if(recomputed[k]===null||Math.round(v*10000)!==Math.round(recomputed[k]*10000))
+        add("BREAKDOWN_MISMATCH","result."+k,"利润率与定版重算不符："+k)}
+    for(const k of["billWeightG","volWeightG"]){const v=pureField(result,k);
+      if(v===undefined)add("BREAKDOWN_MISSING","result."+k,"计费重缺失："+k,"unknown");
+      else if(v!==recomputed[k])add("BREAKDOWN_MISMATCH","result."+k,"计费重与定版重算不符："+k)}
+    const tier=str(pureField(result,"tier"));
+    if(!tier)add("BREAKDOWN_MISSING","result.tier","运费档位缺失","unknown");
+    else if(tier!==recomputed.tier)add("BREAKDOWN_MISMATCH","result.tier","运费档位与定版分档不符");
+    const fxR=num(pureField(result,"fxRub"));
+    if(fxR===null)add("BREAKDOWN_MISSING","result.fxRub","明细汇率缺失","unknown");
+    else if(fxR!==FX_RUB)add("BREAKDOWN_MISMATCH","result.fxRub","明细汇率非定版 10.4");}
+  const tiers=obj(o,"tiers");
+  const singleTier=o?str(pureField(o,"singleTier")):null;
+  const tierCheck=(key,rateKey,floor)=>{
+    const t=tiers?obj(tiers,key):null;
+    if(!t)return false;
+    const err=pureField(t,"error");
+    if(err!==undefined&&err!==null){add("TIERS_UNREACHABLE","tiers."+key,"该档目标利润率达不到，须降档或核采购价");return true}
+    const rate=num(pureField(t,rateKey)),mp=num(pureField(t,"maxPrice"));
+    if(rate===null||!(mp>0)){add("TIERS_INCOMPLETE","tiers."+key,"双档明细不全","unknown");return true}
+    if(rate<floor)add("TIERS_BELOW_FLOOR","tiers."+key,"该档利润率未达底线");
+    return true};
+  const hasNow=tierCheck("now25","profitRate",0.25);
+  const hasVat=tierCheck("vat20","profitRateAfterVat",0.20);
+  if(!hasNow||!hasVat){
+    const declared=(singleTier==="now25"&&hasNow&&!hasVat)||(singleTier==="vat20"&&hasVat&&!hasNow);
+    if(!declared)add("TIERS_INCOMPLETE","tiers","双档 now25/vat20 不全，单档须明示 singleTier","unknown");}
+  let belowFloor=false;
+  if(recomputed){
+    if(recomputed.profitRate===null||recomputed.profitRateAfterVat===null)
+      add("PROFIT_RATE_INVALID","result.profitRate","到手非正，利润率不可判");
+    else if(recomputed.profitRate<0.25||recomputed.profitRateAfterVat<0.20){
+      belowFloor=true;
+      if(!o||pureField(o,"belowFloorAcknowledged")!==true)
+        add("BELOW_FLOOR_UNACKNOWLEDGED","result","纯利润未达现在25%/2027含税20%底线，须用户明示薄利决定");}
+    if(recomputed.cardPrice>recomputed.maxPrice)
+      add("CARD_ABOVE_MAX","result.cardPrice","卡价高于最高价，售价口径错误");}
+  if(assumptions.length&&(!o||pureField(o,"assumptionsAcknowledged")!==true))
+    add("ASSUMPTION_UNACKNOWLEDGED","inputs","假设项未明示确认："+assumptions.join("、"));
+  const hasFail=blockers.some(b=>b.kind!=="unknown");
+  const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
+  return{status,ready:status==="ready",blockers,assumptions,belowFloor,
+    breakdown:recomputed?{maxPrice:recomputed.maxPrice,cardPrice:recomputed.cardPrice,
+      listPrice:recomputed.listPrice,tier:recomputed.tier,valueRub:recomputed.valueRub,
+      billWeightG:recomputed.billWeightG,volWeightG:recomputed.volWeightG,
+      freight:recomputed.freight,freightP:recomputed.freightP,freightQ:recomputed.freightQ,
+      eService:recomputed.eService,eServiceRub:recomputed.eServiceRub,
+      acquiring:recomputed.acquiring,commission:recomputed.commission,discount:recomputed.discount,
+      proceeds:recomputed.proceeds,profit:recomputed.profit,profitRate:recomputed.profitRate,
+      vat2027:recomputed.vat2027,proceedsAfterVat:recomputed.proceedsAfterVat,
+      profitAfterVat:recomputed.profitAfterVat,profitRateAfterVat:recomputed.profitRateAfterVat,
+      fxRub:recomputed.fxRub,priceBasis:recomputed.priceBasis}:null,
+    note:"ready 只表示可呈用户选档/进入上架准备，不等于阶段3验收通过；type122 中介费基数未明、未计入。"}}
+function pricingFreightGate(input){try{return pricingFreightGate_raw(input)}catch(_e){
+  return{status:"blocked",ready:false,assumptions:[],belowFloor:false,breakdown:null,
+    blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
+    note:"ready 只表示可呈用户选档/进入上架准备，不等于阶段3验收通过；type122 中介费基数未明、未计入。"}}}
+
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
