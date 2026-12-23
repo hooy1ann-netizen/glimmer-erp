@@ -4814,8 +4814,13 @@ const STORE_WAREHOUSE={old:{id:"1020005036708540",name:"仓捷达OGL上门"},
 const RU_COLORS={"白色":"белый","宝蓝色":"синий","深蓝":"тёмно-синий","浅蓝":"голубой","黑色":"чёрный",
   "粉色":"розовый","粉红色":"розовый","枣红色":"бордовый","酒红色":"бордовый","红色":"красный",
   "深灰色":"тёмно-серый","浅灰色":"светло-серый","灰色":"серый","杏色":"абрикосовый","米白":"молочный",
-  "绿色":"зелёный","草绿":"зелёный","紫色":"фиолетовый","黄色":"жёлтый","藏青":"тёмно-синий","卡其":"бежевый"};
-const RU_CATEGORY=[["磁力片","Магнитный конструктор"],["开衫","Кардиган"],["连衣裙","Платье"],
+  "绿色":"зелёный","草绿":"зелёный","紫色":"фиолетовый","黄色":"жёлтый","藏青":"тёмно-синий","卡其":"бежевый",
+  "白黑":"белый с чёрным","黑白":"чёрный с белым","白粉":"белый с розовым","粉白":"розовый с белым",
+  "蓝白":"синий с белым","红白":"красный с белым"};
+const RU_CATEGORY=[["显微镜","Микроскоп"],["金属探测仪","Металлоискатель"],["水晶种植","Набор для выращивания кристаллов"],
+  ["火箭投影仪","Проектор"],["投影手电筒","Фонарь-проектор"],["投影仪","Проектор"],["磁力方块","Магнитный конструктор"],
+  ["DIY小屋","Конструктор домик"],["小屋模型","Конструктор домик"],["实验套装","Набор для опытов"],
+  ["磁力片","Магнитный конструктор"],["开衫","Кардиган"],["连衣裙","Платье"],
   ["睡衣","Пижама"],["睡袍","Халат"],["套装","Костюм"],["卫衣","Толстовка"],["外套","Куртка"],
   ["衬衫","Рубашка"],["毛衣","Свитер"],["针织衫","Джемпер"],["裤子","Брюки"],["短裤","Шорты"],
   ["裙子","Юбка"],["玩具","Игрушка"],["娃娃","Кукла"],["鞋","Обувь"],["帽子","Шапка"],["包","Сумка"]];
@@ -4898,7 +4903,11 @@ function itemFacts(item){
     kids:/女童|男童|儿童|宝宝|童装|女孩|男孩/.test(all),
     season:/春秋/.test(all)?"демисезонный":/春/.test(all)?"весенний":/秋/.test(all)?"осенний":/冬/.test(all)?"зимний":/夏/.test(all)?"летний":"",
     selling:craft?"повседневный":"удобный повседневный",
-    spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":""};
+    spring:/春|весн/i.test(all),gender:/女童|女孩|女/.test(all)?"Женский":/男童|男孩|男/.test(all)?"Мужской":"",
+    teachingGift:!unread&&/显微镜|金属探测|水晶种植|投影仪|投影手电|磁力方块|磁力片|DIY小屋|小屋模型|实验套装|科学实验|益智玩具|教学玩具/.test(all)
+      &&!/T恤|短袖|连衣裙|开衫|卫衣|睡衣|睡袍|衬衫|毛衣|外套|夹克|裤子|短裤|裙子|鞋|帽子|皮带|手机壳|包包/.test(all),
+    giftPackaging:!unread&&/礼盒|礼品盒|礼物包装|подарочн/i.test(all),
+    portable:!unread&&/便携|портатив/i.test(all)};
   if(unread)out.inputUnreadable=true;
   return out}
 /* 企鹅标题/标签命名逻辑（15款样本提炼，见 custom-skills/penguin-title-tags）：
@@ -4916,9 +4925,25 @@ function penguinSpec(f,size){
   return""}
 function penguinTitle(f,colorRu,size){
   let snap=factsSnap(f,["category","audience","material","craft","season","dimension"],
-    ["materialKnown","pureCotton","buttons","spring","kids","knit","inputUnreadable"]).s;
+    ["materialKnown","pureCotton","buttons","spring","kids","knit","inputUnreadable",
+     "teachingGift","giftPackaging","portable"]).s;
   if(snap.inputUnreadable)snap={category:"",audience:"",material:"",craft:"",season:"",
-    dimension:"",materialKnown:false,pureCotton:false,buttons:false,spring:false,kids:false,knit:false};
+    dimension:"",materialKnown:false,pureCotton:false,buttons:false,spring:false,kids:false,knit:false,
+    teachingGift:false,giftPackaging:false,portable:false};
+  if(snap.teachingGift&&snap.category){
+    /* 教学礼物标题：品类+人群+(便携)+颜色，逗号串只用教学/赠礼话术，禁服装填充词；
+       赠礼字样仅礼盒证据时写«в подарочной упаковке»，无证据不写（防误解另送赠品） */
+    const head=[snap.category,snap.audience,snap.portable?"портативный":"",scalarText(colorRu)]
+      .filter(Boolean).join(" ");
+    const pads=["обучающий подарок","для опытов и исследований",
+      ...(snap.giftPackaging?["в подарочной упаковке"]:[]),"для юных исследователей"];
+    let segs=[];
+    const buildT=()=>{const t=[head,...segs].join(", ").toLowerCase();
+      return t.charAt(0).toUpperCase()+t.slice(1)};
+    const minLen=snap.kids?85:45,maxLen=snap.kids?112:160;
+    for(const pad of pads){if(buildT().length>=minLen)break;segs.push(pad)}
+    while(buildT().length>maxLen&&segs.length)segs.pop();
+    return buildT().slice(0,300)}
   const craftAdj=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
   const head=[snap.category||"Товар",snap.audience,craftAdj,scalarText(colorRu)].filter(Boolean).join(" ");
   const materialSeg=snap.materialKnown&&snap.material?(snap.pureCotton?"100% хлопок":snap.material):"";
@@ -4936,9 +4961,14 @@ function penguinTitle(f,colorRu,size){
   return build().slice(0,300)}
 function penguinHashtags(f){
   let snap=factsSnap(f,["category","audience","material","craft"],
-    ["knit","kids","buttons","spring","inputUnreadable"]).s;
+    ["knit","kids","buttons","spring","inputUnreadable","teachingGift","portable"]).s;
   if(snap.inputUnreadable)snap={category:"",audience:"",material:"",craft:"",
-    knit:false,kids:false,buttons:false,spring:false};
+    knit:false,kids:false,buttons:false,spring:false,teachingGift:false,portable:false};
+  if(snap.teachingGift&&snap.category){
+    const rootT=snap.category.toLowerCase().replace(/\s+/g,"_");
+    return cleanHashtags([rootT+"_детский",rootT+"_для_детей","обучающий_подарок",
+      "подарок_ребёнку","набор_для_опытов","юный_исследователь",
+      snap.portable?rootT+"_портативный":"",rootT+"_обучающий"].filter(Boolean))}
   const root=(snap.category||"товар").toLowerCase().replace(/\s+/g,"_");
   const aud=snap.audience==="для девочки"?"для_девочки":snap.audience==="для мальчика"?"для_мальчика":
     snap.audience==="для малыша"?"для_малыша":snap.audience==="женский"?"женский":
@@ -5034,19 +5064,34 @@ function generateListingCopy_raw(item,selSkus,opts){
   const variants=(Array.isArray(selSkus)&&selSkus.length?selSkus:[null]).map(raw=>{
     const sku=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:null;
     const vals=sku?skuAxisValues(sku):{};
-    const colorCn=vals["颜色"]||"",size=vals["尺码"]||"";
+    const fb=k=>{if(!sku)return"";const v=safeGet(sku,k);
+      return v===UNREADABLE||typeof v!=="string"?"":v.trim()};
+    const colorCn=vals["颜色"]||fb("颜色")||fb("color"),size=vals["尺码"]||fb("尺码")||fb("size");
     const colorRu=ruColorOf(colorCn);
     return{color:colorCn,size,titleRu:penguinTitle(f,colorRu,size),
       purchasePrice:sku?optPrice(sku.price):null,
       stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
   const hashtags=penguinHashtags(f);
+  const descriptionSuffix=opts.descriptionSuffix;
   const base=[f.category||"Товар",f.audience].filter(Boolean).join(" ");
+  if(f.teachingGift&&f.category){
+    const colorList=[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))];
+    let desc=[base+(f.portable?" портативный":"")+
+        " поможет ребёнку внимательнее рассматривать окружающий мир и задавать вопросы о том, как всё устроено.",
+      "Подойдёт для первых опытов и школьных проектов дома и в школе.",
+      colorList.length?"Цвет: "+colorList.join(", ")+".":"",
+      f.giftPackaging?"Модель в подарочной упаковке — готовый обучающий подарок ребёнку на день рождения, Новый год или другой праздник.":
+        "Это обучающий подарок для юных любителей науки и творчества.",
+      "Перед первым использованием взрослому стоит показать ребёнку, как аккуратно обращаться с изделием.",
+      "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
+    if(descriptionSuffix)desc=appendDescriptionSuffix(desc,{content:descriptionSuffix});
+    if(!f.craftKnown)desc=stripCraftDescription(desc);
+    return{titleRu:variants[0].titleRu,hashtags,descriptionRu:desc,variants,facts:f,missing,source:"rule"}}
   let descriptionRu=[base+".",
     variants.some(v=>v.color)?"Цвета: "+[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))].join(", ")+".":"",
     variants.some(v=>v.size)?"Размеры: "+[...new Set(variants.map(v=>v.size).filter(Boolean))].join(", ")+".":"",
     f.materialKnown&&f.material?"Материал: "+(f.pureCotton?"100% хлопок":f.material)+".":"",
     "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ").replace(/\s*:\s*\.\s*/g," ");
-  const descriptionSuffix=opts.descriptionSuffix;
   if(descriptionSuffix)descriptionRu=appendDescriptionSuffix(descriptionRu,{content:descriptionSuffix});
   if(!f.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
   return{titleRu:variants[0].titleRu,hashtags,descriptionRu,variants,facts:f,missing,source:"rule"}}
@@ -5236,17 +5281,37 @@ function desiredAttrValue(name,copy,vals){
   const facts=()=>{const f=get(copy,"facts");return f===UNREADABLE?null:f};
   const fact=k=>{const f=facts();if(f===null||f===undefined)return UNREADABLE;return get(f,k)};
   const valStr=k=>{const v=get(vals,k);if(v===UNREADABLE)return null;return pureStr(v)||""};
-  if(/бренд/i.test(name))return "Нет бренда";
+  const copyStr=k=>{const v=get(copy,k);return v===UNREADABLE?"":(pureStr(v)||"")};
+  if(/бренд|品牌/i.test(name))return "Нет бренда";
+  if(/^(название|名称)$/i.test(name.trim()))return copyStr("titleRu");
+  if(/название цвета|颜色名称/i.test(name)){
+    const c=valStr("颜色");if(c===null||!c)return "";
+    const ru=Object.prototype.hasOwnProperty.call(RU_COLORS,c)?RU_COLORS[c]:"";
+    return ru?ru.charAt(0).toUpperCase()+ru.slice(1):""}
+  if(/целевая аудитория|目标受众/i.test(name)){
+    const k=fact("kids");return k===UNREADABLE?"":k?"Дети":""}
+  if(/вес с упаковкой|含包装重量/i.test(name)){
+    const w=get(copy,"packageWeightG");
+    return typeof w==="number"&&Number.isFinite(w)&&w>0&&w<=100000?String(Math.round(w)):""}
+  if(/название модели|型号名称/i.test(name))return copyStr("modelName");
+  if(/обложка|视频封面/i.test(name))return copyStr("videoCoverUrl");
+  if(/видео.*ссылка|视频.*链接/i.test(name))return copyStr("videoUrl");
+  if(/видео.*заголовок|视频.*标题/i.test(name))return copyStr("videoUrl")?copyStr("titleRu"):"";
+  if(/json|富内容/i.test(name))return copyStr("richContentJson");
   if(/размер производителя|производителя.*размер/i.test(name)){
     const z=valStr("尺码");return z===null?"":z.replace(/\s*cm$/i,"").trim()}
-  if(/количество|кол-?во|штук в упаковке/i.test(name))return "1";
-  if(/страна|происхожд|изготов/i.test(name))return "Китай";
+  if(/количество|кол-?во|штук в упаковке|包装数量|商品数量/i.test(name)){
+    const t=fact("title");if(t===UNREADABLE)return "";
+    return /套装|件套|多入|组合装|\d+\s*件|\d+\s*个装/.test(pureStr(t)||"")?"":"1"}
+  if(/страна|происхожд|изготов|原产国/i.test(name)){
+    const t=fact("title");if(t===UNREADABLE)return "";
+    return /进口|日本制|韩国制|德国制|美国制/.test(pureStr(t)||"")?"":"Китай"}
   if(/состав/i.test(name)){
     const mk=fact("materialKnown");if(mk===UNREADABLE||!mk)return "";
     const pc=fact("pureCotton");if(pc===UNREADABLE)return "";
     if(pc)return "Хлопок 100%";
     const mat=fact("material");return mat===UNREADABLE?"":(pureStr(mat)||"")}
-  if(/цвет/i.test(name)){
+  if(/цвет|商品颜色/i.test(name)){
     const c=valStr("颜色");if(c===null)return "";
     return Object.prototype.hasOwnProperty.call(RU_COLORS,c)?RU_COLORS[c]:""}
   if(/российский размер/i.test(name)){
@@ -5264,7 +5329,7 @@ function desiredAttrValue(name,copy,vals){
     if(sp)return "Весна";
     const se=fact("season");if(se===UNREADABLE)return "";
     return se==="осенний"?"Осень":se==="зимний"?"Зима":se==="летний"?"Лето":""}
-  if(/тип/i.test(name)){const c=fact("category");return c===UNREADABLE?"":(pureStr(c)||"")}
+  if(/тип|^类型$/i.test(name)){const c=fact("category");return c===UNREADABLE?"":(pureStr(c)||"")}
   if(/аннотац|описание/i.test(name)){
     const d=get(copy,"descriptionRu");return d===UNREADABLE?"":(pureStr(d)||"")}
   if(/хештег|тег/i.test(name)){
@@ -5638,7 +5703,23 @@ async function buildOralListing(item,parsed,ops,opts){
         else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}}
     catch(e){missing.push("类目自动匹配失败："+safe(e.message,120))}}
   if(!categoryId||!typeId)missing.push("类目/类型未定，确认前须补 categoryId+typeId");
-  // 类目必填属性
+  /* 属性富填充上下文：包装重量取模板/草稿实测或借用值（借用另有拦截明示）、
+     型号取源链接派生合并键、视频取采集视频、Rich 用首张 https 图+标题拼 raShowcase
+     （结构照真实已上架 payload 核实）；无事实不注入、对应属性不填不编造 */
+  const pkgEarly=(tpl&&tpl.package&&tpl.package.weight)?tpl.package:
+    (item.listingDraft&&item.listingDraft.package&&item.listingDraft.package.weight)?item.listingDraft.package:null;
+  if(pkgEarly)copy.packageWeightG=pkgEarly.weight;
+  const modelKeyEarly=mergeModelKey(item);if(modelKeyEarly)copy.modelName=modelKeyEarly;
+  if(item.video&&/^https:/.test(item.video.url||""))copy.videoUrl=item.video.url;
+  if(item.video&&/^https:/.test(item.video.coverUrl||""))copy.videoCoverUrl=item.video.coverUrl;
+  const richImg=[...(parsed.imageUrls||[]),...(item.images||[])]
+    .find(u=>/^https:/.test(u||""));
+  if(richImg&&copy.titleRu)copy.richContentJson=JSON.stringify({version:0.3,content:[
+    {widgetName:"raShowcase",type:"billboard",blocks:[
+      {img:{src:richImg,srcMobile:richImg,position:"width_full",positionMobile:"width_full"},
+       title:{content:[copy.titleRu],size:"size7"},
+       text:{content:[copy.descriptionRu||copy.titleRu],size:"size5"}}]}]});
+  // 类目属性：必填严格口径不变 + 可选富填充（评级其他属性组，2026-12-23 教学礼物干跑）
   let attributes=[],requiredAttributes=[],missingRequired=[],variantAttributes=copy.variants.map(()=>[]),categoryAttrTotal=0;
   const categoryAttrIds=new Set();let attrFetchState="not-fetched";
   if(categoryId&&typeId&&opts.fetchAttributes!==false){
@@ -5657,19 +5738,34 @@ async function buildOralListing(item,parsed,ops,opts){
         const schema=allAttrs.filter(a=>a&&(a.is_required||a.required));
         requiredAttributes=schema.map(a=>({id:Number(a.id),name:safe(a.name,120),
           dictionary:Boolean(a.dictionary_id)}));
-        for(const a of schema){
+        const seenAttrIds=new Set();let optionalFilled=0,optionalSkipped=0,optionalDictCalls=0;
+        for(const a of allAttrs){
+          if(!a||typeof a!=="object")continue;
           const id=Number(a.id),name=safe(a.name,120);
-          const perVariant=/цвет|размер/i.test(name);
-          const desiredList=copy.variants.map((v,i)=>desiredAttrValue(name,copy,
-            selSkus[i]?skuAxisValues(selSkus[i]):{"颜色":v.color,"尺码":v.size}));
-          if(!desiredList.some(Boolean)){missingRequired.push({id,name,
-            message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});continue}
-          if(a.dictionary_id&&opts.fetchDictionary!==false){
+          if(!Number.isInteger(id)||id<=0||seenAttrIds.has(id))continue;
+          seenAttrIds.add(id);
+          const isReq=Boolean(a.is_required||a.required);
+          const perVariant=/цвет|размер|颜色|尺码/i.test(name);
+          const desiredList=copy.variants.map((v,i)=>{const ax=selSkus[i]?skuAxisValues(selSkus[i]):{};
+            if(!ax["颜色"]&&v.color)ax["颜色"]=v.color;
+            if(!ax["尺码"]&&v.size)ax["尺码"]=v.size;
+            return desiredAttrValue(name,copy,ax)});
+          if(!desiredList.some(Boolean)){
+            if(isReq)missingRequired.push({id,name,
+              message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});
+            else optionalSkipped++;
+            continue}
+          if(a.dictionary_id&&opts.fetchDictionary!==false&&
+             (isReq||optionalDictCalls<6)){
+            if(!isReq)optionalDictCalls++;
             const dv=await fetchDictionaryValues(storeName,categoryId,typeId,id,
               {fetchFn:attrFetchFn,configOverride:attrConfig,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
                maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5});
-            if(!dv.ok){missingRequired.push({id,name,
-              message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});continue}
+            if(!dv.ok){
+              if(isReq)missingRequired.push({id,name,
+                message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});
+              else optionalSkipped++;
+              continue}
             const unmatched=[];
             desiredList.forEach((desired,i)=>{
               let m=desired?matchDictionaryValue(dv.values,desired,name):null;
@@ -5680,17 +5776,26 @@ async function buildOralListing(item,parsed,ops,opts){
               const rec={id,name,value:m.value,dictionaryValueId:m.id};
               if(perVariant)variantAttributes[i].push(rec);
               else if(i===0)attributes.push(rec)});
-            if(unmatched.length){const cands=dictionaryCandidates(dv.values,unmatched[0],name);
-              missingRequired.push({id,name,
-              message:"必填字典属性「"+name+"」按采集值「"+unmatched.join("/")+
-                "」在字典里选不到，待人工选"+
-                (cands.length?"；字典候选："+cands.join("、"):"；字典无候选")})};
+            if(unmatched.length){
+              if(isReq){const cands=dictionaryCandidates(dv.values,unmatched[0],name);
+                missingRequired.push({id,name,
+                message:"必填字典属性「"+name+"」按采集值「"+unmatched.join("/")+
+                  "」在字典里选不到，待人工选"+
+                  (cands.length?"；字典候选："+cands.join("、"):"；字典无候选")})}
+              else optionalSkipped++};
+            if(!isReq&&desiredList.some(Boolean)&&unmatched.length<desiredList.filter(Boolean).length)
+              optionalFilled++;
           }else if(a.dictionary_id){
-            missingRequired.push({id,name,message:"必填字典属性「"+name+"」未拉字典，待选字典值"});
+            if(isReq)missingRequired.push({id,name,message:"必填字典属性「"+name+"」未拉字典，待选字典值"});
+            else optionalSkipped++;
           }else if(perVariant){
             desiredList.forEach((desired,i)=>{if(desired)variantAttributes[i].push({id,name,value:desired})});
-          }else attributes.push({id,name,value:desiredList[0]});
-        }}
+            if(!isReq)optionalFilled++;
+          }else{attributes.push({id,name,value:desiredList[0]});if(!isReq)optionalFilled++}
+        }
+        if(optionalFilled||optionalSkipped)
+          notes.push("可选属性富填充：已填 "+optionalFilled+" 项、跳过 "+optionalSkipped+
+            " 项（无证据/字典选不到不编造，不进必填缺项）");}
       else{attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+(r.message||r.code||"未知"))}}
     catch(e){attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+safe(e.message,120))}}
   /* 多变体自动同合并键 8292：8292 多为非必填、不在必填 schema 里，
@@ -10565,7 +10670,8 @@ function listedMaintenanceGate_raw(input){
   const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
   const str=v=>typeof v==="string"&&v.trim()?v.trim():null;
   const summary={itemCount:0,zeroStock:0,belowFloor:0,unsignedEvidence:0,
-    elasticIn:0,elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0};
+    elasticIn:0,elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0,
+    strikethroughExempt:0};
   if(!o)add("INPUT_UNREADABLE","input","维护巡查输入不可读，补直读证据","unknown");
   if(o){
     const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
@@ -10656,8 +10762,31 @@ function listedMaintenanceGate_raw(input){
         add("PRICE_MISSING",label,"最高价/卡价/划线价缺失或非正","unknown");
       else{
         if(card>highest)add("PRICE_RELATION_INVALID",label,"卡价高于最高价，售价口径错误");
-        if(Math.round(oldP*100)!==Math.round(highest*2*100))
-          add("PRICE_RELATION_INVALID",label,"划线价非最高价精确 2 倍（按分）");}
+        /* 划线分态（2026-12-23 阶段6）：存量/弹性后划线普遍高于 2×现最高价（最高价被弹性压低、
+           划线未同步），精确2倍只适用于提交态。豁免须显式 priceState+来源标注，来源是调用方声明、
+           非可信证据，倍率上限 4 防任意大划线掩盖坏价；缺省不豁免 fail-closed */
+        const psRaw=pureField(it,"priceState");
+        const exact2=Math.round(oldP*100)===Math.round(highest*2*100);
+        if(psRaw===UNREADABLE)
+          add("PRICE_RELATION_INVALID",label,"priceState 不可读，划线口径未核","unknown");
+        else if(psRaw===undefined||psRaw===null||psRaw==="submit"){
+          if(!exact2)add("PRICE_RELATION_INVALID",label,"划线价非最高价精确 2 倍（按分，提交态）")}
+        else if(psRaw==="elastic-post"||psRaw==="legacy"){
+          const srcRaw=pureField(it,"oldPriceSource");
+          const cleanSrc=typeof srcRaw==="string"
+            ?srcRaw.replace(/[\u200b-\u200d\ufeff]/g,"").replace(/[\x00-\x1f\x7f]/g," ")
+              .replace(/\s+/g," ").trim().slice(0,200):"";
+          if(srcRaw===UNREADABLE)
+            add("PRICE_RELATION_INVALID",label,"oldPriceSource 不可读，豁免来源未核","unknown");
+          else if(oldP<highest)
+            add("PRICE_RELATION_INVALID",label,"划线价低于最高价，价格关系错误");
+          else if(oldP>highest*3)
+            add("PRICE_RELATION_INVALID",label,"划线价超最高价 3 倍，异常倍率不豁免、直读核价");
+          else if(!exact2&&(cleanSrc.length<4||
+              /^(unknown|manual|n\/a|none|null|未知|无|待补|直读)$/i.test(cleanSrc)))
+            add("PRICE_RELATION_INVALID",label,"弹性后/存量划线豁免须标注来源 oldPriceSource（非空）");
+          else if(!exact2)summary.strikethroughExempt++}
+        else add("PRICE_RELATION_INVALID",label,"priceState 非法值，划线口径未核","unknown");}
       const rating=num(pureField(it,"rating"));
       if(rating===null)add("RATING_UNKNOWN",label,"内容评级未直读","unknown");
       else if(!(rating>80))add("RATING_NOT_ABOVE_80",label,"评级须强制 >80，补属性/视频后复核");
@@ -10733,6 +10862,9 @@ function listedMaintenanceGate_raw(input){
         add("WRITEBACK_CONFLICT",label,"疑似 ERP 价格回写冲突，直读核价后呈用户，不自动改价");}
       else if(wb!==false&&wb!==undefined)
         add("WRITEBACK_UNKNOWN",label,"价格回写冲突状态未核","unknown");});}
+  if(summary.strikethroughExempt>0)
+    decisions.push({code:"STRIKETHROUGH_EXEMPT",item:"items",
+      detail:summary.strikethroughExempt+" 款划线按弹性后/存量口径豁免精确2倍（来源标注在输入侧，倍率≤3），呈用户知悉"});
   const hasFail=blockers.some(b=>b.kind!=="unknown");
   const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
   return{status,ready:status==="ready",executed:false,summary,decisions,blockers,
@@ -10740,9 +10872,110 @@ function listedMaintenanceGate_raw(input){
 function listedMaintenanceGate(input){try{return listedMaintenanceGate_raw(input)}catch(_e){
   return{status:"blocked",ready:false,executed:false,
     summary:{itemCount:0,zeroStock:0,belowFloor:0,unsignedEvidence:0,elasticIn:0,
-      elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0},
+      elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0,
+      strikethroughExempt:0},
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示巡查证据齐全可呈用户决策，不等于阶段6验收通过；改价/加弹性/归档等动作须用户确认后另走，本门禁不执行。"}}}
+
+/* 阶段6 证据/仓库喂入通道（2026-12-23）：把逐款直读 items 与证据索引/仓库索引合并成
+   listedMaintenanceGate 输入。索引以 sku 与 offerId 双键登记；双键指向不同记录、重复键、
+   来源缺失、checkedAt 过期/未来/非法一律不喂（保持 unknown fail-closed）并给诊断，
+   不静默选一、不跨店复用未限定店铺的索引。纯函数 executed=false，不证明来源可信。 */
+function buildMaintenanceFeed_raw(input){
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  const diagnostics=[];
+  const diag=(code,item,detail)=>diagnostics.push({code,item,detail});
+  if(!o)return{ok:false,executed:false,items:[],diagnostics:[{code:"INPUT_UNREADABLE",item:"input",detail:"喂入输入不可读"}]};
+  const nowRaw=pureField(o,"now");
+  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
+    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const maxAgeRaw=pureField(o,"maxAgeMinutes");
+  const maxAge=(maxAgeRaw===undefined||maxAgeRaw===null)?30:
+    (typeof maxAgeRaw==="number"&&Number.isFinite(maxAgeRaw)?maxAgeRaw:NaN);
+  const storeRaw=pureField(o,"store");
+  const store=typeof storeRaw==="string"&&storeRaw.trim()?storeRaw.trim():null;
+  if(!Number.isFinite(nowMs))diag("NOW_UNKNOWN","now","now 不可读，索引新鲜度不可核，全部不喂");
+  if(!(maxAge>0&&maxAge<=1440))diag("MAX_AGE_INVALID","maxAgeMinutes","新鲜度上限须 1–1440 分钟，全部不喂");
+  if(!store)diag("STORE_UNCLEAR","store","店铺未明，索引不跨店复用，全部不喂");
+  const freshOk=Number.isFinite(nowMs)&&maxAge>0&&maxAge<=1440&&Boolean(store);
+  const cleanSrc=v=>typeof v==="string"
+    ?v.replace(/[\u200b-\u200d\ufeff]/g,"").replace(/[\x00-\x1f\x7f]/g," ")
+      .replace(/\s+/g," ").trim().slice(0,200):"";
+  const indexOf=(field,label)=>{
+    const raw=pureField(o,field);
+    const bySku=new Map(),byOffer=new Map(),conflicts=new Set();
+    if(raw===UNREADABLE){diag("INDEX_UNREADABLE",field,label+"索引不可读，不喂");return{bySku,byOffer,conflicts}}
+    if(raw===undefined||raw===null)return{bySku,byOffer,conflicts};
+    if(!Array.isArray(raw)){diag("INDEX_INVALID",field,label+"索引须为数组，不喂");return{bySku,byOffer,conflicts}}
+    if(raw.length>10000){diag("INDEX_TOO_MANY",field,label+"索引超 10000 条，不喂");return{bySku,byOffer,conflicts}}
+    raw.forEach((rec,i)=>{
+      const at=field+"["+i+"]";
+      if(!rec||typeof rec!=="object"||Array.isArray(rec)){diag("INDEX_RECORD_INVALID",at,label+"索引记录非对象，跳过");return}
+      const recStore=pureField(rec,"store");
+      if(recStore!==undefined&&recStore!==null&&recStore!==store){
+        diag("INDEX_STORE_MISMATCH",at,label+"索引记录店铺与本店不符，不喂");return}
+      const skuRaw=pureField(rec,"sku"),offerRaw=pureField(rec,"offerId");
+      const sku=(typeof skuRaw==="string"&&skuRaw.trim())?skuRaw.trim()
+        :(Number.isInteger(skuRaw)&&skuRaw>0?String(skuRaw):null);
+      const offer=typeof offerRaw==="string"&&offerRaw.trim()?offerRaw.trim():null;
+      if(skuRaw===UNREADABLE||offerRaw===UNREADABLE){diag("INDEX_KEY_UNREADABLE",at,label+"索引键不可读，跳过");return}
+      if(!sku&&!offer){diag("INDEX_KEY_MISSING",at,label+"索引记录无 sku/offerId，跳过");return}
+      const srcRaw=pureField(rec,"source"),atRaw=pureField(rec,"checkedAt");
+      const src=cleanSrc(srcRaw);
+      const atMs=typeof atRaw==="string"?Date.parse(atRaw)
+        :(typeof atRaw==="number"&&Number.isFinite(atRaw)?atRaw:NaN);
+      if(srcRaw===UNREADABLE||!src){diag("INDEX_SOURCE_MISSING",at,label+"索引来源缺失，不喂");return}
+      if(!Number.isFinite(atMs)){diag("INDEX_TIME_UNKNOWN",at,label+"索引 checkedAt 缺失/非法，不喂");return}
+      if(freshOk&&(atMs>nowMs+5*60*1000||nowMs-atMs>maxAge*60*1000)){
+        diag("INDEX_STALE",at,label+"索引已过期或时间在未来，不喂");return}
+      const entry={rec,sku,offer,source:src,checkedAt:atRaw};
+      for(const [map,key] of [[bySku,sku],[byOffer,offer]]){
+        if(!key)continue;
+        if(map.has(key)&&map.get(key)!==entry){conflicts.add(key);
+          diag("INDEX_KEY_CONFLICT",key,label+"索引键重复指向不同记录，不喂该键")}
+        else map.set(key,entry)}});
+    return{bySku,byOffer,conflicts}};
+  const evIdx=indexOf("evidenceIndex","证据"),whIdx=indexOf("warehouseIndex","仓库");
+  const itemsRaw=pureField(o,"items");
+  const itemsIn=Array.isArray(itemsRaw)?itemsRaw:null;
+  if(!itemsIn){diag("ITEMS_MISSING","items","直读 items 缺失或非数组");
+    return{ok:false,executed:false,items:[],diagnostics}}
+  const pick=(idx,sku,offer,label)=>{
+    const a=sku&&!idx.conflicts.has(sku)?idx.bySku.get(sku):undefined;
+    const b=offer&&!idx.conflicts.has(offer)?idx.byOffer.get(offer):undefined;
+    if(a&&b&&a!==b){diag("FEED_IDENTITY_CONFLICT",label,"sku 与 offerId 指向不同索引记录，不喂");return null}
+    return a||b||null};
+  let fedEvidence=0,fedWarehouse=0;
+  const items=itemsIn.map((raw,i)=>{
+    const it=(raw&&typeof raw==="object"&&!Array.isArray(raw))?raw:null;
+    if(!it)return raw;
+    const skuRaw=pureField(it,"sku"),offerRaw=pureField(it,"offerId");
+    const sku=(typeof skuRaw==="string"&&skuRaw.trim())?skuRaw.trim()
+      :(Number.isInteger(skuRaw)&&skuRaw>0?String(skuRaw):null);
+    const offer=typeof offerRaw==="string"&&offerRaw.trim()?offerRaw.trim():null;
+    const label=offer||sku||("items["+i+"]");
+    const out={...it};
+    if(freshOk){
+      const hit=pick(evIdx,sku,offer,label);
+      if(hit){const present=pureField(hit.rec,"present"),signed=pureField(hit.rec,"signed");
+        if(typeof present==="boolean"&&typeof signed==="boolean"){
+          out.evidence={present,signed,source:hit.source,checkedAt:hit.checkedAt};fedEvidence++}
+        else diag("EVIDENCE_RECORD_INVALID",label,"证据索引 present/signed 须严格布尔，不喂")}
+      else{const ex=pureField(it,"evidence");
+        if(ex!==undefined&&!(ex&&typeof ex==="object"&&cleanSrc(pureField(ex,"source"))))
+          diag("EVIDENCE_EXISTING_NO_SOURCE",label,"已有证据无来源标注且索引未命中，门禁侧核")}}
+    if(freshOk){
+      const hit=pick(whIdx,sku,offer,label);
+      if(hit){const wh=pureField(hit.rec,"warehouseId");
+        if(typeof wh==="string"&&wh.trim()){
+          out.warehouseId=wh.trim();out.warehouseSource=hit.source;fedWarehouse++}
+        else diag("WAREHOUSE_RECORD_INVALID",label,"仓库索引 warehouseId 缺失，不喂")}}
+    return out});
+  return{ok:true,executed:false,store,items,fedEvidence,fedWarehouse,diagnostics,
+    note:"喂入只合并索引事实，不写上游、不证明来源可信；未喂款在门禁里保持 unknown。"}}
+function buildMaintenanceFeed(input){try{return buildMaintenanceFeed_raw(input)}catch(_e){
+  return{ok:false,executed:false,items:[],fedEvidence:0,fedWarehouse:0,
+    diagnostics:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed"}]}}}
 
 function marketDataStage7Gate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
@@ -10931,4 +11164,4 @@ function marketDataStage7Gate(input){try{return marketDataStage7Gate_raw(input)}
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
