@@ -8407,7 +8407,7 @@ function oralDryRunChecklistGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const previewRaw=pureField(o,"preview"),submitRaw=pureField(o,"submitResult"),rulesRaw=pureField(o,"storeRules");
   const steps=[],blockers=[];
-  const step=(name,status,code,detail)=>{steps.push({name,status,...(code?{code}:{})});
+  const step=(name,status,code,detail,extra)=>{steps.push({name,status,...(code?{code}:{}),...(extra||{})});
     if(status!=="pass")blockers.push({code:code||"FIELD_UNKNOWN",item:name,detail})};
   const p=(previewRaw&&typeof previewRaw==="object"&&!Array.isArray(previewRaw))?previewRaw:null;
   const s=(submitRaw&&typeof submitRaw==="object"&&!Array.isArray(submitRaw))?submitRaw:null;
@@ -8422,11 +8422,19 @@ function oralDryRunChecklistGate_raw(input){
   else if(sel===UNREADABLE||varc===UNREADABLE)step("variantCount","unknown","FIELD_UNKNOWN","选中规格/变体数不可读");
   else step("variantCount","fail","VARIANT_COUNT_MISMATCH","变体数≠选中规格数");
   const mergeKeys=pf("mergeKeys");
-  if(Array.isArray(mergeKeys)&&Number.isInteger(varc)&&mergeKeys.length===varc&&mergeKeys.length>0
-    &&mergeKeys.every(k=>k!==null&&k!==undefined&&String(k).trim()!==""&&String(k)===String(mergeKeys[0])))
+  /* 单规格 count=1 无合并键是真实形态（无卡可并），仅 sel===varc===1 严格整数时豁免；
+     多变体维持原口径不放松：键数=变体数、全非空同值。 */
+  const singleVariant=sel===1&&varc===1;
+  const validKey=k=>k!==null&&k!==undefined&&String(k).trim()!=="";
+  if(singleVariant&&(mergeKeys===undefined||(Array.isArray(mergeKeys)&&mergeKeys.length===0)))
+    step("mergeKey","pass",null,null,{mergeKeyExempt:true});
+  else if(Array.isArray(mergeKeys)&&Number.isInteger(varc)&&mergeKeys.length===varc&&mergeKeys.length>0
+    &&mergeKeys.every(k=>validKey(k)&&String(k)===String(mergeKeys[0])))
     step("mergeKey","pass");
   else if(mergeKeys===UNREADABLE)step("mergeKey","unknown","FIELD_UNKNOWN","合并键不可读");
-  else step("mergeKey","fail","MERGE_KEY_MISMATCH","合并键缺失或不一致，变体不会合并一卡");
+  else step("mergeKey","fail","MERGE_KEY_MISMATCH",singleVariant
+    ?"单变体合并键形态非法（须缺失/空数组/单个非空键）"
+    :"合并键缺失或不一致，变体不会合并一卡");
   const rating=pf("rating");
   if(typeof rating==="number"&&Number.isFinite(rating)&&rating>80)step("rating","pass");
   else if(rating===UNREADABLE||typeof rating!=="number"||!Number.isFinite(rating))
@@ -8459,9 +8467,33 @@ function oralDryRunChecklistGate_raw(input){
   if(card!==null&&max!==null&&card<=max)step("cardPrice","pass");
   else if(card===null||max===null)step("cardPrice","unknown","FIELD_UNKNOWN","卡价/最高价不可读或精度非法");
   else step("cardPrice","fail","PRICE_LIMIT_EXCEEDED","卡价超过最高价");
-  if(max!==null&&old!==null&&old===max*2)step("oldPrice","pass");
-  else if(max===null||old===null)step("oldPrice","unknown","FIELD_UNKNOWN","最高价/划线价不可读或精度非法");
-  else step("oldPrice","fail","STRIKETHROUGH_MISMATCH","划线价须精确等于最高价2倍");
+  /* 划线分两态：提交态（缺省，fail-closed）划线=2×提交最高价精确成立；
+     弹性后态最高价被弹性压低、划线未同步，只核划线≥最高价且必须标注来源，
+     无标注/未知态不放行。priceState 精确匹配，不做大小写/空白归一。 */
+  const priceStateRaw=pf("priceState");
+  const priceState=priceStateRaw===undefined?"submit":priceStateRaw;
+  if(priceStateRaw===UNREADABLE)
+    step("oldPrice","unknown","FIELD_UNKNOWN","priceState 不可读，划线口径未明");
+  else if(priceState!=="submit"&&priceState!=="elastic-post")
+    step("oldPrice","fail","STRIKETHROUGH_MISMATCH","priceState 非法（仅 submit/elastic-post），划线口径未明不放行");
+  else if(max===null||old===null)
+    step("oldPrice","unknown","FIELD_UNKNOWN","最高价/划线价不可读或精度非法");
+  else if(priceState==="submit"){
+    if(old===max*2)step("oldPrice","pass",null,null,{priceState});
+    else step("oldPrice","fail","STRIKETHROUGH_MISMATCH","提交态划线价须精确等于提交最高价2倍")}
+  else{
+    /* priceState 是调用方按弹性直读事实填的口径声明（同评级/费用，纯门禁无法上游验真），
+       step 标注来源备审计；来源先清零宽/控制字符防冒充与日志注入。 */
+    const oldPriceSource=pf("oldPriceSource");
+    const cleanSource=typeof oldPriceSource==="string"
+      ?oldPriceSource.replace(/[\u200b-\u200d\ufeff]/g,"").replace(/[\x00-\x1f\x7f]/g," ")
+        .replace(/\s+/g," ").trim():"";
+    if(oldPriceSource===UNREADABLE)
+      step("oldPrice","unknown","FIELD_UNKNOWN","弹性后划线来源不可读");
+    else if(old>=max&&cleanSource)
+      step("oldPrice","pass",null,null,{priceState,oldPriceSource:cleanSource.slice(0,200)});
+    else step("oldPrice","fail","STRIKETHROUGH_MISMATCH",
+      "弹性后态划线须≥最高价且标注来源（oldPriceSource 非空）")}
   const currency=pf("currency");
   if(typeof currency==="string"&&currency.trim())step("currency","pass");
   else step("currency","unknown","FIELD_UNKNOWN","币种未明，金额不可核");
