@@ -252,22 +252,56 @@ function cleanVideo_raw(raw,prev){
   const noteV=safeGet(raw,"note");if(noteV===UNREADABLE)return{error:"视频字段 note 不可读"};
   return{video:{url,coverUrl,durationSec,width,height,sizeMb,status,
     note:safe(noteV,300)}}}
+/* 导出纯函数入参门禁（2026-12-23 Codex 做设计、Antigravity 互查）：撤销 Proxy/throwing
+   getter 不抛错；被采用字段单读、未采用不读；不可读 fail-closed 不误报成功/不产假
+   利润/不发假货号/不误命中。合法语义不变。 */
+function pureObj(v){try{return !!v&&typeof v==="object"&&!Array.isArray(v)}catch(_e){return false}}
 function convertImagePublicLinks(item,confirm){
-  const d=(item&&item.listingDraft&&typeof item.listingDraft==="object"&&!Array.isArray(item.listingDraft))?item.listingDraft:{};
-  const lc=(item&&item.assetLifecycle&&typeof item.assetLifecycle==="object"&&!Array.isArray(item.assetLifecycle))?item.assetLifecycle:{};
-  const lcAssets=Array.isArray(lc.assets)?lc.assets.filter(a=>a&&typeof a==="object"&&!Array.isArray(a)):[];
-  const refs=[...(Array.isArray(d.images)?d.images:[]),
-    ...(lcAssets.filter(a=>a.status==="approved").map(a=>a.driveFileId))];
+  const fail=(message,links)=>({ok:false,status:422,message,links:links||[]});
+  if(!item||typeof item!=="object")return fail("没有可转换的图片（草稿图片或已批准网盘原图为空）");
+  if(!pureObj(item))return fail("图片字段不可读，未转换");
+  const draftRaw=safeGet(item,"listingDraft"),lcRaw=safeGet(item,"assetLifecycle");
+  if(draftRaw===UNREADABLE||lcRaw===UNREADABLE)return fail("图片字段不可读，未转换");
+  const d=pureObj(draftRaw)?draftRaw:{},lc=pureObj(lcRaw)?lcRaw:{};
+  const imagesRaw=pureObj(draftRaw)?safeGet(d,"images"):undefined;
+  const assetsRaw=pureObj(lcRaw)?safeGet(lc,"assets"):undefined;
+  if(imagesRaw===UNREADABLE||assetsRaw===UNREADABLE)return fail("图片字段不可读，未转换");
+  const imgSnap=pureArr(imagesRaw,10000),assetSnap=pureArr(assetsRaw,10000);
+  if(imgSnap.truncated||assetSnap.truncated)return fail("图片条目过多，未转换");
+  const draftImages=imgSnap.notArray?[]:imgSnap.items;
+  const lcAssets=[];
+  for(const a of (assetSnap.notArray?[]:assetSnap.items)){
+    if(!pureObj(a))continue;
+    const status=safeGet(a,"status");
+    if(status===UNREADABLE){lcAssets.push({a,status:null,id:null,badStatus:true});continue}
+    if(status!=="approved"){lcAssets.push({a,status,id:null});continue}
+    const id=safeGet(a,"driveFileId");
+    if(id===UNREADABLE){lcAssets.push({a,status,id:null,badId:true});continue}
+    lcAssets.push({a,status,id})}
+  const refs=[...draftImages,...lcAssets.filter(x=>x.status==="approved").map(x=>x.id)];
   const links=[],seen=new Set();
   for(const ref of refs){const id=driveFileIdFromRef(ref);const url=id?drivePublicUrl(id):cleanHttpsUrl(ref);
     if(url&&!seen.has(url)){seen.add(url);links.push({driveFileId:id||null,publicUrl:url,source:id?"google-drive":"https"})}}
-  if(!links.length)return{ok:false,status:422,message:"没有可转换的图片（草稿图片或已批准网盘原图为空）",links};
+  if(!links.length)return fail("没有可转换的图片（草稿图片或已批准网盘原图为空）",links);
   if(confirm!==true)return{ok:true,dryRun:true,submitted:false,links,
     message:"dry-run 预览，未写回；请先在 Google 网盘把图片设为“知道链接的人可查看”，确认后 confirm=true 才写公开链接"};
+  /* 写回完整性：坏条目被跳过时写回会删条目，整体禁止提交 */
+  if(imgSnap.bad||assetSnap.bad||lcAssets.some(x=>x.badId))return fail("图片条目不可读，未写回",links);
   const byId=new Map(links.filter(x=>x.driveFileId).map(x=>[x.driveFileId,x.publicUrl]));
-  const images=(Array.isArray(d.images)?d.images:[]).map(ref=>byId.get(driveFileIdFromRef(ref))||ref);
-  const assets=lcAssets.map(a=>a.status==="approved"&&byId.has(a.driveFileId)
-    ?{...a,publicUrl:byId.get(a.driveFileId),sharingConfirmed:true,publicStatus:"confirmed"}:a);
+  const images=draftImages.map(ref=>byId.get(driveFileIdFromRef(ref))||ref);
+  const assets=[];
+  for(const x of lcAssets){
+    if(x.status==="approved"&&byId.has(x.id)){
+      let keys;try{keys=Reflect.ownKeys(x.a)}catch(_e){return fail("已批准原图不可读，未写回",links)}
+      const copy={};
+      for(const k of keys){if(typeof k!=="string")continue;
+        let desc;try{desc=Object.getOwnPropertyDescriptor(x.a,k)}catch(_e){return fail("已批准原图不可读，未写回",links)}
+        if(!desc||!desc.enumerable)continue;
+        const v=safeGet(x.a,k);if(v===UNREADABLE)return fail("已批准原图不可读，未写回",links);
+        Object.defineProperty(copy,k,{value:v,writable:true,enumerable:true,configurable:true})}
+      copy.publicUrl=byId.get(x.id);copy.sharingConfirmed=true;copy.publicStatus="confirmed";
+      assets.push(copy);
+    }else assets.push(x.a)}
   return{ok:true,dryRun:false,submitted:true,links,images,assets,
     message:"图片公开链接已写回草稿与已批准原图（分享权限由确认人负责）"}}
 function cleanListingDraft_raw(rawIn,itemIn){
@@ -3101,17 +3135,42 @@ function cleanOfferNoConfig_raw(raw,storeName,prev){
   const parseDateStr=v=>strictOrigUpdatedAt(v)||null;
   return{config:{store:name,prefix,dateFormat,separator,seqDigits,nextSeq,lastDate,timezone,
     updatedAt:parseDateStr(raw.updatedAt)||parseDateStr(pv.updatedAt)||null}}}
+function offerCfgSnap(cfg){
+  if(!pureObj(cfg))return null;
+  const out={};
+  for(const k of["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"]){
+    const v=safeGet(cfg,k);if(v===UNREADABLE)return null;out[k]=v}
+  if(typeof out.prefix!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(out.prefix))return null;
+  if(!["YYYYMMDD","YYMMDD","none"].includes(out.dateFormat))return null;
+  if(typeof out.separator!=="string"||!/^[-._]?$/.test(out.separator))return null;
+  const digits=typeof out.seqDigits==="string"&&/^\d+$/.test(out.seqDigits.trim())?Number(out.seqDigits.trim()):out.seqDigits;
+  if(!Number.isInteger(digits)||digits<1||digits>6)return null;
+  out.seqDigits=digits;
+  const tz=out.timezone||"Asia/Shanghai";
+  if(typeof tz!=="string"||!validTimeZone(tz))return null;
+  return out}
 function offerDatePart(cfg,date){
-  const d=date?new Date(date):new Date();
+  let d,isDate=false;
+  try{isDate=date instanceof Date}catch(_e){return null}
+  if(!date)d=new Date();
+  else if(isDate)d=date;
+  else if(typeof date==="number"&&Number.isFinite(date))d=new Date(date);
+  else if(typeof date==="string"&&date.trim())d=new Date(date);
+  else return null;
+  try{if(!Number.isFinite(d.getTime()))return null}catch(_e){return null}
   const ymd=zonedYmd(d,cfg.timezone||"Asia/Shanghai");
+  if(!ymd)return null;
   const part=cfg.dateFormat==="none"?"":cfg.dateFormat==="YYMMDD"
     ?ymd.slice(2,4)+ymd.slice(5,7)+ymd.slice(8,10)
     :ymd.replace(/-/g,"");
   return{ymd,part}}
 function generateOfferId(cfg,date,seq){
-  const{part}=offerDatePart(cfg,date);
-  const seqPart=String(seq).padStart(cfg.seqDigits,"0");
-  return[ cfg.prefix,part,seqPart].filter(x=>x!=="").join(cfg.separator)}
+  const snap=offerCfgSnap(cfg);if(!snap)return null;
+  const seqN=typeof seq==="string"&&/^\d+$/.test(seq.trim())?Number(seq.trim()):seq;
+  if(!Number.isSafeInteger(seqN)||seqN<1)return null;
+  const dp=offerDatePart(snap,date);if(!dp)return null;
+  const seqPart=String(seqN).padStart(snap.seqDigits,"0");
+  return[snap.prefix,dp.part,seqPart].filter(x=>x!=="").join(snap.separator)}
 function allocateOfferIds(cfg,count,date,confirm){
   let n=1;
   if(count!==undefined){
@@ -3131,10 +3190,30 @@ function allocateOfferIds(cfg,count,date,confirm){
     }
     n=parsed;
   }
-  const{ymd}=offerDatePart(cfg,date);
-  const start=(cfg.dateFormat!=="none"&&cfg.lastDate&&cfg.lastDate!==ymd)?1:cfg.nextSeq;
-  const offerIds=[];for(let i=0;i<n;i++)offerIds.push(generateOfferId(cfg,date,start+i));
-  const next={...cfg,nextSeq:start+n,lastDate:cfg.dateFormat==="none"?cfg.lastDate:ymd,
+  const fail=msg=>({error:msg,offerIds:[],consumed:false,config:cfg,nextConfig:cfg,message:msg});
+  const snap=offerCfgSnap(cfg);if(!snap)return fail("货号配置不可读，未分配");
+  const nextSeq=typeof snap.nextSeq==="string"&&/^\d+$/.test(snap.nextSeq.trim())?Number(snap.nextSeq.trim()):snap.nextSeq;
+  if(!Number.isInteger(nextSeq)||nextSeq<1||nextSeq>999999)return fail("货号配置下一序号无效，未分配");
+  const rawLastDate=snap.lastDate;
+  if(rawLastDate!==null&&rawLastDate!==undefined&&
+     (typeof rawLastDate!=="string"||(rawLastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(rawLastDate))))
+    return fail("货号配置 lastDate 无效，未分配");
+  snap.lastDate=rawLastDate||"";
+  /* 额外字段安全复制：不可读整体不分配，不静默丢失合法数据 */
+  let keys;try{keys=Reflect.ownKeys(cfg)}catch(_e){return fail("货号配置不可读，未分配")}
+  const extra={};
+  for(const k of keys){if(typeof k!=="string")continue;
+    if(["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"].includes(k))continue;
+    let desc;try{desc=Object.getOwnPropertyDescriptor(cfg,k)}catch(_e){return fail("货号配置不可读，未分配")}
+    if(!desc||!desc.enumerable)continue;
+    const v=safeGet(cfg,k);if(v===UNREADABLE)return fail("货号配置不可读，未分配");
+    Object.defineProperty(extra,k,{value:v,writable:true,enumerable:true,configurable:true})}
+  const dp=offerDatePart(snap,date);if(!dp)return fail("货号日期无效，未分配");
+  const start=(snap.dateFormat!=="none"&&snap.lastDate&&snap.lastDate!==dp.ymd)?1:nextSeq;
+  const offerIds=[];
+  for(let i=0;i<n;i++){const id=generateOfferId(snap,date,start+i);
+    if(!id)return fail("货号生成失败，未分配");offerIds.push(id)}
+  const next={...extra,...snap,nextSeq:start+n,lastDate:snap.dateFormat==="none"?rawLastDate:dp.ymd,
     updatedAt:new Date().toISOString()};
   const confirmed=confirm===true;
   return{offerIds,consumed:confirmed,config:confirmed?next:cfg,nextConfig:next,
@@ -4140,14 +4219,23 @@ const FREIGHT_TIERS=[ // [档位,P,Q,货值上限₽,重量上限g]，货值=最
   ["Small",15.48,24.2,7000,2000],["Big",34.82,16.4,7000,Infinity],
   ["Premium Small",21.28,24.2,Infinity,5000],["Premium Big",59.97,22.2,Infinity,Infinity]];
 const r2=n=>Math.round(n*100)/100;
+function pricingNum(v){const n=parsePrice(v);return Number.isFinite(n)?n:null}
 function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
-  const valueRub=maxPrice*FX_RUB;
+  const mp=pricingNum(maxPrice),wg=pricingNum(weightG);
+  if(mp===null||wg===null)return{error:"运费测算最高价/毛重须为有效数字"};
+  const dim=v=>(v===null||v===undefined||v==="")?null:pricingNum(v);
+  const len=dim(lenCm),wid=dim(widCm),hei=dim(heiCm);
+  if((lenCm!==null&&lenCm!==undefined&&lenCm!==""&&len===null)||
+     (widCm!==null&&widCm!==undefined&&widCm!==""&&wid===null)||
+     (heiCm!==null&&heiCm!==undefined&&heiCm!==""&&hei===null))
+    return{error:"运费测算包装长宽高须为有效数字"};
+  const valueRub=mp*FX_RUB;
   const band=valueRub<=1500?0:valueRub<=7000?1:2;
-  const heavy=weightG>(band===0?500:band===1?2000:5000);
+  const heavy=wg>(band===0?500:band===1?2000:5000);
   const t=FREIGHT_TIERS[band*2+(heavy?1:0)];
   // 体积重只在 Big/Premium Big 算(÷12 cm→g)，计费重取大
-  let billG=weightG,volG=null;
-  if(heavy&&band>0&&lenCm>0&&widCm>0&&heiCm>0){volG=lenCm*widCm*heiCm/12;billG=Math.max(weightG,volG)}
+  let billG=wg,volG=null;
+  if(heavy&&band>0&&len>0&&wid>0&&hei>0){volG=len*wid*hei/12;billG=Math.max(wg,volG)}
   return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
     freightP:t[1],freightQ:t[2],freight:r2(t[1]+t[2]*billG/1000)}}
 const ELASTIC_PRICE_BASIS="售价=弹性后卡价，最高价由系统反推";
@@ -4170,55 +4258,95 @@ function elasticHighestForCard(targetCard,cardRatio=0.88){
     priceBasis:ELASTIC_PRICE_BASIS
   };
 }
+function pricingSnap(p){
+  if(!pureObj(p))return null;
+  const raw={};
+  for(const k of["cardRatio","weightG","lenCm","widCm","heiCm","commissionRate","purchasePrice"]){
+    const v=safeGet(p,k);if(v===UNREADABLE)return null;raw[k]=v}
+  const cardRatio=(raw.cardRatio===null||raw.cardRatio===undefined)?0.88:pricingNum(raw.cardRatio);
+  const weightG=pricingNum(raw.weightG),commissionRate=pricingNum(raw.commissionRate),
+    purchasePrice=pricingNum(raw.purchasePrice);
+  if(cardRatio===null||weightG===null||commissionRate===null||purchasePrice===null)return null;
+  const dim=v=>(v===null||v===undefined||v==="")?null:pricingNum(v);
+  const lenCm=dim(raw.lenCm),widCm=dim(raw.widCm),heiCm=dim(raw.heiCm);
+  if((raw.lenCm!==null&&raw.lenCm!==undefined&&raw.lenCm!==""&&lenCm===null)||
+     (raw.widCm!==null&&raw.widCm!==undefined&&raw.widCm!==""&&widCm===null)||
+     (raw.heiCm!==null&&raw.heiCm!==undefined&&raw.heiCm!==""&&heiCm===null))return null;
+  return{cardRatio,weightG,lenCm,widCm,heiCm,commissionRate,purchasePrice}}
 function calcAtMax(p,maxPrice){
-  const cardRatio=p&&p.cardRatio!=null?p.cardRatio:0.88;
-  const cardPrice=maxPrice*cardRatio,discount=maxPrice-cardPrice;
-  const fr=freightTier(maxPrice,p.weightG,p.lenCm,p.widCm,p.heiCm);
-  const eServiceRub=Math.min(200,Math.max(15,maxPrice*FX_RUB*0.02));
+  const snap=pricingSnap(p),mp=pricingNum(maxPrice);
+  if(!snap||mp===null)return{error:"定价测算输入不可读或须为有效数字"};
+  const{cardRatio,weightG,lenCm,widCm,heiCm,commissionRate,purchasePrice}=snap;
+  const cardPrice=mp*cardRatio,discount=mp-cardPrice;
+  const fr=freightTier(mp,weightG,lenCm,widCm,heiCm);
+  if(fr.error)return fr;
+  const eServiceRub=Math.min(200,Math.max(15,mp*FX_RUB*0.02));
   const eService=eServiceRub/FX_RUB,acquiring=cardPrice*0.019;
-  const commission=Math.max(maxPrice*p.commissionRate-discount,maxPrice*p.commissionRate*0.01,1/FX_RUB);
+  const commission=Math.max(mp*commissionRate-discount,mp*commissionRate*0.01,1/FX_RUB);
   const proceeds=cardPrice-eService-acquiring-commission;
-  const profit=proceeds-p.purchasePrice-fr.freight;
+  const profit=proceeds-purchasePrice-fr.freight;
   const vat2027=cardPrice*22/122;
   const proceedsAfterVat=proceeds-vat2027;
   const profitAfterVat=profit-vat2027;
+  if(![cardPrice,commission,proceeds,profit,profitAfterVat].every(Number.isFinite))
+    return{error:"定价测算结果无效"};
   const cardPriceR2=r2(cardPrice);
-  return{maxPrice:r2(maxPrice),cardPrice:cardPriceR2,salePrice:cardPriceR2,elasticCardPrice:cardPriceR2,listPrice:r2(maxPrice*2),
+  return{maxPrice:r2(mp),cardPrice:cardPriceR2,salePrice:cardPriceR2,elasticCardPrice:cardPriceR2,listPrice:r2(mp*2),
     tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
     freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
-    eService:r2(eService),eServiceRub:r2(eServiceRub),eServiceRawRub:r2(maxPrice*FX_RUB*0.02),
+    eService:r2(eService),eServiceRub:r2(eServiceRub),eServiceRawRub:r2(mp*FX_RUB*0.02),
     acquiring:r2(acquiring),commission:r2(commission),
-    discount:r2(discount),commissionGross:r2(maxPrice*p.commissionRate),
-    commissionFloor:r2(Math.max(maxPrice*p.commissionRate*0.01,1/FX_RUB)),
+    discount:r2(discount),commissionGross:r2(mp*commissionRate),
+    commissionFloor:r2(Math.max(mp*commissionRate*0.01,1/FX_RUB)),
     proceeds:r2(proceeds),
     profit:r2(profit),profitRate:proceeds>0?Math.round(profit/proceeds*10000)/10000:null,
     vat2027:r2(vat2027),proceedsAfterVat:r2(proceedsAfterVat),profitAfterVat:r2(profitAfterVat),
     profitRateAfterVat:proceedsAfterVat>0?Math.round(profitAfterVat/proceedsAfterVat*10000)/10000:null,
     fxRub:FX_RUB,priceBasis:ELASTIC_PRICE_BASIS,basis:"到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；含2027增值税字段：vat2027=卡价×22/122，税后到手=到手−vat2027，税后纯利润=纯利润−vat2027，税后利润率=税后纯利润÷税后到手；不含广告、type122中介费"}}
 function calcPricingByRate(p,targetRate,rateKey){
+  const snap=pricingSnap(p),tr=pricingNum(targetRate);
+  if(!snap||tr===null||!["profitRate","profitRateAfterVat"].includes(rateKey))
+    return{error:"定价测算输入不可读或须为有效数字"};
   const b1=Math.floor(1500/FX_RUB*100)/100,b2=Math.floor(7000/FX_RUB*100)/100;
   const segs=[[0.01,b1],[r2(b1+0.01),b2],[r2(b2+0.01),1e6]];
   for(const [segLo,segHi] of segs){
-    const hiRes=calcAtMax(p,segHi);
-    if(hiRes[rateKey]===null||hiRes[rateKey]<targetRate)continue;
-    let lo=segLo,hi=segHi;
-    for(let i=0;i<60;i++){const mid=(lo+hi)/2,mr=calcAtMax(p,mid)[rateKey];
-      if(mr!==null&&mr>=targetRate)hi=mid;else lo=mid}
+    const hiRes=calcAtMax(snap,segHi);
+    if(hiRes.error)return hiRes;
+    if(hiRes[rateKey]===null||hiRes[rateKey]<tr)continue;
+    let lo=segLo,hi=segHi,failed=null;
+    for(let i=0;i<60;i++){const mid=(lo+hi)/2,mr=calcAtMax(snap,mid);
+      if(mr.error){failed=mr;break}
+      if(mr[rateKey]!==null&&mr[rateKey]>=tr)hi=mid;else lo=mid}
+    if(failed)return failed;
     let cand=Math.min(segHi,Math.ceil(hi*100)/100);
-    let res=calcAtMax(p,cand);
-    if((res[rateKey]===null||res[rateKey]<targetRate)&&cand+0.01<=segHi)res=calcAtMax(p,r2(cand+0.01));
-    if(res[rateKey]!==null&&res[rateKey]>=targetRate)return res}
+    let res=calcAtMax(snap,cand);
+    if(res.error)return res;
+    if((res[rateKey]===null||res[rateKey]<tr)&&cand+0.01<=segHi)res=calcAtMax(snap,r2(cand+0.01));
+    if(res.error)return res;
+    if(res[rateKey]!==null&&res[rateKey]>=tr)return res}
   return{error:"目标利润率过高，最高价 ¥1,000,000 内达不到，请降低目标或核对采购价/佣金率"}}
 function calcPricing(p){ // p 已清洗；mode=card 按目标卡价(弹性后售价)，mode=rate 按目标纯利润率反推最高价(按货值分档分段二分，取满足目标的最小价)
-  const cr=p&&p.cardRatio!=null?p.cardRatio:0.88;
-  if(p.mode==="card"){
-    const tc=p.targetCard!=null?p.targetCard:(p.salePrice!=null?p.salePrice:p.elasticCardPrice);
-    return calcAtMax({...p,cardRatio:cr},tc/cr);
+  if(!pureObj(p))return{error:"定价测算输入不可读或须为有效数字"};
+  const mode=safeGet(p,"mode");if(mode===UNREADABLE)return{error:"定价测算输入不可读"};
+  const snap=pricingSnap(p);if(!snap)return{error:"定价测算输入不可读或须为有效数字"};
+  if(mode==="card"){
+    let tcRaw=safeGet(p,"targetCard");
+    if(tcRaw===UNREADABLE)return{error:"定价测算输入不可读"};
+    if(tcRaw===null||tcRaw===undefined){tcRaw=safeGet(p,"salePrice");
+      if(tcRaw===UNREADABLE)return{error:"定价测算输入不可读"}}
+    if(tcRaw===null||tcRaw===undefined){tcRaw=safeGet(p,"elasticCardPrice");
+      if(tcRaw===UNREADABLE)return{error:"定价测算输入不可读"}}
+    const tc=pricingNum(tcRaw);
+    if(tc===null||snap.cardRatio===0)return{error:"目标卡价须为有效数字"};
+    return calcAtMax(snap,tc/snap.cardRatio);
   }
-  return calcPricingByRate({...p,cardRatio:cr},p.targetRate,"profitRate")}
+  const trRaw=safeGet(p,"targetRate");
+  if(trRaw===UNREADABLE)return{error:"定价测算输入不可读"};
+  return calcPricingByRate(snap,trRaw,"profitRate")}
 function calcPricingTiers(p){
-  const base={...p,cardRatio:p&&p.cardRatio!=null?p.cardRatio:0.88};
-  return{now25:calcPricingByRate(base,0.25,"profitRate"),vat20:calcPricingByRate(base,0.20,"profitRateAfterVat")}}
+  const snap=pricingSnap(p);
+  if(!snap){const e={error:"定价测算输入不可读或须为有效数字"};return{now25:e,vat20:{...e}}}
+  return{now25:calcPricingByRate(snap,0.25,"profitRate"),vat20:calcPricingByRate(snap,0.20,"profitRateAfterVat")}}
 function cleanPricing_raw(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"定价测算 pricing 必须为对象"};
   const num=(v,min,max)=>{const n=parsePrice(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null};
@@ -4542,19 +4670,44 @@ function parseOralListInstruction(text,items){
   for(const c of Object.keys(RU_COLORS))kw=kw.split(c).join(" ");
   kw=kw.replace(/\b\d{2,3}\s*(?:cm|码)?\b/gi," ").replace(/\s+/g," ").trim();
   out.keyword=kw;
-  const list=Array.isArray(items)?items:[];
+  const itemsSnap=pureArr(items,10000);
+  const list=itemsSnap.notArray?[]:itemsSnap.items;
+  const rawLen=list.length+itemsSnap.bad;
   let item=null,candidates=[];
-  if(out.latest&&list.length)
-    item=[...list].sort((a,b)=>String(b.collectedAt||b.receivedAt||"").localeCompare(String(a.collectedAt||a.receivedAt||"")))[0];
-  else if(kw){
+  const validId=v=>(typeof v==="string"&&v)||(typeof v==="number"&&Number.isFinite(v))?v:"";
+  if(!itemsSnap.truncated&&out.latest&&list.length){
+    const dated=[];
+    for(const it of list){
+      if(!pureObj(it))continue;
+      let dv=safeGet(it,"collectedAt");
+      if(dv===UNREADABLE)continue;
+      if(!dv){dv=safeGet(it,"receivedAt");if(dv===UNREADABLE)continue}
+      const ds=pureStr(dv);
+      if(dv&&ds===null)continue;
+      dated.push({it,ds:ds||""})}
+    dated.sort((a,b)=>b.ds.localeCompare(a.ds));
+    if(dated.length)item=dated[0].it;
+  }else if(!itemsSnap.truncated&&kw){
     const toks=kw.split(/\s+/).filter(t=>t.length>=2);
-    candidates=list.map(it=>({it,score:toks.filter(t=>String(it.title||"").includes(t)).length}))
-      .filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
-    if(candidates.length&&(!candidates[1]||candidates[0].score>candidates[1].score))item=candidates[0].it;
-    else if(candidates.length)candidates=candidates.slice(0,5).map(x=>({id:x.it.id,title:x.it.title}));
+    const scored=[];
+    for(const it of list){
+      if(!pureObj(it))continue;
+      const tv=safeGet(it,"title");
+      if(tv===UNREADABLE)continue;
+      const title=pureStr(tv);
+      if(tv&&title===null)continue;
+      const score=toks.filter(t=>(title||"").includes(t)).length;
+      if(score>0)scored.push({it,title:title||"",score})}
+    scored.sort((a,b)=>b.score-a.score);
+    if(scored.length&&(!scored[1]||scored[0].score>scored[1].score))item=scored[0].it;
+    else if(scored.length)candidates=scored.slice(0,5).map(x=>{
+      const idv=safeGet(x.it,"id");
+      return{id:idv===UNREADABLE?"":validId(idv),title:x.title}});
   }
-  if(!item&&list.length===1)item=list[0];
-  return{...out,itemId:item?item.id:"",candidates:Array.isArray(candidates)?candidates:[]}}
+  if(!item&&rawLen===1&&list.length===1&&pureObj(list[0]))item=list[0];
+  let itemId="";
+  if(item){const idv=safeGet(item,"id");itemId=idv===UNREADABLE?"":validId(idv)}
+  return{...out,itemId,candidates}}
 /* ERP 默认规则（用户 2026-12-19 定）：所有用户使用直接生效，不做个人开关、不需配置，
    任何口头指令/模板/个人设置都不能关闭或覆盖。生图策划提示词、预览 notes、弹窗文案统一引用。 */
 const IMAGE_GENERATION_RULES=[
