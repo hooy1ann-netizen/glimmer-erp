@@ -3752,7 +3752,10 @@ async function fetchChats(storeName,opts){
     r=await lotmiRequest(name,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
     fallback=true;
   }
-  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
+  if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,
+    ...(r.upstreamMessage?{upstreamMessage:r.upstreamMessage}:{}),
+    ...(r.upstreamCode?{upstreamCode:r.upstreamCode}:{}),
+    ...(r.diag?{diag:r.diag}:{})};
   const n=normalizeChats(r.data);
   if(fallback){n.items=n.items.filter(x=>x.unreadCount>0);n.total=n.items.length;n.unreadChats=n.items.length;}
   return{ok:true,store:name,readOnly:true,...n,...(fallback?{unreadOnlyFallback:true}:{})}}
@@ -3786,7 +3789,10 @@ async function fetchAllChats(storeName,opts){
         seenIds.clear();for(const x of items)if(x.chatId)seenIds.add(x.chatId);
       }
     }
-    if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
+    if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0,
+      ...(r.upstreamMessage?{upstreamMessage:r.upstreamMessage}:{}),
+      ...(r.upstreamCode?{upstreamCode:r.upstreamCode}:{}),
+      ...(r.diag?{diag:r.diag}:{})};
     pages+=1;
     const n=normalizeChats(r.data);
     if(n.truncated)truncated=true;
@@ -7334,6 +7340,7 @@ function cleanLotmiCredential_raw(body){
   if(!/^\d{3,32}$/.test(clientId))return{error:"Client-Id 须为数字"};
   if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
   return{store:storeName,clientId,apiKey}}
+function apiKeyFingerprint(v){return typeof v==="string"&&v?crypto.createHash("sha256").update(v,"utf8").digest("hex").slice(0,8):null}
 function publicLotmiStore(storeName,rec){
   const clean=cleanLotmiStoreEntry(rec);
   const hasRec=Boolean(clean);
@@ -7344,7 +7351,9 @@ function publicLotmiStore(storeName,rec){
     errorCode:configured?null:status,
     message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
-    clientIdMasked:hasRec?("••"+clean.clientId.slice(-4)):null,
+    clientIdMasked:hasRec&&clean.clientId.length>4?("••"+clean.clientId.slice(-4)):null,
+    apiKeyLen:configured?dec.value.length:null,
+    apiKeyFp:configured?apiKeyFingerprint(dec.value):null,
     updatedAt:hasRec?(clean.updatedAt||null):null,
     updatedBy:hasRec?(clean.updatedBy||null):null}}
 async function lotmiConfig(storeName){
@@ -7354,7 +7363,7 @@ async function lotmiConfig(storeName){
   const hasRec=Boolean(clean);
   const clientId=hasRec?clean.clientId:"";
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
-  return{store:name,clientId,apiKey:dec.value,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
+  return{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
 /* 上游英文错误中文化（真机修复）：英文 message 不直显用户，映射常见错误，未知英文中文兜底。 */
 function upstreamErrorZh(msg,status){
   const t=String(msg||"").trim();
@@ -7432,13 +7441,28 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
     let upstreamMessage="",upstreamCode;
     try{upstreamMessage=safe(data&&(data.message||data.error||data.details),300)}catch(_e){upstreamMessage=""}
     try{if(data&&data.code!=null)upstreamCode=safe(String(data.code),80)}catch(_e){}
-    const chatAuth=(statusNum===400||statusNum===401||statusNum===403)&&/^\/v3\/chat\//.test(String(apiPath||""))&&/invalid.*(api.?key|client)|unauthorized|authentication/i.test(upstreamMessage);
+    const diagKey=headerVal(apiKeyV),diagClientId=headerVal(clientIdV);
+    /* 上游回显真凭证精确剥离（agy互查）：正则挡不住裸密钥/"api key <密钥>"/完整Client-Id回显，
+       转发upstreamMessage与中文原文message前先按精确值剥，长度门槛防误伤正常文本 */
+    const stripExact=v=>{let o=v;if(diagKey.length>=8)o=o.split(diagKey).join("[redacted]");
+      if(diagClientId.length>4)o=o.split(diagClientId).join("[redacted]");return o};
+    upstreamMessage=stripExact(upstreamMessage);
+    if(upstreamCode)upstreamCode=stripExact(upstreamCode);
+    const isChatPath=/^\/v3\/chat\//.test(String(apiPath||""));
+    const chatAuth=(statusNum===400||statusNum===401||statusNum===403)&&isChatPath&&/invalid.*(api.?key|client)|unauthorized|authentication/i.test(upstreamMessage);
+    const updatedAtV=optsRead(cfg,"updatedAt");
+    const diag={store:storeName==="old"||storeName==="new"?storeName:null,
+      clientIdLast4:diagClientId.length>4?diagClientId.slice(-4):null,
+      apiKeyLen:diagKey.length,apiKeyFp:apiKeyFingerprint(diagKey),
+      updatedAt:updatedAtV!==UNREADABLE&&typeof updatedAtV==="string"&&updatedAtV.length<=64?updatedAtV:null,
+      apiPath:typeof apiPath==="string"?apiPath:null};
     return{ok:false,status:statusNum===401||statusNum===403?502:statusNum,
       code:chatAuth?"lotmi_chat_auth_or_role":"lotmi_upstream_error",phase:"response",
-      message:chatAuth?("客服接口鉴权失败（"+statusNum+"）：该店 Api-Key 可能未开通聊天(Chat)权限，或 Client-Id 与 Api-Key 不成对；商品/订单正常说明凭证本身有效。请在 seller.lotmi.cn 设置→API 集成核对该密钥权限，补勾聊天权限或换全权限密钥后在 ERP 店铺授权重新填写")
+      message:chatAuth?("客服接口鉴权失败（"+statusNum+"）：请核对该店 Client-Id，确认 ERP 保存的 Api-Key 与已验证可用的密钥为同一把；必要时在 ERP 店铺授权中重新填写后重试。若仍失败，请联系平台核实该店客服接口的实际可用状态。")
         :"Lotmi 接口返回 "+statusNum+"："+upstreamErrorZh(upstreamMessage,statusNum),
+      ...(isChatPath?{diag}:{}),
       ...(upstreamCode?{upstreamCode}:{}),
-      ...(upstreamMessage?{upstreamMessage:stripSecret(upstreamMessage).replace(/(api[-_]?key|bearer|authorization)(\s*[:=]\s*|\s+)[A-Za-z0-9._\-]{8,}/gi,"$1 [redacted]").slice(0,200)}:{}),
+      ...(upstreamMessage?{upstreamMessage:stripSecret(upstreamMessage).replace(/(api\s*[-_]?\s*key|bearer|authorization)(\s*[:=]\s*|\s+)[A-Za-z0-9._\-]{8,}/gi,"$1 [redacted]").slice(0,200)}:{}),
       ...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }

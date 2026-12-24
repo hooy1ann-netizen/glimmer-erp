@@ -1072,6 +1072,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    return '<div class="my-14"><b>'+esc(names[st.store]||st.store)+'</b> '+
    '<span class="tag">'+(st.configured?"已授权":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
    (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
+   (st.apiKeyFp?'<span class="tag">密钥指纹 '+esc(st.apiKeyFp)+(st.apiKeyLen?'（长 '+esc(st.apiKeyLen)+'）':'')+'</span>':'')+
    (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
    '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false">'+
    '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
@@ -1483,7 +1484,7 @@ function loadChats(storeName){
  box.innerHTML='<span class="spinner" aria-hidden="true"></span> 加载中…';
  api("/api/v1/lotmi/chats?store="+encodeURIComponent(storeName)+"&limit=50").then(function(r){
   if(seq!==chatsSeq)return;
-  if(!r.j.ok){box.textContent=errZh(r.j.message);return}
+  if(!r.j.ok){var d=r.j.diag||{};box.textContent=[errZh(r.j.message),r.j.upstreamMessage?("上游原文："+r.j.upstreamMessage):"",d.clientIdLast4?("Client-Id 末4位："+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹："+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间："+d.updatedAt):""].filter(Boolean).join("；");return}
   var items=r.j.items||[];
   var activeCat="all";
   function renderList(focusTab){
