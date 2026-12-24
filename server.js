@@ -2584,7 +2584,7 @@ function normalizeOnlineProducts_raw(data){
 function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
 function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
 /* 返回 null=缺失/非法，0=明确0 */
-function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&Math.floor(v)===v?v:null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&Math.floor(n)===n?n:null}return null}
+function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&v<=1e9&&Math.floor(v)===v?v:null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<=1e9&&Math.floor(n)===n?n:null}return null}
 function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
@@ -2602,14 +2602,14 @@ function normalizeOrders_raw(data){
       deliveringDate:_ordDate(x.analytics_data&&typeof x.analytics_data==="object"?x.analytics_data.delivery_date_end:null,true)||_ordDate(x.delivering_date,true),
       products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
         offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
-        quantity:_ordQty(pr.quantity)||0,price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16).toUpperCase()})),
+        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16).toUpperCase()})),
       ...(()=>{const fd=x.financial_data&&typeof x.financial_data==="object"?x.financial_data:{};
         const fp=(Array.isArray(fd.products)?fd.products:[]).filter(pr=>pr&&typeof pr==="object");
         const src=fp.length?fp:(Array.isArray(x.products)?x.products:[]);
-        let amt=null,cur="",mixed=false;for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
-          const q0=_ordQty(pr.quantity),q=q0===null?1:q0;amt=(amt||0)+Number(p)*q;const c=_ordStr(pr.currency_code,16).toUpperCase();if(c){if(!cur)cur=c;else if(c!==cur)mixed=true}}
+        let amt=null,cur=null,mixed=false;for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
+          const q0=_ordQty(pr.quantity),q=q0===null?1:q0;amt=(amt||0)+Number(p)*q;if(q===0)continue;const c=_ordStr(pr.currency_code,16).toUpperCase();if(cur===null)cur=c;else if(c!==cur)mixed=true}
         if(mixed)return{amount:null,amountCurrency:""};
-        return{amount:amt===null?null:Math.round(amt*100)/100,amountCurrency:cur}})()}))},_st);
+        return{amount:amt===null?null:Math.round(amt*100)/100,amountCurrency:cur||""}})()}))},_st);
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
@@ -7432,9 +7432,13 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
     let upstreamMessage="",upstreamCode;
     try{upstreamMessage=safe(data&&(data.message||data.error||data.details),300)}catch(_e){upstreamMessage=""}
     try{if(data&&data.code!=null)upstreamCode=safe(String(data.code),80)}catch(_e){}
-    return{ok:false,status:statusNum===401||statusNum===403?502:statusNum,code:"lotmi_upstream_error",phase:"response",
-      message:"Lotmi 接口返回 "+statusNum+"："+upstreamErrorZh(upstreamMessage,statusNum),
+    const chatAuth=(statusNum===400||statusNum===401||statusNum===403)&&/^\/v3\/chat\//.test(String(apiPath||""))&&/invalid.*(api.?key|client)|unauthorized|authentication/i.test(upstreamMessage);
+    return{ok:false,status:statusNum===401||statusNum===403?502:statusNum,
+      code:chatAuth?"lotmi_chat_auth_or_role":"lotmi_upstream_error",phase:"response",
+      message:chatAuth?("客服接口鉴权失败（"+statusNum+"）：该店 Api-Key 可能未开通聊天(Chat)权限，或 Client-Id 与 Api-Key 不成对；商品/订单正常说明凭证本身有效。请在 seller.lotmi.cn 设置→API 集成核对该密钥权限，补勾聊天权限或换全权限密钥后在 ERP 店铺授权重新填写")
+        :"Lotmi 接口返回 "+statusNum+"："+upstreamErrorZh(upstreamMessage,statusNum),
       ...(upstreamCode?{upstreamCode}:{}),
+      ...(upstreamMessage?{upstreamMessage:stripSecret(upstreamMessage).replace(/(api[-_]?key|bearer|authorization)(\s*[:=]\s*|\s+)[A-Za-z0-9._\-]{8,}/gi,"$1 [redacted]").slice(0,200)}:{}),
       ...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }
