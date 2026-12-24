@@ -3742,13 +3742,21 @@ async function fetchChats(storeName,opts){
   const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
   if(snap.bad)return optsBad("客服会话",snap.bad,{store:name});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
-  const body={limit:clampLimit(limV,50),
-    filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL",
-      unread_only:snap.v.unreadOnly===true}};
+  const body={limit:clampLimit(limV,100),
+    filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL"}};
+  if(snap.v.unreadOnly===true)body.filter.unread_only=true;
   if(snap.v.cursor)body.cursor=safe(snap.v.cursor,500);
-  const r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+  let r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride),fallback=false;
+  if(!r.ok&&r.status===400&&body.filter.unread_only===true){
+    const retryBody={...body,filter:{...body.filter}};delete retryBody.filter.unread_only;
+    r=await lotmiRequest(name,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+    fallback=true;
+  }
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
-  return{ok:true,store:name,readOnly:true,...normalizeChats(r.data)}}
+  const n=normalizeChats(r.data);
+  if(fallback){n.items=n.items.filter(x=>x.unreadCount>0);n.total=n.items.length;n.unreadChats=n.items.length;}
+  return{ok:true,store:name,readOnly:true,...n,...(fallback?{unreadOnlyFallback:true}:{})}}
+
 /* 全量拉取客服会话：/v3/chat/list 按 cursor 翻页合并，按 chatId 去重并全量重算 unreadChats；
    防死循环（空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
 async function fetchAllChats(storeName,opts){
@@ -3762,17 +3770,28 @@ async function fetchAllChats(storeName,opts){
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   const chatStatus=({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL";
   const unreadOnly=snap.v.unreadOnly===true;
-  let cursor="",pages=0,truncated=false;
+  let cursor="",pages=0,truncated=false,fallback=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
-    const body={limit,filter:{chat_status:chatStatus,unread_only:unreadOnly}};
+    const body={limit,filter:{chat_status:chatStatus}};
+    if(unreadOnly&&!fallback)body.filter.unread_only=true;
     if(cursor)body.cursor=cursor;
-    const r=await lotmiRequest(storeName,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+    let r=await lotmiRequest(storeName,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+    if(!r.ok&&r.status===400&&body.filter.unread_only===true){
+      const retryBody={...body,filter:{...body.filter}};delete retryBody.filter.unread_only;
+      r=await lotmiRequest(storeName,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+      fallback=true;
+      if(r.ok){
+        for(let i=items.length-1;i>=0;i--)if(!(items[i].unreadCount>0))items.splice(i,1);
+        seenIds.clear();for(const x of items)if(x.chatId)seenIds.add(x.chatId);
+      }
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeChats(r.data);
     if(n.truncated)truncated=true;
     for(const x of n.items){
+      if(fallback&&!(x.unreadCount>0))continue;
       if(x.chatId){if(seenIds.has(x.chatId))continue;seenIds.add(x.chatId);}
       items.push(x);}
     const nextCursor=n.cursor||"";
@@ -3783,8 +3802,9 @@ async function fetchAllChats(storeName,opts){
     if(pages>=maxPages){truncated=true;break;}
   }
   const unreadChats=items.filter(x=>x.unreadCount>0).length;
-  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,items,pages,truncated,cursor:""};
+  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,items,pages,truncated,cursor:"",...(fallback?{unreadOnlyFallback:true}:{})};
 }
+
 async function fetchChatHistory(storeName,chatId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   if(typeof chatId!=="string")return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 须为字符串"};
