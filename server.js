@@ -6204,6 +6204,12 @@ function cleanAssetLifecycle_raw(raw,prev){
     const overlay={};
     for(const k of ["badge","logo","watermark"]){const v=safeGet(ovRaw,k);
       if(v===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 overlay."+k+" 不可读"};overlay[k]=v===true}
+    for(const k of ["badgeText","badgePosition","logoSource","logoPosition","verificationMode"]){const v=safeGet(ovRaw,k);
+      if(v===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 overlay."+k+" 不可读"};
+      overlay[k]=typeof v==="string"?v.trim().slice(0,80):""}
+    {const v=safeGet(ovRaw,"watermarkLayers");
+     if(v===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 overlay.watermarkLayers 不可读"};
+     overlay.watermarkLayers=Array.isArray(v)?[...new Set(v.filter(x=>typeof x==="string").map(x=>x.trim()).filter(Boolean))].slice(0,10):[]}
     const qcV=ef("qc");if(qcV===UNREADABLE)return{error:"资产 assets 第"+(i+1)+"条字段 qc 不可读"};
     let qcRaw={};
     if(qcV&&typeof qcV==="object"){try{qcRaw=Array.isArray(qcV)?{}:qcV}catch(_e2){return{error:"资产 assets 第"+(i+1)+"条字段 qc 不可读"}}}
@@ -8396,8 +8402,8 @@ function badgeForCategory_raw(input){
   if(catRaw===UNREADABLE||titleRaw===UNREADABLE)
     return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认"};
   const text=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")).toLowerCase();
-  const clothing=/服装|童装|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат/.test(text);
-  const teaching=/教学|玩具|实验|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
+  const clothing=/服装|童装|开衫|连衣裙|半裙|裙子|卫衣|睡衣|睡袍|衬衫|毛衣|针织衫|夹克|棒球服|长裤|短裤|裤子|t恤|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат/.test(text);
+  const teaching=/教学|玩具|实验|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
   if(clothing&&teaching)
     return{badge:null,kind:"ambiguous",position:"top-right",blocker:"类目同时命中服装与教学礼物，徽章待用户确认，不静默取一"};
   if(clothing)return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};
@@ -8932,6 +8938,10 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
       seq++;
     }
   }
+  const pickStr=(...vs)=>{for(const v of vs)if(typeof v==="string"&&v.trim())return v;return ""};
+  const badgeInfo=badgeForCategory({category:pickStr(input.category,input.categoryName,options.category,options.categoryName),
+    title:pickStr(input.title,options.title)});
+  if(badgeInfo.blocker)warnings.push("徽章按类目未定："+badgeInfo.blocker);
   const returnSlots=orderedShots.map(s=>({
     slotId:s.slotId,
     shotIndex:s.shotIndex,
@@ -8939,6 +8949,11 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
     shotTitle:s.title,
     isSample:s.isSample,
     locked:s.locked,
+    expectedOverlay:{badge:Boolean(badgeInfo.badge),logo:true,watermark:true,badgeText:badgeInfo.badge||"",
+      badgePosition:badgeInfo.badge?"top-right":"",logoSource:"original-paste",logoPosition:"bottom-right",
+      watermarkLayers:["visible","invisible"]},
+    overlay:{badge:false,logo:false,watermark:false,badgeText:"",badgePosition:"",
+      logoSource:"",logoPosition:"",watermarkLayers:[]},
     cleanMasterDriveId:"",
     finalPublicUrl:"",
     qc:{
@@ -8963,6 +8978,8 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
     providerOrder:[...DESKTOP_PROVIDERS],
     mode:"sample-first",
     sampleApproved,
+    badge:badgeInfo,
+    categoryBadgeExpected:badgeInfo.badge,
     itemMeta:{
       id:safe(input.id||options.itemId,120),
       title:safe(input.title||options.title,200),
@@ -9932,7 +9949,7 @@ function desktopImageReturnGate_raw(input){
   if(approvedRaw===true)approved=true;
   else if(approvedRaw!==undefined&&approvedRaw!==false)
     addBlock("INVALID_BOOLEAN","sampleApprovedByUser","批图须用户明确布尔 true，不强转");
-  const badgeExpected=(typeof badgeExpRaw==="string"&&badgeExpRaw.trim())?badgeExpRaw.trim()
+  let badgeExpected=(typeof badgeExpRaw==="string"&&badgeExpRaw.trim())?badgeExpRaw.trim()
     :(badgeExpRaw===null?null:undefined);
   if(badgeExpRaw!==undefined&&badgeExpRaw!==null&&badgeExpected===undefined)
     addBlock("BADGE_MISMATCH","categoryBadgeExpected","预期徽章须为徽章原文或 null（未定不贴）");
@@ -9964,6 +9981,28 @@ function desktopImageReturnGate_raw(input){
     const ssId=pureField(sampleShotRaw,"slotId");
     if(typeof ssId==="string"&&ssId.trim()&&sampleSlotId&&ssId.trim()!==sampleSlotId)
       addBlock("INVALID_SLOT_MAPPING","packet.sampleShot","样张分镜与样张槽位不一致")}
+  {const pktExpRaw=pureField(packet,"categoryBadgeExpected");
+   const pktBadgeRaw=pureField(packet,"badge");
+   let pktExpected=undefined,pktBadgeVal=undefined,pktMalformed=false;
+   if(pktExpRaw===UNREADABLE||pktBadgeRaw===UNREADABLE)pktMalformed=true;
+   if(typeof pktExpRaw==="string"&&pktExpRaw.trim())pktExpected=pktExpRaw.trim();
+   else if(pktExpRaw===null)pktExpected=null;
+   else if(pktExpRaw!==undefined)pktMalformed=true;
+   if(pureObj(pktBadgeRaw)){const b=pureField(pktBadgeRaw,"badge");
+     if(b===UNREADABLE)pktMalformed=true;
+     else if(typeof b==="string"&&b.trim())pktBadgeVal=b.trim();
+     else if(b===null)pktBadgeVal=null;
+     else if(b!==undefined)pktMalformed=true}
+   else if(pktBadgeRaw!==undefined&&pktBadgeRaw!==null)pktMalformed=true;
+   if(pktExpected!==undefined&&pktBadgeVal!==undefined&&pktExpected!==pktBadgeVal)pktMalformed=true;
+   if(pktExpected===undefined&&pktBadgeVal!==undefined)pktExpected=pktBadgeVal;
+   if(pktMalformed)
+     addBlock("BADGE_EXPECTATION_CONFLICT","packet","任务包内嵌徽章预期畸形/不可读/自相矛盾，重建任务包不静默降级");
+   if(badgeExpected!==undefined&&pktExpected!==undefined&&badgeExpected!==pktExpected)
+     addBlock("BADGE_EXPECTATION_CONFLICT","categoryBadgeExpected","调用方预期徽章与任务包内嵌预期不一致，不静默取一，先对齐类目重建任务包");
+   else if(badgeExpected===undefined&&pktExpected!==undefined)badgeExpected=pktExpected;
+   else if(badgeExpected===undefined)
+     addBlock("BADGE_EXPECTATION_MISSING","categoryBadgeExpected","缺类目徽章预期（显式 categoryBadgeExpected 或任务包内嵌），不以回传 badgeText 反推预期");}
   const batchTotal=[...slots.values()].filter(s=>!s.isSample).length;
   const retSnap=pureArr(returnsRaw,60);
   if(retSnap.notArray||retSnap.bad||retSnap.truncated)
@@ -10022,6 +10061,33 @@ function desktopImageReturnGate_raw(input){
       addBlock("BADGE_MISMATCH",slotId,"类目徽章未定不乱贴，先问用户定徽章");
     if(typeof badgeExpected==="string"&&(!overlay.badge||badgeText!==badgeExpected))
       addBlock("BADGE_MISMATCH",slotId,"徽章须按类目贴「"+badgeExpected+"」右上角，原文照贴不 AI 重绘");
+    const badgePosRaw=pureField(ov,"badgePosition"),logoSrcRaw=pureField(ov,"logoSource"),
+      logoPosRaw=pureField(ov,"logoPosition"),wmLayersRaw=pureField(ov,"watermarkLayers");
+    if([badgePosRaw,logoSrcRaw,logoPosRaw,wmLayersRaw].includes(UNREADABLE))
+      addBlock("INVALID_INPUT",slotId,"overlay 证明字段不可读");
+    const badgePosition=typeof badgePosRaw==="string"?badgePosRaw.trim():"",
+      logoSource=typeof logoSrcRaw==="string"?logoSrcRaw.trim():"",
+      logoPosition=typeof logoPosRaw==="string"?logoPosRaw.trim():"";
+    const wmSnap=pureArr(wmLayersRaw,10);
+    const wmBad=wmSnap.notArray||wmSnap.bad||wmSnap.truncated
+      ||wmSnap.items.some(x=>typeof x!=="string"||!x.trim());
+    const watermarkLayers=wmBad?[]:[...new Set(wmSnap.items.map(x=>x.trim()))];
+    if(!overlay.badge&&(badgeText||badgePosition))
+      addBlock("BADGE_MISMATCH",slotId,"未贴徽章不得残留 badgeText/badgePosition 证明字段");
+    if(overlay.badge&&badgePosition!=="top-right")
+      addBlock("BADGE_POSITION_INVALID",slotId,"徽章须右上角 top-right（当前 "+(badgePosition||"未填")+"）");
+    if(!overlay.logo)
+      addBlock("LOGO_MISSING",slotId,"须贴店铺 Logo（右下角原图贴入）后回传，不贴不呈批");
+    else{
+      if(logoSource!=="original-paste")
+        addBlock("LOGO_SOURCE_INVALID",slotId,"Logo 须原图贴入 logoSource=original-paste，禁 AI 重绘文字 Logo");
+      if(logoPosition!=="bottom-right")
+        addBlock("LOGO_POSITION_INVALID",slotId,"Logo 须右下角 bottom-right（当前 "+(logoPosition||"未填")+"）")}
+    if(!overlay.watermark)
+      addBlock("WATERMARK_MISSING",slotId,"须打双层水印（可见斜铺+不可见扩频）后回传");
+    else if(wmBad||!(watermarkLayers.includes("visible")&&watermarkLayers.includes("invisible"))
+      ||watermarkLayers.some(x=>x!=="visible"&&x!=="invisible"))
+      addBlock("WATERMARK_LAYERS_INVALID",slotId,"水印须双层 watermarkLayers=[visible,invisible]，缺层/未知层不放行");
     const publicUrl=(typeof urlRaw==="string"&&urlRaw.trim())?cleanHttpsUrl(urlRaw.trim()):"";
     if(urlRaw!==undefined&&urlRaw!==null&&urlRaw!==""&&!publicUrl)
       addBlock("INVALID_PUBLIC_URL",slotId,"成品公开链接须为 https");
@@ -10050,7 +10116,8 @@ function desktopImageReturnGate_raw(input){
         name:safe(nameRaw,160).replace(/[\\/]/g,"-"),shotKind:safe(kindRaw,40),
         status:"generated",provider,version:1,publicUrl,sharingConfirmed,
         sourceRef:safe(sourceRef,300),promptVersion:safe(promptVersion,40),
-        masterDriveFileId:masterId,overlay,
+        masterDriveFileId:masterId,overlay:{...overlay,badgeText,badgePosition,logoSource,logoPosition,watermarkLayers,
+          verificationMode:"caller-asserted"},
         qc:{fidelityChecked,colorChecked,motifCountExpected:expRaw,motifCountActual:actRaw,
           notes:safe(notesRaw,300)}})}}
   if(sampleSlotId&&sampleReturned===0)
@@ -11327,7 +11394,8 @@ function marketDataStage7Gate_raw(input){
   const ms=v=>typeof v==="string"?Date.parse(v)
     :(typeof v==="number"&&Number.isFinite(v)?v:NaN);
   const summary={candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,
-    priceInBand:0,top100Rows:0};
+    priceInBand:0,top100Rows:0,top100Required:null,top100Status:"unknown",
+    top100UniqueSkuCount:0};
   if(!o)add("INPUT_UNREADABLE","input","市场数据证据包不可读，补直读证据","unknown");
   if(o){
     const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
@@ -11469,36 +11537,86 @@ function marketDataStage7Gate_raw(input){
           detail:"数据缺口 "+gaps.length+" 项已标注，待用户知悉"});
         if(pureField(it,"acknowledgedGaps")!==true&&!acked("dataGaps"))
           add("DATA_GAP_UNACKNOWLEDGED",label,"数据缺口未明示知悉");}});}
+  const topReq=o?pureField(o,"top100Required"):undefined;
+  if(topReq!==true&&topReq!==false)
+    add("FIELD_UNKNOWN","top100Required","top100Required 须严格声明 true/false，未声明不得默认跳过 Top100","unknown");
+  else{summary.top100Required=topReq;
+    if(topReq===false&&!str(pureField(o,"top100NotRequiredReason")))
+      add("TOP100_EXEMPTION_UNJUSTIFIED","top100NotRequiredReason",
+        "声明不验 Top100 须留豁免理由，不得静默豁免冒充已验","unknown");}
+  const topRaw=o?pureField(o,"top100"):undefined;
   const top=obj(o,"top100");
-  if(top&&pureField(top,"present")===true){
+  let topPresent=null;
+  if(topRaw!==undefined&&!top)
+    add("TOP100_UNREADABLE","top100","Top100 证据包不可读","unknown");
+  else if(top){
+    const pres=pureField(top,"present");
+    if(pres!==true&&pres!==false)
+      add("TOP100_PRESENT_INVALID","top100.present","present 须严格为 true/false");
+    else topPresent=pres;
+    if(topPresent===false&&pureField(top,"rows")!==undefined)
+      add("TOP100_CONTRADICTION","top100","present=false 却附 rows，证据自相矛盾");
+    if(topPresent===false&&pureField(top,"checkedAt")!==undefined){
+      const cMs=ms(pureField(top,"checkedAt"));
+      if(!Number.isFinite(cMs)||(Number.isFinite(nowMs)&&cMs>nowMs+5*60*1000))
+        add("TOP100_TIME_INVALID","top100.checkedAt","present=false 附带畸形/未来 checkedAt");}}
+  if(topReq===true&&topRaw===undefined)
+    add("TOP100_MISSING","top100","本包声明须验 Top100 但未附行数据","unknown");
+  if(topReq===true&&topPresent===false)
+    add("TOP100_ABSENT","top100.present","本包声明须验 Top100 但明确无数据，不得以缺席过关");
+  if(top&&topPresent===true){
     const rows=arr(top,"rows");
     if(rows){
       summary.top100Rows=rows.length;
       if(rows.length!==100)
         add("TOP100_ROW_COUNT_INVALID","top100.rows","Top100 须恰 100 行（现 "+rows.length+"）");
       if(rows.length>1000)add("TOP100_TOO_MANY","top100.rows","Top100 行数超 1000 上限，不逐行遍历");
-      else rows.forEach((r,i)=>{
-        const ro=(r&&typeof r==="object"&&!Array.isArray(r))?r:null;
-        const price=ro?num(pureField(ro,"priceRub")):null;
-        if(!(price>500))
-          add("TOP100_PRICE_INVALID","top100.rows["+i+"]","Top100 只收 ₽500 以上（恰500不收）");});}
+      else{const seenSku=new Set();
+        for(let i=0;i<rows.length;i++){
+          const r=rows[i];
+          const ro=(r&&typeof r==="object"&&!Array.isArray(r))?r:null;
+          const price=ro?num(pureField(ro,"priceRub")):null;
+          if(!(price>500))
+            add("TOP100_PRICE_INVALID","top100.rows["+i+"]","Top100 只收 ₽500 以上（恰500不收）");
+          const skuRaw=ro?pureField(ro,"sku"):undefined;
+          const skuStr=str(skuRaw);
+          const sku=(typeof skuRaw==="number"&&Number.isSafeInteger(skuRaw)&&skuRaw>0)
+            ?String(skuRaw)
+            :(skuStr&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(skuStr)
+              ?(/^[0-9]+$/.test(skuStr)?(skuStr.replace(/^0+/,"")||null)
+                :skuStr.toLowerCase()):null);
+          if(!sku)add("TOP100_SKU_MISSING","top100.rows["+i+"]","Top100 行须附 SKU 身份，无身份行不算数");
+          else if(seenSku.has(sku))
+            add("TOP100_SKU_DUPLICATE","top100.rows["+i+"]","Top100 SKU 重复（"+sku+"），重复行不得凑满 100");
+          else seenSku.add(sku);}
+        summary.top100UniqueSkuCount=seenSku.size;}}
     else{
       const rc=pureField(top,"rowCount"),minP=num(pureField(top,"minPriceRub"));
       if(rc!==100)add("TOP100_ROW_COUNT_INVALID","top100.rowCount","Top100 须恰 100 行");
       else summary.top100Rows=100;
       if(!(minP>500))add("TOP100_PRICE_INVALID","top100.minPriceRub","Top100 只收 ₽500 以上（恰500不收）");
       add("TOP100_UNVERIFIABLE","top100","只有聚合字段无法逐行验价，附行数据再核","unknown");}
-    const tMs=ms(pureField(top,"checkedAt"));
-    if(!Number.isFinite(tMs))add("TOP100_TIME_UNKNOWN","top100.checkedAt","Top100 拉取日期缺失","unknown");
+    const tRaw=pureField(top,"checkedAt"),tMs=ms(tRaw);
+    if(typeof tRaw==="string"&&!/^\d{4}-\d{2}-\d{2}$/.test(tRaw.trim())
+        &&!/(Z|[+-]\d{2}:?\d{2})$/i.test(tRaw.trim()))
+      add("TOP100_TIME_INVALID","top100.checkedAt","Top100 拉取时间须带时区（或纯日期），本地模糊时间不收");
+    else if(!Number.isFinite(tMs))add("TOP100_TIME_UNKNOWN","top100.checkedAt","Top100 拉取日期缺失","unknown");
+    else if(Number.isFinite(nowMs)&&tMs>nowMs+5*60*1000)
+      add("TOP100_TIME_INVALID","top100.checkedAt","Top100 拉取日期在未来（超 5 分钟偏差）");
     else if(Number.isFinite(nowMs)&&nowMs-tMs>7*24*60*60*1000)
       add("TOP100_STALE","top100.checkedAt","Top100 超一周，周榜须当周直读","unknown");}
+  {const topBlockers=blockers.filter(b=>b.code.indexOf("TOP100_")===0
+      ||b.item==="top100Required");
+   summary.top100Status=topBlockers.some(b=>b.kind!=="unknown")?"blocked"
+     :topBlockers.length?"unknown"
+     :(topPresent===true?"passed":"not_required");}
   const hasFail=blockers.some(b=>b.kind!=="unknown");
   const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
   return{status,ready:status==="ready",executed:false,summary,decisions,blockers,
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}
 function marketDataStage7Gate(input){try{return marketDataStage7Gate_raw(input)}catch(_e){
   return{status:"blocked",ready:false,executed:false,
-    summary:{candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,priceInBand:0,top100Rows:0},
+    summary:{candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,priceInBand:0,top100Rows:0,top100Required:null,top100Status:"unknown",top100UniqueSkuCount:0},
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}}
 
