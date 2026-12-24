@@ -2583,7 +2583,8 @@ function normalizeOnlineProducts_raw(data){
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
 function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
 function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
-function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?Math.floor(v):0;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return 0;const n=Number(t);return Number.isFinite(n)&&n>=0?Math.floor(n):0}return 0}
+/* 返回 null=缺失/非法，0=明确0 */
+function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&Math.floor(v)===v?v:null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&Math.floor(n)===n?n:null}return null}
 function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
@@ -2601,12 +2602,13 @@ function normalizeOrders_raw(data){
       deliveringDate:_ordDate(x.analytics_data&&typeof x.analytics_data==="object"?x.analytics_data.delivery_date_end:null,true)||_ordDate(x.delivering_date,true),
       products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
         offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
-        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)})),
+        quantity:_ordQty(pr.quantity)||0,price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16).toUpperCase()})),
       ...(()=>{const fd=x.financial_data&&typeof x.financial_data==="object"?x.financial_data:{};
         const fp=(Array.isArray(fd.products)?fd.products:[]).filter(pr=>pr&&typeof pr==="object");
         const src=fp.length?fp:(Array.isArray(x.products)?x.products:[]);
-        let amt=null,cur="";for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
-          const q=_ordQty(pr.quantity)||1;amt=(amt||0)+Number(p)*q;if(!cur)cur=_ordStr(pr.currency_code,16)}
+        let amt=null,cur="",mixed=false;for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
+          const q0=_ordQty(pr.quantity),q=q0===null?1:q0;amt=(amt||0)+Number(p)*q;const c=_ordStr(pr.currency_code,16).toUpperCase();if(c){if(!cur)cur=c;else if(c!==cur)mixed=true}}
+        if(mixed)return{amount:null,amountCurrency:""};
         return{amount:amt===null?null:Math.round(amt*100)/100,amountCurrency:cur}})()}))},_st);
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
