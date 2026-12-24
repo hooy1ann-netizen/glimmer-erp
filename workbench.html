@@ -574,7 +574,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>经营总览 · 只读</h2>
 <p>近 7 天商品数 / 订单状态与金额（按币种）/ 退货 / 展示订购。单项失败只标该项。</p>
 <div class="row"><button class="ghost" data-overview-store="old">TimeLife Gear经营总览</button><button class="ghost" data-overview-store="new">口袋里的纽扣经营总览</button></div>
-<div class="meta" id="overviewResult">点上方按钮加载</div>
+<div class="meta" id="overviewResult">进入总览自动加载，也可点上方按钮切换店铺</div>
 <hr class="divider">
 <h2>店铺健康 · 微光自算分</h2>
 <p>授权 / 仓库 / 商品 / 逾期发货 / 退货 / 未读客服逐项扣分（非平台官方分），风险逐条列明。</p>
@@ -1179,8 +1179,8 @@ function loadOrders(storeName){
   box.innerHTML="<b>"+storeNameZh(storeName)+"订单</b> 近30天 "+esc(r.j.total)+" 单（只读，已自动加载全部 "+items.length+" 单"+(r.j.truncated?"，分页未翻完":"")+"）"+chart+
    (items.length?items.map(function(x){
     var prods=(x.products||[]).map(function(pr){return esc(pr.offerId||pr.name||"—")+" ×"+esc(pr.quantity)}).join("、");
-    var amt=(x.products||[]).reduce(function(a,pr){var c=cnyOf(pr.price,pr.currency);return a+(c===null?0:c*(Number(pr.quantity)||1))},0);
-    return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||"—")+'</b> · '+prods+(amt?' · 金额 <span class="cny">¥'+amt.toFixed(2)+'</span>':"")+
+    var amt=cnyOf(x.amount,x.amountCurrency);if(amt===null)amt=(x.products||[]).reduce(function(a,pr){var c=cnyOf(pr.price,pr.currency);return a+(c===null?0:c*(Number(pr.quantity)||1))},0)||null;
+    return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||"—")+'</b> · '+prods+' · 金额 '+(amt===null?'—':'<span class="cny">¥'+amt.toFixed(2)+'</span>')+
      (x.shipmentDate?' · 发货截止 '+esc(String(x.shipmentDate).slice(0,16).replace("T"," ")):'')+
      (x.deliveringDate?' · 预计送达 '+esc(String(x.deliveringDate).slice(0,10)):'')+'</div>'}).join("")
     :"<div>近30天无订单</div>");
@@ -2569,6 +2569,7 @@ function show(key){
   var h1=main.querySelector(".head h1"),hp=main.querySelector(".head p");
   if(h1)h1.textContent=TITLES[key][0];if(hp)hp.textContent=TITLES[key][1];
   document.title=TITLES[key][0]+" · 微光Glimmer-ERP";
+  if(key==="overview"&&typeof loadOverview==="function"&&!window.__overviewAutoLoaded){window.__overviewAutoLoaded=true;loadOverview("old")}
   var targetHash="#/"+key;
   if(location.hash!==targetHash){
     try{

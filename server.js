@@ -2589,7 +2589,7 @@ const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5�
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
 function normalizeOrders_raw(data){
   const _st={bad:false};
-  const _ordEntry={posting_number:null,order_id:null,status:null,substatus:null,in_process_at:null,shipment_date:null,analytics_data:normWrap({delivery_date_end:null}),delivering_date:null,products:normArr({offer_id:null,sku:null,name:null,quantity:null,price:null,currency_code:null},20,"filtered")};
+  const _ordEntry={posting_number:null,order_id:null,status:null,substatus:null,in_process_at:null,shipment_date:null,analytics_data:normWrap({delivery_date_end:null}),delivering_date:null,financial_data:normWrap({products:normArr({price:null,currency_code:null,quantity:null},20,"filtered")}),products:normArr({offer_id:null,sku:null,name:null,quantity:null,price:null,currency_code:null},20,"filtered")};
   data=normData(data,{postings:normArr(_ordEntry,100,"filtered"),result:normWrap({postings:normArr(_ordEntry,100,"filtered")}),has_next:null,cursor:null},_st);
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
@@ -2601,7 +2601,13 @@ function normalizeOrders_raw(data){
       deliveringDate:_ordDate(x.analytics_data&&typeof x.analytics_data==="object"?x.analytics_data.delivery_date_end:null,true)||_ordDate(x.delivering_date,true),
       products:(Array.isArray(x.products)?x.products:[]).filter(pr=>pr&&typeof pr==="object"&&!Array.isArray(pr)).slice(0,20).map(pr=>({
         offerId:_ordStr(pr.offer_id,120),sku:_ordId(pr.sku),name:_ordStr(pr.name,200),
-        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)}))}))},_st);
+        quantity:_ordQty(pr.quantity),price:_ordPrice(pr.price),currency:_ordStr(pr.currency_code,16)})),
+      ...(()=>{const fd=x.financial_data&&typeof x.financial_data==="object"?x.financial_data:{};
+        const fp=(Array.isArray(fd.products)?fd.products:[]).filter(pr=>pr&&typeof pr==="object");
+        const src=fp.length?fp:(Array.isArray(x.products)?x.products:[]);
+        let amt=null,cur="";for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
+          const q=_ordQty(pr.quantity)||1;amt=(amt||0)+Number(p)*q;if(!cur)cur=_ordStr(pr.currency_code,16)}
+        return{amount:amt===null?null:Math.round(amt*100)/100,amountCurrency:cur}})()}))},_st);
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
@@ -2661,7 +2667,7 @@ async function fetchAllOrders(storeName,opts){
   let cursor="",pages=0,truncated=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
-    const body={dir,filter,limit,with:{analytics_data:true,financial_data:false}};
+    const body={dir,filter,limit,with:{analytics_data:true,financial_data:true}};
     if(cursor)body.cursor=cursor;
     const r=await lotmiRequest(name,"/v4/posting/fbs/list",body,fetchFnV,configOverrideV);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
@@ -3735,7 +3741,7 @@ async function fetchChats(storeName,opts){
   if(snap.bad)return optsBad("客服会话",snap.bad,{store:name});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
   const body={limit:clampLimit(limV,50),
-    filter:{chat_status:["All","Opened","Closed"].includes(snap.v.chatStatus)?snap.v.chatStatus:"All",
+    filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL",
       unread_only:snap.v.unreadOnly===true}};
   if(snap.v.cursor)body.cursor=safe(snap.v.cursor,500);
   const r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
@@ -3752,7 +3758,7 @@ async function fetchAllChats(storeName,opts){
   if(maxPagesN===UNREADABLE)return optsBad("客服会话","maxPages",{store:storeName,pages:0,total:0});
   const limit=clampLimit(limV,100);
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
-  const chatStatus=["All","Opened","Closed"].includes(snap.v.chatStatus)?snap.v.chatStatus:"All";
+  const chatStatus=({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL";
   const unreadOnly=snap.v.unreadOnly===true;
   let cursor="",pages=0,truncated=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
@@ -3786,7 +3792,7 @@ async function fetchChatHistory(storeName,chatId,opts){
   if(snap.bad)return optsBad("客服历史",snap.bad,{store:name,chatId:id});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服历史","limit",{store:name,chatId:id});
   const r=await lotmiRequest(name,"/v3/chat/history",
-    {chat_id:id,limit:clampLimit(limV,50),direction:"Backward"},
+    {chat_id:id,limit:clampLimit(limV,50),direction:"BACKWARD"},
     snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,chatId:id};
   return{ok:true,store:name,chatId:id,readOnly:true,...normalizeChatHistory(r.data)}}
@@ -3808,7 +3814,7 @@ async function fetchAllChatHistory(storeName,chatId,opts){
   let fromMessageId=null,pages=0,truncated=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
-    const body={chat_id:id,limit,direction:"Backward"};
+    const body={chat_id:id,limit,direction:"BACKWARD"};
     if(fromMessageId!=null)body.from_message_id=fromMessageId;
     const r=await lotmiRequest(storeName,"/v3/chat/history",body,snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,chatId:id,pages,total:0};
