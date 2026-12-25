@@ -9549,14 +9549,14 @@ const server=http.createServer(async(req,res)=>{try{
           const pw=priceWatchFromItem(it,r.store);
           await store.patch(it.id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",
             submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw})});
-          const ops2=normalizeListingOps(await store.getListingOps());
-          const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
-          const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
-          if(!alloc.error)ops2.offerNoConfigs[r.store]=alloc.config;
-          unshiftListingRecord(ops2.records,{kind:"oral",store:r.store,taskId:r.taskId,
-            itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
-            status:"submitted",message:r.message});
-          ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}
+          await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+            const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
+            const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
+            if(!alloc.error)ops2.offerNoConfigs[r.store]=alloc.config;
+            unshiftListingRecord(ops2.records,{kind:"oral",store:r.store,taskId:r.taskId,
+              itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
+              status:"submitted",message:r.message});
+            ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)})}
         return send(res,r.ok?200:422,r);
       }finally{oralSubmitInFlight.delete(it.id)}}
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
@@ -9675,16 +9675,16 @@ const server=http.createServer(async(req,res)=>{try{
         verification=await verifyListingImportOnline(storeName,{importItems:r.items,expectedOfferIds:body.expectedOfferIds||draftOffers,
           expectedCount:body.expectedCount,minRating:body.minRating});
         await store.patch(id,{listingSubmission:cleanListingSubmission({...(prevSub||{}),taskId:r.taskId,store:r.store,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification})});
-        const ops=normalizeListingOps(await store.getListingOps());const rec=findListingRecordForPoll(ops.records,r.store,r.taskId);
-        if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
-        else unshiftListingRecord(ops.records,{kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items});
-        ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
+        await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());const rec=findListingRecordForPoll(ops.records,r.store,r.taskId);
+          if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
+          else unshiftListingRecord(ops.records,{kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items});
+          ops.records=ops.records.slice(0,200);await store.putListingOps(ops)})}
       return send(res,r.ok?200:(r.status||502),verification?{...r,verification}:r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
     if(r.submitted){await store.patch(id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(it,r.store)})});
-      const ops=normalizeListingOps(await store.getListingOps());unshiftListingRecord(ops.records,{kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message});
-      ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}
+      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());unshiftListingRecord(ops.records,{kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message});
+        ops.records=ops.records.slice(0,200);await store.putListingOps(ops)})}
     return send(res,r.ok?200:422,r);
   }
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
