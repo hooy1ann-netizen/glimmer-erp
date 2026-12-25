@@ -9150,20 +9150,23 @@ const server=http.createServer(async(req,res)=>{try{
   res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
   const pageHeaders={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow",
     "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: http: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
-  if(req.method==="GET"&&(p==="/"||p==="/index.html")){const info=await authInfo(req);
+  const isHead=req.method==="HEAD",isPublicGet=req.method==="GET"||isHead;
+  if(isPublicGet&&(p==="/"||p==="/index.html")){const info=await authInfo(req);
     const idBuf=info?HTML_BUF:LOGIN_HTML_BUF,gzBuf=info?HTML_GZIP:LOGIN_HTML_GZIP;
     const useGzip=Boolean(gzBuf)&&acceptsGzip(req);
     const body=useGzip?gzBuf:idBuf;
     const headers={...pageHeaders,"Content-Length":String(body.length),"Vary":"Accept-Encoding",...(useGzip?{"Content-Encoding":"gzip"}:{})};
-    res.writeHead(200,headers);return res.end(body)}
-  if(req.method==="GET"&&p==="/apple-touch-icon.png"){
-    res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
-    return res.end(TOUCH_ICON_PNG)}
-  if(req.method==="GET"&&(p==="/favicon.svg"||p==="/favicon-light.svg"||p==="/favicon-dark.svg"||p==="/favicon.ico")){
+    res.writeHead(200,headers);return res.end(isHead?undefined:body)}
+  if(isPublicGet&&p==="/apple-touch-icon.png"){
+    res.writeHead(200,{"Content-Type":"image/png","Content-Length":String(TOUCH_ICON_PNG.length),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+    return res.end(isHead?undefined:TOUCH_ICON_PNG)}
+  if(isPublicGet&&(p==="/favicon.svg"||p==="/favicon-light.svg"||p==="/favicon-dark.svg"||p==="/favicon.ico")){
     const body=p==="/favicon-dark.svg"?FAVICON_DARK:FAVICON_LIGHT;
-    res.writeHead(200,{"Content-Type":"image/svg+xml","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
-    return res.end(body)}
-  if(req.method==="GET"&&p==="/health"){const ok=await healthChecker();return ok?send(res,200,{ok:true}):send(res,503,{ok:false})}
+    res.writeHead(200,{"Content-Type":"image/svg+xml","Content-Length":String(Buffer.byteLength(body)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+    return res.end(isHead?undefined:body)}
+  if(isPublicGet&&p==="/health"){const ok=await healthChecker();const code=ok?200:503,b=JSON.stringify({ok});
+    res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});
+    return res.end(isHead?undefined:b)}
   if(!p.startsWith("/api/v1/"))return deny(res);
   if(rateLimited(ip))return send(res,429,{ok:false,message:"稍后再试"});
   if(req.method==="POST"&&(p==="/api/v1/auth/register"||p==="/api/v1/auth/login")){
