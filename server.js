@@ -4155,13 +4155,54 @@ function clampLimit(v,def=50){
 function msgId(v){if(typeof v==="number")return(Number.isSafeInteger(v)&&v>0)?v:null;if(typeof v==="string"){const t=v.trim();return(t&&t.length<=200&&/^\S+$/.test(t))?t:null}return null}
 function normalizeChats_raw(data){
   const _st={bad:false};
-  const _chatArr=normArr({chat:normWrap({chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null}),unread_count:null,chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null,last_message_id:null},100,"raw");
-  data=normData(data,{result:normWrap({chats:_chatArr,cursor:null}),chats:_chatArr,cursor:null},_st);
-  const res=(data&&data.result)||data||{};
-  const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
+  const _chatArr=normArr({chat:normWrap({chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null}),unread_count:null,chat_id:null,chat_type:null,chat_status:null,status:null,created_at:null,last_message_id:null},10000,"raw");
+  const _resSpec=(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
+    return a?_chatArr(v,st):normWrap({chats:_chatArr,items:_chatArr,cursor:null})(v,st)};
+  data=normData(data,{result:_resSpec,chats:_chatArr,items:_chatArr,data:_chatArr,cursor:null},_st);
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:null;
+  const resObj=(topObj&&topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:null;
+  let rawList=null,shapeUnknown=false;
+  if(Array.isArray(data)){
+    rawList=data;
+  }else if(topObj){
+    if(topObj.result!==undefined){
+      if(Array.isArray(topObj.result))rawList=topObj.result;
+      else if(resObj){
+        if(resObj.chats!==undefined){
+          if(Array.isArray(resObj.chats))rawList=resObj.chats;
+          else shapeUnknown=true;
+        }else if(resObj.items!==undefined){
+          if(Array.isArray(resObj.items))rawList=resObj.items;
+          else shapeUnknown=true;
+        }else if(topObj.chats!==undefined){
+          if(Array.isArray(topObj.chats))rawList=topObj.chats;
+          else shapeUnknown=true;
+        }else if(topObj.items!==undefined){
+          if(Array.isArray(topObj.items))rawList=topObj.items;
+          else shapeUnknown=true;
+        }else if(topObj.data!==undefined){
+          if(Array.isArray(topObj.data))rawList=topObj.data;
+          else shapeUnknown=true;
+        }else shapeUnknown=true;
+      }else shapeUnknown=true;
+    }else if(topObj.chats!==undefined){
+      if(Array.isArray(topObj.chats))rawList=topObj.chats;
+      else shapeUnknown=true;
+    }else if(topObj.items!==undefined){
+      if(Array.isArray(topObj.items))rawList=topObj.items;
+      else shapeUnknown=true;
+    }else if(topObj.data!==undefined){
+      if(Array.isArray(topObj.data))rawList=topObj.data;
+      else shapeUnknown=true;
+    }else shapeUnknown=true;
+  }else shapeUnknown=true;
+  const arr=rawList||[];
+  const list=arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  if(!shapeUnknown&&list.length<arr.length)shapeUnknown=true;
+  if(_st.bad)shapeUnknown=true;
   let unknownUnread=0;
   const items=list.slice(0,100).map(x=>{
-    const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+    const row=x;
     const c=row.chat&&typeof row.chat==="object"&&!Array.isArray(row.chat)?row.chat:row;
     const rawUc=row.unread_count;
     let unreadCount=null;
@@ -4188,9 +4229,8 @@ function normalizeChats_raw(data){
     const finished=origFin||cleanFin;
     return{present:true,bad,finished,value:finished?"":raw};
   };
-  const resObj=data&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result)?data.result:null;
   const c1=parseCursor(resObj?resObj.cursor:undefined);
-  const c2=parseCursor(data?data.cursor:undefined);
+  const c2=parseCursor(topObj?topObj.cursor:undefined);
   let hasBadCursor=false,cursor="";
   if(c1.present&&c2.present){
     if(c1.bad||c2.bad||c1.finished!==c2.finished||(!c1.finished&&c1.value.trim()!==c2.value.trim())){hasBadCursor=true;cursor="";}
@@ -4199,7 +4239,10 @@ function normalizeChats_raw(data){
     const c=c1.present?c1:c2;
     hasBadCursor=c.bad;cursor=c.bad||c.finished?"":c.value;
   }
-  return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor||unknownUnread>0,
+  const cursorOut=rawList===null?"":cursor;
+  const totalOut=(rawList===null||(arr.length>0&&list.length===0))?null:list.length;
+  const truncated=list.length>100||hasBadCursor||unknownUnread>0||shapeUnknown;
+  return normFinish({total:totalOut,cursor:cursorOut,truncated,shapeUnknown,
     unknownUnread,
     unreadChats:items.filter(x=>x.unreadCount!==null&&x.unreadCount>0).length,
     items},_st)}
@@ -4270,7 +4313,7 @@ async function fetchChats(storeName,opts){
     ...(r.upstreamCode?{upstreamCode:r.upstreamCode}:{}),
     ...(r.diag?{diag:r.diag}:{})};
   const n=normalizeChats(r.data);
-  if(fallback){n.items=n.items.filter(x=>x.unreadCount>0);n.total=n.items.length;n.unreadChats=n.items.length;}
+  if(fallback){n.items=n.items.filter(x=>x.unreadCount>0);if(n.total!==null)n.total=n.items.length;n.unreadChats=n.items.length;}
   return{ok:true,store:name,readOnly:true,...n,...(fallback?{unreadOnlyFallback:true}:{})}}
 
 async function fetchLotmiSelfCheck(storeName,opts){
@@ -4367,7 +4410,7 @@ async function fetchAllChats(storeName,opts){
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   const chatStatus=({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL";
   const unreadOnly=snap.v.unreadOnly===true;
-  let cursor="",pages=0,truncated=false,fallback=false,unknownDroppedUnnamed=0;
+  let cursor="",pages=0,truncated=false,shapeUnknown=false,fallback=false,unknownDroppedUnnamed=0;
   const seenCursors=new Set(),seenIds=new Set(),droppedUnknownIds=new Set(),items=[];
   while(pages<maxPages){
     const body={limit,filter:{chat_status:chatStatus}};
@@ -4396,6 +4439,7 @@ async function fetchAllChats(storeName,opts){
     pages+=1;
     const n=normalizeChats(r.data);
     if(n.truncated)truncated=true;
+    if(n.shapeUnknown)shapeUnknown=true;
     for(const x of n.items){
       if(fallback&&!(x.unreadCount>0)){
         if(x.unreadCount===null){
@@ -4416,7 +4460,7 @@ async function fetchAllChats(storeName,opts){
   }
   const unreadChats=items.filter(x=>x.unreadCount>0).length;
   const unknownUnread=items.filter(x=>x.unreadCount===null).length+droppedUnknownIds.size+unknownDroppedUnnamed;
-  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,unknownUnread,items,pages,truncated,cursor:"",...(fallback?{unreadOnlyFallback:true}:{})};
+  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,unknownUnread,items,pages,truncated,shapeUnknown,cursor:"",...(fallback?{unreadOnlyFallback:true}:{})};
 }
 
 async function fetchChatHistory(storeName,chatId,opts){
