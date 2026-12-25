@@ -900,13 +900,16 @@ async function submitListing(item,opts){
   return{ok:true,submitted:true,dryRun:false,store:built.store,taskId,data:snap(data),
     message:"已提交 import，task_id="+taskId+"，用轮询查结果"};
 }
+const POLL_LISTING_IMPORT_INFLIGHT_MAX=64;
+const pollListingImportInflight=new Map();
 async function pollListingImport(storeName,taskId,opts){
   const id=posSafeInt(taskId);
   if(id===null)return{ok:false,status:400,message:"taskId 须为正整数"};
   const o=opts===undefined||opts===null?{}:opts;
   const unreadable=name=>({ok:false,status:422,message:"轮询选项 "+name+" 不可读"});
+  const normStore=storeName==="new"?"new":"old";
   const unknown=detail=>({ok:false,unknown:true,status:502,code:"poll_result_unknown",
-    store:storeName==="new"?"new":"old",taskId:id,
+    store:normStore,taskId:id,
     message:"轮询结果未知"+(detail?"："+detail:"")});
   const snap=v=>{try{return JSON.parse(JSON.stringify(v))}catch(_e){return null}};
   const safeMsg=v=>{try{return stripSecret(String(v||""))}catch(_e){return""}};
@@ -917,45 +920,63 @@ async function pollListingImport(storeName,taskId,opts){
   if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
   const configOverrideV=read(o,"configOverride");
   if(configOverrideV===UNREADABLE)return unreadable("configOverride");
-  let r;
-  try{r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},fetchFnV,configOverrideV)}
-  catch(e){return unknown(excMsg(e))}
-  const rOk=read(r,"ok");
-  if(rOk===UNREADABLE)return unknown("上游响应不可读");
-  if(!rOk){
-    const st=read(r,"status"),cd=read(r,"code"),ms=read(r,"message");
-    if(read(r,"unknown")===true)return unknown(safeMsg(ms===UNREADABLE?"":ms));
-    return{ok:false,status:typeof st==="number"&&Number.isFinite(st)?st:null,
-      code:typeof cd==="string"?cd:undefined,message:safeMsg(ms===UNREADABLE?"":ms)};
-  }
-  const rawData=read(r,"data");
-  if(rawData===UNREADABLE)return unknown("上游响应 data 不可读");
-  const data=rawData;
-  const rawResult=read(data,"result");
-  if(rawResult===UNREADABLE)return unknown("上游响应 result 不可读");
-  const res=rawResult||{};
-  const rawItems=read(res,"items");
-  if(rawItems===UNREADABLE)return unknown("上游响应 items 不可读");
-  let items;
-  try{items=Array.isArray(rawItems)?rawItems:[]}catch(_e){return unknown("上游响应 items 不可读")}
-  let length;
-  try{length=items.length}catch(_e){return unknown("上游响应 items 不可读")}
-  if(!Number.isInteger(length)||length<0)return unknown("上游响应 items 不可读");
-  if(length>10000)return unknown("上游响应 items 条数超限（>10000）");
-  let failedCount=0,unreadableCount=0;
-  for(let i=0;i<length;i++){
-    const entry=read(items,i);
-    if(entry===UNREADABLE){failedCount++;unreadableCount++;continue}
-    const errors=read(entry,"errors"),status=read(entry,"status"),updated=read(entry,"updated");
-    if(errors===UNREADABLE||status===UNREADABLE||updated===UNREADABLE){failedCount++;unreadableCount++;continue}
-    let hasErrors;
-    try{hasErrors=Array.isArray(errors)&&errors.length>0}catch(_e){failedCount++;unreadableCount++;continue}
-    if(hasErrors||status==="failed"||updated===false)failedCount++;
-  }
-  const resStatus=read(res,"status");
-  return{ok:failedCount===0,partialFailure:failedCount>0&&failedCount<length,
-    failedCount,unreadableCount,store:storeName==="new"?"new":"old",taskId:id,
-    status:resStatus===UNREADABLE?null:(resStatus||null),items:snap(items)||[],data:snap(data)};
+  const useCacheV=read(o,"useCache");
+  if(useCacheV===UNREADABLE)return unreadable("useCache");
+  const cacheScopeV=read(o,"cacheScope");
+  if(cacheScopeV===UNREADABLE)return unreadable("cacheScope");
+  const useDedupe=useCacheV!==false&&(!fetchFnV||useCacheV===true);
+  const execPoll=async()=>{
+    let r;
+    try{r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},fetchFnV,configOverrideV)}
+    catch(e){return unknown(excMsg(e))}
+    const rOk=read(r,"ok");
+    if(rOk===UNREADABLE)return unknown("上游响应不可读");
+    if(!rOk){
+      const st=read(r,"status"),cd=read(r,"code"),ms=read(r,"message");
+      if(read(r,"unknown")===true)return unknown(safeMsg(ms===UNREADABLE?"":ms));
+      return{ok:false,status:typeof st==="number"&&Number.isFinite(st)?st:null,
+        code:typeof cd==="string"?cd:undefined,message:safeMsg(ms===UNREADABLE?"":ms)};
+    }
+    const rawData=read(r,"data");
+    if(rawData===UNREADABLE)return unknown("上游响应 data 不可读");
+    const data=rawData;
+    const rawResult=read(data,"result");
+    if(rawResult===UNREADABLE)return unknown("上游响应 result 不可读");
+    const res=rawResult||{};
+    const rawItems=read(res,"items");
+    if(rawItems===UNREADABLE)return unknown("上游响应 items 不可读");
+    let items;
+    try{items=Array.isArray(rawItems)?rawItems:[]}catch(_e){return unknown("上游响应 items 不可读")}
+    let length;
+    try{length=items.length}catch(_e){return unknown("上游响应 items 不可读")}
+    if(!Number.isInteger(length)||length<0)return unknown("上游响应 items 不可读");
+    if(length>10000)return unknown("上游响应 items 条数超限（>10000）");
+    let failedCount=0,unreadableCount=0;
+    for(let i=0;i<length;i++){
+      const entry=read(items,i);
+      if(entry===UNREADABLE){failedCount++;unreadableCount++;continue}
+      const errors=read(entry,"errors"),status=read(entry,"status"),updated=read(entry,"updated");
+      if(errors===UNREADABLE||status===UNREADABLE||updated===UNREADABLE){failedCount++;unreadableCount++;continue}
+      let hasErrors;
+      try{hasErrors=Array.isArray(errors)&&errors.length>0}catch(_e){failedCount++;unreadableCount++;continue}
+      if(hasErrors||status==="failed"||updated===false)failedCount++;
+    }
+    const resStatus=read(res,"status");
+    return{ok:failedCount===0,partialFailure:failedCount>0&&failedCount<length,
+      failedCount,unreadableCount,store:normStore,taskId:id,
+      status:resStatus===UNREADABLE?null:(resStatus||null),items:snap(items)||[],data:snap(data)};
+  };
+  if(!useDedupe)return execPoll();
+  let scopeRaw;try{scopeRaw=cacheScopeV===undefined||cacheScopeV===null?"":String(cacheScopeV)}catch(_e){return unreadable("cacheScope")}
+  const scopeKey=safe(scopeRaw,40);
+  const key=`${normStore}|${id}|${scopeKey}`;
+  const existing=pollListingImportInflight.get(key);
+  if(existing)return structuredClone(await existing);
+  if(pollListingImportInflight.size>=POLL_LISTING_IMPORT_INFLIGHT_MAX)return execPoll();
+  const run=execPoll();
+  pollListingImportInflight.set(key,run);
+  try{return structuredClone(await run)}
+  finally{if(pollListingImportInflight.get(key)===run)pollListingImportInflight.delete(key)}
 }
 /* 批量/表格/定时/记录/配置模板：口头指令选品、无勾选；默认dry-run，confirm=true才真提交。
    定时任务创建时confirm=true才武装，到点由服务端执行并写上架记录；未武装永不提交。 */
