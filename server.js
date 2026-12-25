@@ -13554,18 +13554,19 @@ function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a
 function publicInboxItem(...a){try{return publicInboxItem_raw(...a)}catch(_e){return{}}}
 async function inboxListPayload(store){
   const s=store&&typeof store==="object"?store:null;
-  const rawItems=s&&typeof s.list==="function"?await s.list():[];
+  const safeCount=(method)=>Promise.resolve().then(()=>(s&&typeof s[method]==="function"?s[method]():NaN)).catch(()=>NaN);
+  const [rawItems,rawDeleted,rawCount,rawDeletedCount]=await Promise.all([
+    Promise.resolve().then(()=>(s&&typeof s.list==="function"?s.list():[])),
+    Promise.resolve().then(()=>(s&&typeof s.listDeleted==="function"?s.listDeleted():[])),
+    safeCount("count"),
+    safeCount("countDeleted"),
+  ]);
   const items=(Array.isArray(rawItems)?rawItems:[]).map(publicInboxItem);
-  const rawDeleted=s&&typeof s.listDeleted==="function"?await s.listDeleted():[];
   const deletedKeys=Array.isArray(rawDeleted)?rawDeleted:[];
-  const readCount=async(method,fallbackLen)=>{
-    let raw=NaN;
-    try{if(s&&typeof s[method]==="function")raw=await s[method]();}catch(_e){}
-    return Number.isFinite(raw)&&raw>=0?Math.max(Math.floor(raw),fallbackLen):fallbackLen;
-  };
-  const total=await readCount("count",items.length);
+  const normCount=(raw,fallbackLen)=>(Number.isFinite(raw)&&raw>=0?Math.max(Math.floor(raw),fallbackLen):fallbackLen);
+  const total=normCount(rawCount,items.length);
   const truncated=total>items.length;
-  const deletedTotal=await readCount("countDeleted",deletedKeys.length);
+  const deletedTotal=normCount(rawDeletedCount,deletedKeys.length);
   const deletedTruncated=deletedTotal>deletedKeys.length;
   return{total,truncated,items,deletedKeys,deletedTotal,deletedTruncated};
 }
