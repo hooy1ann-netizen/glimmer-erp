@@ -8407,9 +8407,9 @@ function verifyListingLive_raw(input){
   };
 
   const importMap=new Map();
-  for(const it of importItems){const oid=getOfferId(it);if(oid)importMap.set(oid,it)}
+  for(const it of importItems){const oid=getOfferId(it);if(oid){if(!importMap.has(oid))importMap.set(oid,[]);importMap.get(oid).push(it)}}
   const rowMap=new Map();
-  for(const r of rows){const oid=getOfferId(r);if(oid)rowMap.set(oid,r)}
+  for(const r of rows){const oid=getOfferId(r);if(oid){if(!rowMap.has(oid))rowMap.set(oid,[]);rowMap.get(oid).push(r)}}
 
   let offerIds=[];
   const rawExpected=Array.isArray(cfg.expectedOfferIds)?cfg.expectedOfferIds:(Array.isArray(cfg.offerIds)?cfg.offerIds:null);
@@ -8425,41 +8425,69 @@ function verifyListingLive_raw(input){
   let anyRowHasCount=false;
 
   for(const offerId of offerIds){
-    const imp=importMap.get(offerId);
-    const impErrors=imp&&Array.isArray(imp.errors)?imp.errors.filter(Boolean):[];
-    const impFailed=Boolean(imp&&(impErrors.length>0||imp.status==="failed"||imp.updated===false));
-    if(impFailed){
-      failed.push({offerId,reason:"import_failed",status:imp.status||null,errors:impErrors});
+    const imps=importMap.get(offerId)||[];
+    let badImp=null,badImpErrors=[];
+    for(const imp of imps){
+      const impErrors=imp&&Array.isArray(imp.errors)?imp.errors.filter(Boolean):[];
+      if(impErrors.length>0||imp.status==="failed"||imp.updated===false){
+        badImp=imp;badImpErrors=impErrors;break;
+      }
+    }
+    if(badImp){
+      failed.push({offerId,reason:"import_failed",status:badImp.status||null,errors:badImpErrors});
       continue;
     }
-    const row=rowMap.get(offerId);
-    if(!row){
+    const offerRows=rowMap.get(offerId);
+    if(!offerRows||offerRows.length===0){
       missing.push(offerId);
       continue;
     }
-    const productId=getProductId(row);
-    const archived=Boolean(row.is_archived===true||row.archived===true||row.isArchived===true);
-    const rating=getRating(row);
-    const count=getCount(row);
-    if(count!==null)anyRowHasCount=true;
 
-    if(!productId){
+    const pids=new Set();
+    let hasNoPid=false,hasArchived=false,hasRatingUnknown=false;
+    let lowestBadRating=null,badCount=null,repRow=offerRows[offerRows.length-1];
+
+    for(const row of offerRows){
+      const pid=getProductId(row);
+      if(!pid){hasNoPid=true}else{pids.add(pid)}
+      if(row.is_archived===true||row.archived===true||row.isArchived===true)hasArchived=true;
+      const r=getRating(row);
+      if(r===null){hasRatingUnknown=true}
+      else if(r<=threshold){if(lowestBadRating===null||r<lowestBadRating)lowestBadRating=r}
+      const c=getCount(row);
+      if(c!==null){
+        anyRowHasCount=true;
+        if(expectedCount!==null&&c!==expectedCount&&badCount===null)badCount=c;
+      }
+      if(pid&&!(row.is_archived===true||row.archived===true||row.isArchived===true)&&r!==null&&r>threshold&&(expectedCount===null||c===null||c===expectedCount)){
+        repRow=row;
+      }
+    }
+
+    if(hasNoPid){
       failed.push({offerId,reason:"no_product_id"});
       continue;
     }
-    if(archived){
+    if(pids.size>1){
+      failed.push({offerId,reason:"duplicate_product_id",productIds:Array.from(pids)});
+      continue;
+    }
+    const productId=Array.from(pids)[0];
+    if(hasArchived){
       failed.push({offerId,productId,reason:"archived"});
       continue;
     }
-    const entry={offerId,productId,archived:false,rating,count};
-    if(rating===null){
+
+    const entry={offerId,productId,archived:false,rating:getRating(repRow),count:getCount(repRow)};
+    if(hasRatingUnknown){
       entry.ratingUnknown=true;
       ratingUnknown.push(offerId);
-    }else if(rating<=threshold){
-      ratingBelow.push({offerId,productId,rating,threshold});
     }
-    if(expectedCount!==null&&count!==null&&count!==expectedCount){
-      countMismatch.push({offerId,productId,actual:count,expected:expectedCount});
+    if(lowestBadRating!==null){
+      ratingBelow.push({offerId,productId,rating:lowestBadRating,threshold});
+    }
+    if(badCount!==null){
+      countMismatch.push({offerId,productId,actual:badCount,expected:expectedCount});
     }
     verified.push(entry);
   }
