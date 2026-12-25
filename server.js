@@ -4974,19 +4974,40 @@ function cleanAutoMessageTemplate_raw(raw,prev){
     content,delayMinutes,enabled:enabledR.v,
     sendPolicy:"preview_only",createdAt:ca.createdAt,updatedAt:now}}}
 function renderAutoMessage(template,vars){
+  const msg="仅预览，未发送；真发送须口头确认";
+  let tplOk=false;try{tplOk=!!template&&typeof template==="object"&&!Array.isArray(template)}catch(_e){tplOk=false}
+  let rawContent;if(tplOk){try{rawContent=template.content}catch(_e){tplOk=false}}
+  if(!tplOk||typeof rawContent!=="string"||!rawContent.trim()){
+    return{text:"",missing:[],invalidVars:[],truncatedVars:[],contentUnknown:true,sent:false,message:msg}}
   let varsIsArr;try{varsIsArr=Array.isArray(vars)}catch(_e){varsIsArr=true}
-  const vmap=(vars&&typeof vars==="object"&&!varsIsArr)?vars:{};const missing=[];
-  let rawContent;try{rawContent=template?template.content:undefined}catch(_e){rawContent=undefined}
-  let contentText;try{contentText=String(rawContent||"")}catch(_e){contentText=""}
+  const vmap=(vars&&typeof vars==="object"&&!varsIsArr)?vars:{};
+  const missing=[],invalidVars=[],truncatedVars=[];
   const varCache=Object.create(null);
-  const text=contentText.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
-    if(k in varCache){const c=varCache[k];if(c===null){missing.push(k);return m}return c}
-    let v;try{v=vmap[k]}catch(_e){varCache[k]=null;missing.push(k);return m}
-    if(v==null||v===""||typeof v==="object"){varCache[k]=null;missing.push(k);return m}
-    let vs;try{vs=String(v)}catch(_e){varCache[k]=null;missing.push(k);return m}
-    const out=safe(vs,300);varCache[k]=out;return out});
-  return{text,missing:[...new Set(missing)],sent:false,
-    message:"仅预览，未发送；真发送须口头确认"}}
+  const text=rawContent.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
+    if(k in varCache){
+      const c=varCache[k];
+      if(c.missing){missing.push(k);if(c.invalid)invalidVars.push(k);return m}
+      if(c.truncated)truncatedVars.push(k);
+      return c.out}
+    if(!AUTO_MSG_VARS.includes(k)){
+      varCache[k]={missing:true,invalid:true};missing.push(k);invalidVars.push(k);return m}
+    let v;try{v=vmap[k]}catch(_e){
+      varCache[k]={missing:true,invalid:true};missing.push(k);invalidVars.push(k);return m}
+    if(v==null){varCache[k]={missing:true,invalid:false};missing.push(k);return m}
+    let vs,truncated=false;
+    if(typeof v==="string"){
+      const trimmed=v.trim();
+      if(!trimmed){varCache[k]={missing:true,invalid:true};missing.push(k);invalidVars.push(k);return m}
+      truncated=trimmed.length>300;
+      vs=v}
+    else if(typeof v==="number"&&Number.isFinite(v)){vs=String(v)}
+    else{varCache[k]={missing:true,invalid:true};missing.push(k);invalidVars.push(k);return m}
+    const out=safe(vs,300);
+    if(truncated)truncatedVars.push(k);
+    varCache[k]={missing:false,truncated,out};
+    return out});
+  return{text,missing:[...new Set(missing)],invalidVars:[...new Set(invalidVars)],
+    truncatedVars:[...new Set(truncatedVars)],contentUnknown:false,sent:false,message:msg}}
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
    不冒充已提交物流；状态推进只改本地任务，提交须后续接口核实+口头确认。 */
 function cleanOglPackTask_raw(raw,prev){
