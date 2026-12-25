@@ -10787,7 +10787,7 @@ function collectionFidelityGate_raw(input){
       variantCount=len;
       if(len===0)
         add("SELECTED_VARIANTS_EMPTY","variants","选中规格数为 0（variants 为空），选中 0 规格不得进入口头上架准备");
-      const seenSku=selectedSkus,seenName=selectedNames;
+      const seenSku=selectedSkus,seenName=selectedNames,seenRef=new Set();
       for(let i=0;i<len;i++){
         const v=pureField(varsRaw,String(i)),item="variants["+i+"]";
         if(!v||typeof v!=="object"||Array.isArray(v)){
@@ -10834,7 +10834,8 @@ function collectionFidelityGate_raw(input){
             "毛重/包装来源须 source-page/measured/supplier 之一",wsrc?"fail":"unknown");
         const ref=str(pureField(v,"mainImageRef"));
         if(!ref)add("VARIANT_IMAGE_MISMATCH",item+".mainImageRef","变体专属主图缺失","unknown");
-        else variantRefs.push(ref)}}}
+        else if(seenRef.has(ref))add("VARIANT_IMAGE_MISMATCH",item+".mainImageRef","变体专属主图重复，疑串款共用主图");
+        else{seenRef.add(ref);variantRefs.push(ref)}}}}
   /* 子集声明（2026-12-23加速）：只上部分规格须声明源规格数/选中数/剔除清单+理由，
      无声明仍按漏采拦截；声明与实采逐项对账，剔除不得与选中重叠，理由枚举外不认。 */
   if(sourceVariantCount!==null&&Array.isArray(varsRaw)){
