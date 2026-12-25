@@ -3577,6 +3577,8 @@ function validTimeZone(tz){try{new Intl.DateTimeFormat("en",{timeZone:tz});retur
 /* 市场数据入口：/v1/analytics/data（订购/金额/签收按天；hits_view 已弃用会 400）。上游限流凶（60 秒内重复 429），
    服务端按店缓存 60 秒，缓存命中不打上游。 */
 const marketCache={},marketInflight={};
+const categoryTreeCache={},categoryTreeInflight={};
+const CATEGORY_TREE_TTL_MS=600000;
 function cleanMarketMetrics(arr){
   if(!Array.isArray(arr))return[];
   return arr.slice(0,3).map((v,i)=>{
@@ -3866,12 +3868,39 @@ function flattenCategoryTree(data,query,limit){
   const res={ok:(!bad&&!shapeUnknown)||out.length>0,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,shapeUnknown,message};
   if(bad)res.inputUnreadable=true;
   return res}
+async function fetchCategoryTree(name,snap,errLabel){
+  const useCache=snap.v.useCache!==false&&(!snap.v.fetchFn||snap.v.useCache===true);
+  const nowN=optsNum(snap.v.now);
+  if(nowN===UNREADABLE)return optsBad(errLabel||"类目搜索","now",{store:name});
+  const now=nowN||Date.now();
+  const scope=snap.v.cacheScope?safe(snap.v.cacheScope,40):"";
+  const key=name+(scope?":"+scope:"");
+  const entry=useCache?categoryTreeCache[key]:null;
+  if(entry&&now-entry.at<CATEGORY_TREE_TTL_MS)return{ok:true,data:entry.data};
+  if(useCache&&categoryTreeInflight[key])return categoryTreeInflight[key];
+  const run=(async()=>{
+    const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+    if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
+    if(useCache){
+      for(const k of Object.keys(categoryTreeCache)){
+        if(now-categoryTreeCache[k].at>=CATEGORY_TREE_TTL_MS)delete categoryTreeCache[k];
+      }
+      categoryTreeCache[key]={at:now,data:r.data};
+    }
+    return{ok:true,data:r.data};
+  })();
+  if(useCache){
+    categoryTreeInflight[key]=run;
+    run.finally(()=>{if(categoryTreeInflight[key]===run)delete categoryTreeInflight[key]});
+  }
+  return run;
+}
 async function fetchCategorySearch(storeName,query,limit,opts){
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
-  const name=storeName,snap=optsSnap(opts,["fetchFn","configOverride"]);
+  const name=storeName,snap=optsSnap(opts,["fetchFn","configOverride","useCache","cacheScope","now"]);
   if(snap.bad)return optsBad("类目搜索",snap.bad,{store:name});
-  const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+  const r=await fetchCategoryTree(name,snap,"类目搜索");
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{store:name,readOnly:true,...flattenCategoryTree(r.data,query,limit)}}
 /* typeId 缺失按 categoryId 反查类目树补 typeId（叶子成对）；categoryId 实为 typeId 时也纠正成对。
@@ -3882,7 +3911,7 @@ async function resolveCategoryType(storeName,categoryId,typeId,hint,opts){
   if(cat===null||typ===null)return null;
   if(cat&&typ&&Number(typ)>0)return{categoryId:cat,typeId:typ};
   const q=cat||typ;if(!q)return null;
-  const r=await fetchCategorySearch(storeName,q,100,optsLazy(opts,["fetchFn","configOverride"]));
+  const r=await fetchCategorySearch(storeName,q,100,optsLazy(opts,["fetchFn","configOverride","useCache","cacheScope","now"]));
   if(!r.ok||!r.entries||!r.entries.length)return null;
   if(r.inputUnreadable||(r.truncated&&(r.truncatedReason==="scanned"||r.truncatedReason==="depth"||r.truncatedReason==="unreadable")))return null;
   let pool=r.entries.filter(e=>e.categoryId===q||e.typeId===q);
@@ -3897,15 +3926,14 @@ async function fetchSelectionData(storeName,days,keyword,opts){
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const name=storeName;
   const lazy=optsLazy(opts,["fetchFn","configOverride","useCache","cacheScope","now"]);
-  const snap=optsSnap(lazy,["fetchFn","configOverride"]);
+  const snap=optsSnap(lazy,["fetchFn","configOverride","useCache","cacheScope","now"]);
   if(snap.bad)return optsBad("选品数据",snap.bad,{store:name});
   const rawDays=(days===null||days===undefined||days===""||typeof days==="boolean")?NaN:Number(days);
   const d=Number.isFinite(rawDays)&&rawDays>0?Math.min(30,Math.max(1,Math.trunc(rawDays))):7;
   const kw=typeof keyword==="string"?safe(keyword,120):"";
   const [market,cats]=await Promise.all([
     overviewSection(()=>fetchMarket(name,d,lazy)),
-    overviewSection(async()=>{const r=await lotmiRequest(name,
-      "/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+    overviewSection(async()=>{const r=await fetchCategoryTree(name,snap,"选品数据");
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
       return{ok:true,...countCategoryTree(r.data)}})]);
   let ordered=null,revenue=null,delivered=null,totalsReadable=true,mTrunc=false,mUnreadable=false;
