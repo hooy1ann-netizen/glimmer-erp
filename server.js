@@ -3636,6 +3636,12 @@ function allocateOfferIds(cfg,count,date,confirm){
   if(rawLastDate!==null&&rawLastDate!==undefined&&
      (typeof rawLastDate!=="string"||(rawLastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(rawLastDate))))
     return fail("货号配置 lastDate 无效，未分配");
+  if(rawLastDate){
+    const[ly,lm,ld]=rawLastDate.split("-").map(Number);
+    const dt=new Date(Date.UTC(ly,lm-1,ld));
+    if(dt.getUTCFullYear()!==ly||dt.getUTCMonth()!==lm-1||dt.getUTCDate()!==ld)
+      return fail("货号配置 lastDate 无效，未分配");
+  }
   snap.lastDate=rawLastDate||"";
   /* 额外字段安全复制：不可读整体不分配，不静默丢失合法数据 */
   let keys;try{keys=Reflect.ownKeys(cfg)}catch(_e){return fail("货号配置不可读，未分配")}
@@ -3649,6 +3655,8 @@ function allocateOfferIds(cfg,count,date,confirm){
     if(d===UNREADABLE)return fail("货号配置不可读，未分配");
     Object.defineProperty(extra,k,{value:d,writable:true,enumerable:true,configurable:true})}
   const dp=offerDatePart(snap,date);if(!dp)return fail("货号日期无效，未分配");
+  if(snap.dateFormat!=="none"&&snap.lastDate&&snap.lastDate>dp.ymd)
+    return fail("货号配置 lastDate 无效，未分配");
   const start=(snap.dateFormat!=="none"&&snap.lastDate&&snap.lastDate!==dp.ymd)?1:nextSeq;
   const offerIds=[];
   for(let i=0;i<n;i++){const id=generateOfferId(snap,date,start+i);
@@ -8401,9 +8409,41 @@ function verifyListingLive_raw(input){
   const getCount=o=>{
     if(!o||typeof o!=="object")return null;
     for(const k of["modelCount","model_count","count","mergeCount","merge_count","variantsCount","variants_count"]){
-      if(o[k]!=null&&o[k]!==""&&Number.isFinite(Number(o[k]))&&Number(o[k])>0)return Math.floor(Number(o[k]));
+      const v=o[k];
+      if(typeof v==="number"){
+        if(Number.isSafeInteger(v)&&v>0)return v;
+      }else if(typeof v==="string"){
+        const s=v.trim();
+        if(/^\d+$/.test(s)){
+          const n=Number(s);
+          if(Number.isSafeInteger(n)&&n>0)return n;
+        }
+      }
     }
     return null;
+  };
+
+  const parseArchivedFlag=v=>{
+    if(v===true||v===1)return true;
+    if(v===false||v===0)return false;
+    if(typeof v==="string"){
+      const s=v.trim().toLowerCase();
+      if(s==="true"||s==="1"||s==="yes")return true;
+      if(s==="false"||s==="0"||s==="no")return false;
+    }
+    return null;
+  };
+  const getArchivedState=o=>{
+    if(!o||typeof o!=="object")return false;
+    let unknown=false;
+    for(const k of["is_archived","archived","isArchived"]){
+      if(Object.prototype.hasOwnProperty.call(o,k)&&o[k]!==undefined){
+        const p=parseArchivedFlag(o[k]);
+        if(p===true)return true;
+        if(p===null)unknown=true;
+      }
+    }
+    return unknown?null:false;
   };
 
   const importMap=new Map();
@@ -8422,7 +8462,6 @@ function verifyListingLive_raw(input){
   }
 
   const verified=[],missing=[],failed=[],ratingBelow=[],countMismatch=[],ratingUnknown=[];
-  let anyRowHasCount=false;
 
   for(const offerId of offerIds){
     const imps=importMap.get(offerId)||[];
@@ -8444,22 +8483,23 @@ function verifyListingLive_raw(input){
     }
 
     const pids=new Set();
-    let hasNoPid=false,hasArchived=false,hasRatingUnknown=false;
-    let lowestBadRating=null,badCount=null,repRow=offerRows[offerRows.length-1];
+    let hasNoPid=false,hasArchived=false,hasArchivedUnknown=false,hasRatingUnknown=false;
+    let lowestBadRating=null,hasBadCount=false,badCount=null,repRow=offerRows[offerRows.length-1];
 
     for(const row of offerRows){
       const pid=getProductId(row);
       if(!pid){hasNoPid=true}else{pids.add(pid)}
-      if(row.is_archived===true||row.archived===true||row.isArchived===true)hasArchived=true;
+      const arch=getArchivedState(row);
+      if(arch===true)hasArchived=true;
+      else if(arch===null)hasArchivedUnknown=true;
       const r=getRating(row);
       if(r===null){hasRatingUnknown=true}
       else if(r<=threshold){if(lowestBadRating===null||r<lowestBadRating)lowestBadRating=r}
       const c=getCount(row);
-      if(c!==null){
-        anyRowHasCount=true;
-        if(expectedCount!==null&&c!==expectedCount&&badCount===null)badCount=c;
+      if(expectedCount!==null&&(c===null||c!==expectedCount)&&!hasBadCount){
+        hasBadCount=true;badCount=c;
       }
-      if(pid&&!(row.is_archived===true||row.archived===true||row.isArchived===true)&&r!==null&&r>threshold&&(expectedCount===null||c===null||c===expectedCount)){
+      if(pid&&arch===false&&r!==null&&r>threshold&&(expectedCount===null||c===expectedCount)){
         repRow=row;
       }
     }
@@ -8477,6 +8517,10 @@ function verifyListingLive_raw(input){
       failed.push({offerId,productId,reason:"archived"});
       continue;
     }
+    if(hasArchivedUnknown){
+      failed.push({offerId,productId,reason:"archived_unknown"});
+      continue;
+    }
 
     const entry={offerId,productId,archived:false,rating:getRating(repRow),count:getCount(repRow)};
     if(hasRatingUnknown){
@@ -8486,14 +8530,10 @@ function verifyListingLive_raw(input){
     if(lowestBadRating!==null){
       ratingBelow.push({offerId,productId,rating:lowestBadRating,threshold});
     }
-    if(badCount!==null){
+    if(hasBadCount){
       countMismatch.push({offerId,productId,actual:badCount,expected:expectedCount});
     }
     verified.push(entry);
-  }
-
-  if(expectedCount!==null&&!anyRowHasCount&&verified.length>0&&verified.length!==expectedCount){
-    countMismatch.push({offerId:"*",actual:verified.length,expected:expectedCount});
   }
 
   const ok=verified.length>0&&missing.length===0&&failed.length===0&&ratingBelow.length===0&&countMismatch.length===0&&ratingUnknown.length===0;
