@@ -3765,15 +3765,48 @@ function normalizePromotions_raw(data){
   return normFinish({total:list.length,truncated:list.length>items.length||shapeUnknown,shapeUnknown,items},_st)}
 function normalizePromotionProducts_raw(data){
   const _st={bad:false};
-  const _ppArr=normArr({id:null,product_id:null,offer_id:null,sku:null,price:normMoney,action_price:normMoney,max_action_price:normMoney,min_action_price:normMoney,currency_code:null},100,"filtered");
-  data=normData(data,{result:normWrap({products:_ppArr,items:_ppArr,last_id:null}),products:_ppArr,items:_ppArr,last_id:null},_st);
+  const _ppArr=normArr({id:null,product_id:null,offer_id:null,sku:null,price:normMoney,action_price:normMoney,max_action_price:normMoney,min_action_price:normMoney,currency_code:null},10000);
+  data=normData(data,{result:normWrap({products:_ppArr,items:_ppArr,last_id:null}),products:_ppArr,items:_ppArr,data:_ppArr,last_id:null},_st);
   const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:null;
   const resObj=(topObj&&topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:null;
-  const raw=(resObj&&Array.isArray(resObj.products))?resObj.products
-    :(resObj&&Array.isArray(resObj.items))?resObj.items
-    :(topObj&&Array.isArray(topObj.products))?topObj.products
-    :(topObj&&Array.isArray(topObj.items))?topObj.items:[];
-  const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  let rawList=null,shapeUnknown=false;
+  if(Array.isArray(data)){
+    rawList=data;
+  }else if(data&&typeof data==="object"){
+    if(data.result!==undefined){
+      if(Array.isArray(data.result))rawList=data.result;
+      else if(data.result&&typeof data.result==="object"){
+        if(data.result.products!==undefined){
+          if(Array.isArray(data.result.products))rawList=data.result.products;
+          else shapeUnknown=true;
+        }else if(data.result.items!==undefined){
+          if(Array.isArray(data.result.items))rawList=data.result.items;
+          else shapeUnknown=true;
+        }else if(data.products!==undefined){
+          if(Array.isArray(data.products))rawList=data.products;
+          else shapeUnknown=true;
+        }else if(data.items!==undefined){
+          if(Array.isArray(data.items))rawList=data.items;
+          else shapeUnknown=true;
+        }else if(data.data!==undefined){
+          if(Array.isArray(data.data))rawList=data.data;
+          else shapeUnknown=true;
+        }else shapeUnknown=true;
+      }else shapeUnknown=true;
+    }else if(data.products!==undefined){
+      if(Array.isArray(data.products))rawList=data.products;
+      else shapeUnknown=true;
+    }else if(data.items!==undefined){
+      if(Array.isArray(data.items))rawList=data.items;
+      else shapeUnknown=true;
+    }else if(data.data!==undefined){
+      if(Array.isArray(data.data))rawList=data.data;
+      else shapeUnknown=true;
+    }else shapeUnknown=true;
+  }else shapeUnknown=true;
+  const arr=rawList||[];
+  const list=arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  if(!shapeUnknown&&list.length<arr.length)shapeUnknown=true;
   const parseLastId=v=>{
     if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
     if(typeof v==="string"){
@@ -3797,8 +3830,10 @@ function normalizePromotionProducts_raw(data){
   }else if(tLid.provided){
     lastId=tLid.val;
   }
-  const truncated=list.length>100||lastIdUnknown;
-  return normFinish({total:list.length,lastId,truncated,
+  const lastIdOut=rawList===null?"":lastId;
+  const totalOut=(rawList===null||(arr.length>0&&list.length===0))?null:list.length;
+  const truncated=list.length>100||lastIdUnknown||shapeUnknown;
+  return normFinish({total:totalOut,lastId:lastIdOut,truncated,shapeUnknown,
     items:list.slice(0,100).map(x=>({productId:cleanPromoId(x.id!=null?x.id:x.product_id),offerId:cleanPromoStr(x.offer_id,200),sku:cleanPromoId(x.sku),
       price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
       minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))},_st)}
