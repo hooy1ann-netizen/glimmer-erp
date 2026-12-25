@@ -10840,7 +10840,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该"+label});
       return send(res,200,{ok:true,message:label+"已删除"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
-      const body=await readBody(req)||{};const ops=normalizeListingOps(await store.getListingOps());
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+      const opsP=startRead(()=>store.getListingOps());opsP.catch(()=>{});
+      const body=(await bodyP)||{};const ops=normalizeListingOps(await opsP);
       const storeName=body.store==="new"?"new":"old";
       const suffix=body.suffixId?findPrevByBodyId(ops.descriptionSuffixes,body.suffixId)
         :ops.descriptionSuffixes.find(x=>x.enabled&&(x.store==="all"||x.store===storeName));
