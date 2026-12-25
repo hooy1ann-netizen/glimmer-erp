@@ -8232,6 +8232,8 @@ async function authInfo(req){const bt=bearer(req),ct=cookieVal(req,"glimmer_sess
 async function authed(req){return Boolean(await authInfo(req))}
 function hashPassword(pw){const salt=crypto.randomBytes(16).toString("hex");
   return{salt,hash:crypto.scryptSync(pw,salt,64).toString("hex")}}
+function hashPasswordAsync(pw){const salt=crypto.randomBytes(16).toString("hex");
+  return new Promise((resolve,reject)=>crypto.scrypt(pw,salt,64,(err,h)=>err?reject(err):resolve({salt,hash:h.toString("hex")})))}
 const EMAIL_RE=/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 function verifyRegCode(code){if(!REG_CODE||typeof code!=="string"||!code)return false;
   return crypto.timingSafeEqual(Buffer.from(sha(code),"hex"),Buffer.from(sha(REG_CODE),"hex"))}
@@ -8356,6 +8358,25 @@ function verifyPassword(pw,acct){
   try{const h=crypto.scryptSync(pw,useSalt,64);
     const eq=crypto.timingSafeEqual(h,Buffer.from(useHash,"hex"));
     return valid&&eq}catch(_e){return false}}
+async function verifyPasswordAsync(pw,acct){
+  if(typeof pw!=="string")return false;
+  let valid=false,salt="",hash="";
+  try{
+    if(acct&&typeof acct==="object"&&!Array.isArray(acct)){
+      const s=acct.salt,h=acct.hash;
+      if(typeof s==="string"&&/^[0-9a-f]{32}$/.test(s)&&typeof h==="string"&&/^[0-9a-f]{128}$/.test(h)){
+        valid=true;salt=s;hash=h;
+      }
+    }
+  }catch(_e){valid=false}
+  const useSalt=valid?salt:"00000000000000000000000000000000";
+  const useHash=valid?hash:"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+  return new Promise(resolve=>{
+    crypto.scrypt(pw,useSalt,64,(err,h)=>{
+      if(err)return resolve(false);
+      try{resolve(valid&&crypto.timingSafeEqual(h,Buffer.from(useHash,"hex")))}catch(_e){resolve(false)}
+    });
+  })}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
@@ -9121,37 +9142,43 @@ const server=http.createServer(async(req,res)=>{try{
     const isLogin=p.endsWith("/login");
     if(!username||password.length<8||password.length>128){noteFail(ip);
       return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"}):send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
-    const outcome=await withAuthLock(async()=>{
+    let outcome;
+    if(isLogin){
       const auth=cleanAuthContainer(await store.getAuth());
       const hasOwnKey=Object.prototype.hasOwnProperty.call(auth.accounts,username);
       const existing=hasOwnKey?auth.accounts[username]:null;
-      const hasSuper=Object.entries(auth.accounts).some(([k,a])=>isValidAccount(a,k)&&a.role==="superadmin");
-      if(p.endsWith("/login")){
-        const pwOk=verifyPassword(password,existing);
-        if(!isValidAccount(existing,username)||!pwOk)
-          return{status:401,body:{ok:false,status:"auth_error",message:"邮箱或密码不正确"}};
-        return{status:200,acct:{username,email:username,role:existing.role==="superadmin"?"superadmin":"user"}};
-      }
-      if(hasOwnKey&&existing!==undefined)return{status:409,body:{ok:false,status:"already_registered",message:"该邮箱已注册，请直接登录"}};
-      const regCode=body&&(body.code||body.inviteCode||body.registrationCode||body.verificationCode);
-      let role="user",invite=null;
-      if(!hasSuper){
-        if(!REG_CODE)return{status:503,body:{ok:false,status:"registration_code_not_configured",message:"超管注册验证码未设置，暂不能注册（请先在服务器环境变量中设置）"}};
-        if(!verifyRegCode(typeof regCode==="string"?regCode:""))return{status:403,body:{ok:false,status:"bad_registration_code",message:"注册验证码不正确"}};
-        role="superadmin";
-      }else{
-        const hash=sha(canonCode(regCode));
-        invite=Object.values(auth.inviteCodes).find(c=>c&&typeof c==="object"&&!Array.isArray(c)&&c.hash===hash)||null;
-        if(!invite||invite.usedBy||invite.revokedAt||!(Date.parse(strictOrigUpdatedAt(invite.expiresAt,FUTURE_DATE_MAX_MS))>Date.now()))
-          return{status:403,body:{ok:false,status:"bad_registration_code",message:"注册验证码不正确、已使用或已过期"}};
-      }
-      const hp=hashPassword(password);
-      const acct={username,email:username,role,salt:hp.salt,hash:hp.hash,createdAt:new Date().toISOString()};
-      auth.accounts[username]=acct;
-      if(invite){invite.usedBy=username;invite.usedAt=new Date().toISOString()}
-      await store.putAuth(auth);
-      return{status:200,acct:{username,email:username,role},created:true};
-    });
+      const pwOk=await verifyPasswordAsync(password,existing);
+      if(!isValidAccount(existing,username)||!pwOk)
+        outcome={status:401,body:{ok:false,status:"auth_error",message:"邮箱或密码不正确"}};
+      else
+        outcome={status:200,acct:{username,email:username,role:existing.role==="superadmin"?"superadmin":"user"}};
+    }else{
+      outcome=await withAuthLock(async()=>{
+        const auth=cleanAuthContainer(await store.getAuth());
+        const hasOwnKey=Object.prototype.hasOwnProperty.call(auth.accounts,username);
+        const existing=hasOwnKey?auth.accounts[username]:null;
+        const hasSuper=Object.entries(auth.accounts).some(([k,a])=>isValidAccount(a,k)&&a.role==="superadmin");
+        if(hasOwnKey&&existing!==undefined)return{status:409,body:{ok:false,status:"already_registered",message:"该邮箱已注册，请直接登录"}};
+        const regCode=body&&(body.code||body.inviteCode||body.registrationCode||body.verificationCode);
+        let role="user",invite=null;
+        if(!hasSuper){
+          if(!REG_CODE)return{status:503,body:{ok:false,status:"registration_code_not_configured",message:"超管注册验证码未设置，暂不能注册（请先在服务器环境变量中设置）"}};
+          if(!verifyRegCode(typeof regCode==="string"?regCode:""))return{status:403,body:{ok:false,status:"bad_registration_code",message:"注册验证码不正确"}};
+          role="superadmin";
+        }else{
+          const hash=sha(canonCode(regCode));
+          invite=Object.values(auth.inviteCodes).find(c=>c&&typeof c==="object"&&!Array.isArray(c)&&c.hash===hash)||null;
+          if(!invite||invite.usedBy||invite.revokedAt||!(Date.parse(strictOrigUpdatedAt(invite.expiresAt,FUTURE_DATE_MAX_MS))>Date.now()))
+            return{status:403,body:{ok:false,status:"bad_registration_code",message:"注册验证码不正确、已使用或已过期"}};
+        }
+        const hp=await hashPasswordAsync(password);
+        const acct={username,email:username,role,salt:hp.salt,hash:hp.hash,createdAt:new Date().toISOString()};
+        auth.accounts[username]=acct;
+        if(invite){invite.usedBy=username;invite.usedAt=new Date().toISOString()}
+        await store.putAuth(auth);
+        return{status:200,acct:{username,email:username,role},created:true};
+      });
+    }
     if(!outcome.acct){noteFail(ip);return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"})
       :send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     const cleanRole=outcome.acct.role==="superadmin"?"superadmin":"user";
@@ -14519,4 +14546,4 @@ function marketDataStage7Gate(input){try{return stampGateSubject({...marketDataS
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"},input)}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker};
