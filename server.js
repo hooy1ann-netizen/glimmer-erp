@@ -1667,19 +1667,21 @@ function cleanListingSchedule_raw(raw,prev){
   let itemIdsLen;
   try{itemIdsLen=rawItemIds.length}catch(_e){return{error:"定时上架字段 itemIds 不可读"}}
   if(!Number.isInteger(itemIdsLen)||itemIdsLen<0)return{error:"定时上架字段 itemIds 不可读"};
-  if(itemIdsLen>100)return{error:"定时上架一次最多 100 件（本次 "+itemIdsLen+" 件），请拆成多个定时任务"};
-  const itemIds=[];
+  if(itemIdsLen>10000)return{error:"定时上架字段 itemIds 过多（最多 10000 条）"};
+  const itemIds=[],seen=new Set();
   for(let ii=0;ii<itemIdsLen;ii++){
     let x;try{x=rawItemIds[ii]}catch(_e){return{error:"定时上架字段 itemIds 不可读"}}
     if(typeof x==="string"){
       const s=x.trim();
-      if(s)itemIds.push(s);
+      if(s&&!seen.has(s)){seen.add(s);itemIds.push(s);}
     }else if(typeof x==="number"&&Number.isFinite(x)){
-      itemIds.push(String(x));
+      const s=String(x);
+      if(!seen.has(s)){seen.add(s);itemIds.push(s);}
     }else{
       return{error:"定时上架商品 itemIds 元素须为字符串"};
     }
   }
+  if(itemIds.length>100)return{error:"定时上架一次最多 100 件（本次 "+itemIds.length+" 件），请拆成多个定时任务"};
   if(!instruction&&!itemIds.length&&!tableText)return{error:"定时上架须有口头指令、商品或表格"};
   const allowPartialR=resolveBoolField(raw,pv,"allowPartial","定时上架",false);if(allowPartialR.error)return allowPartialR;
   const armedR=resolveBoolField(raw,{},"confirm","定时上架",false);if(armedR.error)return armedR;
@@ -1745,8 +1747,8 @@ function nonNegSafeInt(v,allowStr){
 }
 function cleanIdArray(arr,maxLen,limit){
   try{if(!Array.isArray(arr))return[]}catch(_e){return[]}
-  const max=maxLen||80,lim=limit||100,out=[];
-  for(const x of safeArrayItems(arr)){if(typeof x!=="string")continue;const s=x.trim();if(s.length>=1&&s.length<=max&&/^[A-Za-z0-9._-]+$/.test(s)){out.push(s);if(out.length>=lim)break;}}
+  const max=maxLen||80,lim=limit||100,out=[],seen=new Set();
+  for(const x of safeArrayItems(arr)){if(typeof x!=="string")continue;const s=x.trim();if(s.length>=1&&s.length<=max&&/^[A-Za-z0-9._-]+$/.test(s)&&!seen.has(s)){seen.add(s);out.push(s);if(out.length>=lim)break;}}
   return out;
 }
 function cleanListingItemErrors(arr){
