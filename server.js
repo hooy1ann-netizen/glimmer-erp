@@ -7927,10 +7927,30 @@ function readBody(req){return new Promise((resolve,reject)=>{let n=0;const c=[];
 function bearer(req){const a=req.headers.authorization||"";const m=String(a).match(/^Bearer\s+(.+)$/i);return m?m[1].trim():""}
 function cookieVal(req,name){const c=String(req.headers.cookie||"");for(const part of c.split(";")){const i=part.indexOf("=");if(i>0&&part.slice(0,i).trim()===name){try{return decodeURIComponent(part.slice(i+1).trim())}catch(_e){return part.slice(i+1).trim()}}}return""}
 const SESSION_MS=180*24*3600*1000;
+const SESSION_MAX_PER_USER=20,SESSION_MAX_TOTAL=1000;
+function capSessionsMap(map,protectKey){
+  if(!map||typeof map!=="object"||Array.isArray(map))return{};
+  const entries=Object.entries(map),kept=new Set(),userCounts=new Map();
+  let total=0;
+  if(typeof protectKey==="string"&&Object.prototype.hasOwnProperty.call(map,protectKey)){
+    const pv=map[protectKey],pu=pv&&pv.username;
+    kept.add(protectKey);userCounts.set(pu,1);total=1}
+  const ranked=entries.map(([k,v],idx)=>({k,v,idx,exp:v&&Number.isFinite(v.exp)?v.exp:-Infinity}))
+    .sort((a,b)=>(b.exp-a.exp)||(b.idx-a.idx));
+  for(const item of ranked){
+    if(total>=SESSION_MAX_TOTAL)break;
+    if(kept.has(item.k))continue;
+    const u=item.v&&item.v.username,cnt=userCounts.get(u)||0;
+    if(cnt>=SESSION_MAX_PER_USER)continue;
+    kept.add(item.k);userCounts.set(u,cnt+1);total++}
+  const res={};
+  for(const[k,v]of entries){if(kept.has(k))res[k]=v}
+  return res}
 async function issueSession(username,role){
   if(!username||cleanInviteEmail(username)!==username)throw new Error("invalid_session_username");
   const token=crypto.randomBytes(32).toString("hex");const now=Date.now(),sessions=cleanSessionsContainer(await store.getSessions(),now);
-  sessions[sha(token)]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};await store.putSessions(sessions);
+  const tokenHash=sha(token);sessions[tokenHash]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};
+  await store.putSessions(capSessionsMap(sessions,tokenHash));
   return{token,expiresAt:new Date(now+SESSION_MS).toISOString()}}
 function cleanAuthSession_raw(sess,acct,nowMs=Date.now()){
   if(!sess||typeof sess!=="object"||Array.isArray(sess)||!acct||typeof acct!=="object"||Array.isArray(acct))return null;
@@ -7992,7 +8012,7 @@ function cleanSessionsContainer_raw(raw,nowMs=Date.now()){
   for(const k of keys){if(!/^[0-9a-f]{64}$/.test(k))continue;
     try{const v=raw[k],c=cleanAuthSession(v,{username:v&&v.username},nowMs);
       if(c)out[k]={username:c.username,role:v.role==="superadmin"?"superadmin":"user",exp:v.exp}}catch(_e){}}
-  return out}
+  return capSessionsMap(out)}
 function cleanAuthContainer_raw(raw){
   const plain=v=>{if(!v||typeof v!=="object"||Array.isArray(v))return false;
     const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null};
