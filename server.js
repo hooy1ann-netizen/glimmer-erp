@@ -8985,8 +8985,13 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
         return{duplicate:true,updated,item:cur,total:neonTotal(c)}}
       const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated,item:cur,total:neonTotal(c)}}
     const ins=await this.sql("INSERT INTO glimmer_items(id,dedupe_key,data) VALUES($1,$2,$3) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id",[item.id,item.dedupeKey,JSON.stringify(item)]);
-    if(!neonRows(ins)[0]){const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
-      const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+    if(!neonRows(ins)[0]){
+      const startSql=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const countP=startSql(()=>this.sql("SELECT count(*)::int AS n FROM glimmer_items"));
+      const againP=startSql(()=>this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]));
+      countP.catch(()=>{});againP.catch(()=>{});
+      const c=await countP;
+      const again=await againP;
       if(neonRows(again)[0]){const cur2=neonItem(again);
         if(!cur2){await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(item)]);
           return{duplicate:true,updated:true,item,total:neonTotal(c)}}
