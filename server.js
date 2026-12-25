@@ -909,8 +909,9 @@ function cleanListingTemplate_raw(raw,prev){
   const nameRaw=namePick.value;
   if(nameRaw===undefined||nameRaw===null)return{error:"模板须有名称"};
   if(typeof nameRaw!=="string")return{error:"模板名称(name)须为字符串"};
-  const name=safe(nameRaw,80);
+  const name=safe(nameRaw,nameRaw.length+1);
   if(!name)return{error:"模板须有名称"};
+  if(name.length>80)return{error:"模板文本字段 name 超过 80 字上限，请缩短后重试"};
   const storePick=pick("store");if(storePick.error)return storePick;
   const storeRaw=storePick.value;
   let store="";
@@ -1043,10 +1044,10 @@ function cleanListingTemplate_raw(raw,prev){
     if(wmR.error==="模板布尔字段 watermarkEnabled 须为布尔值")return{error:"模板水印开关(watermarkEnabled)须为布尔值"};
     return wmR;
   }
-  const catName=resolveTextField(raw,pv,"categoryName","模板",120);if(catName.error)return catName;
-  const whName=resolveTextField(raw,pv,"warehouseName","模板",120);if(whName.error)return whName;
-  const descSuffix=resolveTextField(raw,pv,"descriptionSuffix","模板",1000);if(descSuffix.error)return descSuffix;
-  const offerPfx=resolveTextField(raw,pv,"offerPrefix","模板",40);if(offerPfx.error)return offerPfx;
+  const catName=resolveTextField(raw,pv,"categoryName","模板",120,{rejectOverlong:true});if(catName.error)return catName;
+  const whName=resolveTextField(raw,pv,"warehouseName","模板",120,{rejectOverlong:true});if(whName.error)return whName;
+  const descSuffix=resolveTextField(raw,pv,"descriptionSuffix","模板",1000,{rejectOverlong:true});if(descSuffix.error)return descSuffix;
+  const offerPfx=resolveTextField(raw,pv,"offerPrefix","模板",40,{rejectOverlong:true});if(offerPfx.error)return offerPfx;
   const pi=resolvePrevAndId(raw,prev,"模板","tpl_");if(pi.error)return pi;
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"模板",now);if(ca.error)return ca;
@@ -5113,23 +5114,24 @@ function cleanOglPackTask_raw(raw,prev){
     try{
       if(rawList.some(x=>typeof x!=="string"))
         return{error:"组包任务订单号 postingNumbers 元素须为字符串"};
-      list=rawList.map(x=>safe(x,80)).filter(Boolean);
+      list=rawList.map(x=>safe(x,x.length+1)).filter(Boolean);
     }catch(_e){return{error:"组包任务字段 postingNumbers 不可读"}}
   }else{
-    list=String(rawList||"").split(/[\s,，;；]+/).map(x=>safe(x,80)).filter(Boolean);
+    list=String(rawList||"").split(/[\s,，;；]+/).map(x=>safe(x,x.length+1)).filter(Boolean);
   }
+  if(list.some(x=>x.length>80))return{error:"组包任务订单号 postingNumbers 单条最多 80 字符"};
   const postingNumbers=[...new Set(list)];
   if(!postingNumbers.length)return{error:"组包任务须至少一个订单号 postingNumber"};
   if(postingNumbers.length>100)return{error:"单组包任务最多 100 单"};
-  const whIdR=resolveTextField(raw,pv,"warehouseId","组包任务",40);if(whIdR.error)return whIdR;
+  const whIdR=resolveTextField(raw,pv,"warehouseId","组包任务",40,{rejectOverlong:true});if(whIdR.error)return whIdR;
   const warehouseId=whIdR.t;
   if(warehouseId&&!/^\d+$/.test(warehouseId))return{error:"仓库 ID 须为数字"};
   const statusR=resolveTextField(raw,pv,"status","组包任务",20);if(statusR.error)return statusR;
   const status=statusR.fromPrev?(statusR.t||"draft"):statusR.t;
   if(!["draft","ready","done","cancelled"].includes(status))
     return{error:"组包状态须为 draft/ready/done/cancelled"};
-  const whNameR=resolveTextField(raw,pv,"warehouseName","组包任务",120);if(whNameR.error)return whNameR;
-  const noteR=resolveTextField(raw,pv,"note","组包任务",500);if(noteR.error)return noteR;
+  const whNameR=resolveTextField(raw,pv,"warehouseName","组包任务",120,{rejectOverlong:true});if(whNameR.error)return whNameR;
+  const noteR=resolveTextField(raw,pv,"note","组包任务",500,{rejectOverlong:true});if(noteR.error)return noteR;
   const now=new Date().toISOString();
   const ca=resolveCreatedAt(pv,"组包任务",now);if(ca.error)return ca;
   return{task:{id:pi.id,store,postingNumbers,
