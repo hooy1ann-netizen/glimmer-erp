@@ -11165,8 +11165,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(patch,"listingDraft"));
     }
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划、视频或资产生命周期"});
-    const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-    const total=await store.count();return send(res,200,{ok:true,status:"updated",item:publicInboxItem(it),total,
+    const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+    const patchP=startRead(()=>store.patch(id,patch));patchP.catch(()=>{});
+    const countP=startRead(()=>store.count());countP.catch(()=>{});
+    const it=await patchP;if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+    const total=await countP;return send(res,200,{ok:true,status:"updated",item:publicInboxItem(it),total,
       ...(pricingCalc?{pricingCalc}:{}),
       message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：售价(弹性后卡价) ¥"+pricingCalc.cardPrice+" · 最高价系统反推 ¥"+pricingCalc.maxPrice+" · 纯利润率 "+(pricingCalc.profitRate===null?"—（到手≤0）":(pricingCalc.profitRate*100).toFixed(1)+"%"):"已保存")})}
   return deny(res);
