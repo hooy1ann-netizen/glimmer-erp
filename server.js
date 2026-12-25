@@ -10916,16 +10916,17 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const r=await submitListing(it,{confirm:true});
         if(r.submitted){
           const pw=priceWatchFromItem(it,r.store);
-          await store.patch(it.id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",
-            submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw})});
-          await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+          const patchP=startRead(()=>store.patch(it.id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",
+            submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw})}));patchP.catch(()=>{});
+          const opsP=startRead(()=>withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
             const n=Math.max(1,(it.listingDraft&&it.listingDraft.variants||[]).length);
             const alloc=allocateOfferIds(ops2.offerNoConfigs[r.store],n,null,true);
             if(!alloc.error)ops2.offerNoConfigs[r.store]=alloc.config;
             unshiftListingRecord(ops2.records,{kind:"oral",store:r.store,taskId:r.taskId,
               itemIds:[it.id],offerIds:(it.listingDraft.variants||[]).map(v=>v.offerId),
               status:"submitted",message:r.message});
-            ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)})}
+            ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}));opsP.catch(()=>{});
+          await patchP;await opsP}
         return send(res,r.ok?200:422,r);
       }finally{oralSubmitInFlight.delete(it.id)}}
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:(await getOps()).records});
