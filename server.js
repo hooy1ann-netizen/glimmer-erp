@@ -8048,10 +8048,37 @@ async function buildOralListing(item,parsed,ops,opts){
   const selSkus=selectedSkus(item,specSelection);
   const copy=generateListingCopy(item,selSkus,{descriptionSuffix:(tpl&&tpl.descriptionSuffix)||""});
   missing.push(...copy.missing);
+  // 类目快照：AI 不改 copy.facts，启动前先判定两段是否要跑，要跑的段并发启动再按原顺序应用
+  let categoryId=parsed.overrides.categoryId||(tpl&&tpl.categoryId)||(item.listingDraft&&item.listingDraft.categoryId)||"";
+  let typeId=parsed.overrides.typeId||(tpl&&tpl.typeId)||(item.listingDraft&&item.listingDraft.typeId)||"";
+  let categoryName=(tpl&&tpl.categoryName)||(item.listingDraft&&item.listingDraft.categoryName)||"";
+  const factCategory=copy.facts.category;
+  const needAi=opts.useAi!==false;
+  const needCat=(!categoryId||!typeId)&&opts.fetchCategory!==false&&(categoryId||typeId||factCategory);
+  let preFetchFn,catConfig;
+  if(needAi||needCat){
+    preFetchFn=adoptedFetchFn();if(preFetchFn===UNREADABLE)return badPreview("fetchFn")}
+  if(needCat){
+    catConfig=adoptedConfig();if(catConfig===UNREADABLE)return badPreview("configOverride")}
+  const aiPromise=needAi?(async()=>{
+    try{return{ok:true,ai:await deepseekCopy(item,copy,ops,preFetchFn)}}
+    catch(e){return{ok:false,message:safe(e.message,120)}}
+  })():null;
+  const catPromise=needCat?(async()=>{
+    try{
+      if(categoryId||typeId){ /* 已有类目只缺 typeId：按 categoryId 反查补齐，不换类目 */
+        const e=await resolveCategoryType(storeName,categoryId,typeId,factCategory,{fetchFn:preFetchFn,configOverride:catConfig});
+        return{ok:true,kind:"resolve",entry:e}}
+      const r=await fetchCategorySearch(storeName,factCategory,5,
+        {fetchFn:preFetchFn,configOverride:catConfig});
+      return{ok:true,kind:"search",r}}
+    catch(e){return{ok:false,message:safe(e.message,120)}}
+  })():null;
+  const [aiRes,catRes]=await Promise.all([aiPromise,catPromise]);
   let aiUsed=false,aiNote="";
-  if(opts.useAi!==false){
-    const aiFetchFn=adoptedFetchFn();if(aiFetchFn===UNREADABLE)return badPreview("fetchFn");
-    try{const ai=await deepseekCopy(item,copy,ops,aiFetchFn);
+  if(aiRes){
+    if(!aiRes.ok)aiNote="DeepSeek 生成失败已回落规则模板："+aiRes.message;
+    else try{const ai=aiRes.ai;
       if(ai){const colorValues=[...new Set(Object.values(RU_COLORS))].sort((a,b)=>b.length-a.length);
         const aiVariants=copy.variants.map((v,idx)=>{const colorRu=ruColorOf(v.color);
           let t=ai.titleRu;
@@ -8077,26 +8104,18 @@ async function buildOralListing(item,parsed,ops,opts){
         aiUsed=true;copy.source="deepseek"}}
     catch(e){aiNote="DeepSeek 生成失败已回落规则模板："+safe(e.message,120)}}
   // 类目：指令/模板/草稿优先，否则按俄文品类词搜类目树叶子
-  let categoryId=parsed.overrides.categoryId||(tpl&&tpl.categoryId)||(item.listingDraft&&item.listingDraft.categoryId)||"";
-  let typeId=parsed.overrides.typeId||(tpl&&tpl.typeId)||(item.listingDraft&&item.listingDraft.typeId)||"";
-  let categoryName=(tpl&&tpl.categoryName)||(item.listingDraft&&item.listingDraft.categoryName)||"";
-  if((!categoryId||!typeId)&&opts.fetchCategory!==false&&(categoryId||typeId||copy.facts.category)){
-    /* 仅真正调上游才采用 fetchFn/configOverride（Codex 互查收紧） */
-    const catFetchFn=adoptedFetchFn();if(catFetchFn===UNREADABLE)return badPreview("fetchFn");
-    const catConfig=adoptedConfig();if(catConfig===UNREADABLE)return badPreview("configOverride");
-    try{
-      if(categoryId||typeId){ /* 已有类目只缺 typeId：按 categoryId 反查补齐，不换类目 */
-        const e=await resolveCategoryType(storeName,categoryId,typeId,copy.facts.category,{fetchFn:catFetchFn,configOverride:catConfig});
-        if(e){categoryId=e.categoryId;typeId=e.typeId;if(e.categoryName)categoryName=e.categoryName;
-          notes.push("typeId 已按类目 "+categoryId+" 反查类目树补齐："+typeId)}
-        else missing.push("类目 "+(categoryId||typeId)+" 反查类目树未能唯一补 typeId，请口头补类型ID")}
-      else if(copy.facts.category){
-        const r=await fetchCategorySearch(storeName,copy.facts.category,5,
-          {fetchFn:catFetchFn,configOverride:catConfig});
-        const e=r.ok&&r.entries&&r.entries[0];
-        if(e){categoryId=e.categoryId;typeId=e.typeId;categoryName=e.path}
-        else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}}
-    catch(e){missing.push("类目自动匹配失败："+safe(e.message,120))}}
+  if(catRes){
+    if(!catRes.ok)missing.push("类目自动匹配失败："+catRes.message);
+    else if(catRes.kind==="resolve"){
+      const e=catRes.entry;
+      if(e){categoryId=e.categoryId;typeId=e.typeId;if(e.categoryName)categoryName=e.categoryName;
+        notes.push("typeId 已按类目 "+categoryId+" 反查类目树补齐："+typeId)}
+      else missing.push("类目 "+(categoryId||typeId)+" 反查类目树未能唯一补 typeId，请口头补类型ID")}
+    else if(catRes.kind==="search"){
+      const r=catRes.r;
+      const e=r.ok&&r.entries&&r.entries[0];
+      if(e){categoryId=e.categoryId;typeId=e.typeId;categoryName=e.path}
+      else missing.push("类目未自动匹配："+(r.message||"类目树无结果")+"，请口头补类目ID/类型ID")}}
   if(!categoryId||!typeId)missing.push("类目/类型未定，确认前须补 categoryId+typeId");
   /* 属性富填充上下文：包装重量取模板/草稿实测或借用值（借用另有拦截明示）、
      型号取源链接派生合并键、视频取采集视频、Rich 用首张 https 图+标题拼 raShowcase
