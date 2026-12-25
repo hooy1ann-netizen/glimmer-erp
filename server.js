@@ -10770,8 +10770,23 @@ function collectionFidelityGate_raw(input){
     if(!oid)add("SOURCE_IDENTITY_UNKNOWN","source.offerId","源 offer_id 缺失，须可追溯","unknown");
     else if(parsedUrl&&!urlMatchesOfferId(parsedUrl,oid))
       add("SOURCE_IDENTITY_MISMATCH","source.offerId","offer_id 与源 URL 对不上，疑采错商品");
-    if(!str(pureField(src,"platform")))
+    const platform=str(pureField(src,"platform"));
+    if(!platform)
       add("SOURCE_IDENTITY_UNKNOWN","source.platform","源平台缺失","unknown");
+    else if(parsedUrl){
+      const PLATFORM_HOSTS={
+        "1688":["1688.com"],
+        taobao:["taobao.com"],
+        tmall:["tmall.com"],
+        pdd:["yangkeduo.com","pinduoduo.com"]
+      };
+      const allowed=PLATFORM_HOSTS[platform.toLowerCase()];
+      if(allowed){
+        const host=parsedUrl.hostname.toLowerCase().replace(/\.+$/,"");
+        if(!allowed.some(d=>host===d||host.endsWith("."+d)))
+          add("SOURCE_IDENTITY_MISMATCH","source.platform","源平台与源 URL 域名不一致，疑冒充源站");
+      }
+    }
     const title=str(pureField(src,"title")),srcTitle=str(pureField(src,"sourceTitle"));
     if(!title||!srcTitle)add("TITLE_UNKNOWN","source.title","标题原文/源标题缺失，不得改写冒充原文","unknown");
     else if(title!==srcTitle)add("TITLE_MISMATCH","source.title","采集标题与源标题原文不一致");
