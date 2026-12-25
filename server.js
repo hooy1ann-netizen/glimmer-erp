@@ -4796,10 +4796,45 @@ async function fetchDailyProfit(storeName,days,opts){
   const d=(!Number.isFinite(rawDays)||rawDays<=0)?7:Math.min(31,Math.max(1,Math.trunc(rawDays)));
   const today=zonedYmd(new Date(nowN||Date.now()),"Asia/Shanghai");
   const dates=[];for(let i=d-1;i>=0;i--)dates.push(shiftYmd(today,-i));
-  let typeNames={};
+  const typeNames={};
+  let typesShapeUnknown=false;
   const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},snap.v.fetchFn,snap.v.configOverride);
-  if(tr.ok)for(const e of (Array.isArray(tr.data&&tr.data.accrual_types)?tr.data.accrual_types:[]))
-    if(e&&Number.isInteger(e.id))typeNames[e.id]=safe(e.description||e.name||"",120);
+  if(!tr.ok){typesShapeUnknown=true;}
+  else{
+    let typeList=null;
+    try{
+      const td=tr.data;
+      if(td&&typeof td==="object"){
+        if(td.accrual_types!==undefined){if(Array.isArray(td.accrual_types))typeList=td.accrual_types;}
+        else if(Array.isArray(td)){typeList=td;}
+        else if(td.result!==undefined){
+          if(td.result&&typeof td.result==="object"){
+            if(Array.isArray(td.result))typeList=td.result;
+            else if(td.result.accrual_types!==undefined){if(Array.isArray(td.result.accrual_types))typeList=td.result.accrual_types;}
+            else if(td.result.items!==undefined){if(Array.isArray(td.result.items))typeList=td.result.items;}
+            else if(td.items!==undefined&&Array.isArray(td.items))typeList=td.items;
+          }
+        }else if(td.items!==undefined&&Array.isArray(td.items))typeList=td.items;
+      }
+      if(!Array.isArray(typeList)){typesShapeUnknown=true;}
+      else{
+        for(const e of typeList){
+          try{
+            if(!e||typeof e!=="object"||Array.isArray(e)){typesShapeUnknown=true;continue;}
+            if(!Number.isInteger(e.id)){typesShapeUnknown=true;continue;}
+            const descLabel=typeof e.description==="string"?safe(e.description,120):"";
+            const label=descLabel||(typeof e.name==="string"?safe(e.name,120):"");
+            if(!label){typesShapeUnknown=true;continue;}
+            if(Object.prototype.hasOwnProperty.call(typeNames,e.id)){
+              if(typeNames[e.id]!==label)typesShapeUnknown=true;
+            }else{
+              typeNames[e.id]=label;
+            }
+          }catch(_e){typesShapeUnknown=true;}
+        }
+      }
+    }catch(_e){typesShapeUnknown=true;}
+  }
   const parseLastId=v=>{
     if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
     if(typeof v==="string"){
@@ -4811,25 +4846,36 @@ async function fetchDailyProfit(storeName,days,opts){
     return{provided:true,valid:false,val:""};
   };
   const rows=[],errors=[],truncatedDates=[];
+  let dayShapeUnknown=false;
   for(const date of dates){ // 顺序逐天，避免并发打爆上游限流
     const accruals=[],seenCursors=new Set();let lastId="",failed=null,dayTruncated=false;
     for(let page=0;page<50;page++){
       const body={date};if(lastId)body.last_id=lastId;
       const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,snap.v.fetchFn,snap.v.configOverride);
       if(!r.ok){failed=r;break}
-      let batch=null,nextRaw;
+      let batch=null,nextLid=null,cursorConflict=false;
       try{
         const d=r.data;
-        if(!d||typeof d!=="object"||Array.isArray(d)){dayTruncated=true;break;}
-        if(!Array.isArray(d.accruals)){dayTruncated=true;break;}
-        batch=d.accruals;
-        nextRaw=d.last_id;
-      }catch(_e){dayTruncated=true;break;}
-      const nextLid=parseLastId(nextRaw);
+        if(!d||typeof d!=="object"||Array.isArray(d)){dayTruncated=true;dayShapeUnknown=true;break;}
+        if(d.accruals!==undefined){if(Array.isArray(d.accruals))batch=d.accruals;}
+        else if(d.result!==undefined){
+          if(d.result&&typeof d.result==="object"){
+            if(Array.isArray(d.result))batch=d.result;
+            else if(d.result.accruals!==undefined){if(Array.isArray(d.result.accruals))batch=d.result.accruals;}
+            else if(d.result.items!==undefined){if(Array.isArray(d.result.items))batch=d.result.items;}
+            else if(d.items!==undefined&&Array.isArray(d.items))batch=d.items;
+          }
+        }else if(d.items!==undefined&&Array.isArray(d.items))batch=d.items;
+        if(!Array.isArray(batch)){dayTruncated=true;dayShapeUnknown=true;break;}
+        const topLid=parseLastId(d.last_id);
+        const resLid=(d.result&&typeof d.result==="object"&&!Array.isArray(d.result))?parseLastId(d.result.last_id):{provided:false,valid:true,val:""};
+        if(topLid.provided&&resLid.provided&&topLid.valid&&resLid.valid&&topLid.val!==resLid.val)cursorConflict=true;
+        nextLid=!topLid.valid?topLid:(!resLid.valid?resLid:(topLid.provided?topLid:resLid));
+      }catch(_e){dayTruncated=true;dayShapeUnknown=true;break;}
       const next=nextLid.valid?nextLid.val:"";
       if(next&&next===lastId){dayTruncated=true;break;} // 游标无进展：本页为重复页，丢弃防金额重复累计
       accruals.push(...batch);
-      if(!nextLid.valid){dayTruncated=true;break;}
+      if(cursorConflict||!nextLid.valid){dayTruncated=true;break;}
       if(!nextLid.provided)break;
       if(!batch.length){dayTruncated=true;break;}
       if(seenCursors.has(next)){dayTruncated=true;break;}
@@ -4852,10 +4898,12 @@ async function fetchDailyProfit(storeName,days,opts){
     t.expenses=Math.round((t.expenses+b.expenses)*100)/100;
     t.net=Math.round((t.net+b.net)*100)/100;t.count+=b.count;
     t.returns=Math.round((t.returns+b.returns)*100)/100;}
+  const shapeUnknown=typesShapeUnknown||dayShapeUnknown;
   return{ok:errors.length===0||rows.length>0,store:name,days:d,readOnly:true,
     source:"/v1/finance/accrual/by-day",timezone:"Asia/Shanghai",
     profitNote:"平台应计净额（收入与平台费用），不含采购成本，不是最终纯利润",
-    truncated:truncatedDates.length>0,truncatedDates,
+    shapeUnknown,
+    truncated:truncatedDates.length>0||shapeUnknown,truncatedDates,
     rows,totals:Object.values(totals),errors}}
 /* 自动消息模板：只存模板+触发条件+变量预览。未接发送前绝不自动发买家消息；
    真发送须口头确认并走客服写接口（当前客服只读）。 */
