@@ -108,11 +108,34 @@ function mergeCategoryAttributes(schema,existing){
   return out}
 /* 图片公开链接：Drive 分享链接/ID 只生成候选直链；是否已设“知道链接的人可查看”
    必须 confirm=true 才写回草稿与资产，绝不把未确认分享的 ID 冒充公开图。 */
-function driveFileIdFromRef(v){const t=safe(v,2048);if(/^[A-Za-z0-9_-]{10,128}$/.test(t))return t;
-  const m=t.match(/drive\.google\.com\/(?:file\/d\/|open\?[^#]*\bid=|uc\?[^#]*\bid=)([A-Za-z0-9_-]{10,128})/i);return m?m[1]:""}
-function drivePublicUrl(id){let t;try{t=typeof id==="string"?id:String(id||"")}catch(_e){return""}
-  return DRIVE_ID_RE.test(t)?"https://drive.google.com/uc?export=view&id="+t:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
+function driveFileIdFromRef(v){
+  let t;
+  try{t=safe(v,2048)}catch(_e){return""}
+  if(!t)return"";
+  if(DRIVE_ID_RE.test(t))return t;
+  let u;
+  try{u=new URL(t)}catch(_e){return""}
+  if(u.protocol!=="https:"||u.hostname!=="drive.google.com"||u.username||u.password)return"";
+  const p=u.pathname;
+  if(p.startsWith("/file/d/")){
+    const seg=p.slice(8).split("/")[0];
+    return DRIVE_ID_RE.test(seg)?seg:"";
+  }
+  if(p==="/open"||p==="/uc"){
+    const ids=u.searchParams.getAll("id");
+    if(ids.length!==1)return"";
+    return DRIVE_ID_RE.test(ids[0])?ids[0]:"";
+  }
+  return"";
+}
+function drivePublicUrl(id){
+  try{
+    if(typeof id!=="string")return"";
+    const t=id.trim();
+    return DRIVE_ID_RE.test(t)?"https://drive.google.com/uc?export=view&id="+t:"";
+  }catch(_e){return""}
+}
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
 const IMAGE_STRIP_PARAMS=new Set(["v","version","t","ts","timestamp","cache","cb","_","rand","random","w","h","width","height","q","quality","fit","crop","resize"]);
 function canonicalImageKey(v){
@@ -6098,12 +6121,13 @@ function validatePenguinHashtags(tags,f){
     errs.push("标签须必带人群词");
   return errs}
 function cleanHashtags_raw(list){
-  const out=[];for(const raw of list||[]){
+  const items=typeof list==="string"?list.split(/[\s,;]+/).filter(Boolean):Array.isArray(list)?safeArrayItems(list):[];
+  const out=[];for(const raw of items){
     let t=safe(raw,60).toLowerCase().replace(/^#+/,"").replace(/[\s-]+/g,"_").replace(/[^а-яё0-9_]/g,"")
       .replace(/^_+|_+$/g,"").replace(/_+/g,"_");
-    if(!/[а-яё]/.test(t)||t.length>30)continue; /* 禁截断词：超30整条丢弃不切 */
+    if(!/[а-яё]/.test(t)||!/^[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length>30)continue; /* 禁截断词：超30整条丢弃不切 */
     t="#"+t;
-    if(t.length>1&&!out.includes(t))out.push(t);if(out.length>=8)break}
+    if(!out.includes(t))out.push(t);if(out.length>=8)break}
   return out}
 function generateListingCopy_raw(item,selSkus,opts){
   opts=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};const f=itemFacts(item),missing=[];
