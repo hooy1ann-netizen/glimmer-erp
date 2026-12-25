@@ -12,6 +12,8 @@ const MAX_BODY=512*1024;
 const sha=s=>crypto.createHash("sha256").update(String(s),"utf8").digest("hex");
 const safe=(v,n)=>{if(typeof v!=="string")return"";let s=v.replace(/\u0000/g,"").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,"�").trim().slice(0,n||300);
   if(/[\ud800-\udbff]$/.test(s))s=s.slice(0,-1);return s};
+const overlongErr=(field,max)=>`采集字段 ${field} 过长（最多${max}字），请精简后重新采集`;
+const cleanStr=(v,max,field)=>{if(typeof v!=="string")return{val:""};const s=safe(v,v.length+1);if(s.length>max)return{error:overlongErr(field,max)};return{val:s}};
 const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v.trim()))return Number(v.trim());return NaN};
 const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0?r:null};
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
@@ -21,29 +23,35 @@ function* safeArrayItems(arr){const CAP=10000;let custom=false;try{custom=arr[Sy
     const n=Math.min(len,CAP);for(let i=0;i<n;i++){let v;try{v=arr[i]}catch(_e){continue}yield v}return}
   let it;try{it=arr[Symbol.iterator]()}catch(_e){return}let failed=false;
   for(let step=0;step<CAP;step++){let v;try{const r=it.next();if(r.done)return;v=r.value;failed=false}catch(_e){if(failed)return;failed=true;continue}yield v}}
-function cleanUrlList(arr,max){const out=[],seen=new Set();try{if(!Array.isArray(arr))return out}catch(_e){return out}
-  for(const e of safeArrayItems(arr)){if(out.length>=max)break;try{let u=safe(e,2048);if(!/^https?:\/\//i.test(u))continue;
+function cleanUrlList(arr,max,field="images[]"){const out=[],seen=new Set();try{if(!Array.isArray(arr))return{list:out}}catch(_e){return{list:out}}
+  for(const e of safeArrayItems(arr)){if(out.length>=max)break;try{const r=cleanStr(e,2048,field);if(r.error)return{error:r.error};let u=r.val;if(!/^https?:\/\//i.test(u))continue;
     if(/avatar|shop[-_]?logo|company[-_]?logo|wangwang|qrcode|sprite|placeholder|favicon|spacer|blank\.gif|\/(?:icon|icons|logo|banner|avatar)s?\//i.test(u))continue;
     u=u.replace(/(\.(?:jpg|jpeg|png|webp))_\d+x\d+(?:q\d+)?\.(?:jpg|jpeg|png|webp)(?=\?|$)/i,"$1");
-    if(!seen.has(u)){seen.add(u);out.push(u)}}catch(_e){continue}}return out}
-function cleanSkus(raw){const out=[],seen=new Set();try{if(!Array.isArray(raw))return out}catch(_e){return out}
+    if(!seen.has(u)){seen.add(u);out.push(u)}}catch(_e){continue}}return{list:out}}
+function cleanSkus(raw){const out=[],seen=new Set();try{if(!Array.isArray(raw))return{list:out}}catch(_e){return{list:out}}
   for(const e of safeArrayItems(raw)){if(out.length>=200)break;try{if(!e||typeof e!=="object"||Array.isArray(e))continue;
-    const skuId=safe(typeof e.skuId==="number"?String(e.skuId):e.skuId,80),specName=safe(e.specName,120),
-      specValue=safe(typeof e.specValue==="number"?String(e.specValue):e.specValue,200),
-      price=optPrice(e.price),stock=optInt(e.stock,999999999),imgRaw=safe(e.image,2048),image=/^https?:\/\//i.test(imgRaw)?imgRaw:"";
+    const rId=cleanStr(typeof e.skuId==="number"?String(e.skuId):e.skuId,80,"skus[].skuId");if(rId.error)return{error:rId.error};
+    const rSn=cleanStr(e.specName,120,"skus[].specName");if(rSn.error)return{error:rSn.error};
+    const rSv=cleanStr(typeof e.specValue==="number"?String(e.specValue):e.specValue,200,"skus[].specValue");if(rSv.error)return{error:rSv.error};
+    const rImg=cleanStr(e.image,2048,"skus[].image");if(rImg.error)return{error:rImg.error};
+    const skuId=rId.val,specName=rSn.val,specValue=rSv.val,
+      price=optPrice(e.price),stock=optInt(e.stock,999999999),imgRaw=rImg.val,image=/^https?:\/\//i.test(imgRaw)?imgRaw:"";
     if(!skuId&&!specName&&!specValue&&price===null&&stock===null&&!image)continue;
     const sig=skuId+"\u0001"+specName+"\u0001"+specValue;if(seen.has(sig))continue;seen.add(sig);
-    const rec={specName,specValue,price,stock,image};if(skuId)rec.skuId=skuId;out.push(rec)}catch(_e){continue}}return out}
+    const rec={specName,specValue,price,stock,image};if(skuId)rec.skuId=skuId;out.push(rec)}catch(_e){continue}}return{list:out}}
 function cleanAttributes(raw){const out=[],seen=new Set();
-  const push=(rk,rv)=>{if(out.length>=80)return;const name=safe(rk,60),value=safe(typeof rv==="number"?String(rv):rv,200);
-    if(!name||!value||name==="__proto__"||name==="constructor"||name==="prototype")return;
-    const sig=name+"\u0001"+value;if(seen.has(sig))return;seen.add(sig);out.push({name,value})};
-  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return out}
-  if(isArr){for(const it of safeArrayItems(raw)){if(out.length>=80)break;try{if(it&&typeof it==="object"&&!Array.isArray(it))push(it.name||it.key,it.value)}catch(_e){continue}}}
-  else if(raw&&typeof raw==="object"){let keys;try{keys=Reflect.ownKeys(raw)}catch(_e){return out}
+  const push=(rk,rv)=>{if(out.length>=80)return null;
+    const rN=cleanStr(rk,60,"attributes[].name");if(rN.error)return rN.error;
+    const rV=cleanStr(typeof rv==="number"?String(rv):rv,200,"attributes[].value");if(rV.error)return rV.error;
+    const name=rN.val,value=rV.val;
+    if(!name||!value||name==="__proto__"||name==="constructor"||name==="prototype")return null;
+    const sig=name+"\u0001"+value;if(seen.has(sig))return null;seen.add(sig);out.push({name,value});return null};
+  let isArr;try{isArr=Array.isArray(raw)}catch(_e){return{list:out}}
+  if(isArr){for(const it of safeArrayItems(raw)){if(out.length>=80)break;try{if(it&&typeof it==="object"&&!Array.isArray(it)){const err=push(it.name||it.key,it.value);if(err)return{error:err}}}catch(_e){continue}}}
+  else if(raw&&typeof raw==="object"){let keys;try{keys=Reflect.ownKeys(raw)}catch(_e){return{list:out}}
     for(const k of keys){if(out.length>=80)break;if(typeof k!=="string")continue;
-      try{const d=Object.getOwnPropertyDescriptor(raw,k);if(!d||!d.enumerable)continue;push(k,raw[k])}catch(_e){continue}}}
-  return out}
+      try{const d=Object.getOwnPropertyDescriptor(raw,k);if(!d||!d.enumerable)continue;const err=push(k,raw[k]);if(err)return{error:err}}catch(_e){continue}}}
+  return{list:out}}
 /* 类目属性填草稿：保留 Ozon 属性 id/字典值 id，自由文本与字典值分开存，真提交时原样组装。 */
 function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
   if(raw===null||raw===undefined)return {attributes:out,truncated:false,total:0,invalid:0};
@@ -5732,32 +5740,38 @@ function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const ori
   return"url:"+c}
 function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"请求体必须为 JSON 对象"};Object.getPrototypeOf(raw)}catch(_e){return{error:"请求体必须为 JSON 对象"}}
   const g=k=>{try{return raw[k]}catch(_e){return undefined}};
-  const url=safe(g("url"),2048),title=safe(g("title"),300);
+  const urlRes=cleanStr(g("url"),2048,"url");if(urlRes.error)return{error:urlRes.error};const url=urlRes.val;
+  const titleRes=cleanStr(g("title"),300,"title");if(titleRes.error)return{error:titleRes.error};const title=titleRes.val;
   if(!/^https?:\/\//i.test(url))return{error:"缺少有效的商品链接 url"};if(!title)return{error:"缺少商品标题 title"};
   let price=null;const rawPrice=g("price");if(rawPrice!==null&&rawPrice!==undefined&&rawPrice!==""){const n=parsePrice(rawPrice);
     if(!Number.isFinite(n)||n>=1e9)return{error:"价格字段 price 无效"};price=n>0?Math.round(n*100)/100:null;if(price!==null&&price<=0)price=null;}
   let images=[],detailImages=[],skus=[],attributes=[];
-  try{images=cleanUrlList(g("images"),30)}catch(_e){}
-  try{detailImages=cleanUrlList(g("detailImages"),40)}catch(_e){}
-  try{skus=cleanSkus(g("skus"))}catch(_e){}
+  try{const r=cleanUrlList(g("images"),30,"images[]");if(r.error)return{error:r.error};images=r.list}catch(_e){}
+  try{const r=cleanUrlList(g("detailImages"),40,"detailImages[]");if(r.error)return{error:r.error};detailImages=r.list}catch(_e){}
+  try{const r=cleanSkus(g("skus"));if(r.error)return{error:r.error};skus=r.list}catch(_e){}
   const rawSkuCount=optInt(g("skuCount"),10000),
     skuCount=skus.length>0?skus.length:(rawSkuCount&&rawSkuCount>0?rawSkuCount:null);
-  try{attributes=cleanAttributes(g("attributes"))}catch(_e){}
+  try{const r=cleanAttributes(g("attributes"));if(r.error)return{error:r.error};attributes=r.list}catch(_e){}
   let minPrice=optPrice(g("minPrice")),maxPrice=optPrice(g("maxPrice"));
   if(skus.length>0&&(minPrice===null||maxPrice===null)){
     const sp=skus.map(s=>s.price).filter(p=>typeof p==="number");
     if(sp.length){if(minPrice===null)minPrice=Math.min(...sp);if(maxPrice===null)maxPrice=Math.max(...sp)}}
   if(minPrice!==null&&maxPrice!==null&&minPrice>maxPrice){const t=minPrice;minPrice=maxPrice;maxPrice=t}
   if(price===null&&minPrice!==null)price=minPrice;
-  let priceRange=safe(g("priceRange"),64);
+  const prRes=cleanStr(g("priceRange"),64,"priceRange");if(prRes.error)return{error:prRes.error};
+  let priceRange=prRes.val;
   if(priceRange&&!/^\d+(?:\.\d+)?(?:\s*[-~–]\s*\d+(?:\.\d+)?)?$/.test(priceRange.replace(/[¥￥,\s]/g,"")))priceRange="";
   if(!priceRange&&minPrice!==null&&maxPrice!==null)priceRange=minPrice===maxPrice?String(minPrice):(minPrice+"-"+maxPrice);
+  const shopRes=cleanStr(g("shop"),120,"shop");if(shopRes.error)return{error:shopRes.error};
+  const noteRes=cleanStr(g("note"),500,"note");if(noteRes.error)return{error:noteRes.error};
+  const specsRes=cleanStr(g("specs"),1500,"specs");if(specsRes.error)return{error:specsRes.error};
+  const catRes=cleanStr(g("collectedAt"),64,"collectedAt");if(catRes.error)return{error:catRes.error};
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
     platform:detectPlatform(canonicalUrl),
-    title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:safe(g("shop"),120),note:safe(g("note"),500),
-    images,detailImages,skus,skuCount,attributes,specs:safe(g("specs"),1500),
-    collectedAt:safe(g("collectedAt"),64)||now,receivedAt:now,status:"inbox"}}}
+    title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:shopRes.val,note:noteRes.val,
+    images,detailImages,skus,skuCount,attributes,specs:specsRes.val,
+    collectedAt:catRes.val||now,receivedAt:now,status:"inbox"}}}
 
 /* ---------- 阶段3 定价测算（2026-12-17 三方求证定版） ----------
    分档基数=最高价折卢布(¥1≈₽10.4)对 1500/7000₽；电子服务费=clamp(货值最高价×2%,15₽,200₽)；
