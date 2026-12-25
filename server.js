@@ -114,16 +114,42 @@ function drivePublicUrl(id){let t;try{t=typeof id==="string"?id:String(id||"")}c
   return DRIVE_ID_RE.test(t)?"https://drive.google.com/uc?export=view&id="+t:""}
 const DRIVE_ID_RE=/^[A-Za-z0-9_-]{10,128}$/;
 function cleanHttpsUrl(v){const t=safe(v,2048);return /^https:\/\/[^\s"'<>]{1,2000}$/.test(t)?t:""}
+const IMAGE_STRIP_PARAMS=new Set(["v","version","t","ts","timestamp","cache","cb","_","rand","random","w","h","width","height","q","quality","fit","crop","resize"]);
+function canonicalImageKey(v){
+  const u=cleanHttpsUrl(v);
+  if(!u||/^https:\/\/[/?#]/i.test(u))return null;
+  let parsed;
+  try{parsed=new URL(u)}catch(_e){return null}
+  if(parsed.protocol!=="https:"||!parsed.hostname)return null;
+  let pathname=parsed.pathname.replace(/%([0-9A-Fa-f]{2})/g,(m,hex)=>{
+    const code=parseInt(hex,16);
+    if((code>=0x41&&code<=0x5A)||(code>=0x61&&code<=0x7A)||(code>=0x30&&code<=0x39)||code===0x2D||code===0x2E||code===0x5F||code===0x7E){
+      return String.fromCharCode(code);
+    }
+    return "%"+hex.toUpperCase();
+  });
+  pathname=pathname.replace(/\/{2,}/g,"/");
+  if(pathname.length>1){pathname=pathname.replace(/\/+$/,"");if(!pathname)pathname="/"}
+  const params=[];
+  for(const[k,val]of parsed.searchParams.entries()){
+    const kl=k.toLowerCase();
+    if(IMAGE_STRIP_PARAMS.has(kl)||kl.startsWith("utm_"))continue;
+    params.push([k,val]);
+  }
+  params.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0);
+  const qs=params.map(([k,val])=>encodeURIComponent(k)+"="+encodeURIComponent(val)).join("&");
+  return parsed.origin+pathname+(qs?"?"+qs:"");
+}
 /* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
 function validateImageGate_raw(images,opts){
   opts=opts&&typeof opts==="object"?opts:{};
   const validImages=[],seen=new Set();
   let duplicateCount=0,nonHttpsCount=0;
   for(const v of(Array.isArray(images)?images:[])){
-    const u=cleanHttpsUrl(v);
-    if(!u){nonHttpsCount++;continue}
-    if(seen.has(u)){duplicateCount++;continue}
-    seen.add(u);validImages.push(u);
+    const key=canonicalImageKey(v);
+    if(!key){nonHttpsCount++;continue}
+    if(seen.has(key)){duplicateCount++;continue}
+    seen.add(key);validImages.push(cleanHttpsUrl(v));
   }
   const required=8,count=validImages.length,missing=Math.max(0,required-count),reasons=[];
   if(missing>0)reasons.push("有效 https 去重图片不足 8 张（当前 "+count+" 张，还差 "+missing+" 张）");
@@ -190,16 +216,21 @@ function validateImageFidelityGate_raw(input){
       if(!colorMatchesVariant)vReasons.push("变体 "+label+" 颜色与变体不一致（colorMatchesVariant !== true）");
       if(!structureMatchesReference)vReasons.push("变体 "+label+" 结构与参照不一致（structureMatchesReference !== true）");
       if(mainImage){
-        const strKey=x=>x==null?"":(typeof x==="string"?x.trim():"\0invalid:"+i);
-        const colorKey=strKey(v.color);
-        const styleKey=strKey(v.style);
-        if(mainImageOwner.has(mainImage)){
-          const prev=mainImageOwner.get(mainImage);
-          if(prev.colorKey!==colorKey||prev.styleKey!==styleKey){
-            vReasons.push("不同颜色或款式变体共用同一 mainImage（串色/复用）："+label+" 与 "+prev.label);
-          }
+        const mainKey=canonicalImageKey(mainImage);
+        if(!mainKey){
+          vReasons.push("变体 "+label+" mainImage 无效（主图须为 https）");
         }else{
-          mainImageOwner.set(mainImage,{label,colorKey,styleKey});
+          const strKey=x=>x==null?"":(typeof x==="string"?x.trim():"\0invalid:"+i);
+          const colorKey=strKey(v.color);
+          const styleKey=strKey(v.style);
+          if(mainImageOwner.has(mainKey)){
+            const prev=mainImageOwner.get(mainKey);
+            if(prev.colorKey!==colorKey||prev.styleKey!==styleKey){
+              vReasons.push("不同颜色或款式变体共用同一 mainImage（串色/复用）："+label+" 与 "+prev.label);
+            }
+          }else{
+            mainImageOwner.set(mainKey,{label,colorKey,styleKey});
+          }
         }
       }
     }
@@ -236,10 +267,18 @@ function cleanVideo_raw(raw,prev){
   const urlV=safeGet(raw,"url");if(urlV===UNREADABLE)return{error:"视频字段 url 不可读"};
   const coverV=safeGet(raw,"coverUrl");if(coverV===UNREADABLE)return{error:"视频字段 coverUrl 不可读"};
   const url=cleanHttpsUrl(urlV),coverRaw=safe(coverV,2048);
+  const isPublicHttps=(u)=>{
+    if(!u||/^https:\/\/\//i.test(u))return false;
+    let parsed;
+    try{parsed=new URL(u);}catch(_e){return false;}
+    if(parsed.protocol!=="https:")return false;
+    const h=parsed.hostname;
+    return !!h&&(h.includes(".")||h.startsWith("["));
+  };
   const coverId=driveFileIdFromRef(coverRaw);
   const coverUrl=cleanHttpsUrl(coverRaw)&&!coverId?coverRaw:(coverId?drivePublicUrl(coverId):"");
-  if(!url)return{error:"视频链接须为 https 公开链接"};
-  if(coverRaw&&!coverUrl)return{error:"视频封面须为 https 链接或 Google 网盘文件 ID/分享链接"};
+  if(!url||!isPublicHttps(url))return{error:"视频链接须为 https 公开链接"};
+  if(coverRaw&&(!coverUrl||(!coverId&&!isPublicHttps(coverUrl))))return{error:"视频封面须为 https 链接或 Google 网盘文件 ID/分享链接"};
   const num=(v,max)=>{
     if(v===undefined||v===null||v==="")return null;
     let n;
@@ -262,13 +301,17 @@ function cleanVideo_raw(raw,prev){
   const widthV=safeGet(raw,"width");if(widthV===UNREADABLE)return{error:"视频字段 width 不可读"};
   const heightV=safeGet(raw,"height");if(heightV===UNREADABLE)return{error:"视频字段 height 不可读"};
   const sizeV=safeGet(raw,"sizeMb");if(sizeV===UNREADABLE)return{error:"视频字段 sizeMb 不可读"};
-  const durationSec=num(durationV,3600),width=intNum(widthV,10000),height=intNum(heightV,10000),sizeMb=num(sizeV,1024);
+  const durationSec=num(durationV,30),width=intNum(widthV,10000),height=intNum(heightV,10000),sizeMb=num(sizeV,20);
   if((durationV!=null&&durationV!==""&&durationSec===null)||(widthV!=null&&widthV!==""&&width===null)||
      (heightV!=null&&heightV!==""&&height===null)||(sizeV!=null&&sizeV!==""&&sizeMb===null))
-    return{error:"视频时长/宽高/大小须为有效正数"};
+    return{error:"视频时长/宽高/大小须为有效正数（时长 8-30 秒、大小 ≤20MB）"};
+  if(durationSec!==null&&durationSec<8)return{error:"视频时长须为 8-30 秒"};
+  if(width!==null&&height!==null&&!(height>width))return{error:"视频须为竖版（高度须大于宽度）"};
   const statusV=safeGet(raw,"status");if(statusV===UNREADABLE)return{error:"视频字段 status 不可读"};
   const status=safe(statusV||"ready",20);
   if(!["draft","ready","approved"].includes(status))return{error:"视频状态须为 draft/ready/approved"};
+  if(status==="approved"&&(durationSec===null||width===null||height===null||sizeMb===null))
+    return{error:"已批准（approved）视频须提供完整时长、宽高与大小"};
   const noteV=safeGet(raw,"note");if(noteV===UNREADABLE)return{error:"视频字段 note 不可读"};
   return{video:{url,coverUrl,durationSec,width,height,sizeMb,status,
     note:safe(noteV,300)}}}
@@ -5381,7 +5424,7 @@ const IMAGE_GENERATION_RULES=[
    不可读 fail-closed 不编造（颜色未知不误判单色、合并键不可读不与他人同键、字典不误命中、
    属性值不可读回空待补）。合法语义不变。 */
 function pureStr(v){return typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v))||typeof v==="boolean"?String(v):null}
-function pureField(o,k){if(o===null||o===undefined)return undefined;return safeGet(o,k)}
+function pureField(o,k){if(o===null||o===undefined)return undefined;let own;try{own=Object.prototype.hasOwnProperty.call(o,k)}catch(_e){return UNREADABLE}return own?safeGet(o,k):undefined}
 function pureArr(a,cap){
   let isArr;try{isArr=Array.isArray(a)}catch(_e){return{items:[],bad:1,truncated:false,notArray:false}}
   if(!isArr)return{items:[],bad:0,truncated:false,notArray:true};
@@ -5764,8 +5807,18 @@ function estimateContentRating_raw(input){
   const hasRich=input.hasRich===true;
   const mediaImg=imageCount>=8?60:imageCount>=5?50:imageCount>=3?30:imageCount>=1?10:0;
   const media=Math.min(100,mediaImg+(hasVideo?40:0));
-  const annLen=typeof input.descriptionRu==="string"?input.descriptionRu.length:0;
-  const text=Math.min(100,(annLen>500?50:annLen>100?100:0)+(hasRich?50:0));
+  const rawDesc=typeof input.descriptionRu==="string"?input.descriptionRu:"";
+  const annLen=rawDesc.length;
+  const cleanDesc=rawDesc
+    .replace(/[\u200B-\u200F\uFEFF\u00AD\u2060]/g,"")
+    .replace(/<[^>]*>/g," ")
+    .replace(/&(?:nbsp|amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/gi," ");
+  const cyrCount=(cleanDesc.match(/[А-Яа-яЁё]/g)||[]).length;
+  const letterCount=(cleanDesc.match(/\p{L}/gu)||[]).length;
+  const wordCount=new Set(cleanDesc.toLowerCase().match(/[а-яё]{2,}/g)||[]).size;
+  const descQuality=cyrCount>=50&&letterCount>0&&(cyrCount/letterCount)>=0.5&&wordCount>=10;
+  const descScore=descQuality?(annLen>500?50:annLen>100?100:0):0;
+  const text=Math.min(100,descScore+(hasRich?50:0));
   const total=sint(input.attributeTotal);
   const filled=Math.min(sint(input.attributeFilled),total);
   const fillRate=total?filled/total:0;
@@ -5775,12 +5828,13 @@ function estimateContentRating_raw(input){
   if(!hasVideo)improve.push("挂视频/视频封面（媒体+40，折合总分+18）");
   if(imageCount<8)improve.push("图片补到8张以上（现"+imageCount+"张，媒体图分"+mediaImg+"→60）");
   if(annLen<=100)improve.push("简介写到100-500字（现"+annLen+"字，文本组满分）");
+  else if(!descQuality)improve.push("简介须为真实俄文（西里尔字母与不同词不足，灌水/非俄文不计文本分）");
   else if(annLen>500&&!hasRich)improve.push("简介超500字须补Rich内容，或缩到100-500字（文本组满分）");
   if(fillRate<0.7)improve.push("其他属性填充率提到70%以上（现"+Math.round(fillRate*100)+"% "+filled+"/"+total+"，其他组"+other+"→100）；至少50%得50分");
   if(!(Array.isArray(input.hashtags)&&input.hashtags.some(t=>typeof t==="string"&&t.trim().length>0)))improve.push("补#Хештеги标签属性23171（计入其他属性填充）");
   return{rating,pass:rating>80,threshold:80,
     groups:{media:{rating:media,weight:45,imageCount,hasVideo},
-      text:{rating:text,weight:25,annotationLength:annLen,hasRich},
+      text:{rating:text,weight:25,annotationLength:annLen,hasRich,quality:descQuality},
       otherAttributes:{rating:other,weight:30,filled,total,fillRate:Math.round(fillRate*1000)/1000}},
     improve}}
 /* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
@@ -8310,7 +8364,12 @@ function verifyListingLive_raw(input){
   const cfg=(input&&typeof input==="object")?input:{};
   const importItems=Array.isArray(cfg.importItems)?cfg.importItems:(Array.isArray(cfg.items)?cfg.items:[]);
   const rows=Array.isArray(cfg.onlineRows)?cfg.onlineRows:(Array.isArray(cfg.rows)?cfg.rows:(Array.isArray(cfg.products)?cfg.products:[]));
-  const threshold=Number.isFinite(Number(cfg.minRating))?Number(cfg.minRating):(Number.isFinite(Number(cfg.ratingThreshold))?Number(cfg.ratingThreshold):80);
+  const parseThreshold=v=>{
+    if(typeof v==="number")return Number.isFinite(v)&&v>80?v:null;
+    if(typeof v==="string"&&v.trim()!==""){const n=Number(v);return Number.isFinite(n)&&n>80?n:null}
+    return null;
+  };
+  const threshold=parseThreshold(cfg.minRating)??parseThreshold(cfg.ratingThreshold)??80;
   const expectedCountRaw=cfg.expectedCount!=null?cfg.expectedCount:(cfg.expectedModelCount!=null?cfg.expectedModelCount:cfg.modelCount);
   const expectedCount=(expectedCountRaw!=null&&expectedCountRaw!==""&&Number.isFinite(Number(expectedCountRaw))&&Number(expectedCountRaw)>0)?Math.floor(Number(expectedCountRaw)):null;
 
@@ -8331,7 +8390,11 @@ function verifyListingLive_raw(input){
   const getRating=o=>{
     if(!o||typeof o!=="object")return null;
     for(const k of["rating","contentRating","content_rating","content_rating_value","rating_value","score"]){
-      if(o[k]!=null&&o[k]!==""&&Number.isFinite(Number(o[k])))return Number(o[k]);
+      const v=o[k];
+      if(typeof v==="number"||(typeof v==="string"&&v.trim()!=="")){
+        const n=Number(v);
+        if(Number.isFinite(n)&&n>=0&&n<=100)return n;
+      }
     }
     return null;
   };
@@ -8405,7 +8468,7 @@ function verifyListingLive_raw(input){
     countMismatch.push({offerId:"*",actual:verified.length,expected:expectedCount});
   }
 
-  const ok=verified.length>0&&missing.length===0&&failed.length===0&&ratingBelow.length===0&&countMismatch.length===0;
+  const ok=verified.length>0&&missing.length===0&&failed.length===0&&ratingBelow.length===0&&countMismatch.length===0&&ratingUnknown.length===0;
   return{ok,verified,missing,failed,ratingBelow,countMismatch,ratingUnknown,ready:ok};
 }
 /* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
@@ -8597,13 +8660,18 @@ function giftWordingCheck_raw(input){
   const tRaw=pureField(o,"titleRu"),aRaw=pureField(o,"imageAnnotationRu"),gRaw=pureField(o,"extraGiftEvidence"),pkRaw=pureField(o,"packagingEvidence");
   if(tRaw===UNREADABLE||aRaw===UNREADABLE||gRaw===UNREADABLE||pkRaw===UNREADABLE)
     return{ok:false,blockers:["赠礼字样输入不可读，未核"]};
-  const title=(pureStr(tRaw)||"").toLowerCase(),ann=(pureStr(aRaw)||"").toLowerCase();
+  const homo={a:"а",o:"о",p:"р",c:"с",e:"е",x:"х",y:"у"};
+  const norm=s=>(pureStr(s)||"").toLowerCase()
+    .replace(/[\u200b-\u200f\ufeff\u00ad\u2060]/g,"")
+    .replace(/[aopcexy]/g,ch=>homo[ch])
+    .replace(/[\s\u00a0\-–—]+/g," ");
+  const title=norm(tRaw),ann=norm(aRaw);
   const blockers=[];
-  const misleading=s=>/в подарок(?![а-яё])/.test(s)&&!s.includes(GIFT_PACKAGING_RU);
-  if(!gRaw&&(misleading(title)||misleading(ann)))
+  const misleading=s=>/(?:в подарок|в подарочек)(?![а-яё])/.test(s);
+  if(gRaw!==true&&(misleading(title)||misleading(ann)))
     blockers.push("无额外赠品证据禁用«в подарок»，礼盒装用«"+GIFT_PACKAGING_RU+"»");
   const inTitle=title.includes(GIFT_PACKAGING_RU),inAnn=ann.includes(GIFT_PACKAGING_RU);
-  if(pkRaw===false&&(inTitle||inAnn))blockers.push("无礼盒装证据不得用赠礼字样");
+  if(pkRaw!==true&&(inTitle||inAnn))blockers.push("无礼盒装证据不得用赠礼字样");
   if(inTitle!==inAnn)blockers.push("赠礼字样标题与图片标注须同步（标题"+(inTitle?"有":"无")+"/图片"+(inAnn?"有":"无")+"）");
   return{ok:blockers.length===0,phrase:GIFT_PACKAGING_RU,inTitle,inAnnotation:inAnn,blockers}}
 function giftWordingCheck(input){try{return giftWordingCheck_raw(input)}catch(_e){
@@ -8618,6 +8686,42 @@ function certClaimGate_raw(input){
   const snap=pureArr(cRaw,100);
   if(snap.notArray||snap.bad||snap.truncated||!model)
     return{claimsAllowed:false,paramImageAllowed:false,verified:[],blockers:["证书未逐份核实或型号未明，文案不写检测结论"]};
+  const validCal=(y,m,d)=>{
+    if(m<1||m>12||d<1)return false;
+    const dim=[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31];
+    return d<=dim[m-1];
+  };
+  const parseIsoTz=s=>{
+    if(typeof s!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(s);
+    if(!m)return NaN;
+    const y=+m[1],mo=+m[2],d=+m[3],hh=+m[4],mm=+m[5],ss=m[6]?+m[6]:0,ms=m[7]?+m[7].padEnd(3,"0"):0;
+    if(!validCal(y,mo,d)||hh>23||mm>59||ss>59)return NaN;
+    let off=0;
+    if(m[8]!=="Z"){
+      const oh=+m[10],om=+m[11];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;
+      off=(m[9]==="+"?1:-1)*(oh*60+om)*60000;
+    }
+    return Date.UTC(y,mo-1,d,hh,mm,ss,ms)-off;
+  };
+  const parseExpiry=s=>{
+    if(typeof s!=="string")return NaN;
+    const dm=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if(dm){
+      const y=+dm[1],mo=+dm[2],d=+dm[3];
+      return validCal(y,mo,d)?Date.UTC(y,mo-1,d,23,59,59,999):NaN;
+    }
+    return parseIsoTz(s);
+  };
+  let nowMs=Date.now();
+  if(Object.prototype.hasOwnProperty.call(o,"now")){
+    const nRaw=pureField(o,"now");
+    nowMs=nRaw===UNREADABLE?NaN:parseIsoTz(nRaw);
+  }
+  const EXP_KEYS=["expiresAt","validUntil","expiryDate","expires_at","valid_until"];
+  const PH=new Set(["","-","--","—","–",".","。","/","\\","n/a","na","null","undefined","none","unknown","无","未知","未提供","待核","待确认"]);
+  const isPh=v=>PH.has(String(v).trim().toLowerCase());
   const verified=[];
   for(const c of snap.items){
     if(!pureObj(c))continue;
@@ -8628,7 +8732,18 @@ function certClaimGate_raw(input){
     if(ms.notArray||ms.bad||ms.truncated)continue;
     const covers=ms.items.some(x=>String(x).trim().toUpperCase()===model.toUpperCase());
     const pass=/^pass$/i.test((pureStr(resRaw)||"").trim());
-    if(covers&&pass&&(pureStr(stdRaw)||"").trim()&&(pureStr(orgRaw)||"").trim()&&(pureStr(noRaw)||"").trim())verified.push({standard:pureStr(stdRaw)||"",org:pureStr(orgRaw)||"",
+    const stdS=(pureStr(stdRaw)||"").trim(),orgS=(pureStr(orgRaw)||"").trim(),noS=(pureStr(noRaw)||"").trim();
+    if(!covers||!pass||!stdS||!orgS||!noS||isPh(stdS)||isPh(orgS)||isPh(noS))continue;
+    let expOk=true;
+    for(const k of EXP_KEYS){
+      if(!Object.prototype.hasOwnProperty.call(c,k))continue;
+      const ev=pureField(c,k);
+      if(ev===UNREADABLE){expOk=false;break;}
+      const expMs=parseExpiry(ev);
+      if(!Number.isFinite(nowMs)||!Number.isFinite(expMs)||expMs<=nowMs){expOk=false;break;}
+    }
+    if(!expOk)continue;
+    verified.push({standard:pureStr(stdRaw)||"",org:pureStr(orgRaw)||"",
       reportNo:pureStr(noRaw)||"",model,result:"PASS"})}
   if(!verified.length)
     return{claimsAllowed:false,paramImageAllowed:false,verified:[],
@@ -8645,7 +8760,7 @@ function specPhysicalMismatchGate_raw(input){
     return{ok:false,blockers:["规格/实物输入不可读，未核，不提交"]};
   const spec=(pureStr(sRaw)||"").trim(),phys=(pureStr(pRaw)||"").trim();
   if(!spec||!phys)return{ok:false,blockers:["规格名或实物未核，不提交"]};
-  if(spec!==phys&&!cRaw)
+  if(spec!==phys&&cRaw!==true)
     return{ok:false,blockers:["规格与实物对不上（规格「"+spec+"」/实物「"+phys+"」），停下等用户选款确认，不擅自提交"]};
   return{ok:true,blockers:[]}}
 function specPhysicalMismatchGate(input){try{return specPhysicalMismatchGate_raw(input)}catch(_e){
@@ -8664,10 +8779,12 @@ function variantMainImageGate_raw(input){
     const nameRaw=pureField(v,"name"),imgRaw=pureField(v,"mainImage");
     if(nameRaw===UNREADABLE||imgRaw===UNREADABLE){blockers.push("变体"+(i+1)+"主图不可读");return}
     const name=pureStr(nameRaw)||("变体"+(i+1));
-    const img=(pureStr(imgRaw)||"").trim().toLowerCase().split(/[?#]/)[0].replace(/\/+$/,"");
-    if(!img){blockers.push("变体「"+name+"」无专属主图");return}
-    if(seen.has(img))blockers.push("变体「"+name+"」与「"+seen.get(img)+"」共用主图，须专属主图不串色");
-    else seen.set(img,name)});
+    const imgRawStr=(pureStr(imgRaw)||"").trim();
+    if(!imgRawStr){blockers.push("变体「"+name+"」无专属主图");return}
+    const imgKey=canonicalImageKey(imgRawStr);
+    if(!imgKey){blockers.push("变体「"+name+"」主图须为 https");return}
+    if(seen.has(imgKey))blockers.push("变体「"+name+"」与「"+seen.get(imgKey)+"」共用主图，须专属主图不串色");
+    else seen.set(imgKey,name)});
   return{ok:blockers.length===0,variantCount:snap.items.length,blockers}}
 function variantMainImageGate(input){try{return variantMainImageGate_raw(input)}catch(_e){
   return{ok:false,blockers:["变体输入不可读，未核"],inputUnreadable:true}}}
@@ -8677,7 +8794,8 @@ function elasticPatrolPlan_raw(input){
   const inRaw=pureField(o,"inElastic"),candRaw=pureField(o,"candidateLimit"),cardRaw=pureField(o,"targetCardPrice");
   if(inRaw===UNREADABLE||candRaw===UNREADABLE||cardRaw===UNREADABLE)
     return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"]};
-  if(inRaw)return{action:"none",note:"已在弹性内，巡查守卡价",blockers:[]};
+  if(inRaw===true)return{action:"none",note:"已在弹性内，巡查守卡价",blockers:[]};
+  if(inRaw!==false)return{action:"recheck",blockers:["inElastic 须直读为 true/false，巡查直读后再定"]};
   const cand=typeof candRaw==="number"&&Number.isFinite(candRaw)&&candRaw>0?candRaw:null;
   const card=typeof cardRaw==="number"&&Number.isFinite(cardRaw)&&cardRaw>0?cardRaw:null;
   if(cand===null)return{action:"patrol",note:"弹性候选名单滞后未生成，巡查候选出现即加入守卡价"+(card?"¥"+card:""),blockers:[]};
@@ -8865,12 +8983,12 @@ function oralDryRunChecklistGate_raw(input){
     step("fees","unknown","FIELD_UNKNOWN","费用明细或必需费用规则不可读");
   else step("fees","fail","FEES_INCOMPLETE","费用明细缺项（配送/佣金/收单/电子服务费须齐）");
   const status=steps.some(x=>x.status==="fail")?"fail":(steps.every(x=>x.status==="pass")?"pass":"unknown");
-  return{status,ok:status==="pass",readyForUserConfirm:status==="pass",steps,blockers,
+  return{gate:"oralDryRun",status,ok:status==="pass",readyForUserConfirm:status==="pass",steps,blockers,
     nextActions:blockers.map(b=>b.item+"："+b.detail)}}
-function oralDryRunChecklistGate(input){try{return oralDryRunChecklistGate_raw(input)}catch(_e){
-  return{status:"unknown",ok:false,readyForUserConfirm:false,steps:[],inputUnreadable:true,
+function oralDryRunChecklistGate(input){try{return stampGateSubject({...oralDryRunChecklistGate_raw(input),gate:"oralDryRun"},input,{previewStoreFallback:true})}catch(_e){
+  return stampGateSubject({gate:"oralDryRun",status:"unknown",ok:false,readyForUserConfirm:false,steps:[],inputUnreadable:true,
     blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"干跑输入不可读"}],
-    nextActions:["input：干跑输入不可读，直读后再验收"]}}}
+    nextActions:["input：干跑输入不可读，直读后再验收"]},input,{previewStoreFallback:true})}}
 function summaryContradiction(res){
   const sm=pureField(res,"summary");
   if(sm===undefined)return null;
@@ -8890,18 +9008,340 @@ function summaryContradiction(res){
   if(t100!==undefined&&t100!=="passed"&&t100!=="not_required")return"门禁 summary 状态矛盾：top100Status 非 passed/not_required";
   for(const k of["failed","unknown"]){
     const v=pureField(sm,k);
-    if(v!==undefined&&(typeof v!=="number"||!Number.isFinite(v)||v>0))return"门禁 summary 计数矛盾："+k+" 异常"}
+    if(v!==undefined&&(!Number.isInteger(v)||v!==0))return"门禁 summary 计数矛盾："+k+" 异常"}
   const ps=pureField(sm,"passed"),tt=pureField(sm,"total");
-  if(ps!==undefined&&(typeof ps!=="number"||!Number.isFinite(ps)))return"门禁 summary 计数矛盾：passed 非有限数";
-  if(tt!==undefined&&(typeof tt!=="number"||!Number.isFinite(tt)))return"门禁 summary 计数矛盾：total 非有限数";
-  if(ps!==undefined&&tt!==undefined&&ps<tt)return"门禁 summary 计数矛盾：passed 小于 total";
+  if(ps!==undefined&&(!Number.isInteger(ps)||ps<1))return"门禁 summary 计数矛盾：passed 非正整数";
+  if(tt!==undefined&&(!Number.isInteger(tt)||tt<1))return"门禁 summary 计数矛盾：total 非正整数";
+  if(ps!==undefined&&tt!==undefined&&ps!==tt)return"门禁 summary 计数矛盾：passed 与 total 不等";
+  return null}
+function gatePayloadContradiction(res){
+  const bk=pureField(res,"blocked");
+  if(bk!==undefined&&bk!==false)return"门禁旗标矛盾：blocked 非 false";
+  for(const k of["dryRun","pass","success","valid","approved","verified"]){
+    const v=pureField(res,k);
+    if(v!==undefined&&v!==true)return"门禁旗标矛盾："+k+" 非 true"}
+  const pd=pureField(res,"passed");
+  if(pd!==undefined&&pd!==true&&(!Number.isInteger(pd)||pd<1))return"门禁旗标矛盾：passed 非 true 或正整数";
+  for(const k of["confirm","mutated","wrote","realSubmit","awaitingSample","pending","incomplete"]){
+    const v=pureField(res,k);
+    if(v!==undefined&&v!==false)return"门禁旗标矛盾："+k+" 非 false"}
+  const er=pureField(res,"error");
+  if(er!==undefined&&er!==null&&er!=="")return"门禁旗标矛盾：error 非空";
+  const fl=pureField(res,"failed");
+  if(fl!==undefined&&fl!==0)return"门禁旗标矛盾：failed 非 0";
+  const sa=pureField(res,"state");
+  if(sa!==undefined&&sa!=="pass"&&sa!=="ready"&&sa!=="ok")return"门禁旗标矛盾：state 非通过态";
+  const st=pureField(res,"status");
+  if(st!==undefined&&st!=="pass"&&st!=="ready"&&st!=="ok")return"门禁旗标矛盾：status 非通过态";
+  const gp=pureField(res,"gaps");
+  if(gp!==undefined&&(!Array.isArray(gp)||gp.length>0))return"门禁 gaps 矛盾：存在未清空 gaps";
+  return checkItemsFlagContradiction(res)}
+function checkItemsFlagContradiction(res,depth=0,seen=new Set(),prefix=""){
+  if(depth>32)return"门禁 "+prefix+"items 矛盾：items 嵌套过深";
+  const it=pureField(res,"items");
+  if(it!==undefined){
+    if(!Array.isArray(it))return"门禁 "+prefix+"items 矛盾：items 非数组";
+    for(const el of it){
+      if(!el||typeof el!=="object"||Array.isArray(el))return"门禁 "+prefix+"items 矛盾：元素非对象";
+      if(seen.has(el))return"门禁 "+prefix+"items 矛盾：items 存在循环引用";
+      const est=pureField(el,"status");
+      if(est!==undefined&&est!=="pass"&&est!=="ready"&&est!=="ok")return"门禁 "+prefix+"items 矛盾：存在未通过 item";
+      for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+        const v=pureField(el,k);
+        if(v!==undefined&&v!==true)return"门禁 "+prefix+"items 旗标矛盾："+k+" 非 true"}
+      for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown","confirm","mutated","wrote","realSubmit","blocked","pending","incomplete","awaitingSample"]){
+        const v=pureField(el,k);
+        if(v!==undefined&&v!==false)return"门禁 "+prefix+"items 旗标矛盾："+k+" 非 false"}
+      for(const k of["blockers","gaps"]){
+        const v=pureField(el,k);
+        if(v!==undefined&&(!Array.isArray(v)||v.length>0))return"门禁 "+prefix+"items 旗标矛盾："+k+" 非空数组"}
+      const eer=pureField(el,"error");
+      if(eer!==undefined&&eer!==null&&eer!=="")return"门禁 "+prefix+"items 旗标矛盾：error 非空";
+      const efl=pureField(el,"failed");
+      if(efl!==undefined&&efl!==0)return"门禁 "+prefix+"items 旗标矛盾：failed 非 0";
+      const esa=pureField(el,"state");
+      if(esa!==undefined&&esa!=="pass"&&esa!=="ready"&&esa!=="ok")return"门禁 "+prefix+"items 旗标矛盾：state 非通过态";
+      seen.add(el);
+      const subErr=checkItemsFlagContradiction(el,depth+1,seen,prefix);
+      seen.delete(el);
+      if(subErr)return subErr}}
+  const sm=pureField(res,"summary");
+  if(sm!==undefined&&sm!==UNREADABLE&&sm&&typeof sm==="object"&&!Array.isArray(sm)){
+    if(seen.has(sm))return"门禁 "+prefix+"summary.items 矛盾：存在循环引用";
+    seen.add(sm);
+    const smErr=checkItemsFlagContradiction(sm,depth+1,seen,prefix+"summary.");
+    seen.delete(sm);
+    if(smErr)return smErr}
+  return null}
+function imageStageContradiction(res){
+  const bc=pureField(res,"batchComplete");
+  if(bc!==undefined&&bc!==true)return"生图门禁旗标矛盾：batchComplete 非 true";
+  const sab=pureField(res,"sampleApprovedByUser");
+  if(sab!==undefined&&sab!==true)return"生图门禁旗标矛盾：sampleApprovedByUser 非 true";
+  const cnt=pureField(res,"counts");
+  if(cnt!==undefined){
+    if(cnt===UNREADABLE||!cnt||typeof cnt!=="object"||Array.isArray(cnt))return"生图门禁 counts 非普通对象";
+    for(const k of["sampleReturned","batchReturned","batchTotal"]){
+      const v=pureField(cnt,k);
+      if(v!==undefined&&(!Number.isInteger(v)||v<0))return"生图门禁 counts 计数矛盾："+k+" 非非负整数"}
+    const br=pureField(cnt,"batchReturned"),bt=pureField(cnt,"batchTotal");
+    if(br!==undefined&&bt!==undefined&&br<bt)return"生图门禁 counts 计数矛盾：batchReturned 小于 batchTotal"}
+  return null}
+function checkItemsCheckedAt(res,nowMs,maxAgeMinutes,prefix="",depth=0,seen=new Set()){
+  const basePath=prefix+"items";
+  if(depth>32)
+    return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+basePath+".checkedAt 嵌套过深（>32层）"};
+  const validateCheckedAt=(obj,fieldPath)=>{
+    const at=pureField(obj,"checkedAt");
+    if(at===undefined)return null;
+    if(!Number.isFinite(nowMs))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+fieldPath+" 基准时刻 now 非法，无法核验时效"};
+    const atMs=parseStrictIsoMs(at);
+    if(!Number.isFinite(atMs))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+fieldPath+" 非严格 ISO 带时区时间"};
+    if(atMs>nowMs)
+      return{code:"CHECKED_AT_IN_FUTURE",detail:"门禁结果 "+fieldPath+" 在未来，不可信"};
+    if(nowMs-atMs>maxAgeMinutes*60000)
+      return{code:"CHECKED_AT_EXPIRED",detail:"门禁结果 "+fieldPath+" 已超过 "+maxAgeMinutes+" 分钟有效期"};
+    return null};
+  const items=pureField(res,"items");
+  if(items!==undefined){
+    if(items===UNREADABLE||!Array.isArray(items)||items.length>10000)
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+basePath+" 非合法数组或超长"};
+    if(seen.has(items))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+basePath+".checkedAt 存在循环引用"};
+    seen.add(items);
+    try{
+      for(let i=0;i<items.length;i++){
+        const it=items[i];
+        const itemPath=basePath+"["+i+"]";
+        if(!it||typeof it!=="object"||Array.isArray(it))
+          return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+itemPath+" 非普通对象"};
+        if(seen.has(it))
+          return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+itemPath+".checkedAt 存在循环引用"};
+        const atErr=validateCheckedAt(it,itemPath+".checkedAt");
+        if(atErr)return atErr;
+        seen.add(it);
+        try{
+          const subErr=checkItemsCheckedAt(it,nowMs,maxAgeMinutes,itemPath+".",depth+1,seen);
+          if(subErr)return subErr}
+        finally{seen.delete(it)}}
+    }finally{seen.delete(items)}}
+  const summary=pureField(res,"summary");
+  if(summary!==undefined&&summary!==UNREADABLE&&summary&&typeof summary==="object"&&!Array.isArray(summary)){
+    if(seen.has(summary))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 "+prefix+"summary.items.checkedAt 存在循环引用"};
+    seen.add(summary);
+    try{
+      const summErr=checkItemsCheckedAt(summary,nowMs,maxAgeMinutes,prefix+"summary.",depth+1,seen);
+      if(summErr)return summErr;
+      const summAtErr=validateCheckedAt(summary,prefix+"summary.checkedAt");
+      if(summAtErr)return summAtErr}
+    finally{seen.delete(summary)}}
+  return null}
+function checkGateCheckedAt(res,nowMs,maxAgeMinutes){
+  const at=pureField(res,"checkedAt");
+  if(at!==undefined){
+    if(!Number.isFinite(nowMs))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果带 checkedAt 但基准时刻 now 非法，无法核验时效"};
+    const atMs=parseStrictIsoMs(at);
+    if(!Number.isFinite(atMs))
+      return{code:"CHECKED_AT_INVALID",detail:"门禁结果 checkedAt 非严格 ISO 带时区时间"};
+    if(atMs>nowMs)
+      return{code:"CHECKED_AT_IN_FUTURE",detail:"门禁结果 checkedAt 在未来，不可信"};
+    if(nowMs-atMs>maxAgeMinutes*60000)
+      return{code:"CHECKED_AT_EXPIRED",detail:"门禁结果 checkedAt 已超过 "+maxAgeMinutes+" 分钟有效期"}}
+  return checkItemsCheckedAt(res,nowMs,maxAgeMinutes)}
+function normalizeSubjectItemId(v){
+  if(v===undefined)return{present:false,valid:true,value:undefined};
+  if(v===UNREADABLE)return{present:true,valid:false,reason:"itemId不可读"};
+  if(typeof v==="number"){
+    if(Number.isFinite(v)){const s=String(v);return s.length<=200?{present:true,valid:true,value:s}:{present:true,valid:false,reason:"itemId超长"}}
+    return{present:true,valid:false,reason:"itemId非有限数字"}}
+  if(typeof v==="string"){
+    const s=v.trim();
+    if(!s.length)return{present:true,valid:false,reason:"itemId为空"};
+    if(s.length>200)return{present:true,valid:false,reason:"itemId超长"};
+    return{present:true,valid:true,value:s}}
+  return{present:true,valid:false,reason:"itemId类型非法"}}
+const SUBJECT_STORE_ALIASES={old:"old",timelife:"old","timelife gear":"old","老店":"old",new:"new",pocket:"new","口袋里的纽扣":"new","пуговка в кармашке":"new","新店":"new"};
+function normalizeSubjectStore(v){
+  if(v===undefined)return{present:false,valid:true,value:undefined};
+  if(v===UNREADABLE)return{present:true,valid:false,reason:"store不可读"};
+  if(typeof v!=="string")return{present:true,valid:false,reason:"store类型非法"};
+  const s=v.trim();
+  if(!s.length)return{present:true,valid:false,reason:"store为空"};
+  const low=s.toLowerCase();
+  return{present:true,valid:true,value:SUBJECT_STORE_ALIASES[low]||low}}
+function stampGateCheckedAt(res,input){
+  if(!res||typeof res!=="object"||Array.isArray(res))return res;
+  let ms=NaN;
+  if(input&&typeof input==="object"&&!Array.isArray(input)){
+    const nowRaw=pureField(input,"now");
+    ms=parseStrictIsoMs(nowRaw)}
+  if(!Number.isFinite(ms))ms=Date.now();
+  res.checkedAt=new Date(ms).toISOString();
+  return res}
+function stampGateSubject(res,input,opts){
+  if(!res||typeof res!=="object"||Array.isArray(res))return res;
+  stampGateCheckedAt(res,input);
+  const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
+  if(!o)return res;
+  const topItem=normalizeSubjectItemId(pureField(o,"itemId"));
+  const topStore=normalizeSubjectStore(pureField(o,"store"));
+  const subjRaw=pureField(o,"subject");
+  const subjObj=(subjRaw&&subjRaw!==UNREADABLE&&typeof subjRaw==="object"&&!Array.isArray(subjRaw))?subjRaw:null;
+  const subItem=subjObj?normalizeSubjectItemId(pureField(subjObj,"itemId")):{present:false,valid:true,value:undefined};
+  const subStore=subjObj?normalizeSubjectStore(pureField(subjObj,"store")):{present:false,valid:true,value:undefined};
+  let prevStore={present:false,valid:true,value:undefined};
+  if(opts&&opts.previewStoreFallback){
+    const prevRaw=pureField(o,"preview");
+    const prevObj=(prevRaw&&prevRaw!==UNREADABLE&&typeof prevRaw==="object"&&!Array.isArray(prevRaw))?prevRaw:null;
+    if(prevObj)prevStore=normalizeSubjectStore(pureField(prevObj,"store"))}
+  const itemId=(topItem.present&&topItem.valid)?topItem.value:((subItem.present&&subItem.valid)?subItem.value:undefined);
+  const store=(topStore.present&&topStore.valid)?topStore.value:((subStore.present&&subStore.valid)?subStore.value:((prevStore.present&&prevStore.valid)?prevStore.value:undefined));
+  if(itemId!==undefined)res.itemId=itemId;
+  if(store!==undefined)res.store=store;
+  return res}
+function checkFullChainSubjects(slots){
+  const errs=[],itemIds=new Map(),stores=new Map();
+  for(const[source,res]of slots){
+    if(res===UNREADABLE||!res||typeof res!=="object"||Array.isArray(res))continue;
+    const subjRaw=pureField(res,"subject");
+    if(subjRaw!==undefined&&(subjRaw===UNREADABLE||!subjRaw||typeof subjRaw!=="object"||Array.isArray(subjRaw))){
+      errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 subject 非普通对象或不可读"})}
+    const subjObj=(subjRaw&&subjRaw!==UNREADABLE&&typeof subjRaw==="object"&&!Array.isArray(subjRaw))?subjRaw:null;
+    const topItem=normalizeSubjectItemId(pureField(res,"itemId"));
+    const topStore=normalizeSubjectStore(pureField(res,"store"));
+    const subItem=subjObj?normalizeSubjectItemId(pureField(subjObj,"itemId")):{present:false,valid:true,value:undefined};
+    const subStore=subjObj?normalizeSubjectStore(pureField(subjObj,"store")):{present:false,valid:true,value:undefined};
+    if(topItem.present&&!topItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果顶层 "+topItem.reason});
+    if(subItem.present&&!subItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 subject."+subItem.reason});
+    if(topStore.present&&!topStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果顶层 "+topStore.reason});
+    if(subStore.present&&!subStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 subject."+subStore.reason});
+    if(topItem.present&&topItem.valid&&subItem.present&&subItem.valid&&topItem.value!==subItem.value){
+      errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果顶层与 subject.itemId 冲突："+topItem.value+" vs "+subItem.value})}
+    if(topStore.present&&topStore.valid&&subStore.present&&subStore.valid&&topStore.value!==subStore.value){
+      errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果顶层与 subject.store 冲突："+topStore.value+" vs "+subStore.value})}
+    const effItem=(topItem.present&&topItem.valid)?topItem.value:((subItem.present&&subItem.valid)?subItem.value:undefined);
+    if(effItem!==undefined&&!itemIds.has(effItem))itemIds.set(effItem,source);
+    const effStore=(topStore.present&&topStore.valid)?topStore.value:((subStore.present&&subStore.valid)?subStore.value:undefined);
+    if(effStore!==undefined&&!stores.has(effStore))stores.set(effStore,source);
+    const seen=new Set([res]);
+    const checkItems=(arr,arrPath,arrSource,depth)=>{
+      if(arr===UNREADABLE||!Array.isArray(arr)||arr.length>10000){
+        errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+arrPath+" 非数组、不可读或超长"});
+        return}
+      for(let i=0;i<arr.length;i++){
+        const it=arr[i];
+        const elemPath=arrPath+"["+i+"]";
+        if(!it||typeof it!=="object"||Array.isArray(it)){
+          errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+" 非普通对象"});
+          continue}
+        if(seen.has(it)){
+          errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+" 存在循环引用"});
+          continue}
+        if(depth>32){
+          errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+" 嵌套深度超过上限(32)"});
+          continue}
+        const itSubjRaw=pureField(it,"subject");
+        if(itSubjRaw!==undefined&&(itSubjRaw===UNREADABLE||!itSubjRaw||typeof itSubjRaw!=="object"||Array.isArray(itSubjRaw))){
+          errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+".subject 非普通对象或不可读"})}
+        const itSubjObj=(itSubjRaw&&itSubjRaw!==UNREADABLE&&typeof itSubjRaw==="object"&&!Array.isArray(itSubjRaw))?itSubjRaw:null;
+        const itTopItem=normalizeSubjectItemId(pureField(it,"itemId"));
+        const itTopStore=normalizeSubjectStore(pureField(it,"store"));
+        const itSubItem=itSubjObj?normalizeSubjectItemId(pureField(itSubjObj,"itemId")):{present:false,valid:true,value:undefined};
+        const itSubStore=itSubjObj?normalizeSubjectStore(pureField(itSubjObj,"store")):{present:false,valid:true,value:undefined};
+        if(itTopItem.present&&!itTopItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+" 顶层 "+itTopItem.reason});
+        if(itSubItem.present&&!itSubItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+".subject."+itSubItem.reason});
+        if(itTopStore.present&&!itTopStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+" 顶层 "+itTopStore.reason});
+        if(itSubStore.present&&!itSubStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 "+elemPath+".subject."+itSubStore.reason});
+        if(itTopItem.present&&itTopItem.valid&&itSubItem.present&&itSubItem.valid&&itTopItem.value!==itSubItem.value){
+          errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果 "+elemPath+" 顶层与 subject.itemId 冲突："+itTopItem.value+" vs "+itSubItem.value})}
+        if(itTopStore.present&&itTopStore.valid&&itSubStore.present&&itSubStore.valid&&itTopStore.value!==itSubStore.value){
+          errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果 "+elemPath+" 顶层与 subject.store 冲突："+itTopStore.value+" vs "+itSubStore.value})}
+        const itEffItem=(itTopItem.present&&itTopItem.valid)?itTopItem.value:((itSubItem.present&&itSubItem.valid)?itSubItem.value:undefined);
+        if(itEffItem!==undefined&&!itemIds.has(itEffItem))itemIds.set(itEffItem,arrSource);
+        const itEffStore=(itTopStore.present&&itTopStore.valid)?itTopStore.value:((itSubStore.present&&itSubStore.valid)?itSubStore.value:undefined);
+        if(itEffStore!==undefined&&!stores.has(itEffStore))stores.set(itEffStore,arrSource);
+        const subItemsRaw=pureField(it,"items");
+        if(subItemsRaw!==undefined){
+          seen.add(it);
+          checkItems(subItemsRaw,elemPath+".items",arrSource+".items",depth+1);
+          seen.delete(it)}}};
+    const itemsRaw=pureField(res,"items");
+    if(itemsRaw!==undefined)checkItems(itemsRaw,"items",source+".items",1);
+    const sumRaw=pureField(res,"summary");
+    if(sumRaw!==undefined){
+      if(sumRaw===UNREADABLE||!sumRaw||typeof sumRaw!=="object"||Array.isArray(sumRaw)){
+        errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary 非普通对象或不可读"})}
+      else{
+        const sumSource=source+".summary";
+        const sumSubjRaw=pureField(sumRaw,"subject");
+        if(sumSubjRaw!==undefined&&(sumSubjRaw===UNREADABLE||!sumSubjRaw||typeof sumSubjRaw!=="object"||Array.isArray(sumSubjRaw))){
+          errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary.subject 非普通对象或不可读"})}
+        const sumSubjObj=(sumSubjRaw&&sumSubjRaw!==UNREADABLE&&typeof sumSubjRaw==="object"&&!Array.isArray(sumSubjRaw))?sumSubjRaw:null;
+        const sumTopItem=normalizeSubjectItemId(pureField(sumRaw,"itemId"));
+        const sumTopStore=normalizeSubjectStore(pureField(sumRaw,"store"));
+        const sumSubItem=sumSubjObj?normalizeSubjectItemId(pureField(sumSubjObj,"itemId")):{present:false,valid:true,value:undefined};
+        const sumSubStore=sumSubjObj?normalizeSubjectStore(pureField(sumSubjObj,"store")):{present:false,valid:true,value:undefined};
+        if(sumTopItem.present&&!sumTopItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary 顶层 "+sumTopItem.reason});
+        if(sumSubItem.present&&!sumSubItem.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary.subject."+sumSubItem.reason});
+        if(sumTopStore.present&&!sumTopStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary 顶层 "+sumTopStore.reason});
+        if(sumSubStore.present&&!sumSubStore.valid)errs.push({source,code:"SUBJECT_INVALID",detail:"门禁结果 summary.subject."+sumSubStore.reason});
+        if(sumTopItem.present&&sumTopItem.valid&&sumSubItem.present&&sumSubItem.valid&&sumTopItem.value!==sumSubItem.value){
+          errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果 summary 顶层与 summary.subject.itemId 冲突："+sumTopItem.value+" vs "+sumSubItem.value})}
+        if(sumTopStore.present&&sumTopStore.valid&&sumSubStore.present&&sumSubStore.valid&&sumTopStore.value!==sumSubStore.value){
+          errs.push({source,code:"SUBJECT_MISMATCH",detail:"门禁结果 summary 顶层与 summary.subject.store 冲突："+sumTopStore.value+" vs "+sumSubStore.value})}
+        const sumEffItem=(sumTopItem.present&&sumTopItem.valid)?sumTopItem.value:((sumSubItem.present&&sumSubItem.valid)?sumSubItem.value:undefined);
+        if(sumEffItem!==undefined&&!itemIds.has(sumEffItem))itemIds.set(sumEffItem,sumSource);
+        const sumEffStore=(sumTopStore.present&&sumTopStore.valid)?sumTopStore.value:((sumSubStore.present&&sumSubStore.valid)?sumSubStore.value:undefined);
+        if(sumEffStore!==undefined&&!stores.has(sumEffStore))stores.set(sumEffStore,sumSource);
+        const sumItemsRaw=pureField(sumRaw,"items");
+        if(sumItemsRaw!==undefined){
+          seen.add(sumRaw);
+          checkItems(sumItemsRaw,"summary.items",sumSource+".items",1);
+          seen.delete(sumRaw)}}}}
+  if(itemIds.size>1)errs.push({source:"input",code:"SUBJECT_MISMATCH",detail:"跨槽位主体混搭(itemId)："+[...itemIds.entries()].map(([v,s])=>s+"="+v).join(", ")});
+  if(stores.size>1)errs.push({source:"input",code:"SUBJECT_MISMATCH",detail:"跨槽位主体混搭(store)："+[...stores.entries()].map(([v,s])=>s+"="+v).join(", ")});
+  return errs}
+function resolveMaxSpreadMinutes(raw){
+  return(typeof raw==="number"&&Number.isFinite(raw)&&raw>0)?Math.min(raw,1440):60}
+function checkFullChainCheckedAtSpread(slots,maxSpreadMinutes){
+  const times=[];
+  for(const pair of slots){
+    const res=pair&&pair[1];
+    if(res===UNREADABLE||!res||typeof res!=="object"||Array.isArray(res))continue;
+    const ca=pureField(res,"checkedAt");
+    if(ca===undefined||ca===UNREADABLE)continue;
+    const ms=parseStrictIsoMs(ca);
+    if(Number.isFinite(ms))times.push(ms)}
+  if(times.length<2)return null;
+  let minMs=times[0],maxMs=times[0];
+  for(let i=1;i<times.length;i++){
+    if(times[i]<minMs)minMs=times[i];
+    if(times[i]>maxMs)maxMs=times[i]}
+  if(maxMs-minMs>maxSpreadMinutes*60000){
+    return{code:"CHECKED_AT_SPREAD",detail:"跨槽 checkedAt 跨度超过 "+maxSpreadMinutes+" 分钟，非同一轮验收结果，须同轮重跑"}}
   return null}
 function fullChainAcceptanceGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const nowRaw=pureField(o,"now"),ageRaw=pureField(o,"maxAgeMinutes"),spreadRaw=pureField(o,"maxSpreadMinutes");
+  const gateNowMs=nowRaw===undefined?Date.now():parseStrictIsoMs(nowRaw);
+  const gateMaxAge=(typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0)?Math.min(ageRaw,1440):1440;
+  const gateMaxSpread=resolveMaxSpreadMinutes(spreadRaw);
   const c=pureField(o,"collectionResult"),p=pureField(o,"pricingResult"),
     img=pureField(o,"imageResult"),m=pureField(o,"maintenanceResult"),d=pureField(o,"oralDryRunResult"),
     mk=pureField(o,"marketResult"),ui=pureField(o,"uiResult");
-  const gaps=[];
+  const gaps=[],seen=new Set();
+  const checkIdentity=(source,res)=>{
+    if(seen.has(res)){gaps.push({source,status:"fail",code:"STAGE_IDENTITY_MISMATCH",detail:"门禁结果对象在多个阶段槽位复用"});return false}
+    seen.add(res);
+    if(pureField(res,"gate")!==source){gaps.push({source,status:"fail",code:"STAGE_IDENTITY_MISMATCH",detail:"门禁阶段身份缺失或不匹配：gate"});return false}
+    for(const k of["stageId","gateName"]){
+      const v=pureField(res,k);
+      if(v!==undefined&&v!==source){gaps.push({source,status:"fail",code:"STAGE_IDENTITY_MISMATCH",detail:"门禁阶段身份不匹配："+k});return false}}
+    return true};
   const pushGaps=(source,status,bl)=>{
     if(Array.isArray(bl)&&bl.length)for(const b of bl.slice(0,100)){
       const bc=b&&typeof b==="object"?pureField(b,"code"):undefined;
@@ -8912,6 +9352,7 @@ function fullChainAcceptanceGate_raw(input){
   const takeStatus=(source,res)=>{
     if(res===UNREADABLE||!(res&&typeof res==="object"&&!Array.isArray(res))){
       gaps.push({source,status:"unknown",code:"FIELD_UNKNOWN",detail:"门禁结果缺失或不可读"});return"unknown"}
+    if(!checkIdentity(source,res))return"fail";
     const st=pureField(res,"status"),bl=pureField(res,"blockers");
     let status;
     if(st==="fail"||st==="blocked")status="fail";
@@ -8930,16 +9371,22 @@ function fullChainAcceptanceGate_raw(input){
       if(v!==undefined&&v!==false){
         gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 false"});
         return"fail"}}
-    const smErr=summaryContradiction(res);
+    const smErr=summaryContradiction(res)||gatePayloadContradiction(res);
     if(smErr){gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:smErr});return"fail"}
+    const caErr=checkGateCheckedAt(res,gateNowMs,gateMaxAge);
+    if(caErr){gaps.push({source,status:"fail",code:caErr.code,detail:caErr.detail});return"fail"}
     return"pass"};
   const takeImage=(source,res)=>{
     if(res===UNREADABLE||!(res&&typeof res==="object"&&!Array.isArray(res))){
       gaps.push({source,status:"unknown",code:"FIELD_UNKNOWN",detail:"门禁结果缺失或不可读"});return"unknown"}
+    if(!checkIdentity(source,res))return"fail";
     const ok=pureField(res,"ok"),stage=pureField(res,"stage"),bl=pureField(res,"blockers");
+    if(stage==="sample"||stage==="ready_for_user_approval"||stage==="awaiting_sample"){
+      gaps.push({source,status:"fail",code:"IMAGE_SAMPLE_ONLY",detail:"生图仅样张或待批阶段，批量未完成"});
+      return"fail"}
     let status;
-    if(ok===false||stage==="awaiting_sample")status="fail";
-    else if(ok===true&&(stage==="sample"||stage==="batch")){
+    if(ok===false)status="fail";
+    else if(ok===true&&(stage==="batch"||stage==="batch_unlocked")){
       if(!Array.isArray(bl))status="unknown";
       else status=bl.length?"fail":"pass";
     }else status="unknown";
@@ -8954,8 +9401,10 @@ function fullChainAcceptanceGate_raw(input){
       if(v!==undefined&&v!==false){
         gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 false"});
         return"fail"}}
-    const smErr=summaryContradiction(res);
+    const smErr=summaryContradiction(res)||gatePayloadContradiction(res)||imageStageContradiction(res);
     if(smErr){gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:smErr});return"fail"}
+    const caErr=checkGateCheckedAt(res,gateNowMs,gateMaxAge);
+    if(caErr){gaps.push({source,status:"fail",code:caErr.code,detail:caErr.detail});return"fail"}
     return"pass"};
   const statuses=[
     takeStatus("collection",c),
@@ -8966,6 +9415,36 @@ function fullChainAcceptanceGate_raw(input){
     takeStatus("market",mk),
     takeStatus("ui",ui)
   ];
+  const slotPairs=[["collection",c],["pricing",p],["image",img],["maintenance",m],["oralDryRun",d],["market",mk],["ui",ui]];
+  for(const e of checkFullChainSubjects([["input",o],...slotPairs])){
+    gaps.push({source:e.source,status:"fail",code:e.code,detail:e.detail});
+    statuses.push("fail")}
+  const spreadErr=checkFullChainCheckedAtSpread([["input",o],...slotPairs],gateMaxSpread);
+  if(spreadErr){
+    gaps.push({source:"input",status:"fail",code:spreadErr.code,detail:spreadErr.detail});
+    statuses.push("fail")}
+  const topCaErr=checkGateCheckedAt(o,gateNowMs,gateMaxAge);
+  if(topCaErr){
+    gaps.push({source:"input",status:"fail",code:topCaErr.code,detail:topCaErr.detail});
+    statuses.push("fail")}
+  for(const k of["submitted","oralDryRunSubmitted","writeAttempted","executed","confirm"]){
+    const v=pureField(o,k);
+    if(v!==undefined&&v!==false){
+      gaps.push({source:"input",status:"fail",code:"FLAG_CONTRADICTION",detail:"全链顶层旗标矛盾："+k+" 非 false"});
+      statuses.push("fail")}}
+  const topStatus=pureField(o,"status");
+  if(topStatus!==undefined&&topStatus!=="pass"&&topStatus!=="ready"){
+    gaps.push({source:"input",status:"fail",code:"FLAG_CONTRADICTION",detail:"全链顶层旗标矛盾：status 非 pass/ready"});
+    statuses.push("fail")}
+  const topOk=pureField(o,"ok");
+  if(topOk!==undefined&&topOk!==true){
+    gaps.push({source:"input",status:"fail",code:"FLAG_CONTRADICTION",detail:"全链顶层旗标矛盾：ok 非 true"});
+    statuses.push("fail")}
+  for(const k of["ready","acceptable","readyForUserConfirm","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+    const v=pureField(o,k);
+    if(v!==undefined&&v!==true){
+      gaps.push({source:"input",status:"fail",code:"FLAG_CONTRADICTION",detail:"全链顶层旗标矛盾："+k+" 非 true"});
+      statuses.push("fail")}}
   const acceptable=statuses.every(s=>s==="pass");
   return{status:acceptable?"pass":(statuses.includes("fail")?"fail":"unknown"),
     ok:acceptable,acceptable,gaps,
@@ -9952,16 +10431,21 @@ function cleanItemsContainer(...a){try{return cleanItemsContainer_raw(...a)}catc
 function cleanDeletedKeysContainer(...a){try{return cleanDeletedKeysContainer_raw(...a)}catch(_e){try{return cleanDeletedKeysContainer_raw(null,...a.slice(1))}catch(_e2){return cleanDeletedKeysContainer_raw({})}}}
 function cleanFileState(...a){try{return cleanFileState_raw(...a)}catch(_e){try{return cleanFileState_raw(null,...a.slice(1))}catch(_e2){return cleanFileState_raw({})}}}
 function cleanListingAttributes(...a){try{return cleanListingAttributes_raw(...a)}catch(_e){try{return cleanListingAttributes_raw(null,...a.slice(1))}catch(_e2){return cleanListingAttributes_raw({})}}}
+function parseStrictIsoMs(v){
+  return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN}
+function isDirectEvidenceSource(s){
+  return typeof s==="string"&&/^(?:[a-z0-9]+(?:-[a-z0-9]+)*-)?(?:direct|live)-read$/.test(s)
+    &&!/(?:^|-)(?:mock|fake|self-report)(?:-|$)/.test(s)}
 function maintenanceReadonlySelfCheck_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const reqRaw=pureField(o,"requiredKeys"),evRaw=pureField(o,"evidence"),
     nowRaw=pureField(o,"now"),ageRaw=pureField(o,"maxAgeMinutes");
   const items=[],blockers=[],nextActions=[];
   const addBlock=(code,item,detail)=>{blockers.push({code,item,detail});nextActions.push(item+"："+detail)};
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw):NaN;
+  const nowMs=parseStrictIsoMs(nowRaw);
   if(!Number.isFinite(nowMs))addBlock("INVALID_NOW","input","自检时刻不可读，补直读时间");
-  if(!(typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0))
-    addBlock("INVALID_MAX_AGE","input","证据有效期须为正数分钟");
+  if(!(typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0&&ageRaw<=1440))
+    addBlock("INVALID_MAX_AGE","input","证据有效期须为正数分钟且不超过1440分钟");
   let required=[];
   if(!Array.isArray(reqRaw)||reqRaw.length===0||reqRaw.length>100)
     addBlock("INVALID_EVIDENCE","requiredKeys","必检清单缺失或过长，不放行");
@@ -9994,7 +10478,8 @@ function maintenanceReadonlySelfCheck_raw(input){
     if(c===true){addBlock("CONFIRM_TRUE",k,"只读自检出现 confirm=true，整体不通过");status="fail"}
     else if(c!==false){addBlock("INVALID_EVIDENCE",k,"confirm 须明确为 false");status="fail"}
     if(typeof src!=="string"||!src.trim()){addBlock("MISSING_SOURCE",k,"证据来源缺失，补直读来源");status="fail"}
-    const atMs=typeof at==="string"?Date.parse(at):NaN;
+    else if(!isDirectEvidenceSource(src)){addBlock("INVALID_SOURCE",k,"证据来源非法，须直读来源 direct-read/live-read");status="fail"}
+    const atMs=parseStrictIsoMs(at);
     if(!Number.isFinite(atMs)){addBlock("INVALID_CHECKED_AT",k,"核查时间不可读");status="fail"}
     else if(Number.isFinite(nowMs)&&atMs>nowMs){addBlock("FUTURE_CHECKED_AT",k,"核查时间在未来，证据不可信");status="fail"}
     else if(Number.isFinite(nowMs)&&typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0
@@ -10005,6 +10490,16 @@ function maintenanceReadonlySelfCheck_raw(input){
       if(status!=="fail"&&status!=="stale")status="unknown"}
     else if(st!=="pass"){addBlock("INVALID_EVIDENCE",k,"核查状态非法");
       if(status!=="fail"&&status!=="stale")status="unknown"}
+    let contra=null;
+    for(const f of["submitted","executed","unknown","inputUnreadable"]){
+      const v=pureField(e,f);if(v!==undefined&&v!==false){contra=f;break}}
+    if(!contra)for(const f of["ok","ready","acceptable"]){
+      const v=pureField(e,f);if(v!==undefined&&v!==true){contra=f;break}}
+    if(!contra)for(const f of["blockers","gaps"]){
+      const v=pureField(e,f);if(v===undefined)continue;
+      let len=-1;try{if(Array.isArray(v))len=v.length}catch(_e){len=-1}
+      if(len!==0){contra=f;break}}
+    if(contra){addBlock("FLAG_CONTRADICTION",k,"证据旗标矛盾："+contra);status="fail"}
     items.push({key:k,status:status||"pass"})}
   const ready=required.length>0&&blockers.length===0&&items.length===required.length
     &&items.every(i=>i.status==="pass");
@@ -10019,12 +10514,24 @@ const FULL_CHAIN_STAGES=["collection_direct","collection_fidelity","pricing_ship
 function fullChainAcceptancePrep_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const evidence=pureField(o,"evidence"),now=pureField(o,"now"),age=pureField(o,"maxAgeMinutes"),
-    gates=pureField(o,"gates"),submitted=pureField(o,"oralDryRunSubmitted");
+    spreadRaw=pureField(o,"maxSpreadMinutes"),gates=pureField(o,"gates"),submitted=pureField(o,"oralDryRunSubmitted");
   const base=maintenanceReadonlySelfCheck({requiredKeys:FULL_CHAIN_STAGES.slice(),evidence,now,maxAgeMinutes:age});
-  const blockers=base.blockers.slice(),nextActions=base.nextActions.slice();
+  const prepNowMs=parseStrictIsoMs(now);
+  const prepMaxAge=(typeof age==="number"&&Number.isFinite(age)&&age>0)?Math.min(age,1440):1440;
+  const prepMaxSpread=resolveMaxSpreadMinutes(spreadRaw);
+  const blockers=base.blockers.slice(),nextActions=base.nextActions.slice(),seen=new Set();
   const addBlock=(code,item,detail)=>{blockers.push({code,item,detail});nextActions.push(item+"："+detail)};
+  const checkIdentity=(name,g)=>{
+    if(seen.has(g)){addBlock("STAGE_IDENTITY_MISMATCH",name,"门禁结果对象在多个阶段槽位复用");return false}
+    seen.add(g);
+    if(pureField(g,"gate")!==name){addBlock("STAGE_IDENTITY_MISMATCH",name,"门禁阶段身份缺失或不匹配：gate");return false}
+    for(const k of["stageId","gateName"]){
+      const v=pureField(g,k);
+      if(v!==undefined&&v!==name){addBlock("STAGE_IDENTITY_MISMATCH",name,"门禁阶段身份不匹配："+k);return false}}
+    return true};
   const gateCheck=(name,g)=>{
-    if(!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS",name,"门禁结果不可读，补直读");return}
+    if(g===UNREADABLE||!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS",name,"门禁结果不可读，补直读");return}
+    if(!checkIdentity(name,g))return;
     const st=pureField(g,"status"),bl=pureField(g,"blockers");
     if(st!=="pass"&&st!=="ready")addBlock("GATE_NOT_PASS",name,"门禁未 pass/ready，不进入全链验收");
     if(!Array.isArray(bl))addBlock("GATE_HAS_BLOCKERS",name,"门禁 blockers 不可读，不冒充无阻塞");
@@ -10037,14 +10544,18 @@ function fullChainAcceptancePrep_raw(input){
       if(!bad)for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
         const v=pureField(g,k);
         if(v!==undefined&&v!==false){addBlock("FLAG_CONTRADICTION",name,"门禁旗标矛盾："+k+" 非 false");bad=true;break}}
-      if(!bad){const smErr=summaryContradiction(g);if(smErr)addBlock("FLAG_CONTRADICTION",name,smErr)}}};
+      if(!bad){const smErr=summaryContradiction(g)||gatePayloadContradiction(g);if(smErr){addBlock("FLAG_CONTRADICTION",name,smErr);bad=true}}
+      if(!bad){const caErr=checkGateCheckedAt(g,prepNowMs,prepMaxAge);if(caErr)addBlock(caErr.code,name,caErr.detail)}}};
   const imageGateCheck=(g)=>{
-    if(!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS","image","生图门禁结果不可读，补直读");return}
+    if(g===UNREADABLE||!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS","image","生图门禁结果不可读，补直读");return}
+    if(!checkIdentity("image",g))return;
     const ok=pureField(g,"ok"),stage=pureField(g,"stage"),bl=pureField(g,"blockers");
-    if(ok!==true||(stage!=="sample"&&stage!=="batch"))addBlock("GATE_NOT_PASS","image","生图门禁未就绪，不进入全链验收");
+    const isSampleStage=stage==="sample"||stage==="ready_for_user_approval"||stage==="awaiting_sample";
+    if(isSampleStage)addBlock("IMAGE_SAMPLE_ONLY","image","生图仅样张或待批阶段，批量未完成");
+    else if(ok!==true||(stage!=="batch"&&stage!=="batch_unlocked"))addBlock("GATE_NOT_PASS","image","生图门禁未就绪，不进入全链验收");
     if(!Array.isArray(bl))addBlock("GATE_HAS_BLOCKERS","image","生图门禁 blockers 不可读，不冒充无阻塞");
     else if(bl.length>0)addBlock("GATE_HAS_BLOCKERS","image","生图门禁带 blockers，判不通过");
-    else if(ok===true&&(stage==="sample"||stage==="batch")){
+    else if(ok===true&&(stage==="batch"||stage==="batch_unlocked")){
       let bad=false;
       for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
         const v=pureField(g,k);
@@ -10052,15 +10563,46 @@ function fullChainAcceptancePrep_raw(input){
       if(!bad)for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
         const v=pureField(g,k);
         if(v!==undefined&&v!==false){addBlock("FLAG_CONTRADICTION","image","门禁旗标矛盾："+k+" 非 false");bad=true;break}}
-      if(!bad){const smErr=summaryContradiction(g);if(smErr)addBlock("FLAG_CONTRADICTION","image",smErr)}}};
+      if(!bad){const smErr=summaryContradiction(g)||gatePayloadContradiction(g)||imageStageContradiction(g);if(smErr){addBlock("FLAG_CONTRADICTION","image",smErr);bad=true}}
+      if(!bad){const caErr=checkGateCheckedAt(g,prepNowMs,prepMaxAge);if(caErr)addBlock(caErr.code,"image",caErr.detail)}}};
+  const spreadPairs=[];
+  if(Array.isArray(evidence)&&evidence.length<=200){
+    const stageSet=new Set(FULL_CHAIN_STAGES);
+    for(const ev of evidence){
+      if(ev===UNREADABLE||!ev||typeof ev!=="object"||Array.isArray(ev))continue;
+      const ek=pureField(ev,"key");
+      if(typeof ek==="string"&&stageSet.has(ek))spreadPairs.push([ek,ev])}}
   if(!gates||typeof gates!=="object"||Array.isArray(gates)){
     for(const k of["collection","pricing","image","maintenance","oralDryRun","market","ui"])
       addBlock("GATE_NOT_PASS",k,"门禁结果缺失，补直读")}
-  else{for(const k of["collection","pricing","maintenance","oralDryRun","market","ui"])
-      gateCheck(k,pureField(gates,k));
-    imageGateCheck(pureField(gates,"image"))}
+  else{
+    for(const k of["collection","pricing","maintenance","oralDryRun","market","ui"]){
+      const g=pureField(gates,k);gateCheck(k,g);spreadPairs.push([k,g])}
+    const ig=pureField(gates,"image");imageGateCheck(ig);spreadPairs.push(["image",ig])}
+  for(const e of checkFullChainSubjects([["input",o],...spreadPairs]))addBlock(e.code,e.source,e.detail);
+  const stageSetCheck=new Set(FULL_CHAIN_STAGES);
+  for(const[source,ev]of spreadPairs){
+    if(!stageSetCheck.has(source))continue;
+    const itemCaErr=checkItemsCheckedAt(ev,prepNowMs,prepMaxAge);
+    if(itemCaErr)addBlock(itemCaErr.code,source,itemCaErr.detail);
+    const itemFlagErr=checkItemsFlagContradiction(ev);
+    if(itemFlagErr)addBlock("FLAG_CONTRADICTION",source,itemFlagErr)}
+  const spreadErr=checkFullChainCheckedAtSpread([["input",o],...spreadPairs],prepMaxSpread);
+  if(spreadErr)addBlock(spreadErr.code,"input",spreadErr.detail);
+  const topCaErr=checkGateCheckedAt(o,prepNowMs,prepMaxAge);
+  if(topCaErr)addBlock(topCaErr.code,"input",topCaErr.detail);
   if(submitted===true)addBlock("DRY_RUN_SUBMITTED","oral_listing_dry_run","干跑已提交，全链准备不通过");
   else if(submitted!==false)addBlock("DRY_RUN_STATE_INVALID","oral_listing_dry_run","干跑 submitted 须明确为 false");
+  for(const k of["submitted","writeAttempted","executed","confirm","inputUnreadable","unknown"]){
+    const v=pureField(o,k);
+    if(v!==undefined&&v!==false)addBlock("FLAG_CONTRADICTION","input","全链顶层旗标矛盾："+k+" 非 false")}
+  const topStatus=pureField(o,"status");
+  if(topStatus!==undefined&&topStatus!=="pass"&&topStatus!=="ready")addBlock("FLAG_CONTRADICTION","input","全链顶层旗标矛盾：status 非 pass/ready");
+  const topOk=pureField(o,"ok");
+  if(topOk!==undefined&&topOk!==true)addBlock("FLAG_CONTRADICTION","input","全链顶层旗标矛盾：ok 非 true");
+  for(const k of["ready","acceptable","readyForUserConfirm","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+    const v=pureField(o,k);
+    if(v!==undefined&&v!==true)addBlock("FLAG_CONTRADICTION","input","全链顶层旗标矛盾："+k+" 非 true")}
   const ready=base.readyForRealDevice===true&&blockers.length===0;
   return{status:ready?"pass":(base.status==="fail"||blockers.some(b=>b.code!=="MISSING_EVIDENCE"&&b.code!=="CHECK_UNKNOWN")?"fail":"unknown"),
     ok:ready,readOnly:true,readyForFullChainAcceptance:ready,
@@ -10092,10 +10634,23 @@ function priceStockWriteRehearsalGate_raw(input){
   else if(confirm!==false)addBlock("CONFIRM_FORBIDDEN","confirm","confirm 须明确为 false，不强转");
   if(writeAttempted===true)addBlock("WRITE_ATTEMPT_FORBIDDEN","writeAttempted","预演出现写入尝试，整体不通过");
   else if(writeAttempted!==false)addBlock("WRITE_ATTEMPT_FORBIDDEN","writeAttempted","writeAttempted 须明确为 false，不强转");
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw):NaN;
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
+  const nowMs=strictIsoMs(nowRaw);
   if(!Number.isFinite(nowMs))addBlock("INVALID_NOW","now","预演时刻不可读，补直读时间");
-  if(!(typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0))
-    addBlock("INVALID_MAX_AGE","maxAgeMinutes","快照有效期须为正数分钟");
+  if(!(typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0&&ageRaw<=1440))
+    addBlock("INVALID_MAX_AGE","maxAgeMinutes","快照有效期须为正数分钟且不超过 1440（24小时）");
   const snap=(snapRaw&&typeof snapRaw==="object"&&!Array.isArray(snapRaw))?snapRaw:null;
   let snapPrices=[],snapStocks=[];
   if(!snap)addBlock("SNAPSHOT_INVALID","snapshot","缺线上直读快照，不预演");
@@ -10103,10 +10658,10 @@ function priceStockWriteRehearsalGate_raw(input){
     const at=pureField(snap,"checkedAt"),src=pureField(snap,"source");
     snapPrices=pureField(snap,"prices");snapStocks=pureField(snap,"stocks");
     if(typeof src!=="string"||!src.trim())addBlock("SNAPSHOT_SOURCE_MISSING","snapshot","快照来源缺失，补直读来源");
-    const atMs=typeof at==="string"?Date.parse(at):NaN;
+    const atMs=strictIsoMs(at);
     if(!Number.isFinite(atMs))addBlock("SNAPSHOT_INVALID","snapshot","快照时间不可读");
     else if(Number.isFinite(nowMs)&&atMs>nowMs)addBlock("SNAPSHOT_IN_FUTURE","snapshot","快照时间在未来，不可信");
-    else if(Number.isFinite(nowMs)&&typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0
+    else if(Number.isFinite(nowMs)&&typeof ageRaw==="number"&&Number.isFinite(ageRaw)&&ageRaw>0&&ageRaw<=1440
       &&nowMs-atMs>ageRaw*60000)addBlock("SNAPSHOT_EXPIRED","snapshot","快照已过期，重新直读线上价/库存");
     if(snapPrices===undefined||snapPrices===null)snapPrices=[];
     if(snapStocks===undefined||snapStocks===null)snapStocks=[];
@@ -10199,7 +10754,7 @@ function desktopImageReturnGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
   const blockers=[],nextActions=[];
   const addBlock=(code,item,detail)=>{blockers.push({code,item,detail});nextActions.push(item+"："+detail)};
-  const finish=(stage,extra)=>({ok:blockers.length===0&&stage!=="awaiting_sample",
+  const finish=(stage,extra)=>({gate:"image",ok:blockers.length===0&&stage!=="awaiting_sample",
     stage,readOnly:true,executed:false,
     sampleApprovedByUser:extra&&extra.approved===true,
     batchComplete:!!(extra&&extra.batchComplete),
@@ -10423,14 +10978,14 @@ function desktopImageReturnGate_raw(input){
   return finish(stage,{approved,drafts,
     batchComplete:stage==="batch_unlocked"&&batchReturned===batchTotal,
     counts:{sampleReturned,batchReturned,batchTotal}})}
-function desktopImageReturnGate(input){try{return desktopImageReturnGate_raw(input)}catch(_e){
-  return{ok:false,stage:"awaiting_sample",readOnly:true,executed:false,
+function desktopImageReturnGate(input){try{return stampGateSubject({...desktopImageReturnGate_raw(input),gate:"image"},input)}catch(_e){
+  return stampGateSubject({gate:"image",ok:false,stage:"awaiting_sample",readOnly:true,executed:false,
     sampleApprovedByUser:false,batchComplete:false,
     counts:{sampleReturned:0,batchReturned:0,batchTotal:0},assetDrafts:[],
     inputUnreadable:true,
     blockers:[{code:"INVALID_INPUT",item:"input",detail:"桌面生图回传输入不可读"}],
     nextActions:["input：桌面生图回传输入不可读，直读后再判定"],
-    note:"回传门禁只判定样张/批量状态，不真生图、不写库、不上架"}}}
+    note:"回传门禁只判定样张/批量状态，不真生图、不写库、不上架"},input)}}
 
 
 /* ---------- 市场数据/订单只读真机准备门禁（2026-12-23） ----------
@@ -10453,9 +11008,21 @@ function marketOrdersReadonlyGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
   const items=[],blockers=[];
   const add=(code,store,source,detail,kind)=>blockers.push({code,store,source,detail,kind:kind||"fail"});
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
   const nowRaw=o?pureField(o,"now"):UNREADABLE;
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
-    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const nowMs=strictIsoMs(nowRaw);
   if(!o)add("INPUT_UNREADABLE","-","input","输入不可读，补直读证据","unknown");
   if(o){
     const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
@@ -10468,7 +11035,7 @@ function marketOrdersReadonlyGate_raw(input){
   const stores=(storesRaw&&typeof storesRaw==="object"&&!Array.isArray(storesRaw))?storesRaw:null;
   const fresh=(store,source,src)=>{
     const f=pureField(src,"fetchedAt");
-    const ms=typeof f==="string"?Date.parse(f):(typeof f==="number"&&Number.isFinite(f)?f:NaN);
+    const ms=strictIsoMs(f);
     if(!Number.isFinite(ms)){add("FETCHED_AT_INVALID",store,source,"fetchedAt 缺失或非法，补直读",f===UNREADABLE?"unknown":"fail");return}
     if(!Number.isFinite(nowMs))return;
     if(ms>nowMs+MARKET_ORDERS_SKEW_MS)add("FETCHED_AT_FUTURE",store,source,"fetchedAt 在未来，证据不可信");
@@ -10583,9 +11150,21 @@ function uiAppleAcceptanceGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
   const blockers=[];
   const add=(code,item,detail,kind)=>blockers.push({code,item,detail,kind:kind||"fail"});
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
   const nowRaw=o?pureField(o,"now"):UNREADABLE;
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
-    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const nowMs=strictIsoMs(nowRaw);
   if(!o)add("INPUT_UNREADABLE","input","输入不可读，补真机证据","unknown");
   if(o){
     const w=pureField(o,"writeAttempted"),c=pureField(o,"confirm");
@@ -10605,7 +11184,7 @@ function uiAppleAcceptanceGate_raw(input){
     add("FIELD_UNKNOWN","evidenceMaxAgeMs","evidenceMaxAgeMs 非法，按默认 24 小时核","unknown");
   const freshEvidence=(item,src)=>{
     const at=pureField(src,"checkedAt"),source=pureField(src,"source"),ref=pureField(src,"evidenceRef");
-    const ms=typeof at==="string"?Date.parse(at):(typeof at==="number"&&Number.isFinite(at)?at:NaN);
+    const ms=strictIsoMs(at);
     if(!Number.isFinite(ms))add("EVIDENCE_INVALID",item,"checkedAt 缺失或非法，补真机截图",
       at===UNREADABLE?"unknown":"fail");
     else if(Number.isFinite(nowMs)){
@@ -10726,19 +11305,19 @@ function uiAppleAcceptanceGate_raw(input){
   const passed=items.filter(i=>i.status==="pass").length;
   const ready=blockers.length===0&&passed===UI_APPLE_CHECKS.length;
   const status=ready?"ready":(blockers.some(b=>b.kind==="fail")?"fail":"unknown");
-  return{status,ready,ok:ready,readOnly:true,executed:false,userDecision:"pending",items,
+  return{gate:"ui",status,ready,ok:ready,readOnly:true,executed:false,userDecision:"pending",items,
     blockers:blockers.map(({code,item,detail})=>({code,item,detail})),
     nextActions:ready?["呈用户一眼识别：浅/深真机截图并排，用户认出苹果风才算过"]
       :blockers.map(b=>b.item+"："+b.detail),
     summary:{passed,total:UI_APPLE_CHECKS.length,readyForUserRecognition:ready},
     note:"ready 只表示可呈用户确认，不代表 UI 验收通过；用户一眼识别为最终判定"}}
-function uiAppleAcceptanceGate(input){try{return uiAppleAcceptanceGate_raw(input)}catch(_e){
-  return{status:"unknown",ready:false,ok:false,readOnly:true,executed:false,userDecision:"pending",
+function uiAppleAcceptanceGate(input){try{return stampGateSubject({...uiAppleAcceptanceGate_raw(input),gate:"ui"},input)}catch(_e){
+  return stampGateSubject({gate:"ui",status:"unknown",ready:false,ok:false,readOnly:true,executed:false,userDecision:"pending",
     items:UI_APPLE_CHECKS.map(key=>({key,status:"unknown"})),inputUnreadable:true,
     blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"UI 验收证据输入不可读"}],
     nextActions:["input：UI 验收证据输入不可读，真机截图后再判定"],
     summary:{passed:0,total:UI_APPLE_CHECKS.length,readyForUserRecognition:false},
-    note:"ready 只表示可呈用户确认，不代表 UI 验收通过；用户一眼识别为最终判定"}}}
+    note:"ready 只表示可呈用户确认，不代表 UI 验收通过；用户一眼识别为最终判定"},input)}}
 
 const COLLECTION_FIDELITY_DEFAULT_MAX_AGE_MS=24*60*60*1000,COLLECTION_FIDELITY_SKEW_MS=5*60*1000;
 function collectionFidelityGate_raw(input){
@@ -10766,9 +11345,21 @@ function collectionFidelityGate_raw(input){
       if(!Number.isInteger(len)||len<0||len>1000)add("MISSING_FIELD","missingFields","missingFields 条数非法","unknown");
       else for(let i=0;i<len;i++){const f=str(pureField(mf,String(i)));
         add("MISSING_FIELD",f||"missingFields","显式缺失字段未补齐，不得默认值填充冒充","unknown")}}}
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
   const nowRaw=o?pureField(o,"now"):UNREADABLE;
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
-    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const nowMs=strictIsoMs(nowRaw);
   if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，采集新鲜度不可核","unknown");
   const maxAgeRaw=o?pureField(o,"evidenceMaxAgeMs"):undefined;
   const maxAge=(typeof maxAgeRaw==="number"&&Number.isFinite(maxAgeRaw)&&maxAgeRaw>0&&maxAgeRaw<=7*24*60*60*1000)
@@ -10829,7 +11420,7 @@ function collectionFidelityGate_raw(input){
     if(rawStock===null){
       add("SOURCE_STOCK_EVIDENCE_INVALID",item+".sourceStock","证据源库存须非负安全整数","unknown");ok=false}
     const at=pureField(e,"readAt");
-    const ms=typeof at==="string"?Date.parse(at):(typeof at==="number"&&Number.isFinite(at)?at:NaN);
+    const ms=strictIsoMs(at);
     if(!Number.isFinite(ms)){
       add("SOURCE_STOCK_EVIDENCE_INVALID",item+".readAt","证据读数时间缺失或非法","unknown");ok=false}
     else if(!Number.isFinite(nowMs)){
@@ -10903,7 +11494,7 @@ function collectionFidelityGate_raw(input){
       add("VARIANT_COUNT_UNKNOWN","source.sourceVariantCount","源规格数缺失或非法，须源页逐规格数","unknown");
     else sourceVariantCount=svc;
     const at=pureField(src,"collectedAt");
-    const ms=typeof at==="string"?Date.parse(at):(typeof at==="number"&&Number.isFinite(at)?at:NaN);
+    const ms=strictIsoMs(at);
     if(!Number.isFinite(ms))add("COLLECTED_AT_UNKNOWN","source.collectedAt","采集时间缺失或非法","unknown");
     else if(Number.isFinite(nowMs)){
       if(ms>nowMs+COLLECTION_FIDELITY_SKEW_MS)
@@ -11169,18 +11760,18 @@ function collectionFidelityGate_raw(input){
       badge===UNREADABLE||badge===undefined?"unknown":"fail")}
   const ready=blockers.length===0;
   const status=ready?"ready":(blockers.some(b=>b.kind==="fail")?"blocked":"unknown");
-  return{status,ready,ok:ready,readOnly:true,executed:false,
+  return{gate:"collection",status,ready,ok:ready,readOnly:true,executed:false,
     blockers:blockers.map(({code,item,detail})=>({code,item,detail})),
     nextActions:ready?["可进入口头上架准备；阶段2验收仍须真机实采+用户确认"]
       :blockers.map(b=>b.item+"："+b.detail),
     summary:{variantCount,sourceVariantCount,selectedCount:variantCount,excludedCount,subsetDeclared,isSubset:subsetDeclared&&excludedCount>0,excludedByReason,sourceStockEvidence:evStats,readyForOralListingPrep:ready},
     note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}
-function collectionFidelityGate(input){try{return collectionFidelityGate_raw(input)}catch(_e){
-  return{status:"unknown",ready:false,ok:false,readOnly:true,executed:false,inputUnreadable:true,
+function collectionFidelityGate(input){try{return stampGateSubject({...collectionFidelityGate_raw(input),gate:"collection"},input)}catch(_e){
+  return stampGateSubject({gate:"collection",status:"unknown",ready:false,ok:false,readOnly:true,executed:false,inputUnreadable:true,
     blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"采集保真证据输入不可读"}],
     nextActions:["input：采集保真证据输入不可读，真机实采后再判定"],
     summary:{variantCount:0,sourceVariantCount:null,sourceStockEvidence:{provided:false,evidenceCount:0,matchedCount:0,passedCount:0,rescuedCount:0,unknownCount:0,blockedCount:0},readyForOralListingPrep:false},
-    note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"}}}
+    note:"ready 只表示采集保真证据齐、可进入口头上架准备，不代表阶段2验收通过"},input)}}
 
 /* ---------- 阶段3定价运费真机准备门禁（2026-12-23，Codex设计/Antigravity降档查） ----------
    纯函数：判定一份定价测算可否呈用户选档/进入上架准备；ready 不等于阶段3验收通过，
@@ -11204,9 +11795,21 @@ function pricingFreightGate_raw(input){
     else if(w!==false)add("FIELD_UNKNOWN","input","writeAttempted 须严格为 false","unknown");
     if(c===true)add("WRITE_OR_CONFIRM_ATTEMPTED","input","定价准备出现 confirm=true，整体不通过");
     else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");}
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
   const nowRaw=o?pureField(o,"now"):UNREADABLE;
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
-    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const nowMs=strictIsoMs(nowRaw);
   if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，汇率新鲜度不可核","unknown");
   const inp=obj(o,"inputs");
   let snap=null,maxPrice=null;
@@ -11241,7 +11844,7 @@ function pricingFreightGate_raw(input){
     if(fx===null)add("FX_INVALID","inputs.fxRub","汇率缺失，定版 ¥1≈₽10.4","unknown");
     else if(fx!==FX_RUB)add("FX_INVALID","inputs.fxRub","汇率非定版 10.4，旧汇率口径禁用");
     const fxAt=pureField(inp,"fxCheckedAt");
-    const fxMs=typeof fxAt==="string"?Date.parse(fxAt):(typeof fxAt==="number"&&Number.isFinite(fxAt)?fxAt:NaN);
+    const fxMs=strictIsoMs(fxAt);
     if(!Number.isFinite(fxMs))add("FX_DATE_MISSING","inputs.fxCheckedAt","汇率核验日期缺失，每月复核","unknown");
     else if(Number.isFinite(nowMs)){
       if(fxMs>nowMs+5*60*1000)add("FX_DATE_INVALID","inputs.fxCheckedAt","汇率核验日期在未来");
@@ -11280,7 +11883,19 @@ function pricingFreightGate_raw(input){
     else if(tier!==recomputed.tier)add("BREAKDOWN_MISMATCH","result.tier","运费档位与定版分档不符");
     const fxR=num(pureField(result,"fxRub"));
     if(fxR===null)add("BREAKDOWN_MISSING","result.fxRub","明细汇率缺失","unknown");
-    else if(fxR!==FX_RUB)add("BREAKDOWN_MISMATCH","result.fxRub","明细汇率非定版 10.4");}
+    else if(fxR!==FX_RUB)add("BREAKDOWN_MISMATCH","result.fxRub","明细汇率非定版 10.4");
+    for(const k of["salePrice","elasticCardPrice","eServiceRawRub","commissionGross","commissionFloor"]){
+      if(!Object.prototype.hasOwnProperty.call(result,k))continue;
+      const raw=pureField(result,k);
+      if(raw===undefined)continue;
+      const v=num(raw);
+      if(v===null||Math.round(v*100)!==Math.round(recomputed[k]*100))
+        add("BREAKDOWN_MISMATCH","result."+k,"呈现字段与定版重算对账不符（0 分容差）："+k)}
+    for(const k of["priceBasis","basis"]){
+      if(!Object.prototype.hasOwnProperty.call(result,k))continue;
+      const raw=pureField(result,k);
+      if(raw!==undefined&&raw!==recomputed[k])
+        add("BREAKDOWN_MISMATCH","result."+k,"呈现口径与定版重算不符："+k)}}
   const tiers=obj(o,"tiers");
   const singleTier=o?str(pureField(o,"singleTier")):null;
   const tierCheck=(key,rateKey,floor)=>{
@@ -11296,6 +11911,24 @@ function pricingFreightGate_raw(input){
       add("TIERS_MISMATCH","tiers."+key,"该档按定版重算失败或利润率不可判");return true}
     if(Math.round(rate*10000)!==Math.round(tr[rateKey]*10000))
       add("TIERS_MISMATCH","tiers."+key,"该档声明利润率与定版重算不符");
+    for(const k of["cardPrice","salePrice","elasticCardPrice","listPrice","profit","vat2027","profitAfterVat"]){
+      if(!Object.prototype.hasOwnProperty.call(t,k))continue;
+      const raw=pureField(t,k);
+      if(raw===undefined)continue;
+      const v=num(raw);
+      if(v===null||Math.round(v*100)!==Math.round(tr[k]*100))
+        add("TIERS_MISMATCH","tiers."+key,"该档呈现字段与定版重算不符："+k)}
+    const otherRateKey=rateKey==="profitRate"?"profitRateAfterVat":"profitRate";
+    if(Object.prototype.hasOwnProperty.call(t,otherRateKey)){
+      const raw=pureField(t,otherRateKey);
+      if(raw!==undefined){
+        const v=num(raw);
+        if(v===null||tr[otherRateKey]===null||Math.round(v*10000)!==Math.round(tr[otherRateKey]*10000))
+          add("TIERS_MISMATCH","tiers."+key,"该档呈现利润率与定版重算不符："+otherRateKey)}}
+    if(Object.prototype.hasOwnProperty.call(t,"priceBasis")){
+      const raw=pureField(t,"priceBasis");
+      if(raw!==undefined&&raw!==tr.priceBasis)
+        add("TIERS_MISMATCH","tiers."+key,"该档呈现口径与定版重算不符：priceBasis")}
     if(rate<floor)add("TIERS_BELOW_FLOOR","tiers."+key,"该档利润率未达底线");
     return true};
   const hasNow=tierCheck("now25","profitRate",0.25);
@@ -11317,7 +11950,7 @@ function pricingFreightGate_raw(input){
     add("ASSUMPTION_UNACKNOWLEDGED","inputs","假设项未明示确认："+assumptions.join("、"));
   const hasFail=blockers.some(b=>b.kind!=="unknown");
   const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
-  return{status,ready:status==="ready",blockers,assumptions,belowFloor,
+  return{gate:"pricing",status,ready:status==="ready",blockers,assumptions,belowFloor,
     breakdown:recomputed?{maxPrice:recomputed.maxPrice,cardPrice:recomputed.cardPrice,
       listPrice:recomputed.listPrice,tier:recomputed.tier,valueRub:recomputed.valueRub,
       billWeightG:recomputed.billWeightG,volWeightG:recomputed.volWeightG,
@@ -11329,10 +11962,10 @@ function pricingFreightGate_raw(input){
       profitAfterVat:recomputed.profitAfterVat,profitRateAfterVat:recomputed.profitRateAfterVat,
       fxRub:recomputed.fxRub,priceBasis:recomputed.priceBasis}:null,
     note:"ready 只表示可呈用户选档/进入上架准备，不等于阶段3验收通过；type122 中介费基数未明、未计入。"}}
-function pricingFreightGate(input){try{return pricingFreightGate_raw(input)}catch(_e){
-  return{status:"blocked",ready:false,assumptions:[],belowFloor:false,breakdown:null,
+function pricingFreightGate(input){try{return stampGateSubject({...pricingFreightGate_raw(input),gate:"pricing"},input)}catch(_e){
+  return stampGateSubject({gate:"pricing",status:"blocked",ready:false,assumptions:[],belowFloor:false,breakdown:null,
     blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
-    note:"ready 只表示可呈用户选档/进入上架准备，不等于阶段3验收通过；type122 中介费基数未明、未计入。"}}}
+    note:"ready 只表示可呈用户选档/进入上架准备，不等于阶段3验收通过；type122 中介费基数未明、未计入。"},input)}}
 
 function listedMaintenanceGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:null;
@@ -11342,6 +11975,19 @@ function listedMaintenanceGate_raw(input){
     return(v&&typeof v==="object"&&!Array.isArray(v))?v:null};
   const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
   const str=v=>typeof v==="string"&&v.trim()?v.trim():null;
+  const strictIsoMs=v=>{
+    if(typeof v!=="string")return NaN;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(v);
+    if(!m)return NaN;
+    const yr=+m[1],mo=+m[2],dy=+m[3],hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+    if(mo<1||mo>12||dy<1||hr>23||mn>59||sc>59)return NaN;
+    const isLeap=(yr%4===0&&yr%100!==0)||yr%400===0;
+    const maxDay=[31,isLeap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+    if(dy>maxDay)return NaN;
+    if(m[7]!=="Z"){
+      const oh=+m[9],om=+m[10];
+      if(oh>14||om>59||(oh===14&&om!==0))return NaN;}
+    return Date.parse(v);};
   const summary={itemCount:0,zeroStock:0,belowFloor:0,unsignedEvidence:0,
     elasticIn:0,elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0,
     strikethroughExempt:0};
@@ -11353,8 +11999,7 @@ function listedMaintenanceGate_raw(input){
     if(c===true)add("CONFIRM_FORBIDDEN","input","维护巡查出现 confirm=true，动作须用户确认后另走");
     else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");}
   const nowRaw=o?pureField(o,"now"):UNREADABLE;
-  const nowMs=typeof nowRaw==="string"?Date.parse(nowRaw)
-    :(typeof nowRaw==="number"&&Number.isFinite(nowRaw)?nowRaw:NaN);
+  const nowMs=strictIsoMs(nowRaw);
   if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，快照新鲜度不可核","unknown");
   const storeRaw=o?str(pureField(o,"store")):null;
   const store=storeRaw==="timelife"||storeRaw==="old"?"old"
@@ -11379,8 +12024,7 @@ function listedMaintenanceGate_raw(input){
     const maxAge=(maxAgeRaw===undefined||maxAgeRaw===null)?30:num(maxAgeRaw);
     if(!(maxAge>0&&maxAge<=1440))add("FIELD_UNKNOWN","maxAgeMinutes","新鲜度上限须为 1–1440 分钟","unknown");
     const atRaw=pureField(snap,"checkedAt");
-    const atMs=typeof atRaw==="string"?Date.parse(atRaw)
-      :(typeof atRaw==="number"&&Number.isFinite(atRaw)?atRaw:NaN);
+    const atMs=strictIsoMs(atRaw);
     if(!Number.isFinite(atMs))add("SNAPSHOT_TIME_UNKNOWN","snapshot.checkedAt","快照直读时间缺失","unknown");
     else if(Number.isFinite(nowMs)&&maxAge>0){
       if(atMs>nowMs+5*60*1000)add("SNAPSHOT_TIME_INVALID","snapshot.checkedAt","快照时间在未来");
@@ -11521,8 +12165,7 @@ function listedMaintenanceGate_raw(input){
           if(pureField(po,"listed")!==true)continue;
           summary.promoFuture++;
           const dlRaw=pureField(po,"deadlineAt");
-          const dlMs=typeof dlRaw==="string"?Date.parse(dlRaw)
-            :(typeof dlRaw==="number"&&Number.isFinite(dlRaw)?dlRaw:NaN);
+          const dlMs=strictIsoMs(dlRaw);
           const actionId=str(pureField(po,"actionId"))||"?";
           if(!Number.isFinite(dlMs))add("PROMO_DEADLINE_UNKNOWN",label,
             "活动 "+actionId+" 改价/移除截止未明","unknown");
@@ -11544,15 +12187,15 @@ function listedMaintenanceGate_raw(input){
       detail:summary.strikethroughExempt+" 款划线按弹性后/存量口径豁免精确2倍（来源标注在输入侧，倍率≤3），呈用户知悉"});
   const hasFail=blockers.some(b=>b.kind!=="unknown");
   const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
-  return{status,ready:status==="ready",executed:false,summary,decisions,blockers,
+  return{gate:"maintenance",status,ready:status==="ready",executed:false,summary,decisions,blockers,
     note:"ready 只表示巡查证据齐全可呈用户决策，不等于阶段6验收通过；改价/加弹性/归档等动作须用户确认后另走，本门禁不执行。"}}
-function listedMaintenanceGate(input){try{return listedMaintenanceGate_raw(input)}catch(_e){
-  return{status:"blocked",ready:false,executed:false,
+function listedMaintenanceGate(input){try{return stampGateSubject({...listedMaintenanceGate_raw(input),gate:"maintenance"},input)}catch(_e){
+  return stampGateSubject({gate:"maintenance",status:"blocked",ready:false,executed:false,
     summary:{itemCount:0,zeroStock:0,belowFloor:0,unsignedEvidence:0,elasticIn:0,
       elasticCandidate:0,elasticPending:0,promoFuture:0,promoRecheckDue:0,writebackConflicts:0,
       strikethroughExempt:0},
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
-    note:"ready 只表示巡查证据齐全可呈用户决策，不等于阶段6验收通过；改价/加弹性/归档等动作须用户确认后另走，本门禁不执行。"}}}
+    note:"ready 只表示巡查证据齐全可呈用户决策，不等于阶段6验收通过；改价/加弹性/归档等动作须用户确认后另走，本门禁不执行。"},input)}}
 
 /* 阶段6 证据/仓库喂入通道（2026-12-23）：把逐款直读 items 与证据索引/仓库索引合并成
    listedMaintenanceGate 输入。索引以 sku 与 offerId 双键登记；双键指向不同记录、重复键、
@@ -11739,28 +12382,29 @@ function marketDataStage7Gate_raw(input){
   const arr=(p,k)=>{const v=p?pureField(p,k):UNREADABLE;return Array.isArray(v)?v:null};
   const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
   const str=v=>{if(typeof v!=="string")return null;const t=v.trim();return t&&/[\p{L}\p{N}]/u.test(t)?t:null;};
-  const ms=v=>{
+  const ms=(v,requireTime)=>{
     let t=NaN;
     if(typeof v==="number")t=Number.isFinite(v)?v:NaN;
     else if(typeof v==="string"){
-      const s=v.trim();
-      const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(s);
+      const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2}))?$/.exec(v);
       if(!m)return NaN;
       const yr=+m[1],mo=+m[2],dy=+m[3];
       if(mo<1||mo>12||dy<1)return NaN;
       const leap=(yr%4===0&&yr%100!==0)||yr%400===0;
       const maxDay=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
       if(dy>maxDay)return NaN;
-      if(m[4]===undefined)t=Date.UTC(yr,mo-1,dy);
-      else{
+      if(m[4]===undefined){
+        if(requireTime)return NaN;
+        t=Date.UTC(yr,mo-1,dy);
+      }else{
         const hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
         if(hr>23||mn>59||sc>59)return NaN;
-        const frac=m[7]?+m[7].slice(0,3).padEnd(3,"0"):0;
+        const frac=m[7]?+m[7].padEnd(3,"0"):0;
         let offsetMin=0;
         const tz=m[8];
         if(tz!=="Z"){
           const sign=tz[0]==="-"?-1:1;
-          const tzh=+tz.slice(1,3),tzm=+tz.slice(tz[3]===":"?4:3);
+          const tzh=+tz.slice(1,3),tzm=+tz.slice(4,6);
           if(tzh>14||tzm>59||(tzh===14&&tzm>0))return NaN;
           offsetMin=sign*(tzh*60+tzm);
         }
@@ -11779,7 +12423,7 @@ function marketDataStage7Gate_raw(input){
     else if(w!==false)add("FIELD_UNKNOWN","input","writeAttempted 须严格为 false","unknown");
     if(c===true)add("CONFIRM_FORBIDDEN","input","出现 confirm=true，上架/采购须用户拍板后另走");
     else if(c!==false)add("FIELD_UNKNOWN","input","confirm 须严格为 false","unknown");}
-  const nowMs=o?ms(pureField(o,"now")):NaN;
+  const nowMs=o?ms(pureField(o,"now"),true):NaN;
   if(!Number.isFinite(nowMs))add("FIELD_UNKNOWN","now","now 不可读，新鲜度不可核","unknown");
   const ack=obj(o,"acknowledgements")||{};
   const acked=k=>pureField(ack,k)===true;
@@ -11797,7 +12441,7 @@ function marketDataStage7Gate_raw(input){
     const maxAgeRaw=pureField(o,"maxAgeMinutes");
     const maxAge=(maxAgeRaw===undefined||maxAgeRaw===null)?30:num(maxAgeRaw);
     if(!(maxAge>0&&maxAge<=1440))add("FIELD_UNKNOWN","maxAgeMinutes","新鲜度上限须为 1–1440 分钟","unknown");
-    const atMs=ms(pureField(snap,"checkedAt"));
+    const atMs=ms(pureField(snap,"checkedAt"),true);
     if(!Number.isFinite(atMs))add("SNAPSHOT_TIME_UNKNOWN","snapshot.checkedAt","快照直读时间缺失","unknown");
     else if(Number.isFinite(nowMs)&&maxAge>0){
       if(atMs>nowMs+5*60*1000)add("SNAPSHOT_TIME_INVALID","snapshot.checkedAt","快照时间在未来");
@@ -12165,12 +12809,12 @@ function marketDataStage7Gate_raw(input){
      :(topPresent===true?"passed":"not_required");}
   const hasFail=blockers.some(b=>b.kind!=="unknown");
   const status=hasFail?"blocked":(blockers.length?"unknown":"ready");
-  return{status,ready:status==="ready",executed:false,summary,decisions,blockers,
+  return{gate:"market",status,ready:status==="ready",executed:false,summary,decisions,blockers,
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}
-function marketDataStage7Gate(input){try{return marketDataStage7Gate_raw(input)}catch(_e){
-  return{status:"blocked",ready:false,executed:false,
+function marketDataStage7Gate(input){try{return stampGateSubject({...marketDataStage7Gate_raw(input),gate:"market"},input)}catch(_e){
+  return stampGateSubject({gate:"market",status:"blocked",ready:false,executed:false,
     summary:{candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,priceInBand:0,top100Rows:0,top100Required:null,top100Status:"unknown",top100UniqueSkuCount:0},
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
-    note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"}}}
+    note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"},input)}}
 
 module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId};
