@@ -8875,9 +8875,19 @@ function summaryContradiction(res){
   const sm=pureField(res,"summary");
   if(sm===undefined)return null;
   if(sm===UNREADABLE||!sm||typeof sm!=="object"||Array.isArray(sm))return"门禁 summary 非普通对象";
-  for(const k of["readyForAcceptance","readyForUserRecognition","readyForOralListingPrep","readyForRealDevice","readyForFullChainAcceptance","readyForUserConfirm"]){
+  for(const k of["ok","ready","acceptable","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep","readyForRealDevice","readyForFullChainAcceptance","readyForUserConfirm"]){
     const v=pureField(sm,k);
     if(v!==undefined&&v!==true)return"门禁 summary 旗标矛盾："+k+" 非 true"}
+  for(const k of["inputUnreadable","executed","submitted","writeAttempted"]){
+    const v=pureField(sm,k);
+    if(v!==undefined&&v!==false)return"门禁 summary 旗标矛盾："+k+" 非 false"}
+  const st=pureField(sm,"status");
+  if(st!==undefined&&st!=="pass"&&st!=="ready")return"门禁 summary 状态矛盾：status 非 pass/ready";
+  for(const k of["blockers","gaps"]){
+    const v=pureField(sm,k);
+    if(v!==undefined&&(!Array.isArray(v)||v.length>0))return"门禁 summary 旗标矛盾："+k+" 非空数组"}
+  const t100=pureField(sm,"top100Status");
+  if(t100!==undefined&&t100!=="passed"&&t100!=="not_required")return"门禁 summary 状态矛盾：top100Status 非 passed/not_required";
   for(const k of["failed","unknown"]){
     const v=pureField(sm,k);
     if(v!==undefined&&(typeof v!=="number"||!Number.isFinite(v)||v>0))return"门禁 summary 计数矛盾："+k+" 异常"}
