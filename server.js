@@ -7865,7 +7865,7 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     return auth}
   async putAuth(auth){this.state.auth=cleanAuthContainer(auth);delete this.state.account;this.save()}
   async getLotmiStores(){return cleanLotmiStoresContainer(this.state.lotmiStores)}
-  async putLotmiStores(v){this.state.lotmiStores=cleanLotmiStoresContainer(v);this.save()}
+  async putLotmiStores(v){this.state.lotmiStores=cleanLotmiStoresContainer(v);this.save();invalidateLotmiConfigCache()}
   async getListingOps(){return normalizeListingOps(this.state.listingOps)}
   async putListingOps(v){this.state.listingOps=normalizeListingOps(v);this.save()}
   async getSessions(){return cleanSessionsContainer(this.state.sessions)}
@@ -7961,7 +7961,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     return auth}
   async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanAuthContainer(auth))])}
   async getLotmiStores(){await this.init();return cleanLotmiStoresContainer(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'")).value)}
-  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanLotmiStoresContainer(v))])}
+  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanLotmiStoresContainer(v))]);invalidateLotmiConfigCache()}
   async getListingOps(){await this.init();return normalizeListingOps(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='listing_ops'")).value)}
   async putListingOps(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('listing_ops',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(normalizeListingOps(v))])}
   async getSessions(){await this.init();return cleanSessionsContainer(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'")).value)}
@@ -9054,15 +9054,86 @@ function publicLotmiStore(storeName,rec){
     apiKeyFp:configured?apiKeyFingerprint(dec.value):null,
     updatedAt:hasRec?(clean.updatedAt||null):null,
     updatedBy:hasRec?(clean.updatedBy||null):null}}
-async function lotmiConfig(storeName){
-  const name=storeName==="new"?"new":"old";
-  let stores={};try{stores=cleanLotmiStoresContainer(await store.getLotmiStores())}catch(_e){stores={}}
+const LOTMI_CONFIG_TTL_MS=5000;
+const LOTMI_CONFIG_CACHE_MAX=64;
+const lotmiConfigCache=new Map();
+const lotmiConfigInflight=new Map();
+let lotmiConfigCacheGen=0;
+function invalidateLotmiConfigCache(storeName){
+  try{
+    lotmiConfigCacheGen++;
+    if(storeName==="old"||storeName==="new"){
+      const prefix=storeName+"\0";
+      for(const k of lotmiConfigCache.keys())if(k.startsWith(prefix))lotmiConfigCache.delete(k);
+      for(const k of lotmiConfigInflight.keys())if(k.startsWith(prefix))lotmiConfigInflight.delete(k);
+      return;
+    }
+    lotmiConfigCache.clear();
+    lotmiConfigInflight.clear();
+  }catch(_e){}
+}
+function cloneLotmiConfig(v){
+  return{store:v.store,clientId:v.clientId,apiKey:v.apiKey,updatedAt:v.updatedAt,configured:v.configured,code:v.code};
+}
+async function readLotmiConfigUncached(name){
+  let raw;
+  try{raw=await store.getLotmiStores()}catch(_e){
+    return{ok:false,value:{store:name,clientId:"",apiKey:"",updatedAt:null,configured:false,code:"lotmi_not_configured"}};
+  }
+  const stores=cleanLotmiStoresContainer(raw);
   const clean=Object.prototype.hasOwnProperty.call(stores,name)?cleanLotmiStoreEntry(stores[name]):null;
   const hasRec=Boolean(clean);
   const isDup=hasRec&&clean.duplicateClientId===true;
   const clientId=hasRec?clean.clientId:"";
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:isDup?{ok:false,code:"lotmi_duplicate_client_id",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
-  return{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&!isDup&&dec.ok,code:hasRec&&!isDup&&dec.ok?"ok":dec.code}}
+  return{ok:true,value:{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&!isDup&&dec.ok,code:hasRec&&!isDup&&dec.ok?"ok":dec.code}};
+}
+async function lotmiConfig(storeName,opts){
+  const name=storeName==="new"?"new":"old";
+  let useCache=true,scope="",now=Date.now();
+  if(opts!==undefined&&opts!==null){
+    const snap=optsSnap(opts,["useCache","cacheScope","now"]);
+    if(snap.bad)return{store:name,clientId:"",apiKey:"",updatedAt:null,configured:false,code:"invalid_options"};
+    useCache=snap.v.useCache!==false;
+    if(snap.v.now!==undefined){
+      const nowN=optsNum(snap.v.now);
+      if(nowN===UNREADABLE||!Number.isFinite(nowN))return{store:name,clientId:"",apiKey:"",updatedAt:null,configured:false,code:"invalid_options"};
+      now=nowN;
+    }
+    scope=safe(snap.v.cacheScope,40);
+  }
+  if(!useCache){
+    const r=await readLotmiConfigUncached(name);
+    return cloneLotmiConfig(r.value);
+  }
+  const key=name+"\0"+scope;
+  const hit=lotmiConfigCache.get(key);
+  if(hit&&now<hit.expiresAt)return cloneLotmiConfig(hit.value);
+  const inflight=lotmiConfigInflight.get(key);
+  if(inflight){
+    const r=await inflight;
+    return cloneLotmiConfig(r.value);
+  }
+  const gen=lotmiConfigCacheGen;
+  const p=readLotmiConfigUncached(name).then((r)=>{
+    if(r.ok&&gen===lotmiConfigCacheGen){
+      for(const[k,v]of lotmiConfigCache.entries())if(now>=v.expiresAt)lotmiConfigCache.delete(k);
+      if(lotmiConfigCache.size>=LOTMI_CONFIG_CACHE_MAX){
+        const oldest=lotmiConfigCache.keys().next().value;
+        if(oldest!==undefined)lotmiConfigCache.delete(oldest);
+      }
+      lotmiConfigCache.set(key,{value:r.value,expiresAt:now+LOTMI_CONFIG_TTL_MS});
+    }
+    return r;
+  });
+  lotmiConfigInflight.set(key,p);
+  try{
+    const r=await p;
+    return cloneLotmiConfig(r.value);
+  }finally{
+    if(lotmiConfigInflight.get(key)===p)lotmiConfigInflight.delete(key);
+  }
+}
 function normalizeUpstreamStatus(status){
   let n=NaN;
   if(typeof status==="number")n=status;
@@ -14866,4 +14937,4 @@ function cookieWriteCsrfBlocked(req){
   }
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatRouteErrorLog,resolveHeadersTimeoutMs,authCsrfBlocked,cookieWriteCsrfBlocked};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatRouteErrorLog,resolveHeadersTimeoutMs,authCsrfBlocked,cookieWriteCsrfBlocked};
