@@ -8055,11 +8055,14 @@ async function buildOralListing(item,parsed,ops,opts){
   const factCategory=copy.facts.category;
   const needAi=opts.useAi!==false;
   const needCat=(!categoryId||!typeId)&&opts.fetchCategory!==false&&(categoryId||typeId||factCategory);
-  let preFetchFn,catConfig;
-  if(needAi||needCat){
+  const needAttrPrefetch=Boolean(categoryId&&typeId&&opts.fetchAttributes!==false);
+  let preFetchFn,catConfig,attrPrefetchConfig;
+  if(needAi||needCat||needAttrPrefetch){
     preFetchFn=adoptedFetchFn();if(preFetchFn===UNREADABLE)return badPreview("fetchFn")}
   if(needCat){
     catConfig=adoptedConfig();if(catConfig===UNREADABLE)return badPreview("configOverride")}
+  if(needAttrPrefetch){
+    attrPrefetchConfig=adoptedConfig();if(attrPrefetchConfig===UNREADABLE)return badPreview("configOverride")}
   const aiPromise=needAi?(async()=>{
     try{return{ok:true,ai:await deepseekCopy(item,copy,ops,preFetchFn)}}
     catch(e){return{ok:false,message:safe(e.message,120)}}
@@ -8074,7 +8077,11 @@ async function buildOralListing(item,parsed,ops,opts){
       return{ok:true,kind:"search",r}}
     catch(e){return{ok:false,message:safe(e.message,120)}}
   })():null;
-  const [aiRes,catRes]=await Promise.all([aiPromise,catPromise]);
+  const attrPromise=needAttrPrefetch?(async()=>{
+    try{return{ok:true,r:await fetchCategoryAttributes(storeName,categoryId,typeId,{fetchFn:preFetchFn,configOverride:attrPrefetchConfig})}}
+    catch(e){return{ok:false,message:safe(e.message,120)}}
+  })():null;
+  const [aiRes,catRes,attrRes]=await Promise.all([aiPromise,catPromise,attrPromise]);
   let aiUsed=false,aiNote="";
   if(aiRes){
     if(!aiRes.ok)aiNote="DeepSeek 生成失败已回落规则模板："+aiRes.message;
@@ -8140,9 +8147,17 @@ async function buildOralListing(item,parsed,ops,opts){
   let attributes=[],requiredAttributes=[],missingRequired=[],variantAttributes=copy.variants.map(()=>[]),categoryAttrTotal=0;
   const categoryAttrIds=new Set();let attrFetchState="not-fetched";
   if(categoryId&&typeId&&opts.fetchAttributes!==false){
-    const attrFetchFn=adoptedFetchFn();if(attrFetchFn===UNREADABLE)return badPreview("fetchFn");
-    const attrConfig=adoptedConfig();if(attrConfig===UNREADABLE)return badPreview("configOverride");
-    try{const r=await fetchCategoryAttributes(storeName,categoryId,typeId,{fetchFn:attrFetchFn,configOverride:attrConfig});
+    let r,attrFetchFn=preFetchFn,attrConfig=attrPrefetchConfig;
+    if(attrRes){
+      if(!attrRes.ok){attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+attrRes.message)}
+      else r=attrRes.r;
+    }else{
+      attrFetchFn=adoptedFetchFn();if(attrFetchFn===UNREADABLE)return badPreview("fetchFn");
+      attrConfig=adoptedConfig();if(attrConfig===UNREADABLE)return badPreview("configOverride");
+      try{r=await fetchCategoryAttributes(storeName,categoryId,typeId,{fetchFn:attrFetchFn,configOverride:attrConfig})}
+      catch(e){attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+safe(e.message,120))}
+    }
+    if(r){
       if(r.ok){const allAttrs=Array.isArray(r.data&&r.data.result)?r.data.result:[];
         /* 评级分母校准（2026-12-23 live 直读 7 款分组反推）：平台 other_attributes
            分母不含系统/媒体/文本组属性——类型8229、视频21841/21837/22273/21845、
@@ -8236,7 +8251,7 @@ async function buildOralListing(item,parsed,ops,opts){
           notes.push("可选属性富填充：已填 "+optionalFilled+" 项、跳过 "+optionalSkipped+
             " 项（无证据/字典选不到不编造，不进必填缺项）");}
       else{attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+(r.message||r.code||"未知"))}}
-    catch(e){attrFetchState="fetch-failed";missing.push("类目属性拉取失败："+safe(e.message,120))}}
+  }
   /* 多变体自动同合并键 8292：8292 多为非必填、不在必填 schema 里，
      不补则每变体独立成卡（model count=1）。已填则保留原值不覆盖。 */
   if(copy.variants.length>1&&!attributes.some(a=>Number(a.id)===MERGE_MODEL_ATTR_ID)&&
