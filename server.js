@@ -4277,12 +4277,27 @@ function cleanDescriptionSuffix_raw(raw,prev){
   return{suffix:{id:pi.id,name,content,store,
     enabled:enabledR.v,
     createdAt:ca.createdAt,updatedAt:now}}}
+function cleanSuffixText(v){
+  return typeof v==="string"?v.replace(/\u0000/g,"").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,"").trim():"";
+}
 function appendDescriptionSuffix(description,suffix){
-  const desc=safe(description,10000);
-  let rawContent;try{rawContent=suffix?suffix.content:undefined}catch(_e){return desc}
-  const content=safe(rawContent,2000);
-  if(!content)return desc;if(desc.includes(content))return desc;
-  return desc?desc+"\n\n"+content:content}
+  if(typeof description!=="string")return "";
+  const desc=cleanSuffixText(description);
+  let rawContent;
+  try{
+    if(!suffix||typeof suffix!=="object"||Array.isArray(suffix))return desc;
+    rawContent=suffix.content;
+  }catch(_e){return desc}
+  if(typeof rawContent!=="string")return desc;
+  const content=cleanSuffixText(rawContent);
+  if(!content)return desc;
+  if(!desc)return content;
+  if(desc===content)return desc;
+  if(desc.endsWith(content)){
+    const prev=desc[desc.length-content.length-1];
+    if(!/[\p{L}\p{N}_]/u.test(prev))return desc;
+  }
+  return desc+"\n\n"+content}
 /* 客服只读：/v3/chat/list + /v3/chat/history（本地连接器实证；v1/v2 已删）。
    只看不回复、不标已读、不开新聊天；归一化不带买家姓名。 */
 function clampLimit(v,def=50){
