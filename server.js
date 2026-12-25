@@ -2502,7 +2502,11 @@ async function processDueSchedules(now,deps){
     let items=null,itemsErr=null;
     if(hasSnapItems)items=snapItems;
     else{try{items=await store.list()}catch(e){itemsErr=e}}
-    for(const sch of due){
+    const perSchRan=new Array(due.length);
+    const perSchRecords=Array.from({length:due.length},()=>[]);
+    const runOneSchedule=async(idx)=>{
+      const sch=due[idx];
+      const schRecords=perSchRecords[idx];
       let r;
       if(itemsErr){
         let em="";try{em=typeof itemsErr.message==="string"?itemsErr.message:""}catch(_e){em=""}
@@ -2527,15 +2531,25 @@ async function processDueSchedules(now,deps){
       for(const res of rResults){
         const g=k=>res&&typeof res==="object"?safeGet(res,k):undefined;
         const resOk=g("ok")===true;
-        unshiftListingRecord(newRecords,{kind:"schedule",
+        unshiftListingRecord(schRecords,{kind:"schedule",
           store:g("store")===UNREADABLE?undefined:g("store"),taskId:g("taskId")===UNREADABLE?null:g("taskId"),
           itemIds:g("itemIds")===UNREADABLE?[]:g("itemIds"),offerIds:g("offerIds")===UNREADABLE?[]:g("offerIds"),
           status:resOk?"submitted":"failed",message:g("message")===UNREADABLE?"":g("message"),scheduleId:sch.id});
       }
-      if(!rResults.length)unshiftListingRecord(newRecords,{kind:"schedule",
+      if(!rResults.length)unshiftListingRecord(schRecords,{kind:"schedule",
         status:"failed",message:rMessage||"定时提交失败",scheduleId:sch.id});
-      ran.push({scheduleId:sch.id,status:sch.status,message:rMessage});
-    }
+      perSchRan[idx]={scheduleId:sch.id,status:sch.status,message:rMessage};
+    };
+    let nextIdx=0;
+    const workerCount=Math.min(2,due.length);
+    await Promise.all(Array.from({length:workerCount},async()=>{
+      while(nextIdx<due.length){
+        const idx=nextIdx++;
+        await runOneSchedule(idx);
+      }
+    }));
+    for(let i=0;i<due.length;i++)ran.push(perSchRan[i]);
+    for(let i=due.length-1;i>=0;i--)newRecords.push(...perSchRecords[i]);
   }finally{
     for(const sch of due)activeScheduleIds.delete(sch.id);
   }
