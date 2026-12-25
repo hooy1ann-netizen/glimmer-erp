@@ -3925,26 +3925,49 @@ function normalizeChats_raw(data){
   data=normData(data,{result:normWrap({chats:_chatArr,cursor:null}),chats:_chatArr,cursor:null},_st);
   const res=(data&&data.result)||data||{};
   const list=Array.isArray(res.chats)?res.chats:(Array.isArray(data&&data.chats)?data.chats:[]);
+  let unknownUnread=0;
   const items=list.slice(0,100).map(x=>{
     const row=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
     const c=row.chat&&typeof row.chat==="object"&&!Array.isArray(row.chat)?row.chat:row;
     const rawUc=row.unread_count;
-    const ucn=typeof rawUc==="number"?rawUc:(typeof rawUc==="string"&&/^\d+$/.test(rawUc.trim())?Number(rawUc.trim()):0);
-    const unreadCount=Number.isSafeInteger(ucn)&&ucn>0?ucn:0;
+    let unreadCount=null;
+    if(typeof rawUc==="number"){
+      if(Number.isSafeInteger(rawUc)&&rawUc>=0&&rawUc<=1e9)unreadCount=rawUc;
+    }else if(typeof rawUc==="string"){
+      const t=rawUc.trim();
+      if(/^\d+$/.test(t)){const n=Number(t);if(Number.isSafeInteger(n)&&n>=0&&n<=1e9)unreadCount=n;}
+    }
+    if(unreadCount===null)unknownUnread++;
     const cid=msgId(c.chat_id)??msgId(row.chat_id);
     const ca=typeof c.created_at==="string"?c.created_at.trim():"";
     return{
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
-  const badCursorTypeOrLen=(res.cursor!=null&&typeof res.cursor!=="string")||(typeof res.cursor==="string"&&res.cursor.length>500);
-  const rawCursor=!badCursorTypeOrLen&&typeof res.cursor==="string"?safe(res.cursor,500):"";
-  const origFinished=!badCursorTypeOrLen&&typeof res.cursor==="string"&&res.cursor.trim().toLowerCase()==="finished";
-  const cleanedFinished=rawCursor.trim().toLowerCase()==="finished";
-  const hasBadCursor=badCursorTypeOrLen||(typeof res.cursor==="string"&&res.cursor.length>0&&!rawCursor)||(!origFinished&&cleanedFinished);
-  const cursor=origFinished||cleanedFinished?"":rawCursor;
-  return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor,
-    unreadChats:items.filter(x=>x.unreadCount>0).length,
+  const parseCursor=v=>{
+    if(v==null)return{present:false,bad:false,finished:false,value:""};
+    if(typeof v!=="string"||v.length>500)return{present:true,bad:true,finished:false,value:""};
+    const raw=safe(v,500);
+    const origFin=v.trim().toLowerCase()==="finished";
+    const cleanFin=raw.trim().toLowerCase()==="finished";
+    const bad=(v.length>0&&!raw)||(!origFin&&cleanFin);
+    const finished=origFin||cleanFin;
+    return{present:true,bad,finished,value:finished?"":raw};
+  };
+  const resObj=data&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result)?data.result:null;
+  const c1=parseCursor(resObj?resObj.cursor:undefined);
+  const c2=parseCursor(data?data.cursor:undefined);
+  let hasBadCursor=false,cursor="";
+  if(c1.present&&c2.present){
+    if(c1.bad||c2.bad||c1.finished!==c2.finished||(!c1.finished&&c1.value.trim()!==c2.value.trim())){hasBadCursor=true;cursor="";}
+    else{cursor=c1.finished?"":c1.value;}
+  }else if(c1.present||c2.present){
+    const c=c1.present?c1:c2;
+    hasBadCursor=c.bad;cursor=c.bad||c.finished?"":c.value;
+  }
+  return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor||unknownUnread>0,
+    unknownUnread,
+    unreadChats:items.filter(x=>x.unreadCount!==null&&x.unreadCount>0).length,
     items},_st)}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
 function normalizeChatHistory_raw(data){
