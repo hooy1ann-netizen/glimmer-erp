@@ -1634,13 +1634,18 @@ function resolveCreatedAt(pv,label,now){
   }
   return{error:label+"createdAt须为合法日期字符串"};
 }
-function resolveTextField(raw,pv,key,label,max){
+function resolveTextField(raw,pv,key,label,max,opts){
   const rawV=safeGet(raw,key);
   if(rawV===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
   const v=rawV===undefined?safeGet(pv,key):rawV;
   if(v===UNREADABLE)return{error:label+"字段 "+key+" 不可读"};
   if(v===undefined||v===null)return{t:"",fromPrev:rawV===undefined};
   if(typeof v!=="string")return{error:label+"文本字段 "+key+" 须为字符串"};
+  if(opts&&opts.rejectOverlong){
+    const cleaned=safe(v,v.length+1);
+    if(cleaned.length>max)return{error:label+"文本字段 "+key+" 超过 "+max+" 字上限，请缩短后重试"};
+    return{t:cleaned,fromPrev:rawV===undefined};
+  }
   return{t:safe(v,max),fromPrev:rawV===undefined};
 }
 function resolveRawOrPrev(raw,pv,key,label){
@@ -4262,10 +4267,10 @@ function cleanDescriptionSuffix_raw(raw,prev){
   {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"简介后缀不可读"}}if(!_ok)return{error:"简介后缀须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"简介后缀","sfx_");if(pi.error)return pi;
   const pv=pi.pv;
-  const nameR=resolveTextField(raw,pv,"name","简介后缀",80);if(nameR.error)return nameR;
+  const nameR=resolveTextField(raw,pv,"name","简介后缀",80,{rejectOverlong:true});if(nameR.error)return nameR;
   const name=nameR.t;
   if(!name)return{error:"简介后缀须有名称"};
-  const contentR=resolveTextField(raw,pv,"content","简介后缀",2000);if(contentR.error)return contentR;
+  const contentR=resolveTextField(raw,pv,"content","简介后缀",2000,{rejectOverlong:true});if(contentR.error)return contentR;
   const content=contentR.t;
   if(!content)return{error:"简介后缀内容不能为空"};
   const storeR=resolveTextField(raw,pv,"store","简介后缀",10);if(storeR.error)return storeR;
@@ -5003,11 +5008,17 @@ async function fetchDailyProfit(storeName,days,opts){
    真发送须口头确认并走客服写接口（当前客服只读）。 */
 const AUTO_MSG_TRIGGERS=["order_created","order_shipped","order_delivered","return_created","manual"];
 const AUTO_MSG_VARS=["postingNumber","storeName","productName","offerId","deliveryDate"];
+const AUTO_MSG_VAR_RE=/\{\{([^{}]*)\}\}/g;
+function findUnpairedAutoMsgBrace(text){
+  const stripped=text.replace(AUTO_MSG_VAR_RE,"");
+  const idx=stripped.search(/\{\{|\}\}/);
+  return idx===-1?"":stripped.slice(idx).trim().slice(0,40);
+}
 function cleanAutoMessageTemplate_raw(raw,prev){
   {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"自动消息模板不可读"}}if(!_ok)return{error:"自动消息模板须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"自动消息模板","msg_");if(pi.error)return pi;
   const pv=pi.pv;
-  const nameR=resolveTextField(raw,pv,"name","自动消息模板",80);if(nameR.error)return nameR;
+  const nameR=resolveTextField(raw,pv,"name","自动消息模板",80,{rejectOverlong:true});if(nameR.error)return nameR;
   const name=nameR.t;
   if(!name)return{error:"自动消息模板须有名称"};
   const storeR=resolveTextField(raw,pv,"store","自动消息模板",10);if(storeR.error)return storeR;
@@ -5016,12 +5027,12 @@ function cleanAutoMessageTemplate_raw(raw,prev){
   const triggerR=resolveTextField(raw,pv,"trigger","自动消息模板",40);if(triggerR.error)return triggerR;
   const trigger=triggerR.fromPrev?(triggerR.t||"manual"):triggerR.t.toLowerCase();
   if(!AUTO_MSG_TRIGGERS.includes(trigger))return{error:"触发条件须为 "+AUTO_MSG_TRIGGERS.join("/")};
-  const contentR=resolveTextField(raw,pv,"content","自动消息模板",2000);if(contentR.error)return contentR;
+  const contentR=resolveTextField(raw,pv,"content","自动消息模板",2000,{rejectOverlong:true});if(contentR.error)return contentR;
   const content=contentR.t;
   if(!content)return{error:"模板内容不能为空（建议俄文）"};
-  const vars=[...content.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)].map(m=>m[1]);
-  const bad=vars.filter(v=>!AUTO_MSG_VARS.includes(v));
+  const bad=[...content.matchAll(AUTO_MSG_VAR_RE)].map(m=>m[1].trim()).filter(v=>!AUTO_MSG_VARS.includes(v));
   if(bad.length)return{error:"未知变量 {{"+bad[0]+"}}，可用："+AUTO_MSG_VARS.join("、")};
+  if(findUnpairedAutoMsgBrace(content))return{error:"模板占位符未闭合或存在多余的 {{ / }}"};
   const _dl=resolveRawOrPrev(raw,pv,"delayMinutes","自动消息模板");if(_dl.error)return _dl;
   const rawDelay=_dl.v;
   let delayMinutes=0;
@@ -5048,7 +5059,8 @@ function renderAutoMessage(template,vars){
   const vmap=(vars&&typeof vars==="object"&&!varsIsArr)?vars:{};
   const missing=[],invalidVars=[],truncatedVars=[];
   const varCache=Object.create(null);
-  const text=rawContent.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g,(m,k)=>{
+  const text=rawContent.replace(AUTO_MSG_VAR_RE,(m,rawKey)=>{
+    const k=rawKey.trim();
     if(k in varCache){
       const c=varCache[k];
       if(c.missing){missing.push(k);if(c.invalid)invalidVars.push(k);return m}
@@ -5071,6 +5083,8 @@ function renderAutoMessage(template,vars){
     if(truncated)truncatedVars.push(k);
     varCache[k]={missing:false,truncated,out};
     return out});
+  const unpaired=findUnpairedAutoMsgBrace(rawContent);
+  if(unpaired){missing.push(unpaired);invalidVars.push(unpaired)}
   return{text,missing:[...new Set(missing)],invalidVars:[...new Set(invalidVars)],
     truncatedVars:[...new Set(truncatedVars)],contentUnknown:false,sent:false,message:msg}}
 /* OGL 组包入口：本地组包任务（订单号分组/仓库/状态），未核实 OGL 组包写接口前
