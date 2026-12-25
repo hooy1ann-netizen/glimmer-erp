@@ -6897,7 +6897,7 @@ async function deepseekCopy(item,copy,ops,fetchFn){
     headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
     body:JSON.stringify({model:ai.model||"deepseek-chat",temperature:0.3,
       messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
-    signal:AbortSignal.timeout(30000)});
+    signal:AbortSignal.timeout(30000),redirect:"manual"});
   const parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
   if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
   if(parsed.tooLarge)throw new Error("DeepSeek 返回体过大");
@@ -7906,7 +7906,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
   async sql(query,params,_retried){if(!this.endpoint){this.lastError={code:"invalid_db_url"};throw new Error("db_invalid_url")}
     let signal;try{if(typeof AbortSignal!=="undefined"&&typeof AbortSignal.timeout==="function"){const ms=typeof this.timeoutMs==="number"&&Number.isFinite(this.timeoutMs)&&this.timeoutMs>0?Math.min(30000,Math.max(50,this.timeoutMs)):15000;signal=AbortSignal.timeout(ms)}}catch(_e){signal=undefined}
     let r;try{r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
-      body:JSON.stringify({query,params:params||[]}),signal});}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);
+      body:JSON.stringify({query,params:params||[]}),signal,redirect:"manual"});}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);
       let ec=safeCode(err&&err.code);if(ec&&stripSecret(ec,this.conn)!==ec)ec="";ec=ec||"network_error";this.lastError={status:"network_error",code:ec};
       console.error(`[glimmer-db] status=network_error code=${ec} message=${stripSecret(err&&err.message||"fetch_failed",this.conn)}`);throw new Error("db_network_error")}
     const parsed=await readUpstreamJson(r,NEON_RESPONSE_MAX_BYTES);
