@@ -3415,21 +3415,83 @@ function cleanMarketMetrics(arr){
 function normalizeMarket_raw(data){
   const _st={bad:false};
   const _metrics=normArr(null,3,"raw");
-  data=normData(data,{result:normWrap({data:normArr({dimensions:normArr({id:null,name:null},10,"raw"),metrics:_metrics},101,"raw"),totals:_metrics})},_st);
-  const res=(data&&data.result)||{};
-  const rows=Array.isArray(res.data)?res.data:[];
-  return normFinish({rows:rows.slice(0,100).map(r=>{
-    const row=r&&typeof r==="object"?r:{};
-    const dims=Array.isArray(row.dimensions)?row.dimensions:[];
-    return{
-      dimensions:dims.slice(0,10).map(d=>{
+  const _rowSpec={dimensions:normArr({id:null,name:null},10,"raw"),metrics:_metrics};
+  const _rowArr=normArr(_rowSpec,10000,"raw");
+  const _resSpec=(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
+    return a?_rowArr(v,st):normWrap({data:_rowArr,items:_rowArr,totals:_metrics})(v,st)};
+  data=normData(data,{result:_resSpec,data:_rowArr,items:_rowArr,totals:_metrics},_st);
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:null;
+  const resObj=(topObj&&topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:null;
+  let rawList=null,shapeUnknown=false;
+  if(Array.isArray(data)){
+    rawList=data;
+  }else if(topObj){
+    if(topObj.result!==undefined){
+      if(Array.isArray(topObj.result))rawList=topObj.result;
+      else if(resObj){
+        if(resObj.data!==undefined){
+          if(Array.isArray(resObj.data))rawList=resObj.data;
+          else shapeUnknown=true;
+        }else if(resObj.items!==undefined){
+          if(Array.isArray(resObj.items))rawList=resObj.items;
+          else shapeUnknown=true;
+        }else if(topObj.data!==undefined){
+          if(Array.isArray(topObj.data))rawList=topObj.data;
+          else shapeUnknown=true;
+        }else if(topObj.items!==undefined){
+          if(Array.isArray(topObj.items))rawList=topObj.items;
+          else shapeUnknown=true;
+        }else shapeUnknown=true;
+      }else shapeUnknown=true;
+    }else if(topObj.data!==undefined){
+      if(Array.isArray(topObj.data))rawList=topObj.data;
+      else shapeUnknown=true;
+    }else if(topObj.items!==undefined){
+      if(Array.isArray(topObj.items))rawList=topObj.items;
+      else shapeUnknown=true;
+    }else shapeUnknown=true;
+  }else shapeUnknown=true;
+  const arr=rawList||[];
+  const list=arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  if(list.length<arr.length)shapeUnknown=true;
+  let rawTotals;
+  if(resObj&&resObj.totals!==undefined)rawTotals=resObj.totals;
+  else if(topObj&&topObj.totals!==undefined)rawTotals=topObj.totals;
+  let totals;
+  if(!Array.isArray(rawTotals)){
+    totals=[null,null,null];
+    shapeUnknown=true;
+  }else{
+    totals=cleanMarketMetrics(rawTotals);
+    if(rawTotals.length<3)shapeUnknown=true;
+    while(totals.length<3)totals.push(null);
+    if(totals.some(v=>v===null))shapeUnknown=true;
+  }
+  const rows=list.slice(0,100).map(row=>{
+    let dimensions=[];
+    if(!Array.isArray(row.dimensions)){
+      shapeUnknown=true;
+    }else{
+      dimensions=row.dimensions.slice(0,10).map(d=>{
         const dim=d&&typeof d==="object"?d:{};
         const id=typeof dim.id==="string"?safe(dim.id.trim(),120):(typeof dim.id==="number"&&Number.isSafeInteger(dim.id)?String(dim.id):"");
         return{id,name:safe(dim.name,120)};
-      }),
-      metrics:cleanMarketMetrics(row.metrics)
-    };
-  }),totals:cleanMarketMetrics(res.totals),truncated:rows.length>100},_st);
+      });
+    }
+    let metrics;
+    if(!Array.isArray(row.metrics)){
+      metrics=[null,null,null];
+      shapeUnknown=true;
+    }else{
+      metrics=cleanMarketMetrics(row.metrics);
+      if(row.metrics.length<3)shapeUnknown=true;
+      while(metrics.length<3)metrics.push(null);
+      if(metrics.some(v=>v===null))shapeUnknown=true;
+    }
+    return{dimensions,metrics};
+  });
+  if(_st.bad)shapeUnknown=true;
+  return normFinish({rows,totals,truncated:Boolean(list.length>100||shapeUnknown||_st.bad),shapeUnknown:Boolean(shapeUnknown)},_st);
 }
 async function fetchMarket(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")
@@ -3651,7 +3713,7 @@ async function fetchSelectionData(storeName,days,keyword,opts){
   let ordered=null,revenue=null,delivered=null,totalsReadable=true,mTrunc=false,mUnreadable=false;
   if(market.ok){
     try{
-      mTrunc=market.truncated===true;
+      mTrunc=market.truncated===true||market.shapeUnknown===true;
       mUnreadable=market.inputUnreadable===true;
       const t=Array.isArray(market.totals)?market.totals:[];
       const numOrNull=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
@@ -5017,10 +5079,11 @@ async function fetchOverview(storeName,days,opts){
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated}}),
     overviewSection(()=>fetchMarket(name,d,lazy))]);
-  const truncated=Boolean(products.truncated||orders.truncated||returns.truncated);
+  const truncated=Boolean(products.truncated||orders.truncated||returns.truncated||(market.ok&&(market.truncated||market.shapeUnknown)));
   return{ok:true,store:name,days:d,readOnly:true,truncated,generatedAt:new Date().toISOString(),
     products,orders,returns,
     market:market.ok?{ok:true,cached:Boolean(market.cached),totals:market.totals,
+      truncated:Boolean(market.truncated),shapeUnknown:Boolean(market.shapeUnknown),
       metrics:market.metrics||["ordered_units","revenue","delivered_units"]}
       :{ok:false,code:market.code,message:market.message}}}
 /* 店铺健康：微光自算分（非平台官方），扣分项逐条列明，可复核。
