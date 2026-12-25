@@ -4076,21 +4076,44 @@ function normalizeChatHistory_raw(data){
   const _textData=(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
     return a?normArr({text:null},1000,"raw")(v,st):normWrap({text:null})(v,st)};
   const _msgArr=normArr({text:null,data:_textData,message_id:null,id:null,created_at:null,user:normWrap({type:null}),author_type:null},100,"raw");
-  data=normData(data,{result:normWrap({messages:_msgArr,has_next:null}),messages:_msgArr,has_next:null},_st);
-  const res=(data&&data.result)||data||{};
-  const list=Array.isArray(res.messages)?res.messages:(Array.isArray(data&&data.messages)?data.messages:[]);
+  const _resSpec=(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return undefined}
+    return a?_msgArr(v,st):normWrap({messages:_msgArr,items:_msgArr,has_next:null})(v,st)};
+  data=normData(data,{result:_resSpec,messages:_msgArr,items:_msgArr,data:_msgArr,has_next:null},_st);
+  const dObj=data&&typeof data==="object"&&!Array.isArray(data)?data:null;
+  const res=dObj&&dObj.result;
+  const resObj=res&&typeof res==="object"&&!Array.isArray(res)?res:null;
+  const rawList=Array.isArray(res)?res
+    :(resObj&&Array.isArray(resObj.messages))?resObj.messages
+    :(resObj&&Array.isArray(resObj.items))?resObj.items
+    :(dObj&&Array.isArray(dObj.messages))?dObj.messages
+    :(dObj&&Array.isArray(dObj.items))?dObj.items
+    :(dObj&&Array.isArray(dObj.data))?dObj.data
+    :null;
+  if(!rawList){
+    return normFinish({total:null,hasNext:false,truncated:true,shapeUnknown:true,items:[]},_st);
+  }
   const textOf=m=>{if(typeof m.text==="string")return m.text;
     if(typeof m.data==="string")return m.data;
     if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&typeof d==="object"&&typeof d.text==="string"?d.text:"")).filter(Boolean).join(" ");
     return (m.data&&typeof m.data==="object"&&typeof m.data.text==="string")?m.data.text:""};
-  const hn=_normHasNext(data&&data.result&&typeof data.result==="object"?data.result.has_next:undefined,data&&data.has_next);
-  return normFinish({total:list.length,hasNext:hn.hasNext,truncated:list.length>100||hn.unknown,
-    items:list.slice(0,100).map(m=>{
-      const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
-      return{messageId:msgId(row.message_id)??msgId(row.id),
-        createdAt:strictOrigUpdatedAt(row.created_at)||null,
-        authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
-        text:safe(textOf(row),1000)}})},_st)}
+  const hn=_normHasNext(resObj?resObj.has_next:undefined,dObj?dObj.has_next:undefined);
+  const sliced=rawList.slice(0,100);
+  const validRows=[];
+  let badCount=0;
+  for(const m of sliced){
+    if(m&&typeof m==="object"&&!Array.isArray(m))validRows.push(m);
+    else badCount++;
+  }
+  const hasBad=badCount>0;
+  const shapeUnknown=hasBad||_st.bad;
+  const allInvalid=rawList.length>0&&validRows.length===0;
+  const total=allInvalid?null:(hasBad?rawList.length-badCount:rawList.length);
+  return normFinish({total,hasNext:hn.hasNext,truncated:rawList.length>100||hn.unknown||shapeUnknown,shapeUnknown,
+    items:validRows.map(row=>({
+      messageId:msgId(row.message_id)??msgId(row.id),
+      createdAt:strictOrigUpdatedAt(row.created_at)||null,
+      authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
+      text:safe(textOf(row),1000)}))},_st)}
 async function fetchChats(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
