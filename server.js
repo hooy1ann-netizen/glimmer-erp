@@ -10994,13 +10994,15 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       try{
         const r=await submitListingBatch(items,body,{confirm:isConfirmSubmit,
           allowPartial:body.allowPartial===true,allowTruncated:body.allowTruncated===true,templates:ops.templates});
-        if(r.submitted){await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
-          for(const res of(r.results||[]))unshiftListingRecord(ops2.records,{kind:"batch",
-            store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
-            status:res.ok?"submitted":"failed",message:res.message});
-          ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)});
-          for(const e of r.entries.filter(x=>x.ready)){const res=(r.results||[]).find(x=>x.itemIds.includes(e.itemId));
-            if(res&&res.taskId){const batchIt=items.find(x=>x.id===e.itemId);await store.patch(e.itemId,{listingSubmission:cleanListingSubmission({taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(batchIt,res.store)})})}}}
+        if(r.submitted){
+          const recordsP=startRead(()=>withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+            for(const res of(r.results||[]))unshiftListingRecord(ops2.records,{kind:"batch",
+              store:res.store,taskId:res.taskId,itemIds:res.itemIds,offerIds:res.offerIds,
+              status:res.ok?"submitted":"failed",message:res.message});
+            ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)}));recordsP.catch(()=>{});
+          const patchP=startRead(async()=>{for(const e of r.entries.filter(x=>x.ready)){const res=(r.results||[]).find(x=>x.itemIds.includes(e.itemId));
+            if(res&&res.taskId){const batchIt=items.find(x=>x.id===e.itemId);await store.patch(e.itemId,{listingSubmission:cleanListingSubmission({taskId:res.taskId,store:res.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(batchIt,res.store)})})}}});patchP.catch(()=>{});
+          await recordsP;await patchP}
         return send(res,r.ok?200:(r.status||422),r)
       }finally{if(isConfirmSubmit)batchSubmitInFlight=false}}
     return deny(res)}
