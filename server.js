@@ -10926,7 +10926,8 @@ function collectionFidelityGate_raw(input){
               const en=str(pureField(e,"name")),esRaw=pureField(e,"sourceSkuId");
               const es=(typeof esRaw==="string"&&esRaw.trim())?esRaw.trim()
                 :(typeof esRaw==="number"&&Number.isFinite(esRaw)?String(esRaw):null);
-              if(!en&&!es)add("SUBSET_DECLARATION_INVALID",item,"剔除规格须列规格名或源SKU id","unknown");
+              if(!en)add("SUBSET_DECLARATION_INVALID",item+".name","剔除规格须同时列规格名 name","unknown");
+              if(!es)add("SUBSET_DECLARATION_INVALID",item+".sourceSkuId","剔除规格须同时列源SKU id sourceSkuId","unknown");
               if(en&&(selectedNames.has(en)||exNames.has(en)))
                 add("SUBSET_DECLARATION_INVALID",item+".name","剔除规格名与选中/其他剔除重叠");
               if(en)exNames.add(en);
