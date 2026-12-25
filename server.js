@@ -2736,20 +2736,47 @@ function normalizeOrders_raw(data){
 function normalizeReturns_raw(data){
   const _st={bad:false};
   const _retEntry={product:normWrap({offer_id:null,sku:null,name:null}),state:normWrap({state:null}),return_id:null,id:null,posting_number:null,status:null,return_reason_name:null,reason:null,created_at:null,creation_date:null,offer_id:null,sku:null,name:null};
-  const _retArr=normArr(_retEntry,100,"filtered");
+  const _retArr=normArr(_retEntry,100,"raw");
   data=normData(data,{result:(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return{}}return a?_retArr(v,st):normWrap({returns:_retArr,has_next:null})(v,st)},returns:_retArr,has_next:null},_st);
-  const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
-  const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
-  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  const resHasNext=(data&&typeof data==="object"&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))?data.result.has_next:undefined;
+  const isObj=v=>Boolean(v&&typeof v==="object"&&!Array.isArray(v));
+  let rawList=null,shapeUnknown=false;
+  if(!isObj(data)){
+    shapeUnknown=true;
+  }else if(Array.isArray(data.result)){
+    rawList=data.result;
+  }else if(isObj(data.result)){
+    if(Array.isArray(data.result.returns))rawList=data.result.returns;
+    else if(data.result.returns!==undefined)shapeUnknown=true;
+    else if(Array.isArray(data.returns))rawList=data.returns;
+    else shapeUnknown=true;
+  }else if(Array.isArray(data.returns)){
+    rawList=data.returns;
+  }else{
+    shapeUnknown=true;
+  }
+  const srcList=rawList||[];
+  let unknownEntries=0,duplicateEntries=0;
+  const seenIds=new Set(),deduped=[];
+  for(const x of srcList){
+    if(!isObj(x)){unknownEntries++;continue}
+    const pr=isObj(x.product)?x.product:{};
+    const st=x.state&&typeof x.state==="object"?x.state.state:"";
+    const item={returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
+      status:_ordStr(x.status||st,60),reason:_ordStr(x.return_reason_name||x.reason,200),
+      createdAt:_ordDate(x.created_at)||_ordDate(x.creation_date),
+      product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}};
+    if(item.returnId!==null){
+      if(seenIds.has(item.returnId)){duplicateEntries++;continue}
+      seenIds.add(item.returnId);
+    }
+    deduped.push(item);
+  }
+  const resHasNext=(isObj(data)&&isObj(data.result))?data.result.has_next:undefined;
   const hn=_normHasNext(resHasNext,data&&data.has_next);
-  return normFinish({total:list.length,hasNext:hn.hasNext,truncated:list.length>100||hn.unknown,
-    items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
-      const st=x.state&&typeof x.state==="object"?x.state.state:"";
-      return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
-        status:_ordStr(x.status||st,60),reason:_ordStr(x.return_reason_name||x.reason,200),
-        createdAt:_ordDate(x.created_at)||_ordDate(x.creation_date),
-        product:{offerId:_ordStr(pr.offer_id||x.offer_id,120),sku:_ordId(pr.sku!=null?pr.sku:x.sku),name:_ordStr(pr.name||x.name,200)}}})},_st);
+  return normFinish({total:deduped.length,hasNext:hn.hasNext,
+    truncated:shapeUnknown||unknownEntries>0||duplicateEntries>0||deduped.length>100||hn.unknown,
+    shapeUnknown,unknownEntries,duplicateEntries,
+    items:deduped.slice(0,100)},_st);
 }
 /* 订单全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 postingNumber，
    防死循环（hasNext=false 停；空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
@@ -3358,11 +3385,33 @@ async function fetchMarket(storeName,days,opts){
   return run;}
 /* 选品数据只读入口：Lotmi Seller API 只有本店 analytics 与类目树，
    无全站热销榜/类目销量竞争/关键词搜索量。无数据源如实标注 unavailable，不编销量。 */
+function resolveCategoryTreeRoots(data){
+  let bad=false;
+  const read=(o,k)=>{try{return o[k]}catch(_e){bad=true;return UNREADABLE}};
+  const isArr=(v)=>{try{return Array.isArray(v)}catch(_e){bad=true;return false}};
+  if(isArr(data))return{found:true,roots:data,bad};
+  if(!data||typeof data!=="object")return{found:false,roots:[],bad};
+  const res=read(data,"result");
+  if(res!==UNREADABLE){
+    if(isArr(res))return{found:true,roots:res,bad};
+    if(res&&typeof res==="object"){
+      const rItems=read(res,"items");
+      if(rItems!==UNREADABLE&&isArr(rItems))return{found:true,roots:rItems,bad};
+      const rChildren=read(res,"children");
+      if(rChildren!==UNREADABLE&&isArr(rChildren))return{found:true,roots:rChildren,bad}}}
+  const dItems=read(data,"items");
+  if(dItems!==UNREADABLE&&isArr(dItems))return{found:true,roots:dItems,bad};
+  const dChildren=read(data,"children");
+  if(dChildren!==UNREADABLE&&isArr(dChildren))return{found:true,roots:dChildren,bad};
+  return{found:false,roots:[],bad}}
 function countCategoryTree(data){
-  let bad=false,roots=[];
-  if(data&&typeof data==="object"){let res;try{res=data.result}catch(_e){bad=true}
-    let isArr=false;try{isArr=Array.isArray(res)}catch(_e){bad=true}
-    if(isArr)roots=res}
+  const resolved=resolveCategoryTreeRoots(data);
+  let bad=resolved.bad;
+  if(!resolved.found){
+    const out={topLevel:null,nodes:null,leaves:null,truncated:true,shapeUnknown:true};
+    if(bad)out.inputUnreadable=true;
+    return out}
+  const roots=resolved.roots;
   let nodes=0,leaves=0,trunc=false;const stack=[];
   let rlen=0;try{rlen=roots.length}catch(_e){bad=true}
   if(!Number.isInteger(rlen)||rlen<0){bad=true;rlen=0}
@@ -3378,22 +3427,24 @@ function countCategoryTree(data){
     if(klen>200000){trunc=true}
     if(!klen)leaves++;
     else for(let i=Math.min(klen,200000)-1;i>=0;i--){try{stack.push(kids[i])}catch(_e){bad=true}}}
-  const out={topLevel:rlen,nodes,leaves,truncated:nodes>=200000||trunc};
+  const out={topLevel:rlen,nodes,leaves,truncated:nodes>=200000||trunc,shapeUnknown:false};
   if(bad)out.inputUnreadable=true;
   return out}
 /* 类目树展平搜索：Ozon 树中间节点带 description_category_id/category_name，
    叶子带 type_id/type_name。属性接口须 categoryId+typeId 成对，选叶子自动带两者。 */
 function flattenCategoryTree(data,query,limit){
-  let bad=false,roots=[];
-  if(data&&typeof data==="object"){let res;try{res=data.result}catch(_e){bad=true}
-    let isArr=false;try{isArr=Array.isArray(res)}catch(_e){bad=true}
-    if(isArr)roots=res}
+  const resolved=resolveCategoryTreeRoots(data);
+  let bad=resolved.bad,shapeUnknown=!resolved.found;
+  const roots=resolved.roots;
   const q=safe(query,120).toLowerCase();
-  let rawLim;
-  try{rawLim=(limit===null||limit===undefined||limit===""||typeof limit==="boolean")?NaN:Number(limit)}
-  catch(_e){rawLim=NaN;bad=true}
-  const max=Number.isFinite(rawLim)?Math.min(100,Math.max(1,Math.trunc(rawLim)||50)):50;
-  const out=[];let scanned=0,truncatedReason=null;
+  let max=50;
+  if(typeof limit==="number"){
+    if(Number.isFinite(limit)&&limit>0)max=Math.min(100,Math.max(1,Math.trunc(limit)||50));
+  }else if(typeof limit==="string"){
+    const t=limit.trim();
+    if(/^\d+$/.test(t)){const n=Number(t);if(Number.isSafeInteger(n)&&n>0)max=Math.min(100,Math.max(1,n))}
+  }
+  const out=[];let scanned=0,truncatedReason=shapeUnknown?"shape_unknown":null;
   const mark=(reason)=>{if(!truncatedReason)truncatedReason=reason};
   const parsePosId=(v)=>{let vIsArr=false;try{vIsArr=Array.isArray(v)}catch(_e){bad=true;return null}
     if(typeof v==="boolean"||vIsArr||(v&&typeof v==="object"))return null;
@@ -3416,7 +3467,7 @@ function flattenCategoryTree(data,query,limit){
       scanned++;
       let n;try{n=list[idx]}catch(_e){bad=true;continue}
       let nIsArr=false;try{nIsArr=Array.isArray(n)}catch(_e){bad=true;continue}
-      if(!n||typeof n!=="object"||nIsArr)continue;
+      if(!n||typeof n!=="object"||nIsArr){shapeUnknown=true;mark("shape_unknown");continue}
       let nameRaw=readF(n,"category_name");
       if(nameRaw!==UNREADABLE&&!nameRaw)nameRaw=readF(n,"type_name");
       if(nameRaw!==UNREADABLE&&!nameRaw)nameRaw=readF(n,"name");
@@ -3427,25 +3478,34 @@ function flattenCategoryTree(data,query,limit){
       const myCatName=parsedCat!==null&&name?name:catName;
       const myPath=name?[...path,name]:path;
       const chRaw=readF(n,"children");
-      let kids=[];if(chRaw!==UNREADABLE){let kArr=false;try{kArr=Array.isArray(chRaw)}catch(_e){bad=true}
-        if(kArr)kids=chRaw}
+      let kids=[];
+      if(chRaw!==UNREADABLE&&chRaw!==undefined&&chRaw!==null){
+        let kArr=false;try{kArr=Array.isArray(chRaw)}catch(_e){bad=true}
+        if(kArr)kids=chRaw;
+        else{shapeUnknown=true;mark("shape_unknown")}}
       const tidRaw=readF(n,"type_id");
       const tid=tidRaw===UNREADABLE?null:parsePosId(tidRaw);
       if(tid!==null&&nameRaw!==UNREADABLE){
-        const entry={categoryId:myCat||"",categoryName:myCatName||"",typeId:tid,
-          typeName:name,path:safe(myPath.join(" / "),500)};
-        if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}
+        if(!myCat){shapeUnknown=true;mark("shape_unknown")}
+        else{
+          const entry={categoryId:myCat,categoryName:myCatName||"",typeId:tid,
+            typeName:name,path:safe(myPath.join(" / "),500)};
+          if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}}
       let klen=0;try{klen=kids.length}catch(_e){bad=true}
       if(klen>0)walk(kids,myPath,myCat,myCatName,depth+1)}};
-  walk(roots,[],"","",0);
+  if(resolved.found)walk(roots,[],"","",0);
   if(bad)mark("unreadable");
   const truncated=Boolean(truncatedReason);
-  const message=bad
+  const message=!resolved.found
+    ?"类目树响应形状未知，无法确认是否搜到，请重试或改用类目/类型 ID 再搜"
+    :(bad
     ?(out.length?"类目树含不可读节点，结果可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树不可读，无法确认是否搜到，请重试或改用类目/类型 ID 再搜")
+    :(shapeUnknown
+    ?(out.length?"类目树含未知结构节点，结果可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树响应形状未知，无法确认是否搜到，请重试或改用类目/类型 ID 再搜")
     :(truncated
     ?(out.length?"结果已截断，可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树扫描截断未搜完，请缩小关键词或改用类目/类型 ID 再搜")
-    :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"));
-  const res={ok:!bad||out.length>0,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,message};
+    :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"))));
+  const res={ok:(!bad&&!shapeUnknown)||out.length>0,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,shapeUnknown,message};
   if(bad)res.inputUnreadable=true;
   return res}
 async function fetchCategorySearch(storeName,query,limit,opts){
@@ -3490,22 +3550,32 @@ async function fetchSelectionData(storeName,days,keyword,opts){
       "/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
       return{ok:true,...countCategoryTree(r.data)}})]);
-  const totals=market.ok&&Array.isArray(market.totals)?market.totals:[];
-  const ordered=Number(totals[0])||0,revenue=Number(totals[1])||0,delivered=Number(totals[2])||0;
+  let ordered=null,revenue=null,delivered=null,totalsReadable=true,mTrunc=false,mUnreadable=false;
+  if(market.ok){
+    try{
+      mTrunc=market.truncated===true;
+      mUnreadable=market.inputUnreadable===true;
+      const t=Array.isArray(market.totals)?market.totals:[];
+      const numOrNull=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
+      ordered=numOrNull(t[0]);revenue=numOrNull(t[1]);delivered=numOrNull(t[2]);
+    }catch(_e){totalsReadable=false;mUnreadable=true;ordered=null;revenue=null;delivered=null}
+  }
+  const dataTruncated=mTrunc||mUnreadable||!totalsReadable||ordered===null||revenue===null||delivered===null;
   return{ok:true,store:name,days:d,readOnly:true,generatedAt:new Date().toISOString(),
     hotProducts:{available:false,source:null,code:"no_data_source",
       message:"无数据源：Lotmi Seller API 无全站热销榜，企鹅选品数据源未接入微光，不显示销量/排名"},
     categoryAnalysis:{available:false,source:"lotmi_category_tree_only",code:"no_market_sales_source",
       message:"类目树可读，但无类目销量/竞争/价格带数据源，不做市场类目分析",
       taxonomy:cats.ok?{ok:true,topLevel:cats.topLevel,nodes:cats.nodes,leaves:cats.leaves,
-        truncated:Boolean(cats.truncated)}:{ok:false,code:cats.code,message:cats.message}},
+        truncated:Boolean(cats.truncated),shapeUnknown:Boolean(cats.shapeUnknown)}:{ok:false,code:cats.code,message:cats.message}},
     keywords:{available:false,source:null,code:"no_data_source",keyword:kw||null,
       message:"无数据源：未接关键词搜索量/竞争数据"+(kw?"，不编「"+kw+"」的搜索量":"")},
     dataAnalysis:market.ok?{available:true,scope:"own_store_only",
       source:"lotmi_analytics_data",cached:Boolean(market.cached),stale:Boolean(market.stale),
       totals:{views:null,orderedUnits:ordered,revenue,deliveredUnits:delivered},
       orderedPerView:null,
-      revenuePerOrderedUnit:ordered>0?Math.round(revenue/ordered*100)/100:null,
+      revenuePerOrderedUnit:ordered!==null&&ordered>0&&revenue!==null?Math.round(revenue/ordered*100)/100:null,
+      truncated:dataTruncated,
       rows:market.rows||[],
       message:"仅本店订购/金额/签收（展示指标已弃用），不是全站市场数据"}
       :{available:false,scope:"own_store_only",source:"lotmi_analytics_data",
@@ -3554,16 +3624,47 @@ function normalizePromotions_raw(data){
   const _st={bad:false};
   const _promoArr=normArr({id:null,action_id:null,title:null,name:null,action_type:null,type:null,date_start:null,start_date:null,date_end:null,end_date:null,discount_type:null,discount_value:normMoney,participating_products_count:normGuardNum,potential_products_count:normGuardNum},1000,"filtered");
   let _dataIsArr=false;try{_dataIsArr=Array.isArray(data)}catch(_e){_st.bad=true}
-  data=_dataIsArr?_promoArr(data,_st):normData(data,{result:_promoArr,actions:_promoArr},_st);
-  const raw=Array.isArray(data&&data.result)?data.result:(Array.isArray(data&&data.actions)?data.actions:(Array.isArray(data)?data:[]));
-  const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  const items=list.slice(0,1000).map(x=>({actionId:cleanPromoId(x.id!=null?x.id:x.action_id),
+  data=_dataIsArr?_promoArr(data,_st):normData(data,{result:normWrap({items:_promoArr,actions:_promoArr}),actions:_promoArr,items:_promoArr},_st);
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:null;
+  const resObj=(topObj&&topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:null;
+  const raw=(topObj&&Array.isArray(topObj.result))?topObj.result
+    :(topObj&&Array.isArray(topObj.actions))?topObj.actions
+    :(resObj&&Array.isArray(resObj.items))?resObj.items
+    :(resObj&&Array.isArray(resObj.actions))?resObj.actions
+    :(topObj&&Array.isArray(topObj.items))?topObj.items
+    :(Array.isArray(data)?data:null);
+  if(!raw||_st.bad){
+    return normFinish({total:null,truncated:true,shapeUnknown:true,items:[]},_st);
+  }
+  const parsePromoActionId=v=>{
+    if(typeof v==="number")return(Number.isSafeInteger(v)&&v>0)?v:null;
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^\d{1,15}$/.test(s))return null;
+      const n=Number(s);
+      return(Number.isSafeInteger(n)&&n>0)?n:null;
+    }
+    return null;
+  };
+  let hasBadEntry=false;
+  const list=[];
+  for(const x of raw){
+    if(!x||typeof x!=="object"||Array.isArray(x)){hasBadEntry=true;continue}
+    const actionId=parsePromoActionId(x.id!=null?x.id:x.action_id);
+    if(actionId===null){hasBadEntry=true;continue}
+    list.push({x,actionId});
+  }
+  if(raw.length>0&&list.length===0){
+    return normFinish({total:null,truncated:true,shapeUnknown:true,items:[]},_st);
+  }
+  const items=list.slice(0,1000).map(({x,actionId})=>({actionId,
     title:cleanPromoStr(x.title!=null?x.title:x.name,200),actionType:cleanPromoStr(x.action_type!=null?x.action_type:x.type,80),
     dateStart:cleanPromoDate(x.date_start)||cleanPromoDate(x.start_date),dateEnd:cleanPromoDate(x.date_end)||cleanPromoDate(x.end_date),
     discountType:cleanPromoStr(x.discount_type,80),discountValue:moneyText(x.discount_value),
     participatingProductsCount:cleanPromoInt(x.participating_products_count),
     potentialProductsCount:cleanPromoInt(x.potential_products_count)}));
-  return normFinish({total:list.length,truncated:list.length>items.length,items},_st)}
+  const shapeUnknown=hasBadEntry;
+  return normFinish({total:list.length,truncated:list.length>items.length||shapeUnknown,shapeUnknown,items},_st)}
 function normalizePromotionProducts_raw(data){
   const _st={bad:false};
   const _ppArr=normArr({id:null,product_id:null,offer_id:null,sku:null,price:normMoney,action_price:normMoney,max_action_price:normMoney,min_action_price:normMoney,currency_code:null},100,"filtered");
@@ -5913,8 +6014,11 @@ const dictList=values=>{
       if(idRaw===UNREADABLE)return null;
       if(idRaw===null||idRaw===undefined){idRaw=pureField(v,"dictionaryValueId");
         if(idRaw===UNREADABLE)return null}}
-    const id=(typeof idRaw==="number"||typeof idRaw==="string"||typeof idRaw==="boolean")?Number(idRaw):NaN;
-    if(!Number.isInteger(id)||id<=0)continue;
+    let id=NaN;
+    if(typeof idRaw==="number"){if(Number.isSafeInteger(idRaw)&&idRaw>0)id=idRaw}
+    else if(typeof idRaw==="string"){const t=idRaw.trim();
+      if(/^\d+$/.test(t)){const n=Number(t);if(Number.isSafeInteger(n)&&n>0)id=n}}
+    if(!Number.isSafeInteger(id)||id<=0)continue;
     let valRaw=pureField(v,"value");if(valRaw===UNREADABLE)return null;
     if(!valRaw){valRaw=pureField(v,"name");if(valRaw===UNREADABLE)return null}
     const value=safe(valRaw,200);if(!value)continue;
@@ -6018,14 +6122,27 @@ function dictionaryCandidates(values,desired,attrName,limit){
       .slice(0,lim).map(v=>v.value)}
   return list.slice(0,lim).map(v=>v.value)}
 async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opts){
-  const out=[];let last=0,pages=0,truncated=false;
+  const out=[];let last=0,pages=0,truncated=false,shapeUnknown=false;
+  const parsePosInt=v=>{
+    if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
+    if(typeof v==="string"){const t=v.trim();if(!/^\d+$/.test(t))return null;
+      const n=Number(t);return Number.isSafeInteger(n)&&n>0?n:null}
+    return null};
+  const catId=parsePosInt(categoryId);
+  if(catId===null)return{...optsBad("字典拉取","categoryId"),message:"字典拉取参数 categoryId 无效",values:out,pages,truncated:true};
+  const typeIdN=(typeId===undefined||typeId===null||typeId===0||(typeof typeId==="string"&&(typeId.trim()===""||typeId.trim()==="0")))?0:parsePosInt(typeId);
+  if(typeIdN===null)return{...optsBad("字典拉取","typeId"),message:"字典拉取参数 typeId 无效",values:out,pages,truncated:true};
+  const attrId=parsePosInt(attributeId);
+  if(attrId===null)return{...optsBad("字典拉取","attributeId"),message:"字典拉取参数 attributeId 无效",values:out,pages,truncated:true};
   const snap=optsSnap(opts,["maxPages","matchDesiredList","fetchFn","configOverride"]);
   if(snap.bad)return{...optsBad("字典拉取",snap.bad),values:out,pages,truncated:true};
   const maxPagesN=optsNum(snap.v.maxPages);
   if(maxPagesN===UNREADABLE)return{...optsBad("字典拉取","maxPages"),values:out,pages,truncated:true};
   const maxPages=Math.max(1,Math.min(60,maxPagesN||5));
   let wantRaw=snap.v.matchDesiredList;
-  if(!wantRaw){const md=optsRead(opts,"matchDesired");
+  if(wantRaw!==undefined&&wantRaw!==null){
+    if(!Array.isArray(wantRaw))return{...optsBad("字典拉取","matchDesiredList"),values:out,pages,truncated:true}}
+  else{const md=optsRead(opts,"matchDesired");
     if(md===UNREADABLE)return{...optsBad("字典拉取","matchDesired"),values:out,pages,truncated:true};
     wantRaw=md?[md]:[]}
   const want=wantRaw.filter(Boolean);
@@ -6034,21 +6151,42 @@ async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opt
     if(attrName===UNREADABLE)return{...optsBad("字典拉取","attrName"),values:out,pages,truncated:true}}
   for(let page=0;page<maxPages;page++){
     const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
-      {description_category_id:Number(categoryId),type_id:Number(typeId)||0,attribute_id:Number(attributeId),
+      {description_category_id:catId,type_id:typeIdN,attribute_id:attrId,
        limit:100,last_value_id:last,language:"RU"},snap.v.fetchFn,snap.v.configOverride);
     if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out,pages,truncated:true};
     pages++;
-    const vals=(r.data&&r.data.result)||[];
-    if(!Array.isArray(vals)||!vals.length)break;
-    out.push(...vals);
+    const d=r.data;
+    let vals=null;
+    if(d&&(typeof d==="object"||typeof d==="function")){
+      const res=pureField(d,"result");
+      if(res!==UNREADABLE){
+        if(Array.isArray(res))vals=res;
+        else if(res&&(typeof res==="object"||typeof res==="function")){
+          const rv=pureField(res,"values");
+          if(Array.isArray(rv))vals=rv;
+          else{const ri=pureField(res,"items");if(Array.isArray(ri))vals=ri}}
+        if(!vals){
+          const dv=pureField(d,"values");
+          if(Array.isArray(dv))vals=dv;
+          else{const di=pureField(d,"items");if(Array.isArray(di))vals=di}}}}
+    if(!Array.isArray(vals))return{ok:false,shapeUnknown:true,message:"字典拉取响应形状未知",values:out,pages,truncated:true};
+    if(!vals.length)break;
+    const valid=[];
+    for(const item of vals){const parsed=dictList([item]);if(parsed&&parsed.length===1)valid.push(item)}
+    if(!valid.length)return{ok:false,shapeUnknown:true,message:"字典拉取响应形状未知",values:out,pages,truncated:true};
+    if(valid.length<vals.length){shapeUnknown=true;truncated=true}
+    out.push(...valid);
     /* 品牌等大字典：逐页搜目标变体，命中即停，不必拉满 */
     if(want.length&&want.every(w=>matchDictionaryValue(out,w,attrName)))break;
     if(vals.length<100)break;
-    const lastId=Number(vals[vals.length-1]&&(vals[vals.length-1].id??vals[vals.length-1].dictionary_value_id));
-    if(!Number.isInteger(lastId)||lastId<=last){truncated=true;break;}
+    const lastItem=valid[valid.length-1];
+    const lastIdRaw=pureField(lastItem,"id");
+    const lastIdAlt=lastIdRaw===undefined||lastIdRaw===null?pureField(lastItem,"dictionary_value_id"):lastIdRaw;
+    const lastId=parsePosInt(lastIdAlt);
+    if(lastId===null||lastId<=last){truncated=true;break;}
     if(page+1>=maxPages){truncated=true;break;}
     last=lastId}
-  return{ok:true,values:out,pages,truncated}}
+  return{ok:true,values:out,pages,truncated,shapeUnknown}}
 function mapRequiredAttributes(schema,item,copy,selSkus){
   const snap=pureArr(schema,10000);
   let vals0={};
