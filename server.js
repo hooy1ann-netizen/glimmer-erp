@@ -5769,13 +5769,20 @@ function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))re
   const shopRes=cleanStr(g("shop"),120,"shop");if(shopRes.error)return{error:shopRes.error};
   const noteRes=cleanStr(g("note"),500,"note");if(noteRes.error)return{error:noteRes.error};
   const specsRes=cleanStr(g("specs"),1500,"specs");if(specsRes.error)return{error:specsRes.error};
-  const catRes=cleanStr(g("collectedAt"),64,"collectedAt");if(catRes.error)return{error:catRes.error};
+  const rawCat=g("collectedAt");
+  if(rawCat!==undefined&&rawCat!==null&&typeof rawCat!=="string")return{error:"采集时间 collectedAt 须为 ISO 时间字符串"};
+  const catRes=cleanStr(rawCat,64,"collectedAt");if(catRes.error)return{error:catRes.error};
+  let collectedAt="";
+  if(catRes.val){
+    collectedAt=strictOrigUpdatedAt(catRes.val);
+    if(!collectedAt)return{error:"采集时间 collectedAt 格式或范围无效，须为有效 ISO 时间（如 2026-12-25T15:00:00.000Z）"};
+  }
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
     platform:detectPlatform(canonicalUrl),
     title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:shopRes.val,note:noteRes.val,
     images,detailImages,skus,skuCount,attributes,specs:specsRes.val,
-    collectedAt:catRes.val||now,receivedAt:now,status:"inbox"}}}
+    collectedAt:collectedAt||now,receivedAt:now,status:"inbox"}}}
 
 /* ---------- 阶段3 定价测算（2026-12-17 三方求证定版） ----------
    分档基数=最高价折卢布(¥1≈₽10.4)对 1500/7000₽；电子服务费=clamp(货值最高价×2%,15₽,200₽)；
