@@ -6898,8 +6898,10 @@ async function deepseekCopy(item,copy,ops,fetchFn){
     body:JSON.stringify({model:ai.model||"deepseek-chat",temperature:0.3,
       messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
     signal:AbortSignal.timeout(30000)});
-  const data=await r.json().catch(()=>null);
+  const parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
   if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
+  if(parsed.tooLarge)throw new Error("DeepSeek 返回体过大");
+  const data=parsed.ok?parsed.data:null;
   const text=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
   const j=JSON.parse(text||"{}");
   if(!j||typeof j!=="object"||Array.isArray(j))throw new Error("DeepSeek 返回非 JSON 对象");
@@ -7889,6 +7891,8 @@ function parseDbTimeoutMs(opts){
   }
   return 15000;
 }
+const NEON_RESPONSE_MAX_BYTES=16777216;
+const DEEPSEEK_RESPONSE_MAX_BYTES=1048576;
 function isNeonTimeoutErr(err){try{const n=err&&typeof err==="object"?err.name:"";return n==="TimeoutError"||n==="AbortError"}catch(_e){return false}}
 function throwNeonTimeout(store,err){
   store.lastError={status:"timeout",code:"db_timeout"};
@@ -7905,7 +7909,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       body:JSON.stringify({query,params:params||[]}),signal});}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);
       let ec=safeCode(err&&err.code);if(ec&&stripSecret(ec,this.conn)!==ec)ec="";ec=ec||"network_error";this.lastError={status:"network_error",code:ec};
       console.error(`[glimmer-db] status=network_error code=${ec} message=${stripSecret(err&&err.message||"fetch_failed",this.conn)}`);throw new Error("db_network_error")}
-    let j;try{j=await r.json();}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);j={}}
+    const parsed=await readUpstreamJson(r,NEON_RESPONSE_MAX_BYTES);
+    if(!parsed.ok&&signal&&signal.aborted)throwNeonTimeout(this,signal.reason);
+    if(r.ok&&parsed.tooLarge){this.lastError={status:r.status,code:"db_response_too_large"};
+      console.error(`[glimmer-db] status=${r.status} code=db_response_too_large message=${stripSecret("response_too_large",this.conn)}`);
+      throw new Error("db_response_too_large")}
+    const j=parsed.ok&&parsed.data&&typeof parsed.data==="object"?parsed.data:{};
     if(!r.ok){if(r.status===400&&!_retried&&this.altEndpoint&&this.altEndpoint!==this.endpoint){const t=this.endpoint;this.endpoint=this.altEndpoint;this.altEndpoint=t;
         console.error("[glimmer-db] status=400 retry alternate endpoint");return this.sql(query,params,true)}
       let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret((j&&j.message)||(j&&j.error)||r.statusText||"http_error",this.conn);
@@ -9063,6 +9072,57 @@ function upstreamErrorZh(msg,status){
   for(const[re,zh]of rules)if(re.test(l))return zh+(st?"（状态码 "+st+"）":"");
   return "平台返回错误"+(st?"（状态码 "+st+"）":"")+"，请稍后再试";
 }
+const LOTMI_RESPONSE_MAX_BYTES=16777216;
+async function readUpstreamJson(r,maxBytes=LOTMI_RESPONSE_MAX_BYTES){
+  const bodyV=safeGet(r,"body");
+  if(bodyV===UNREADABLE)return{ok:false,data:null};
+  const getReaderV=bodyV&&(typeof bodyV==="object"||typeof bodyV==="function")?safeGet(bodyV,"getReader"):undefined;
+  if(typeof getReaderV==="function"){
+    let reader;
+    try{reader=getReaderV.call(bodyV)}catch(_e){return{ok:false,data:null}}
+    if(!reader||(typeof reader!=="object"&&typeof reader!=="function"))return{ok:false,data:null};
+    const cancelReader=async()=>{try{const c=safeGet(reader,"cancel");if(typeof c==="function")await c.call(reader)}catch(_e){}};
+    const readFn=safeGet(reader,"read");
+    if(typeof readFn!=="function"){await cancelReader();return{ok:false,data:null}}
+    const chunks=[];let total=0;
+    while(true){
+      let step,doneV,val;
+      try{
+        step=await readFn.call(reader);
+        if(!step||(typeof step!=="object"&&typeof step!=="function")){await cancelReader();return{ok:false,data:null}}
+        doneV=step.done;
+        if(doneV)break;
+        val=step.value;
+      }catch(_e){await cancelReader();return{ok:false,data:null}}
+      let buf;
+      if(Buffer.isBuffer(val))buf=val;
+      else if(val instanceof Uint8Array)buf=Buffer.from(val.buffer,val.byteOffset,val.byteLength);
+      else if(val instanceof ArrayBuffer)buf=Buffer.from(val);
+      else if(typeof val==="string")buf=Buffer.from(val,"utf8");
+      else{await cancelReader();return{ok:false,data:null}}
+      total+=buf.length;
+      if(total>maxBytes){await cancelReader();return{ok:false,data:null,tooLarge:true}}
+      chunks.push(buf);
+    }
+    if(total===0)return{ok:false,data:null};
+    try{return{ok:true,data:JSON.parse(Buffer.concat(chunks,total).toString("utf8"))}}
+    catch(_e){return{ok:false,data:null}}
+  }
+  try{
+    const headersV=safeGet(r,"headers");
+    const getFn=headersV&&(typeof headersV==="object"||typeof headersV==="function")?safeGet(headersV,"get"):undefined;
+    if(typeof getFn==="function"){
+      const cl=getFn.call(headersV,"content-length");
+      if(cl!==null&&cl!==undefined&&String(cl).trim()!==""){
+        const n=Number(String(cl).trim());
+        if(Number.isFinite(n)&&n>maxBytes)return{ok:false,data:null,tooLarge:true};
+      }
+    }
+  }catch(_e){}
+  const jsonV=safeGet(r,"json");
+  if(jsonV===UNREADABLE||typeof jsonV!=="function")return{ok:false,data:null};
+  try{return{ok:true,data:await jsonV.call(r)}}catch(_e){return{ok:false,data:null}}
+}
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
   const excMsg=e=>{try{const m=e===null||e===undefined?"":safeGet(e,"message");
     return stripSecret(String(m===UNREADABLE?"":(typeof m==="string"&&m?m:e)))}catch(_e){return""}};
@@ -9103,13 +9163,9 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
   if(typeof okV!=="boolean")return unknownRes("上游响应 ok 不可读");
   const statusNum=typeof statusV==="number"&&Number.isFinite(statusV)?Math.floor(statusV):null;
   if(!okV&&statusNum===null)return unknownRes("上游响应 status 不可读");
-  const jsonV=safeGet(r,"json");
-  let data=null,jsonFailed=false;
-  if(jsonV===UNREADABLE)jsonFailed=true;
-  else if(typeof jsonV==="function"){
-    try{data=await jsonV.call(r)}catch(_e){jsonFailed=true;data=null}
-  }else jsonFailed=true;
-  if(okV&&jsonFailed)return unknownRes("上游响应体不可读");
+  const bodyRes=await readUpstreamJson(r);
+  const data=bodyRes.ok?bodyRes.data:null;
+  if(okV&&!bodyRes.ok)return unknownRes("上游响应体不可读");
   if(!okV){let retryAfterSeconds=null;
     try{const headersV=safeGet(r,"headers");
       const getFn=headersV&&typeof headersV==="object"?safeGet(headersV,"get"):undefined;
@@ -9144,7 +9200,20 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
       ...(retryAfterSeconds?{retryAfterSeconds}:{})};}
   return{ok:true,status:200,data};
 }
-const server=http.createServer(async(req,res)=>{try{
+function resolveHeadersTimeoutMs(opts){
+  const parseMs=v=>{
+    if(typeof v==="number")return Number.isFinite(v)&&v>0?v:null;
+    if(typeof v==="string"){const s=v.trim();if(/^\d+(?:\.\d+)?$/.test(s)){const n=Number(s);return Number.isFinite(n)&&n>0?n:null}}
+    return null;
+  };
+  let raw=null;
+  try{if(opts&&typeof opts==="object")raw=parseMs(opts.timeoutMs)}catch(_e){raw=null}
+  if(raw===null){try{raw=parseMs(process.env.GLIMMER_HEADERS_TIMEOUT_MS)}catch(_e){raw=null}}
+  if(raw===null)return 15000;
+  return Math.min(60000,Math.max(1000,Math.round(raw)));
+}
+const _headersTimeoutMs=resolveHeadersTimeoutMs();
+const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.min(Math.floor(_headersTimeoutMs/2),30000))},async(req,res)=>{try{
   const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
   const ip=clientIpForRateLimit(req,trustProxyEnabled(process.env));
   res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
@@ -9917,6 +9986,13 @@ const server=http.createServer(async(req,res)=>{try{
   }
   if(!res.headersSent)deny(res,status);else res.end();
 }});
+server.headersTimeout=_headersTimeoutMs;
+server.on("clientError",(err,socket)=>{
+  if(!socket||socket.destroyed)return;
+  if(err&&err.code==="ERR_HTTP_REQUEST_TIMEOUT"){socket.destroy();return}
+  if((err&&err.code==="ECONNRESET")||!socket.writable)return;
+  socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+});
 function formatRouteErrorLog(method,pathname,status,err){
   if(status!==500)return"";
   const cleanLine=(v,maxLen)=>{
@@ -14700,4 +14776,4 @@ function marketDataStage7Gate(input){try{return stampGateSubject({...marketDataS
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"},input)}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatRouteErrorLog};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatRouteErrorLog,resolveHeadersTimeoutMs};
