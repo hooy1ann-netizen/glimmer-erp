@@ -5626,17 +5626,36 @@ function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let 
     if(cur.specSelection&&cur.specSelection.axes){const r=cleanSpecSelection(cur.specSelection.axes,cur,cur.specSelection.source,cur.specSelection.instruction);if(!r.error)cur.specSelection=r.selection}
     if(cur.listingDraft)cur.listingDraft=cleanListingDraft(cur.listingDraft,cur)}
   return updated}
-function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const host=u.hostname.toLowerCase();
-  const m=u.pathname.match(/\/offer\/(\d+)\.html/i);
-  if((host==="1688.com"||host.endsWith(".1688.com"))&&m)return"https://detail.1688.com/offer/"+m[1]+".html";
-  const g=u.searchParams.get("goods_id");if(host.endsWith("yangkeduo.com")&&g&&/^\d+$/.test(g))return"https://mobile.yangkeduo.com/goods.html?goods_id="+g;
-  const id=u.searchParams.get("id");if((host==="item.taobao.com"||host==="detail.tmall.com")&&id&&/^\d+$/.test(id))return"https://"+host+"/item.htm?id="+id;
+function isHostDomain(host,domain){return host===domain||host.endsWith("."+domain)}
+function normNumId(v){if(!v||!/^\d+$/.test(v))return"";return v.replace(/^0+/,"")}
+function detectPlatform(url){try{const h=new URL(url).hostname.toLowerCase();
+  if(isHostDomain(h,"1688.com"))return"1688";if(isHostDomain(h,"yangkeduo.com"))return"pdd";
+  if(h==="detail.tmall.com")return"tmall";if(h==="item.taobao.com")return"taobao"}catch(_e){}return"other"}
+function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const proto=u.protocol.toLowerCase();
+  if(proto!=="http:"&&proto!=="https:")return str;
+  const host=u.hostname.toLowerCase(),plain=!u.username&&!u.password&&!u.port;
+  if(plain){
+    const m=u.pathname.match(/\/offer\/(\d+)\.html/i),oid=m?normNumId(m[1]):"";
+    if(isHostDomain(host,"1688.com")&&oid)return"https://detail.1688.com/offer/"+oid+".html";
+    const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
+    if(isHostDomain(host,"yangkeduo.com")&&gid)return"https://mobile.yangkeduo.com/goods.html?goods_id="+gid;
+    const ids=u.searchParams.getAll("id"),tid=ids.length===1?normNumId(ids[0]):"";
+    if((host==="item.taobao.com"||host==="detail.tmall.com")&&tid)return"https://"+host+"/item.htm?id="+tid;
+  }
   u.hash="";const keep=[];u.searchParams.forEach((v,k)=>{if(!/^(utm_|spm|scm|pvid|tracelog|bxsign|ali_trackid|clickid|_t|timestamp|skuId)/i.test(k))keep.push([k,v])});
   keep.sort();const q=keep.map(x=>encodeURIComponent(x[0])+"="+encodeURIComponent(x[1])).join("&");
-  return (u.protocol.toLowerCase()==="http:"?"https:":u.protocol.toLowerCase())+"//"+host+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
-function dedupeKey(url){const c=normalizeUrl(url);try{const u=new URL(c),h=u.hostname.toLowerCase(),m=u.pathname.match(/\/offer\/(\d+)\.html/i);
-  if(h.endsWith("1688.com")&&m)return"1688:"+m[1];const g=u.searchParams.get("goods_id");if(h.endsWith("yangkeduo.com")&&g)return"pdd:"+g;
-  const id=u.searchParams.get("id");if(h==="item.taobao.com"&&id)return"taobao:"+id;if(h==="detail.tmall.com"&&id)return"tmall:"+id;}catch(_e){}
+  return"https://"+host+(u.port?":"+u.port:"")+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
+function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const orig=new URL(s);
+  if(orig.username||orig.password)return"url:"+c;
+  const u=new URL(c),proto=u.protocol.toLowerCase();
+  if((proto==="http:"||proto==="https:")&&!u.username&&!u.password&&!u.port){
+    const h=u.hostname.toLowerCase(),m=u.pathname.match(/\/offer\/(\d+)\.html/i),oid=m?normNumId(m[1]):"";
+    if(isHostDomain(h,"1688.com")&&oid)return"1688:"+oid;
+    const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
+    if(isHostDomain(h,"yangkeduo.com")&&gid)return"pdd:"+gid;
+    const ids=u.searchParams.getAll("id"),tid=ids.length===1?normNumId(ids[0]):"";
+    if(h==="item.taobao.com"&&tid)return"taobao:"+tid;if(h==="detail.tmall.com"&&tid)return"tmall:"+tid;
+  }}catch(_e){}
   return"url:"+c}
 function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"请求体必须为 JSON 对象"};Object.getPrototypeOf(raw)}catch(_e){return{error:"请求体必须为 JSON 对象"}}
   const g=k=>{try{return raw[k]}catch(_e){return undefined}};
@@ -5662,7 +5681,7 @@ function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))re
   if(!priceRange&&minPrice!==null&&maxPrice!==null)priceRange=minPrice===maxPrice?String(minPrice):(minPrice+"-"+maxPrice);
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
-    platform:canonicalUrl.includes("1688.com")?"1688":canonicalUrl.includes("yangkeduo")?"pdd":canonicalUrl.includes("tmall")?"tmall":canonicalUrl.includes("taobao")?"taobao":"other",
+    platform:detectPlatform(canonicalUrl),
     title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:safe(g("shop"),120),note:safe(g("note"),500),
     images,detailImages,skus,skuCount,attributes,specs:safe(g("specs"),1500),
     collectedAt:safe(g("collectedAt"),64)||now,receivedAt:now,status:"inbox"}}}
