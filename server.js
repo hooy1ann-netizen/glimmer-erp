@@ -445,7 +445,8 @@ function cleanListingDraft_raw(rawIn,itemIn){
         axes[k]=Array.isArray(v)?snapArr(v,"selectedSkus","规格筛选轴值"):v}
       sel.axes=axes}
     item.specSelection=sel}
-  const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=safe(raw.titleRu,300);
+  const cleanNoTrunc=v=>typeof v==="string"?safe(v,v.length+1):"";
+  const store=safe(raw.store,10),offerId=safe(raw.offerId,80),titleRu=cleanNoTrunc(raw.titleRu);
   const parsePositiveSafeId=v=>{
     if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?String(v):null;
     if(typeof v==="string"){
@@ -464,7 +465,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const warehouseIdTypeInvalid=isIdTypeInvalid(raw.warehouseId);
   const typeIdTypeInvalid=isIdTypeInvalid(raw.typeId);
   const categoryId=categoryIdParsed||"",warehouseId=warehouseIdParsed||"",typeId=typeIdParsed||"";
-  const categoryName=safe(raw.categoryName,120),warehouseName=safe(raw.warehouseName,120);
+  const categoryName=cleanNoTrunc(raw.categoryName),warehouseName=cleanNoTrunc(raw.warehouseName);
   const price=raw.price&&typeof raw.price==="object"?raw.price:{};
   const prices={highest:optPrice(price.highest),card:optPrice(price.card),old:optPrice(price.old)};
   const stockValid=x=>(typeof x==="number"&&Number.isInteger(x)&&x>0)||(typeof x==="string"&&/^\d+$/.test(x.trim())&&Number.isFinite(Number(x.trim()))&&Number(x.trim())>0);
@@ -479,6 +480,9 @@ function cleanListingDraft_raw(rawIn,itemIn){
   if(!["old","new"].includes(store))add("store","请选择店铺");
   if(!(store==="old"?/^hooy1ann-\d{8}-\d{2}$/:store==="new"?/^G\.ice\.\d{6}\.\d{2}$/:/a^/).test(offerId))add("offerId","商品编号格式与店铺不匹配");
   if(!titleRu||!/[Ѐ-ӿ]/.test(titleRu))add("titleRu","请填写俄文标题");
+  if(titleRu.length>300)add("titleRu","俄文标题过长（最多 300 字，当前 "+titleRu.length+" 字），请精简");
+  if(categoryName.length>120)add("categoryName","类目名称过长（最多 120 字，当前 "+categoryName.length+" 字），请精简");
+  if(warehouseName.length>120)add("warehouseName","仓库名称过长（最多 120 字，当前 "+warehouseName.length+" 字），请精简");
   if(categoryIdParsed===null)add("categoryId","类目 ID 须为正整数数字 ID");
   if(warehouseIdParsed===null)add("warehouseId","仓库 ID 须为正整数数字 ID");
   if(!typeIdBlank&&typeIdParsed===null)add("typeId","类型 ID 须为正整数数字 ID");
@@ -515,7 +519,8 @@ function cleanListingDraft_raw(rawIn,itemIn){
     add("selectedSkus","规格筛选计数（"+matchedCount+"）与明细命中（"+selSkus.length+"）不一致，请重新口头筛选");
   else if(!skuDetailCount&&knownSkuCount>1)
     add("selectedSkus","已知 SKU × "+knownSkuCount+" 但规格明细未采集，无法确认上架规格，请重新采集该商品");
-  const descriptionRu=safe(raw.descriptionRu,5000);
+  const descriptionRu=cleanNoTrunc(raw.descriptionRu);
+  if(descriptionRu.length>5000)add("descriptionRu","俄文描述过长（最多 5000 字，当前 "+descriptionRu.length+" 字），请精简");
   const rawHashtags=Array.isArray(raw.hashtags)?raw.hashtags.map(x=>typeof x==="string"?x.trim():x):(typeof raw.hashtags==="string"?raw.hashtags.trim().split(/\s+/).filter(Boolean):(raw.hashtags!=null?[raw.hashtags]:[]));
   const hashtagOk=x=>typeof x==="string"&&/^#[A-Za-zА-Яа-яЁё0-9_]{1,30}$/.test(x);
   const hashtagsInvalid=rawHashtags.filter(x=>!hashtagOk(x)).length;
@@ -537,8 +542,8 @@ function cleanListingDraft_raw(rawIn,itemIn){
     if(vm.truncated&&vm.total>maxVariantAttrTotal)maxVariantAttrTotal=vm.total;
     const rawVImgs=Array.isArray(v&&v.images)?v.images:[];
     return {
-    offerId:safe(v&&v.offerId,80),titleRu:safe(v&&v.titleRu,300),
-    color:safe(v&&v.color,80),size:safe(v&&v.size,80),spec:safe(v&&v.spec,80),
+    offerId:safe(v&&v.offerId,80),titleRu:cleanNoTrunc(v&&v.titleRu),
+    color:cleanNoTrunc(v&&v.color),size:cleanNoTrunc(v&&v.size),spec:cleanNoTrunc(v&&v.spec),
     price:{highest:optPrice(v&&v.price&&v.price.highest),card:optPrice(v&&v.price&&v.price.card),old:optPrice(v&&v.price&&v.price.old)},
     stock:v&&vStockOk(v.stock)?(typeof v.stock==="number"?v.stock:Number(v.stock.trim())):null,
     images:[...new Set(rawVImgs.filter(imgOk))],
@@ -568,6 +573,15 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const badTitleIds=variants.filter(v=>!/[Ѐ-ӿ]/.test(v.titleRu)).map(v=>v.offerId);
   const badPriceIds=variants.filter(v=>!(v.price.card<=v.price.highest&&v.price.highest<=v.price.old)).map(v=>v.offerId);
   if(badTitleIds.length)add("variants","变体标题缺少俄文（"+badTitleIds.length+" 个）："+badTitleIds.join("、"));
+  const vOverlong=[];
+  variants.forEach((v,i)=>{
+    const vid=v.offerId||("第"+(i+1)+"个");
+    if(v.titleRu.length>300)vOverlong.push(vid+" 俄文标题（"+v.titleRu.length+"/300）");
+    if(v.color.length>80)vOverlong.push(vid+" 颜色（"+v.color.length+"/80）");
+    if(v.size.length>80)vOverlong.push(vid+" 尺码（"+v.size.length+"/80）");
+    if(v.spec.length>80)vOverlong.push(vid+" 规格（"+v.spec.length+"/80）");
+  });
+  if(vOverlong.length)add("variants","变体文本过长："+vOverlong.join("、")+"，请精简");
   if(badPriceIds.length)add("variants","变体价格须满足卡价≤最高价≤划线价（"+badPriceIds.length+" 个）："+badPriceIds.join("、"));
   const offerIdCounts=new Map();
   for(const v of variants)offerIdCounts.set(v.offerId,(offerIdCounts.get(v.offerId)||0)+1);
@@ -4052,14 +4066,23 @@ function defaultOfferNoConfig(storeName){
   return storeName==="new"
     ?{store:"new",prefix:"G.ice",dateFormat:"YYMMDD",separator:".",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}
     :{store:"old",prefix:"hooy1ann",dateFormat:"YYYYMMDD",separator:"-",seqDigits:2,nextSeq:1,lastDate:"",timezone:"Asia/Shanghai"}}
+function isValidYmd(s){
+  if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+  const y=Number(s.slice(0,4)),m=Number(s.slice(5,7)),d=Number(s.slice(8,10));
+  if(m<1||m>12||d<1||d>31)return false;
+  const dt=new Date(Date.UTC(y,m-1,d));
+  return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d}
 function cleanOfferNoConfig_raw(raw,storeName,prev){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"货号配置须为对象"};
   const name=storeName==="new"?"new":"old";
   if(raw.store!==undefined&&raw.store!==name)return{error:"货号配置店铺与目标店铺不一致"};
   if(prev!==undefined&&prev!==null&&(typeof prev!=="object"||Array.isArray(prev)))return{error:"货号配置prev须为对象"};
   const pv=prev||defaultOfferNoConfig(name);
-  const prefix=safe(raw.prefix===undefined?pv.prefix:raw.prefix,40);
-  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -",field:"prefix"};
+  const rawPrefix=raw.prefix===undefined?pv.prefix:raw.prefix;
+  if(typeof rawPrefix!=="string")return{error:"货号前缀须为字母/数字开头，可含 . _ -",field:"prefix"};
+  const prefix=rawPrefix.trim();
+  if(prefix.length>40)return{error:"货号前缀过长（最多40字）",field:"prefix"};
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(prefix))return{error:"货号前缀须为字母/数字开头，可含 . _ -",field:"prefix"};
   const dateFormat=raw.dateFormat===undefined?pv.dateFormat:safe(raw.dateFormat,10);
   if(!["YYYYMMDD","YYMMDD","none"].includes(dateFormat))return{error:"日期格式须为 YYYYMMDD/YYMMDD/none",field:"dateFormat"};
   const separator=raw.separator===undefined?pv.separator:safe(raw.separator,3);
@@ -4072,8 +4095,12 @@ function cleanOfferNoConfig_raw(raw,storeName,prev){
   if(seqDigits===null)return{error:"序号位数须为 1-6 整数",field:"seqDigits"};
   const nextSeq=parsePosInt(raw.nextSeq===undefined?pv.nextSeq:raw.nextSeq,1,999999);
   if(nextSeq===null)return{error:"下一序号须为 1-999999 整数",field:"nextSeq"};
-  const lastDate=safe(raw.lastDate===undefined?pv.lastDate:raw.lastDate,10);
-  if(lastDate&&!/^\d{4}-\d{2}-\d{2}$/.test(lastDate))return{error:"lastDate 须为 YYYY-MM-DD",field:"lastDate"};
+  const rawLastDate=raw.lastDate===undefined?pv.lastDate:raw.lastDate;
+  let lastDate="";
+  if(rawLastDate!==null){
+    if(typeof rawLastDate!=="string")return{error:"lastDate 须为 YYYY-MM-DD",field:"lastDate"};
+    lastDate=rawLastDate.trim();
+    if(lastDate&&!isValidYmd(lastDate))return{error:"lastDate 须为 YYYY-MM-DD",field:"lastDate"}}
   const timezone=safe(raw.timezone===undefined?(pv.timezone||"Asia/Shanghai"):raw.timezone,60);
   if(!validTimeZone(timezone))return{error:"timezone 须为有效 IANA 时区（如 Asia/Shanghai）",field:"timezone"};
   const parseDateStr=v=>strictOrigUpdatedAt(v)||null;
@@ -4084,7 +4111,9 @@ function offerCfgSnap(cfg){
   const out={};
   for(const k of["store","prefix","dateFormat","separator","seqDigits","nextSeq","lastDate","timezone","updatedAt"]){
     const v=safeGet(cfg,k);if(v===UNREADABLE)return null;out[k]=v}
-  if(typeof out.prefix!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(out.prefix))return null;
+  if(typeof out.prefix!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(out.prefix))return null;
+  if(out.lastDate!==undefined&&out.lastDate!==null&&out.lastDate!==""){
+    if(typeof out.lastDate!=="string"||!isValidYmd(out.lastDate))return null}
   if(!["YYYYMMDD","YYMMDD","none"].includes(out.dateFormat))return null;
   if(typeof out.separator!=="string"||!/^[-._]?$/.test(out.separator))return null;
   const digits=typeof out.seqDigits==="string"&&/^\d+$/.test(out.seqDigits.trim())?Number(out.seqDigits.trim()):out.seqDigits;
@@ -5410,8 +5439,17 @@ function refreshListingDraft(cur,patch,hasDraft){
 }
 /* 上架草稿口头指令：用户口头选店/类目/仓库（如“口袋里的纽扣 类目<真实类目ID> <类目名> 仓库1020005039648100 广州捷达”），
    助手解析后经 PATCH listingInstruction 落库；不做勾选选择 UI。 */
+function cleanInstructionText(text,emptyError){
+  if(typeof text!=="string")return{error:emptyError};
+  const raw=safe(text,text.length+1);
+  if(!raw)return{error:emptyError};
+  if(raw.length>10000)return{error:"口头指令过长（最多10000字），请精简后重试"};
+  return{raw};
+}
 function parseListingInstruction(text){
-  const raw=safe(text,500);if(!raw)return{error:"口头指令不能为空"};
+  const cleaned=cleanInstructionText(text,"口头指令不能为空");
+  if(cleaned.error)return{error:cleaned.error};
+  const raw=cleaned.raw;
   const patch={};
   if(/口袋里的纽扣|Пуговка в кармашке|新店/.test(raw))patch.store="new";else if(/TimeLife Gear|老店/i.test(raw))patch.store="old";
   const nameAfter=(idx)=>{const rest=raw.slice(idx).replace(/^[\s:：,，、]+/,"");
@@ -5419,11 +5457,11 @@ function parseListingInstruction(text){
     let n=m[0].replace(/(类目|类型|仓库|口袋里的纽扣|Пуговка|TimeLife|新店|老店).*$/i,"").trim();
     return /^\d+$/.test(n)?"":safe(n,120)};
   let m=raw.match(/类目\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
-  if(m){patch.categoryId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.categoryName=n}
+  if(m){if(m[1].length>20)return{error:"类目ID过长（最多20位）"};patch.categoryId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.categoryName=n}
   m=raw.match(/(?:类型|type)\s*(?:ID|id)?\s*[:：]?\s*(\d+)/i);
-  if(m)patch.typeId=m[1];
+  if(m){if(m[1].length>20)return{error:"类型ID过长（最多20位）"};patch.typeId=m[1]}
   m=raw.match(/仓库\s*(?:ID|id)?\s*[:：]?\s*(\d+)/);
-  if(m){patch.warehouseId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.warehouseName=n}
+  if(m){if(m[1].length>20)return{error:"仓库ID过长（最多20位）"};patch.warehouseId=m[1];const n=nameAfter(m.index+m[0].length);if(n)patch.warehouseName=n}
   if(!Object.keys(patch).length)return{error:"未解析到店铺/类目/仓库，请按“口袋里的纽扣 类目ID 仓库ID”或“TimeLife Gear 类目ID 仓库ID”口头说明"};
   return{patch};
 }
@@ -5589,7 +5627,11 @@ function cleanSpecSelectionInner(raw,snap,source,instruction){
   if(!matched)return{error:"所选规格没有对应 SKU，请重新勾选"};
   const total=hasSkus?snap.skus.length:order.reduce((n,a)=>n*avail[a].length,1);
   const sel={axes,matchedSkuCount:matched,totalSkuCount:total,source:source==="chat"?"chat":"manual",updatedAt:new Date().toISOString()};
-  if(instruction)sel.instruction=safe(instruction,300);
+  if(typeof instruction==="string"){
+    const instr=safe(instruction,instruction.length+1);
+    if(instr.length>10000)return{error:"口头指令过长（最多10000字），请精简后重试"};
+    if(instr)sel.instruction=instr;
+  }
   return{selection:sel}}
 function cleanSpecSelection(raw,item,source,instruction){
   const snap=specSnapshot(item);
@@ -5597,9 +5639,9 @@ function cleanSpecSelection(raw,item,source,instruction){
   if(!snap.order.length)return{error:"该商品暂无可筛选规格，请重新采集多规格商品"};
   return cleanSpecSelectionInner(raw,snap,source,instruction)}
 function parseSpecInstruction(text,item){
-  if(typeof text!=="string")return{error:"请提供规格指令"};
-  const raw=safe(text,300);
-  if(!raw)return{error:"请提供规格指令"};
+  const cleaned=cleanInstructionText(text,"请提供规格指令");
+  if(cleaned.error)return{error:cleaned.error};
+  const raw=cleaned.raw;
   const snap=specSnapshot(item);
   if(snap.bad)return{error:"规格筛选不可读"};
   const avail=snap.axes,order=snap.order;
@@ -6256,7 +6298,9 @@ function stripCraftDescription(text){
     .map(s=>s.trim()).filter(s=>s&&!DECOR_CRAFT_RE.test(s)).join(" ").replace(/\s+/g," ").trim())
     .filter(Boolean).join("\n").trim()}
 function parseOralListInstruction(text,items){
-  const raw=safe(text,2000);if(!raw)return{error:"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”"};
+  const cleaned=cleanInstructionText(text,"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”");
+  if(cleaned.error)return{error:cleaned.error};
+  const raw=cleaned.raw;
   /* 口头带图片 https URL：采纳为各变体主图（第一张）；证据/原图口头确认：门禁通过并记录来源 */
   const imageUrls=[...new Set((raw.match(/https:\/\/[^\s，,。；;」』"']+/g)||[])
     .map(u=>u.replace(/[)）]+$/,"")).filter(u=>u.length<=2000))].slice(0,10);
