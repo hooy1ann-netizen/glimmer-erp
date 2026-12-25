@@ -2600,27 +2600,93 @@ const normGuardStr=(v,st)=>{if(v==null)return v;try{return String(v)}catch(_e){s
 
 function normalizeOnlineProducts_raw(data){
   const _st={bad:false};
-  data=normData(data,{result:normWrap({items:normArr({product_id:null,offer_id:null,archived:null,sku:null,has_fbs_stocks:null,has_fbo_stocks:null,name:null,primary_image:null,images:normArr(null,20,"raw"),price:null,old_price:null,currency_code:null},100,"filtered"),total:null,last_id:null})},_st);
-  const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result))?data.result:{};
+  data=normData(data,{result:normWrap({items:normArr({product_id:null,offer_id:null,archived:null,sku:null,has_fbs_stocks:null,has_fbo_stocks:null,name:null,primary_image:null,images:normArr(null,20,"raw"),price:null,old_price:null,currency_code:null},100,"filtered"),total:null,last_id:null}),total:null,last_id:null},_st);
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:{};
+  const res=(topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:{};
   const rawItems=Array.isArray(res.items)?res.items:[];
   const items=rawItems.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  const posInt=v=>(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)?v:null;
-  const total=(typeof res.total==="number"&&Number.isFinite(res.total)&&res.total>=0)?Math.floor(res.total):items.length;
-  const lastId=typeof res.last_id==="string"?safe(res.last_id,200):"";
+  const parseLastId=v=>{
+    if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s)return{provided:false,valid:true,val:""};
+      return s.length<=200?{provided:true,valid:true,val:s}:{provided:true,valid:false,val:""};
+    }
+    if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
+    return{provided:true,valid:false,val:""};
+  };
+  const rLid=parseLastId(res.last_id);
+  const tLid=parseLastId(topObj.last_id);
+  let lastId="",lastIdUnknown=false;
+  if(!rLid.valid||!tLid.valid){
+    lastIdUnknown=true;
+  }else if(rLid.provided&&tLid.provided){
+    if(rLid.val===tLid.val)lastId=rLid.val;
+    else lastIdUnknown=true;
+  }else if(rLid.provided){
+    lastId=rLid.val;
+  }else if(tLid.provided){
+    lastId=tLid.val;
+  }
+  const parseTotal=v=>{
+    if(v===undefined||v===null)return{provided:false,valid:true,val:null};
+    if(typeof v==="number")return(Number.isSafeInteger(v)&&v>=0&&v<=1e9)?{provided:true,valid:true,val:v}:{provided:true,valid:false,val:null};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s)return{provided:false,valid:true,val:null};
+      if(!/^\d+$/.test(s))return{provided:true,valid:false,val:null};
+      const n=Number(s);
+      return(Number.isSafeInteger(n)&&n>=0&&n<=1e9)?{provided:true,valid:true,val:n}:{provided:true,valid:false,val:null};
+    }
+    return{provided:true,valid:false,val:null};
+  };
+  const rTot=parseTotal(res.total);
+  const tTot=parseTotal(topObj.total);
+  let parsedTotal=null,totalInvalid=false;
+  if(!rTot.valid||!tTot.valid){
+    totalInvalid=true;
+  }else if(rTot.provided&&tTot.provided){
+    if(rTot.val===tTot.val)parsedTotal=rTot.val;
+    else totalInvalid=true;
+  }else if(rTot.provided){
+    parsedTotal=rTot.val;
+  }else if(tTot.provided){
+    parsedTotal=tTot.val;
+  }
+  const total=parsedTotal!==null?parsedTotal:items.length;
   const sliced=items.slice(0,100);
-  const truncated=items.length>100||total>sliced.length;
+  const truncated=items.length>100||total>sliced.length||total<items.length||lastIdUnknown||totalInvalid;
+  const parseBoolFlag=(v,unknownVal)=>{
+    if(v===true||v===1)return true;
+    if(v===false||v===0||v===undefined||v===null)return false;
+    if(typeof v==="string"){
+      const s=v.trim().toLowerCase();
+      if(s==="true"||s==="1"||s==="yes")return true;
+      if(s==="false"||s==="0"||s==="no")return false;
+      return unknownVal;
+    }
+    return unknownVal;
+  };
+  const parsePrice=v=>{
+    if(typeof v==="number")return(Number.isFinite(v)&&v>0&&v<1e9)?String(v):null;
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^\d+(\.\d+)?$/.test(s))return null;
+      const n=Number(s);
+      return(Number.isFinite(n)&&n>0&&n<1e9)?s:null;
+    }
+    return null;
+  };
   return normFinish({total,lastId,truncated,
     items:sliced.map(x=>{const img=[x.primary_image,...(Array.isArray(x.images)?x.images:[])]
         .find(v=>typeof v==="string"&&/^https:\/\/[^\s"'<>]{1,2000}$/.test(v.trim()));
-      const price=(typeof x.price==="number"&&Number.isFinite(x.price)&&x.price>0)?String(x.price)
-        :(typeof x.price==="string"&&/^\d+(\.\d+)?$/.test(x.price.trim())?x.price.trim():null);
-      return{productId:posInt(x.product_id),
+      return{productId:posSafeInt(x.product_id),
       offerId:typeof x.offer_id==="string"?safe(x.offer_id,200):"",
       name:typeof x.name==="string"?safe(x.name,300):"",
-      primaryImage:img?img.trim():"",price,
+      primaryImage:img?img.trim():"",price:parsePrice(x.price),
       currency:typeof x.currency_code==="string"?safe(x.currency_code,16).toUpperCase():"",
-      archived:x.archived===true,sku:posInt(x.sku),
-      hasFbsStocks:x.has_fbs_stocks===true,hasFboStocks:x.has_fbo_stocks===true}})},_st);
+      archived:parseBoolFlag(x.archived,true),sku:posSafeInt(x.sku),
+      hasFbsStocks:parseBoolFlag(x.has_fbs_stocks,false),hasFboStocks:parseBoolFlag(x.has_fbo_stocks,false)}})},_st);
 }
 
 /* 订单只读：/v4/posting/fbs/list，postings 在顶层。归一化时不带买家姓名/地址等个人信息。 */
@@ -2793,10 +2859,33 @@ function normalizePrices_raw(data){
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result)&&data.result)||{};
   const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  const cursor=typeof res.cursor==="string"?res.cursor:(typeof (data&&data.cursor)==="string"?data.cursor:"");
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:{};
+  const parseCursor=v=>{
+    if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s)return{provided:false,valid:true,val:""};
+      return s.length<=500?{provided:true,valid:true,val:s}:{provided:true,valid:false,val:""};
+    }
+    if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
+    return{provided:true,valid:false,val:""};
+  };
+  const rCur=parseCursor(res.cursor);
+  const tCur=parseCursor(topObj.cursor);
+  let cursor="",cursorUnknown=false;
+  if(!rCur.valid||!tCur.valid){
+    cursorUnknown=true;
+  }else if(rCur.provided&&tCur.provided){
+    if(rCur.val===tCur.val)cursor=rCur.val;
+    else cursorUnknown=true;
+  }else if(rCur.provided){
+    cursor=rCur.val;
+  }else if(tCur.provided){
+    cursor=tCur.val;
+  }
   const priceStr=v=>{if(typeof v==="number")return(Number.isFinite(v)&&v>=0&&v<1e9)?String(v):null;
     if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
-  return normFinish({total:list.length,cursor,truncated:list.length>100,
+  return normFinish({total:list.length,cursor,truncated:list.length>100||cursorUnknown,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
       return{productId:posSafeInt(x.product_id),offerId:(typeof x.offer_id==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(x.offer_id.trim()))?x.offer_id.trim():"",
         price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
@@ -2843,9 +2932,37 @@ async function fetchAllPrices(storeName,opts){
       {limit,cursor,filter},fetchFnV,configOverrideV);
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
-    const rawRes=(r.data&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:null;
-    const rawTotal=rawRes&&typeof rawRes.total==="number"?rawRes.total:(r.data&&typeof r.data.total==="number"?r.data.total:null);
-    if(rawTotal!==null&&Number.isFinite(rawTotal)&&rawTotal>=0)upstreamTotal=Math.floor(rawTotal);
+    const readProp=(obj,k)=>{try{return obj[k]}catch(_e){return UNREADABLE}};
+    const rawResV=(r.data&&typeof r.data==="object")?readProp(r.data,"result"):null;
+    if(rawResV===UNREADABLE)truncated=true;
+    const rawRes=(rawResV&&rawResV!==UNREADABLE&&typeof rawResV==="object"&&!Array.isArray(rawResV))?rawResV:null;
+    const rTotRaw=rawRes?readProp(rawRes,"total"):undefined;
+    const tTotRaw=(r.data&&typeof r.data==="object"&&!Array.isArray(r.data))?readProp(r.data,"total"):undefined;
+    const parseTotal=v=>{
+      if(v===UNREADABLE)return{provided:true,valid:false,val:null};
+      if(v===undefined||v===null)return{provided:false,valid:true,val:null};
+      if(typeof v==="number")return(Number.isSafeInteger(v)&&v>=0&&v<=1e9)?{provided:true,valid:true,val:v}:{provided:true,valid:false,val:null};
+      if(typeof v==="string"){
+        const s=v.trim();
+        if(!s)return{provided:false,valid:true,val:null};
+        if(!/^\d+$/.test(s))return{provided:true,valid:false,val:null};
+        const n=Number(s);
+        return(Number.isSafeInteger(n)&&n>=0&&n<=1e9)?{provided:true,valid:true,val:n}:{provided:true,valid:false,val:null};
+      }
+      return{provided:true,valid:false,val:null};
+    };
+    const rTot=parseTotal(rTotRaw);
+    const tTot=parseTotal(tTotRaw);
+    if(!rTot.valid||!tTot.valid){
+      truncated=true;
+    }else if(rTot.provided&&tTot.provided){
+      if(rTot.val===tTot.val)upstreamTotal=rTot.val;
+      else truncated=true;
+    }else if(rTot.provided){
+      upstreamTotal=rTot.val;
+    }else if(tTot.provided){
+      upstreamTotal=tTot.val;
+    }
     const n=normalizePrices(r.data);
     if(n.truncated)truncated=true;
     for(const x of n.items){
@@ -2860,6 +2977,7 @@ async function fetchAllPrices(storeName,opts){
     cursor=nextCursor;
     if(pages>=maxPages){truncated=true;break;}
   }
+  if(upstreamTotal!==null&&items.length!==upstreamTotal)truncated=true;
   const total=upstreamTotal!==null?upstreamTotal:items.length;
   return{ok:true,total,items,pages,truncated,cursor:""};
 }
@@ -4057,14 +4175,35 @@ function normalizeDiscountTasks_raw(data){
         currency:(cc=>cc(row.currency_code)||cc(row.price&&typeof row.price==="object"&&!Array.isArray(row.price)?row.price.currency:""))(v=>typeof v==="string"&&/^[A-Za-z]{3}$/.test(v.trim())?v.trim().toUpperCase():""),
         createdAt:dt(row.created_at),
         expiresAt:dt(row.expired_at,true)??dt(row.expires_at,true)}});
-  const rawLast=res.last_id!=null?res.last_id:(res.lastId!=null?res.lastId:
-    (data&&data.last_id!=null?data.last_id:(data&&data.lastId!=null?data.lastId:null)));
-  const mr=msgId(rawLast);let lastId=mr!=null&&String(mr)!=="0"?String(mr):"";
+  const parseLastId=v=>{
+    if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s||s==="0")return{provided:false,valid:true,val:""};
+      return s.length<=200&&/^\d+$/.test(s)&&Number(s)>0?{provided:true,valid:true,val:s}:{provided:true,valid:false,val:""};
+    }
+    if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
+    return{provided:true,valid:false,val:""};
+  };
+  const resObj=data&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result)?data.result:null;
+  const topObj=data&&typeof data==="object"&&!Array.isArray(data)?data:null;
+  const lids=[resObj?resObj.last_id:undefined,resObj?resObj.lastId:undefined,topObj?topObj.last_id:undefined,topObj?topObj.lastId:undefined].map(parseLastId);
+  let lastId="",lastIdUnknown=false;
+  if(lids.some(x=>!x.valid)){
+    lastIdUnknown=true;
+  }else{
+    const prov=lids.filter(x=>x.provided);
+    if(prov.length>0){
+      if(prov.every(x=>x.val===prov[0].val))lastId=prov[0].val;
+      else lastIdUnknown=true;
+    }
+  }
   const lt=items.length>0?items[items.length-1].taskId:null;
-  if(!lastId&&lt!=null&&String(lt)!=="0"){
+  if(!lastIdUnknown&&!lastId&&lt!=null&&String(lt)!=="0"){
     lastId=String(lt);
   }
-  return normFinish({total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated:list.length>100},_st)}
+  const truncated=list.length>100||lastIdUnknown||(items.length===0&&Boolean(lastId));
+  return normFinish({total:list.length,items,lastId,hasNext:Boolean(lastId&&items.length>0),truncated},_st)}
 async function fetchDiscountTasks(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["status","limit","lastId","fetchFn","configOverride"]);
