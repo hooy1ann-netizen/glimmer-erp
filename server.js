@@ -10920,11 +10920,15 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:(await getOps()).records});
     if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:(await getOps()).schedules});
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
-      const ops=await getOps();
-      const body=await readBody(req)||{};const prev0=findPrevByBodyId(ops.schedules,body.id);
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const opsP=startRead(getOps);opsP.catch(()=>{});
+      const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+      const itemsP=startRead(()=>store.list());itemsP.catch(()=>{});
+      const ops=await opsP;
+      const body=(await bodyP)||{};const prev0=findPrevByBodyId(ops.schedules,body.id);
       const r0=cleanListingSchedule(body,prev0);if(r0.error)return send(res,400,{ok:false,message:r0.error});
       /* 保存前先预览：武装但当前 0 件就绪时降为草稿定时并明说原因，绝不静默拒绝或假武装 */
-      const items=await store.list();
+      const items=await itemsP;
       const prev2=batchPreview(items,r0.schedule,ops.templates);
       let warning="";let forceDisarm=false;
       if(r0.schedule.armed&&(!prev2.ok||!prev2.ready)){
