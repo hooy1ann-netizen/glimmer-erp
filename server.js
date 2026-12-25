@@ -10931,6 +10931,7 @@ function collectionFidelityGate_raw(input){
                 const cappedE=pureField(e,"stockCapped");
                 const st=num(pureField(e,"sourceStock")),th=num(pureField(e,"stockThreshold"));
                 const stValid=st!==null&&st>=0&&Number.isInteger(st);
+                const thValid=th!==null&&Number.isInteger(th)&&th>=1&&th<=100;
                 const ev=(en&&es)?findStockEvidence(en,es):null;
                 if(ev&&ev.invalid){/* 证据不对齐已 blocked */}
                 else if(ev){
@@ -10942,9 +10943,9 @@ function collectionFidelityGate_raw(input){
                   else if(vv.ok){
                     if(reason==="out-of-stock"&&vv.stock!==0)
                       add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须证据源库存严格为 0","unknown");
-                    else if(reason==="low-stock"&&(th===null||th<=0||vv.stock>=th))
+                    else if(reason==="low-stock"&&(!thValid||vv.stock>=th))
                       add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
-                        "低库存剔除须列阈值且证据源库存<阈值","unknown");
+                        "低库存剔除须列整数阈值(1..100)且证据源库存<阈值","unknown");
                     else{
                       evStats.passedCount++;
                       if(!(cappedE===false&&stValid))evStats.rescuedCount++}}}
@@ -10953,9 +10954,9 @@ function collectionFidelityGate_raw(input){
                     add("SUBSET_DECLARATION_INVALID",item+".stockCapped","库存类剔除须 stockCapped 严格为 false，封顶值不得冒充源库存","unknown");
                   if(reason==="out-of-stock"&&(st!==0))
                     add("SUBSET_DECLARATION_INVALID",item+".sourceStock","无库存剔除须 sourceStock 严格为 0","unknown");
-                  else if(reason==="low-stock"&&(st===null||th===null||!Number.isInteger(st)||st<0||th<=0||st>=th))
+                  else if(reason==="low-stock"&&(!stValid||!thValid||st>=th))
                     add("SUBSET_DECLARATION_INVALID",item+".sourceStock",
-                      "低库存剔除须列源库存与阈值且库存<阈值","unknown")}}}}}}}}
+                      "低库存剔除须列整数源库存与整数阈值(1..100)且库存<阈值","unknown")}}}}}}}}
   for(const entry of evEntries)if(!entry.consumed){
     entry.consumed=true;evStats.blockedCount++;
     add("SOURCE_STOCK_EVIDENCE_EXTRA",entry.item,"证据无对应选中/库存剔除规格，多余证据拦截")}
