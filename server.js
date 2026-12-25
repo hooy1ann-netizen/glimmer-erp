@@ -4696,12 +4696,45 @@ async function fetchStoreHealth(storeName,opts){
     overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/warehouse/list",{},
       whSnap.v.fetchFn,whSnap.v.configOverride);
       if(!r.ok)return{ok:false,code:r.code,message:r.message};
-      const list=Array.isArray(r.data&&r.data.result)?r.data.result:[];
-      return{ok:true,total:list.length,
-        active:list.filter(w=>w.status==="created").length,
-        disabled:list.filter(w=>w.status!=="created").length,
-        items:list.slice(0,20).map(w=>({warehouseId:w.warehouse_id||null,
-          name:safe(w.name,120),status:w.status||""}))}}),
+      const unk={ok:true,total:null,active:null,disabled:null,unknownStatus:0,items:[],truncated:true,unknown:true};
+      let list=null;
+      try{
+        const d=r.data;
+        if(d&&typeof d==="object"&&!Array.isArray(d)){
+          const res=d.result;
+          if(Array.isArray(res))list=res;
+          else if(res&&typeof res==="object"&&!Array.isArray(res)){
+            if(Array.isArray(res.warehouses))list=res.warehouses;
+            else if(Array.isArray(res.items))list=res.items;
+          }
+          if(!list){
+            if(Array.isArray(d.warehouses))list=d.warehouses;
+            else if(Array.isArray(d.items))list=d.items;
+          }
+        }
+      }catch(_e){return unk}
+      if(!list)return unk;
+      let dropped=false;const objs=[];
+      for(const w of list){if(w&&typeof w==="object"&&!Array.isArray(w))objs.push(w);else dropped=true}
+      let active=0,disabled=0,unknownStatus=0;const items=[];
+      const rg=(o,k)=>{try{return o[k]}catch(_e){return undefined}};
+      for(let i=0;i<objs.length;i++){
+        const w=objs[i];
+        const rawSt=rg(w,"status");
+        const st=typeof rawSt==="string"?rawSt.trim().toLowerCase():"";
+        if(st==="created")active++;
+        else if(st)disabled++;
+        else unknownStatus++;
+        if(i<20){
+          const rawId=rg(w,"warehouse_id");
+          let wid=null;
+          if(typeof rawId==="string"){const t=rawId.trim();if(t&&t.length<=200)wid=t}
+          else if(typeof rawId==="number"&&Number.isSafeInteger(rawId)&&rawId>0)wid=rawId;
+          items.push({warehouseId:wid,name:safe(rg(w,"name"),120),status:st});
+        }
+      }
+      return{ok:true,total:objs.length,active,disabled,unknownStatus,items,
+        truncated:dropped||unknownStatus>0||objs.length>20}}),
     overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,sampled:r.items.length,
@@ -4725,8 +4758,12 @@ async function fetchStoreHealth(storeName,opts){
   const sections={warehouses,products,orders,returns,chats};
   for(const[k,v]of Object.entries(sections))
     if(!v.ok)deduct(10,({warehouses:"仓库",products:"线上商品",orders:"订单",returns:"退货",chats:"客服会话"}[k]||k)+" 查询失败："+upstreamErrorZh(v.message||v.code||"未知"));
-  if(warehouses.ok&&warehouses.active===0)deduct(15,"无可用仓库（可用状态为 0）");
-  if(warehouses.ok&&warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非可用状态");
+  if(warehouses.ok&&warehouses.unknown)risks.push({points:0,message:"仓库列表形状未知，仓库统计可能不全（未额外扣分）"});
+  else if(warehouses.ok){
+    if(warehouses.unknownStatus>0)risks.push({points:0,message:"有 "+warehouses.unknownStatus+" 个仓库状态未知，仓库统计可能不全（未额外扣分）"});
+    if(warehouses.active===0&&(warehouses.total===0||warehouses.unknownStatus===0))deduct(15,"无可用仓库（可用状态为 0）");
+    if(warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非可用状态");
+  }
   if(products.ok&&products.total===0)deduct(10,"线上商品为 0");
   if(products.ok&&products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
   if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
@@ -4736,7 +4773,7 @@ async function fetchStoreHealth(storeName,opts){
   if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
   if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
   if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
-  const truncated=Boolean((products.ok&&products.truncated)||(orders.ok&&orders.truncated)||(returns.ok&&returns.truncated)||(chats.ok&&chats.truncated));
+  const truncated=Boolean((warehouses.ok&&warehouses.truncated)||(products.ok&&products.truncated)||(orders.ok&&orders.truncated)||(returns.ok&&returns.truncated)||(chats.ok&&chats.truncated));
   score=Math.max(0,score);
   return{ok:true,store:name,readOnly:true,authorized,score,
     level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
