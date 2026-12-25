@@ -3274,17 +3274,23 @@ function validTimeZone(tz){try{new Intl.DateTimeFormat("en",{timeZone:tz});retur
 const marketCache={},marketInflight={};
 function cleanMarketMetrics(arr){
   if(!Array.isArray(arr))return[];
-  return arr.slice(0,3).map(v=>{
-    if(typeof v!=="number"&&typeof v!=="string")return null;
-    if(typeof v==="string"&&v.trim()==="")return null;
-    const n=Number(v);
-    return Number.isFinite(n)?n:null;
+  return arr.slice(0,3).map((v,i)=>{
+    let n;
+    if(typeof v==="number")n=v;
+    else if(typeof v==="string"){
+      const s=v.trim();
+      if(!/^\d+(\.\d+)?$/.test(s))return null;
+      n=Number(s);
+    }else return null;
+    if(!Number.isFinite(n)||n<0)return null;
+    if(i===1)return n<1e12?n:null;
+    return Number.isInteger(n)&&n<=1e9?n:null;
   });
 }
 function normalizeMarket_raw(data){
   const _st={bad:false};
   const _metrics=normArr(null,3,"raw");
-  data=normData(data,{result:normWrap({data:normArr({dimensions:normArr({id:normGuardStr,name:null},10,"raw"),metrics:_metrics},100,"raw"),totals:_metrics})},_st);
+  data=normData(data,{result:normWrap({data:normArr({dimensions:normArr({id:null,name:null},10,"raw"),metrics:_metrics},101,"raw"),totals:_metrics})},_st);
   const res=(data&&data.result)||{};
   const rows=Array.isArray(res.data)?res.data:[];
   return normFinish({rows:rows.slice(0,100).map(r=>{
@@ -3293,11 +3299,12 @@ function normalizeMarket_raw(data){
     return{
       dimensions:dims.slice(0,10).map(d=>{
         const dim=d&&typeof d==="object"?d:{};
-        return{id:dim.id!=null?safe(String(dim.id),120):"",name:safe(dim.name,120)};
+        const id=typeof dim.id==="string"?safe(dim.id.trim(),120):(typeof dim.id==="number"&&Number.isSafeInteger(dim.id)?String(dim.id):"");
+        return{id,name:safe(dim.name,120)};
       }),
       metrics:cleanMarketMetrics(row.metrics)
     };
-  }),totals:cleanMarketMetrics(res.totals)},_st);
+  }),totals:cleanMarketMetrics(res.totals),truncated:rows.length>100},_st);
 }
 async function fetchMarket(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")
@@ -4613,11 +4620,14 @@ async function fetchOverview(storeName,days,opts){
     overviewSection(async()=>{const r=await fetchAllOrders(name,
       Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
-      const byStatus={},amounts={};
+      const byStatus={},amounts={};let unknownAmounts=0;
       for(const o of r.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
-        for(const pr of o.products){const cur=(pr.currency&&pr.currency!=="?")?pr.currency:"CNY";
-          amounts[cur]=Math.round(((amounts[cur]||0)+(Number(pr.price)||0)*(Number(pr.quantity)||0))*100)/100}}
-      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated,byStatus,amountsByCurrency:amounts}}),
+        for(const pr of o.products){
+          if(pr.quantity===0)continue;
+          const cur=typeof pr.currency==="string"?pr.currency.trim().toUpperCase():"";
+          if(pr.quantity==null||pr.price==null||!/^[A-Z]{3}$/.test(cur)){unknownAmounts++;continue}
+          amounts[cur]=Math.round(((amounts[cur]||0)+pr.price*pr.quantity)*100)/100}}
+      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:Boolean(r.truncated||unknownAmounts>0),unknownAmounts,byStatus,amountsByCurrency:amounts}}),
     overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
       if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated}}),
