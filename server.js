@@ -10751,12 +10751,24 @@ function collectionFidelityGate_raw(input){
   if(!src)add("SOURCE_IDENTITY_UNKNOWN","source","源商品身份缺失，补源页对照证据","unknown");
   else{
     const url=str(pureField(src,"url")),offerId=pureField(src,"offerId");
+    let parsedUrl=null;
     if(!url||!/^https?:\/\//.test(url))
       add("SOURCE_IDENTITY_UNKNOWN","source.url","源 URL 缺失或非法，须可追溯源商品页","unknown");
+    else{
+      try{parsedUrl=new URL(url)}catch(_e){
+        add("SOURCE_IDENTITY_UNKNOWN","source.url","源 URL 缺失或非法，须可追溯源商品页","unknown");
+      }
+    }
     const oid=(typeof offerId==="string"&&offerId.trim())?offerId.trim()
       :(typeof offerId==="number"&&Number.isFinite(offerId)?String(offerId):null);
+    const urlMatchesOfferId=(u,id)=>{
+      const segs=u.pathname.split("/");
+      for(const seg of segs)if(seg.replace(/\.html?$/i,"")===id)return true;
+      for(const k of ["id","itemId","offerId"])if(u.searchParams.getAll(k).includes(id))return true;
+      return false;
+    };
     if(!oid)add("SOURCE_IDENTITY_UNKNOWN","source.offerId","源 offer_id 缺失，须可追溯","unknown");
-    else if(url&&!url.includes(oid))
+    else if(parsedUrl&&!urlMatchesOfferId(parsedUrl,oid))
       add("SOURCE_IDENTITY_MISMATCH","source.offerId","offer_id 与源 URL 对不上，疑采错商品");
     if(!str(pureField(src,"platform")))
       add("SOURCE_IDENTITY_UNKNOWN","source.platform","源平台缺失","unknown");
