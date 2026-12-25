@@ -24,8 +24,53 @@ function* safeArrayItems(arr){const CAP=10000;let custom=false;try{custom=arr[Sy
   let it;try{it=arr[Symbol.iterator]()}catch(_e){return}let failed=false;
   for(let step=0;step<CAP;step++){let v;try{const r=it.next();if(r.done)return;v=r.value;failed=false}catch(_e){if(failed)return;failed=true;continue}yield v}}
 function tooManyError(field,max){return{error:`采集字段 ${field} 条数过多（最多${max}条），请精简后重新采集`}}
+const SENSITIVE_PARAM_PARTS=new Set(["token","secret","password","passwd","pwd","auth","session","signature","sign","credential","jwt","cookie","csrf","xsrf"]);
+const SENSITIVE_PARAM_WHOLE=new Set(["apikey","accesskey","sid","ossaccesskeyid","authorization","authheader"]);
+function isSensitiveParamName(name){
+  if(typeof name!=="string"||!name)return false;
+  const lower=name.toLowerCase();
+  const parts=lower.split(/[-_]+/);
+  for(const p of parts){if(SENSITIVE_PARAM_PARTS.has(p))return true}
+  return SENSITIVE_PARAM_WHOLE.has(lower.replace(/[-_]/g,""));
+}
+function cleanCollectedUrl(u){
+  if(typeof u!=="string")return u;
+  try{
+    const parsed=new URL(u);
+    const hasUserinfo=Boolean(parsed.username||parsed.password);
+    const sensitiveKeys=[];
+    parsed.searchParams.forEach((_,k)=>{if(isSensitiveParamName(k))sensitiveKeys.push(k)});
+    let hasSensitiveHash=false;
+    if(parsed.hash&&parsed.hash.length>1){
+      const frag=parsed.hash.slice(1);
+      const qIdx=frag.indexOf("?");
+      const fragQuery=qIdx>=0?frag.slice(qIdx+1):frag;
+      if(fragQuery.includes("=")){
+        const fp=new URLSearchParams(fragQuery);
+        fp.forEach((_,k)=>{if(isSensitiveParamName(k))hasSensitiveHash=true});
+      }
+    }
+    if(!hasUserinfo&&sensitiveKeys.length===0&&!hasSensitiveHash)return u;
+    parsed.username="";
+    parsed.password="";
+    for(const k of sensitiveKeys)parsed.searchParams.delete(k);
+    if(hasSensitiveHash)parsed.hash="";
+    return parsed.toString();
+  }catch(_e){return u}
+}
+function stripUrlUserinfo(u){
+  if(typeof u!=="string")return u;
+  try{
+    const parsed=new URL(u);
+    if(!parsed.username&&!parsed.password)return u;
+    parsed.username="";
+    parsed.password="";
+    return parsed.toString();
+  }catch(_e){return u}
+}
 function cleanUrlList(arr,max,field="images[]"){const out=[],seen=new Set();try{if(!Array.isArray(arr))return{list:out}}catch(_e){return{list:out}}
   for(const e of safeArrayItems(arr)){try{const r=cleanStr(e,2048,field);if(r.error)return{error:r.error};let u=r.val;if(!/^https?:\/\//i.test(u))continue;
+    u=stripUrlUserinfo(u);
     if(/avatar|shop[-_]?logo|company[-_]?logo|wangwang|qrcode|sprite|placeholder|favicon|spacer|blank\.gif|\/(?:icon|icons|logo|banner|avatar)s?\//i.test(u))continue;
     u=u.replace(/(\.(?:jpg|jpeg|png|webp))_\d+x\d+(?:q\d+)?\.(?:jpg|jpeg|png|webp)(?=\?|$)/i,"$1");
     if(!seen.has(u)){if(out.length>=max)return tooManyError(field.replace(/\[\]$/,""),max);seen.add(u);out.push(u)}}catch(_e){continue}}return{list:out}}
@@ -36,7 +81,7 @@ function cleanSkus(raw){const out=[],seen=new Set();try{if(!Array.isArray(raw))r
     const rSv=cleanStr(typeof e.specValue==="number"?String(e.specValue):e.specValue,200,"skus[].specValue");if(rSv.error)return{error:rSv.error};
     const rImg=cleanStr(e.image,2048,"skus[].image");if(rImg.error)return{error:rImg.error};
     const skuId=rId.val,specName=rSn.val,specValue=rSv.val,
-      price=optPrice(e.price),stock=optInt(e.stock,999999999),imgRaw=rImg.val,image=/^https?:\/\//i.test(imgRaw)?imgRaw:"";
+      price=optPrice(e.price),stock=optInt(e.stock,999999999),imgRaw=rImg.val,image=/^https?:\/\//i.test(imgRaw)?stripUrlUserinfo(imgRaw):"";
     if(!skuId&&!specName&&!specValue&&price===null&&stock===null&&!image)continue;
     const sig=skuId+"\u0001"+specName+"\u0001"+specValue;if(seen.has(sig))continue;
     if(out.length>=200)return tooManyError("skus",200);
@@ -2181,6 +2226,24 @@ function publicInboxItem_raw(item){
   const special=new Set(["assetLifecycle","imagePlan","specSelection","pricingCalc","listingSubmission","video","pricing","listingDraft"]);
   for(const k of keys.slice(0,10000)){if(!special.has(k)){
     try{out[k]=item[k]}catch(_e){/* 单字段不可读省略，保留其余合法字段 */}}}
+  if(typeof out.url==="string")out.url=cleanCollectedUrl(out.url);
+  if(typeof out.canonicalUrl==="string")out.canonicalUrl=cleanCollectedUrl(out.canonicalUrl);
+  const mapImgArr=arr=>{const r=[];for(let i=0;i<arr.length;i++){try{const e=arr[i];r.push(typeof e==="string"?stripUrlUserinfo(e):e)}catch(_e){r.push(null)}}return r};
+  if(Array.isArray(out.images))out.images=mapImgArr(out.images);
+  if(Array.isArray(out.detailImages))out.detailImages=mapImgArr(out.detailImages);
+  if(Array.isArray(out.skus))out.skus=out.skus.map(s=>{
+    try{
+      if(!s||typeof s!=="object"||Array.isArray(s))return s;
+      if(typeof s.image!=="string")return s;
+      try{return{...s,image:stripUrlUserinfo(s.image)}}catch(_e){
+        const o={};
+        let ks=[];try{ks=Object.keys(s)}catch(_e2){return o}
+        for(const k of ks){try{o[k]=s[k]}catch(_e2){}}
+        if(typeof o.image==="string")o.image=stripUrlUserinfo(o.image);
+        return o;
+      }
+    }catch(_e){return null}
+  });
   if(has("listingSubmission")){try{out.listingSubmission=cleanListingSubmission(item.listingSubmission)}catch(_e){out.listingSubmission=null}}
   if(has("video")){
     try{
@@ -5728,7 +5791,7 @@ function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);con
     const ids=u.searchParams.getAll("id"),tid=ids.length===1?normNumId(ids[0]):"";
     if((host==="item.taobao.com"||host==="detail.tmall.com")&&tid)return"https://"+host+"/item.htm?id="+tid;
   }
-  u.hash="";const keep=[];u.searchParams.forEach((v,k)=>{if(!/^(utm_|spm|scm|pvid|tracelog|bxsign|ali_trackid|clickid|_t|timestamp|skuId)/i.test(k))keep.push([k,v])});
+  u.hash="";const keep=[];u.searchParams.forEach((v,k)=>{if(!/^(utm_|spm|scm|pvid|tracelog|bxsign|ali_trackid|clickid|_t|timestamp|skuId)/i.test(k)&&!isSensitiveParamName(k))keep.push([k,v])});
   keep.sort();const q=keep.map(x=>encodeURIComponent(x[0])+"="+encodeURIComponent(x[1])).join("&");
   return"https://"+host+(u.port?":"+u.port:"")+u.pathname.replace(/\/+$/,"")+(q?"?"+q:"");}catch(_e){return str}}
 function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const orig=new URL(s);
@@ -5781,7 +5844,7 @@ function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))re
   const canonicalUrl=normalizeUrl(url),now=new Date().toISOString();
   return{item:{id:"gl_"+crypto.randomBytes(6).toString("hex"),dedupeKey:dedupeKey(url),
     platform:detectPlatform(canonicalUrl),
-    title,url,canonicalUrl,price,minPrice,maxPrice,priceRange,shop:shopRes.val,note:noteRes.val,
+    title,url:cleanCollectedUrl(url),canonicalUrl,price,minPrice,maxPrice,priceRange,shop:shopRes.val,note:noteRes.val,
     images,detailImages,skus,skuCount,attributes,specs:specsRes.val,
     collectedAt:collectedAt||now,receivedAt:now,status:"inbox"}}}
 
