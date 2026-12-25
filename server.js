@@ -8613,12 +8613,19 @@ function elasticJoinCheck_raw(input){
   const freightOverride=num(rawFreight);
   const weightGParsed=num(cfg.weightG);
   const weightG=weightGParsed!=null?weightGParsed:100;
-  const tier=cfg.tier==="vat20"?"vat20":"now25";
-  const rawMinProfit=cfg.minProfit;
-  const minProfit=num(rawMinProfit!=null?rawMinProfit:cfg.minNetProfit);
+  const rawTier=cfg.tier;
+  const tierValid=!hasVal(rawTier)||rawTier==="now25"||rawTier==="vat20";
+  const tier=rawTier==="vat20"?"vat20":"now25";
+  const rawMinProfit=pick("minProfit","minNetProfit");
+  const hasMinProfit=hasVal(rawMinProfit);
+  const minProfitParsed=hasMinProfit?num(rawMinProfit):null;
+  const minProfitValid=!hasMinProfit||(minProfitParsed!==null&&minProfitParsed>=0);
+  const minProfit=minProfitValid?minProfitParsed:null;
 
   const blockers=[];
   if(!cardRatioValid)blockers.push("卡价比 cardRatio 须为 0.1–1（默认 0.88）");
+  if(!tierValid)blockers.push("守线档位 tier 须为 now25 或 vat20");
+  if(!minProfitValid)blockers.push("每件净利润下限 minProfit 须为不小于 0 的数字");
 
   let joinMaxPrice=null;
   let derivedMaxPrice=null;
@@ -10340,7 +10347,9 @@ function buildFastLanePlan_raw(input){
           weightG:pv.weightG,
           lenCm:pv.lenCm,widCm:pv.widCm,heiCm:pv.heiCm,
           freight:pv.freight,
-          tier
+          tier:inp.tier,
+          minProfit:inp.minProfit,
+          minNetProfit:inp.minNetProfit
         });
         elasticResults.push({offerId:pv.offerId,variant:label,...ej});
         if(!ej.ok){
