@@ -7910,12 +7910,12 @@ function publicInvite_raw(c){
   const snap={};
   for(const k of["id","createdAt","expiresAt","usedBy","usedAt","revokedAt"]){
     const v=safeGet(c,k);
-    snap[k]=v===UNREADABLE?((k==="revokedAt"||k==="usedBy")?true:undefined):v;
+    snap[k]=v===UNREADABLE?((k==="revokedAt"||k==="usedBy"||k==="usedAt")?true:undefined):v;
   }
   c=snap;
   const now=Date.now(),expClean=strictOrigUpdatedAt(c&&c.expiresAt,FUTURE_DATE_MAX_MS),exp=expClean?Date.parse(expClean):NaN;
   return{id:cleanInviteId(c&&c.id),createdAt:strictOrigUpdatedAt(c.createdAt)||null,expiresAt:expClean||null,usedBy:cleanInviteEmail(c&&c.usedBy),usedAt:strictOrigUpdatedAt(c.usedAt)||null,
-  revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":c.usedBy?"used":!(exp>now)?"expired":"active"}}
+  revokedAt:strictOrigUpdatedAt(c.revokedAt)||null,status:c.revokedAt?"revoked":(c.usedBy||c.usedAt)?"used":!(exp>now)?"expired":"active"}}
 function cleanSessionsContainer_raw(raw,nowMs=Date.now()){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return{};
   const out={};let keys;try{keys=Object.keys(raw)}catch(_e){return{}}
@@ -7940,34 +7940,39 @@ function cleanAuthContainer_raw(raw){
       hash:typeof get(a,"hash")==="string"&&/^[0-9a-f]{128}$/.test(get(a,"hash"))?get(a,"hash"):"invalid"};
     const createdAt=strictOrigUpdatedAt(get(a,"createdAt"));if(createdAt)out.createdAt=createdAt;
     accounts[k]=out}
+  const seenHashes=new Set();
   if(plain(srcI))for(const k of Object.keys(srcI)){
     if(cleanInviteId(k)!==k||k==="__proto__"||k==="constructor"||k==="prototype")continue;
     const c=get(srcI,k);if(!plain(c)){inviteCodes[k]=null;continue}
-    const out={};
-    if(has(c,"id"))out.id=cleanInviteId(get(c,"id"));
+    const out={id:k};
     if(typeof get(c,"hash")==="string"&&/^[0-9a-f]{64}$/.test(get(c,"hash")))out.hash=get(c,"hash");
     if(has(c,"createdAt"))out.createdAt=strictOrigUpdatedAt(get(c,"createdAt"))||null;
     if(has(c,"expiresAt"))out.expiresAt=strictOrigUpdatedAt(get(c,"expiresAt"),FUTURE_DATE_MAX_MS)||null;
     if(has(c,"usedBy")){const v=get(c,"usedBy");out.usedBy=cleanInviteEmail(v)||(v?"invalid":null)}
-    if(has(c,"usedAt"))out.usedAt=strictOrigUpdatedAt(get(c,"usedAt"))||null;
+    if(has(c,"usedAt")){const v=get(c,"usedAt");out.usedAt=strictOrigUpdatedAt(v)||null;if(v&&!out.usedBy)out.usedBy="invalid"}
     if(has(c,"revokedAt")){const v=get(c,"revokedAt");out.revokedAt=strictOrigUpdatedAt(v)||(v?"invalid":null)}
     if(has(c,"createdBy"))out.createdBy=cleanInviteEmail(get(c,"createdBy"));
+    if(out.hash){if(seenHashes.has(out.hash)){if(!out.usedBy&&!out.revokedAt)out.revokedAt="invalid"}else seenHashes.add(out.hash)}
     inviteCodes[k]=out}
   return{accounts,inviteCodes}}
+function isValidDedupeKey(k){
+  return typeof k==="string"&&k.length>0&&k.length<=4096&&k.trim()===k&&!/[\u0000-\u001f\u007f]/.test(k)}
 function cleanItemsContainer_raw(raw){
   if(!Array.isArray(raw))return[];
-  const out=[],len=raw.length;
+  const out=[],seenIds=new Set(),seenKeys=new Set(),len=raw.length;
   for(let i=0;i<len;i++){try{const it=raw[i];
     if(!it||typeof it!=="object"||Array.isArray(it))continue;
     const proto=Object.getPrototypeOf(it);if(proto!==Object.prototype&&proto!==null)continue;
     const id=it.id,dk=it.dedupeKey;
-    if(typeof id==="string"&&id.length>0&&typeof dk==="string"&&dk.length>0)out.push(it)}catch(_e){}}
+    if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(id))continue;
+    if(!isValidDedupeKey(dk)||seenIds.has(id)||seenKeys.has(dk))continue;
+    seenIds.add(id);seenKeys.add(dk);out.push(it)}catch(_e){}}
   return out}
 function cleanDeletedKeysContainer_raw(raw){
   if(!Array.isArray(raw))return[];
   const out=[],seen=new Set(),len=raw.length;
   for(let i=0;i<len;i++){try{const k=raw[i];
-    if(typeof k==="string"&&k.length>0&&!seen.has(k)){seen.add(k);out.push(k)}}catch(_e){}}
+    if(isValidDedupeKey(k)&&!seen.has(k)){seen.add(k);out.push(k)}}catch(_e){}}
   return out}
 function isValidAccount(acct,key){
   let acctIsArr;try{acctIsArr=Array.isArray(acct)}catch(_e){return false}
