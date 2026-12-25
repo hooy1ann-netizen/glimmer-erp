@@ -2628,7 +2628,7 @@ function _ordStr(v,max=120){return typeof v==="string"?safe(v,max):""}
 function _ordId(v){return(typeof v==="string"&&v.trim())?safe(v,120):(typeof v==="number"&&Number.isFinite(v)?v:null)}
 /* 返回 null=缺失/非法，0=明确0 */
 function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&v<=1e9&&Math.floor(v)===v?v:null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<=1e9&&Math.floor(n)===n?n:null}return null}
-function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0?safe(t,40):null}return null}
+function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&v<1e9?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<1e9?safe(t,40):null}return null}
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
 function normalizeOrders_raw(data){
@@ -2649,10 +2649,12 @@ function normalizeOrders_raw(data){
       ...(()=>{const fd=x.financial_data&&typeof x.financial_data==="object"?x.financial_data:{};
         const fp=(Array.isArray(fd.products)?fd.products:[]).filter(pr=>pr&&typeof pr==="object");
         const src=fp.length?fp:(Array.isArray(x.products)?x.products:[]);
-        let amt=null,cur=null,mixed=false;for(const pr of src){const p=_ordPrice(pr.price);if(p===null)continue;
-          const q0=_ordQty(pr.quantity),q=q0===null?1:q0;amt=(amt||0)+Number(p)*q;if(q===0)continue;const c=_ordStr(pr.currency_code,16).toUpperCase();if(cur===null)cur=c;else if(c!==cur)mixed=true}
-        if(mixed)return{amount:null,amountCurrency:""};
-        return{amount:amt===null?null:Math.round(amt*100)/100,amountCurrency:cur||""}})()}))},_st);
+        let amt=null,cur=null,mixed=false;for(const pr of src){const q=_ordQty(pr.quantity);if(q===null)return{amount:null,amountCurrency:""};
+          if(q===0){if(amt===null)amt=0;continue}
+          const p=_ordPrice(pr.price);if(p===null)return{amount:null,amountCurrency:""};
+          amt=(amt||0)+Number(p)*q;const c=_ordStr(pr.currency_code,16).toUpperCase();if(cur===null)cur=c;else if(c!==cur)mixed=true}
+        if(mixed||amt===null||!Number.isFinite(amt)||amt>=1e9)return{amount:null,amountCurrency:""};
+        return{amount:Math.round(amt*100)/100,amountCurrency:cur||""}})()}))},_st);
 }
 /* 退货只读：/v2/returns/rfbs/list（实证可用；/v1/returns/list 两店为空不覆盖）。
    归一化不带买家个人信息，只留单号/状态/原因/商品。 */
@@ -8888,11 +8890,16 @@ function elasticPatrolPlan_raw(input){
     return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"]};
   if(inRaw===true)return{action:"none",note:"已在弹性内，巡查守卡价",blockers:[]};
   if(inRaw!==false)return{action:"recheck",blockers:["inElastic 须直读为 true/false，巡查直读后再定"]};
-  const cand=typeof candRaw==="number"&&Number.isFinite(candRaw)&&candRaw>0?candRaw:null;
-  const card=typeof cardRaw==="number"&&Number.isFinite(cardRaw)&&cardRaw>0?cardRaw:null;
+  const parsePrice=(v)=>{
+    let n=null;
+    if(typeof v==="number")n=v;
+    else if(typeof v==="string"){const s=v.trim();if(/^\d+(\.\d+)?$/.test(s))n=Number(s)}
+    return Number.isFinite(n)&&n>=0.01&&n<=1e7?n:null;
+  };
+  const cand=parsePrice(candRaw),card=parsePrice(cardRaw);
   if(cand===null)return{action:"patrol",note:"弹性候选名单滞后未生成，巡查候选出现即加入守卡价"+(card?"¥"+card:""),blockers:[]};
   return{action:"join",candidateLimit:cand,targetCardPrice:card,
-    note:"候选已出现，以限价¥"+cand+"加入守卡价"+(card?"¥"+card:"")+"；限价守不住先抬最高价换限价",blockers:[]}}
+    note:"候选已出现，以限价¥"+cand+"加入守卡价"+(card?"¥"+card:"")+"；限价守不住不要硬加，等限价重算或单测后再定",blockers:[]}}
 function elasticPatrolPlan(input){try{return elasticPatrolPlan_raw(input)}catch(_e){
   return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"],inputUnreadable:true}}}
 /* 7 ERP价格翻倍修正：实际≈2倍预期须API调回+直读验证 */
