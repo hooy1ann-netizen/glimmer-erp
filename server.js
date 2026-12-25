@@ -10989,7 +10989,10 @@ function collectionFidelityGate_raw(input){
         if(new Set(list).size!==list.length)
           add("VARIANT_IMAGE_MISMATCH","images.variantMainRefs","变体主图重复，疑串款共用主图");
         for(const r of variantRefs)if(!list.includes(r))
-          add("VARIANT_IMAGE_MISMATCH","images.variantMainRefs","规格主图不在图片清单内，疑串款")}}}
+          add("VARIANT_IMAGE_MISMATCH","images.variantMainRefs","规格主图不在图片清单内，疑串款");
+        const mc=pureField(imgs,"mainCount");
+        if(Number.isInteger(mc)&&mc>=0&&mc<len)
+          add("IMAGE_COUNT_MISMATCH","images.mainCount","主图数少于变体专属主图数")}}}
   const certs=obj(o,"certificates");
   if(!certs)add("CERTIFICATE_UNCHECKED","certificates","跨境证书区未核，逐份核后判定","unknown");
   else{
