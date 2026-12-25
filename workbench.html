@@ -638,6 +638,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>客服 · 只读</h2>
 <p>只看会话与消息，不回复、不标已读。点会话看最近消息。</p>
 <div class="row"><button class="ghost" data-chats-store="old">TimeLife Gear客服会话</button><button class="ghost" data-chats-store="new">口袋里的纽扣客服会话</button></div>
+<div class="row"><button class="ghost" data-selfcheck-store="old">TimeLife Gear凭证自检</button><button class="ghost" data-selfcheck-store="new">口袋里的纽扣凭证自检</button></div>
+<div class="meta" id="selfCheckResult"></div>
 <div class="meta" id="chatsResult">点上方按钮加载</div>
 <hr class="divider">
 <h2>买家议价 · 只读</h2>
@@ -1141,9 +1143,9 @@ $("stockWriteBtn").onclick=async function(){
  }finally{btn.disabled=false}};
 function storeNameZh(n){return n==="new"?"口袋里的纽扣":"TimeLife Gear"}
 var FX_RUB_CNY=10.4;
-function cnyOf(v,cur){if(v===null||v===undefined)return null;if(typeof v==="string"){if(!v.trim())return null}else if(typeof v!=="number")return null;var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").trim().toUpperCase();if(cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")return n;if(cur==="RUB"||cur==="₽")return n/FX_RUB_CNY;return null}
-function moneyCny(v,cur){var c=cnyOf(v,cur);if(c===null)return esc(v==null?"—":v)+(cur?" "+esc(cur):"");var out='<span class="cny">¥'+c.toFixed(2)+'</span>';var cc=String(cur||"").toUpperCase();if(cc==="RUB"||cc==="₽")out+=' <span class="rub">（₽'+Number(v).toLocaleString("zh-CN",{maximumFractionDigits:2})+'）</span>';return out}
-function moneyCnyText(v,cur){var c=cnyOf(v,cur);return c===null?String(v==null?"—":v):"¥"+c.toFixed(2)}
+function cnyOf(v,cur){if(v===null||v===undefined)return null;if(typeof v==="string"){if(!v.trim())return null}else if(typeof v!=="number")return null;var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").trim().toUpperCase();if((cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")&&Math.abs(n)>1e15)return null;if(cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")return n;if(cur==="RUB"||cur==="₽"){var r=n/FX_RUB_CNY;return Math.abs(r)>1e15?null:r}return null}
+function moneyCny(v,cur){var c=cnyOf(v,cur);if(c===null){var _cc=String(cur||"").trim().toUpperCase();if(v!=null&&isFinite(Number(v))&&(_cc===""||_cc==="?"||_cc==="CNY"||_cc==="RMB"||_cc==="¥"||_cc==="RUB"||_cc==="₽"))return "—";return esc(v==null?"—":v)+(cur?" "+esc(cur):"")}var out='<span class="cny">¥'+c.toFixed(2)+'</span>';var cc=String(cur||"").trim().toUpperCase();if(cc==="RUB"||cc==="₽")out+=' <span class="rub">（₽'+Number(v).toLocaleString("zh-CN",{maximumFractionDigits:2})+'）</span>';return out}
+function moneyCnyText(v,cur){var c=cnyOf(v,cur);if(c===null){var _cc=String(cur||"").trim().toUpperCase();if(v!=null&&isFinite(Number(v))&&(_cc===""||_cc==="?"||_cc==="CNY"||_cc==="RMB"||_cc==="¥"||_cc==="RUB"||_cc==="₽"))return "—";return String(v==null?"—":v)}return "¥"+c.toFixed(2)}
 var STATUS_ZH={delivering:"配送中",awaiting_deliver:"待发货",awaiting_packaging:"待打包",posting_transferring_to_delivery:"交接配送中",delivered:"已签收",cancelled:"已取消",canceled:"已取消",new:"新建",NEW:"待处理",pending:"待处理",open:"待处理",closed:"已关闭",resolved:"已解决",in_progress:"跟进中",approved:"已同意",rejected:"已拒绝",declined:"已拒绝",accepted:"已接受",expired:"已过期",returned:"已退货",refunded:"已退款",returning:"退回中",received:"已收到",draft:"草稿",ready:"待组包",done:"已完成",active:"有效",used:"已使用",revoked:"已作废",submitted:"已提交",failed:"失败",success:"成功",processing:"处理中",shipped:"已发货",packed:"已打包",dispatched:"已出库",invalid:"未通过",ready_to_submit:"可准备",generated:"已生成",archived:"已归档",cleanup_pending:"待清理",cleaned:"已清理",not_started:"未开始",armed:"已武装",scheduled:"已排期",running:"运行中",completed:"已完成",error:"出错",OnWayToOzon:"退回平台仓途中",on_way_to_ozon:"退回平台仓途中",OnWayToSeller:"退回商家途中",on_way_to_seller:"退回商家途中",ReceivedBySeller:"商家已收到退货",received_by_seller:"商家已收到退货",MoneyReturned:"退款已退回",money_returned:"退款已退回",ReturnedToBuyer:"已退回买家",returned_to_buyer:"已退回买家",MovingToOzon:"退回平台仓途中",moving_to_ozon:"退回平台仓途中",MovingToSeller:"退回商家途中",moving_to_seller:"退回商家途中",WaitingForSeller:"等待商家处理",waiting_for_seller:"等待商家处理",CompensationPaid:"已赔付",compensation_paid:"已赔付",CancelledByBuyer:"买家已取消退货",cancelled_by_buyer:"买家已取消退货",RejectedBySeller:"商家已拒绝",rejected_by_seller:"商家已拒绝",DisputeOpened:"争议处理中",dispute_opened:"争议处理中"};
 function statusZh(v){if(v==null||v==="")return"—";var k=String(v);return STATUS_ZH[k]||STATUS_ZH[k.toLowerCase()]||"其他状态"}
 function errZh(m){var t=String(m||"").trim();if(!t)return"加载失败";if(/[\u4e00-\u9fff]/.test(t))return t;
@@ -1180,7 +1182,7 @@ function loadOrders(storeName){
   box.innerHTML="<b>"+storeNameZh(storeName)+"订单</b> 近30天 "+esc(r.j.total)+" 单（只读，已自动加载全部 "+items.length+" 单"+(r.j.truncated?"，分页未翻完":"")+"）"+chart+
    (items.length?items.map(function(x){
     var prods=(x.products||[]).map(function(pr){return esc(pr.offerId||pr.name||"—")+" ×"+(pr.quantity===null||pr.quantity===undefined?"—":esc(pr.quantity))}).join("、");
-    var amt=cnyOf(x.amount,x.amountCurrency);if(amt===null){var _ps=x.products||[],_c0=null,_mix=false,_hasP=false;function _wbQ(qv){if(typeof qv==="number")return isFinite(qv)&&qv>=0&&qv<=1e9&&Math.floor(qv)===qv?qv:1;if(typeof qv==="string"&&qv.trim()){var qt=Number(qv.trim());return isFinite(qt)&&qt>=0&&qt<=1e9&&Math.floor(qt)===qt?qt:1}return 1}function _wbP(pv){if(typeof pv==="number")return isFinite(pv)&&pv>=0;if(typeof pv==="string"){var ps=pv.trim();if(!/^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(ps))return false;var pt=Number(ps);return isFinite(pt)&&pt>=0}return false}for(var _i=0;_i<_ps.length;_i++){if(!_wbP(_ps[_i].price))continue;if(_wbQ(_ps[_i].quantity)===0)continue;var _cc=String(_ps[_i].currency||"").trim().toUpperCase();if(_c0===null)_c0=_cc;else if(_cc!==_c0){_mix=true;break}}if(!_mix){amt=_ps.reduce(function(a,pr){if(!_wbP(pr.price))return a;var c=cnyOf(pr.price,pr.currency);if(c===null)return a;_hasP=true;var q=_wbQ(pr.quantity);return a+c*q},0);if(!_hasP)amt=null}}
+    var amt=cnyOf(x.amount,x.amountCurrency);if(amt===null){var _ps=x.products||[],_c0=null,_mix=false,_hasP=false,_overCap=false;function _wbQ(qv){if(typeof qv==="number")return isFinite(qv)&&qv>=0&&qv<=1e9&&Math.floor(qv)===qv?qv:1;if(typeof qv==="string"){var qs=qv.trim();if(!/^\d+(\.\d+)?$/.test(qs))return 1;var qt=Number(qs);return isFinite(qt)&&qt>=0&&qt<=1e9&&Math.floor(qt)===qt?qt:1}return 1}function _wbP(pv){if(typeof pv==="number")return isFinite(pv)&&pv>=0;if(typeof pv==="string"){var ps=pv.trim();if(!/^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(ps))return false;var pt=Number(ps);return isFinite(pt)&&pt>=0}return false}function _wbNF(pv){return(typeof pv==="number"&&!isFinite(pv))||(typeof pv==="string"&&/^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(pv.trim())&&!isFinite(Number(pv.trim())))}for(var _i=0;_i<_ps.length;_i++){if(!_wbP(_ps[_i].price)&&!_wbNF(_ps[_i].price))continue;if(_wbQ(_ps[_i].quantity)===0)continue;var _cc=String(_ps[_i].currency||"").trim().toUpperCase();if(_c0===null)_c0=_cc;else if(_cc!==_c0){_mix=true;break}}if(!_mix){amt=_ps.reduce(function(a,pr){if(!_wbP(pr.price)){if(_wbNF(pr.price)){if(_wbQ(pr.quantity)>0){var _nc=String(pr.currency||"").trim().toUpperCase();if(_nc==="CNY"||_nc==="RMB"||_nc==="¥"||_nc===""||_nc==="?"||_nc==="RUB"||_nc==="₽")_overCap=true}}return a}var q=_wbQ(pr.quantity);var c=cnyOf(pr.price,pr.currency);if(c===null){if(q>0){var _rc=String(pr.currency||"").trim().toUpperCase();if(_rc==="CNY"||_rc==="RMB"||_rc==="¥"||_rc===""||_rc==="?"||_rc==="RUB"||_rc==="₽")_overCap=true}return a}_hasP=true;return a+c*q},0);if(_overCap||!isFinite(amt)||Math.abs(amt)>1e15)amt=null;if(!_hasP)amt=null}}
     return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||"—")+'</b> · '+prods+' · 金额 '+(amt===null?'—':'<span class="cny">¥'+amt.toFixed(2)+'</span>')+
      (x.shipmentDate?' · 发货截止 '+esc(String(x.shipmentDate).slice(0,16).replace("T"," ")):'')+
      (x.deliveringDate?' · 预计送达 '+esc(String(x.deliveringDate).slice(0,10)):'')+'</div>'}).join("")
@@ -1582,6 +1584,27 @@ function loadChats(storeName){
  .finally(function(){if(seq===chatsSeq)btns.forEach(function(b){b.disabled=false})})}
 document.querySelectorAll("button[data-chats-store]").forEach(function(b){
  b.onclick=function(){loadChats(b.getAttribute("data-chats-store"))}});
+function runSelfCheck(storeName){
+ var box=$("selfCheckResult");if(!box)return;
+ var btns=document.querySelectorAll("button[data-selfcheck-store]");
+ btns.forEach(function(b){b.disabled=true});
+ box.innerHTML='<span class="spinner" aria-hidden="true"></span> 自检中…';
+ api("/api/v1/lotmi/self-check?store="+encodeURIComponent(storeName)).then(function(r){
+  var j=r.j||{};
+  if(!j.checks){box.textContent=errZh(j.message)||"自检失败";return}
+  var parts=j.checks.map(function(c){
+   if(c.skipped)return c.name+": skipped";
+   return c.name+": "+(c.ok?"200 OK":(c.status||"err")+(c.upstreamMessage?" ("+c.upstreamMessage+")":""));
+  });
+  var rolesText="角色: "+((j.roles&&j.roles.length)?j.roles.join(", "):(j.rolesRecognized?"（上游未返回角色名）":"（响应形状未识别，不断言权限）"));
+  var expText="到期时间: "+(j.expiresAt||"无");
+  var d=(j.checks.find(function(c){return c.diag})||{}).diag;
+  var diagText=d?[d.clientIdLast4?("Client-Id 末4位: "+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹: "+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间: "+d.updatedAt):""].filter(Boolean).join("；"):"";
+  box.textContent=[storeNameZh(storeName)+" 凭证自检",parts.join(" | "),rolesText,expText,diagText].filter(Boolean).join("；");
+ }).catch(function(e){box.textContent="请求失败："+errZh(e&&e.message)}).finally(function(){btns.forEach(function(b){b.disabled=false})});
+}
+document.querySelectorAll("button[data-selfcheck-store]").forEach(function(b){
+ b.onclick=function(){runSelfCheck(b.getAttribute("data-selfcheck-store"))}});
 function loadDiscount(storeName){
  var box=$("discountResult");if(!box)return;
  var seq=++discountSeq;
