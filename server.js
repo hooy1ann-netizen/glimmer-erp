@@ -8975,8 +8975,8 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       if(updated)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur)]);
       const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated,item:cur,total:neonTotal(c)}}
     const ins=await this.sql("INSERT INTO glimmer_items(id,dedupe_key,data) VALUES($1,$2,$3) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id",[item.id,item.dedupeKey,JSON.stringify(item)]);
-    const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
-    if(!neonRows(ins)[0]){const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+    if(!neonRows(ins)[0]){const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");
+      const again=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
       if(neonRows(again)[0]){const cur2=neonItem(again);
         if(!cur2){await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(item)]);
           return{duplicate:true,updated:true,item,total:neonTotal(c)}}
@@ -8984,7 +8984,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
         if(upd2)await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(cur2)]);
         return{duplicate:true,updated:upd2,item:cur2,total:neonTotal(c)}}
       return{duplicate:true,updated:false,item,total:neonTotal(c)}}
-    await this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]);
+    const startSql=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+    const countP=startSql(()=>this.sql("SELECT count(*)::int AS n FROM glimmer_items"));
+    const delP=startSql(()=>this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]));
+    countP.catch(()=>{});delP.catch(()=>{});
+    const c=await countP;
+    await delP;
     return{duplicate:false,item,total:neonTotal(c)}})}
   async patch(id,p){await this.init();return this.withItemLock(async()=>{const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);
     const it=neonItem(r);if(!it)return null;
