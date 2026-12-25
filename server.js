@@ -3581,6 +3581,8 @@ const categoryTreeCache={},categoryTreeInflight={};
 const CATEGORY_TREE_TTL_MS=600000;
 const overviewCache={},overviewInflight={};
 const OVERVIEW_CACHE_TTL_MS=30000;
+const storeHealthCache={},storeHealthInflight={};
+const STORE_HEALTH_CACHE_TTL_MS=30000;
 function cleanMarketMetrics(arr){
   if(!Array.isArray(arr))return[];
   return arr.slice(0,3).map((v,i)=>{
@@ -5478,105 +5480,140 @@ async function fetchStoreHealth(storeName,opts){
     if(cfgSnap.bad)return optsBad("店铺健康",cfgSnap.bad,{store:name});
     const cfg=cfgSnap.v.configOverride||await lotmiConfig(name);
     authorized=Boolean(cfg.configured)}
+  else authorized=Boolean(authorized);
   const whSnap=optsSnap(lazy,["fetchFn","configOverride"]);
   if(whSnap.bad)return optsBad("店铺健康",whSnap.bad,{store:name});
-  const risks=[];let score=100;
-  const deduct=(pts,msg)=>{score-=pts;risks.push({points:pts,message:msg})};
-  if(!authorized)deduct(60,"店铺未授权或密钥不可用");
-  const [warehouses,products,orders,returns,chats]=await Promise.all([
-    overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/warehouse/list",{},
-      whSnap.v.fetchFn,whSnap.v.configOverride);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message};
-      const unk={ok:true,total:null,active:null,disabled:null,unknownStatus:0,items:[],truncated:true,unknown:true};
-      let list=null;
-      try{
-        const d=r.data;
-        if(d&&typeof d==="object"&&!Array.isArray(d)){
-          const res=d.result;
-          if(Array.isArray(res))list=res;
-          else if(res&&typeof res==="object"&&!Array.isArray(res)){
-            if(Array.isArray(res.warehouses))list=res.warehouses;
-            else if(Array.isArray(res.items))list=res.items;
+  const snap=optsSnap(opts,["visibility","limit","maxPages","dir","status","filter",
+    "chatStatus","useCache","cacheScope","now"]);
+  const nowN=snap.bad?UNREADABLE:optsNum(snap.v.now);
+  const hasShape=!snap.bad&&["visibility","limit","maxPages","dir","status","filter","chatStatus"]
+    .some(k=>snap.v[k]!==undefined);
+  const useCache=!snap.bad&&nowN!==UNREADABLE&&!hasShape
+    &&snap.v.useCache!==false&&(!whSnap.v.fetchFn||snap.v.useCache===true);
+  const now=(nowN!==UNREADABLE&&Number.isFinite(nowN)&&nowN>0)?nowN:Date.now();
+  const scope=useCache&&snap.v.cacheScope?safe(snap.v.cacheScope,40):"";
+  const key=useCache?(name+":"+(authorized?1:0)+(scope?":"+scope:"")):"";
+  if(useCache){
+    const entry=storeHealthCache[key];
+    if(entry&&now-entry.at<STORE_HEALTH_CACHE_TTL_MS)return{...entry.data,cached:true};
+    if(storeHealthInflight[key])return storeHealthInflight[key];
+  }
+  const run=(async()=>{
+    const risks=[];let score=100;
+    const deduct=(pts,msg)=>{score-=pts;risks.push({points:pts,message:msg})};
+    if(!authorized)deduct(60,"店铺未授权或密钥不可用");
+    const [warehouses,products,orders,returns,chats]=await Promise.all([
+      overviewSection(async()=>{const r=await lotmiRequest(name,"/v2/warehouse/list",{},
+        whSnap.v.fetchFn,whSnap.v.configOverride);
+        if(!r.ok)return{ok:false,code:r.code,message:r.message};
+        const unk={ok:true,total:null,active:null,disabled:null,unknownStatus:0,items:[],truncated:true,unknown:true};
+        let list=null;
+        try{
+          const d=r.data;
+          if(d&&typeof d==="object"&&!Array.isArray(d)){
+            const res=d.result;
+            if(Array.isArray(res))list=res;
+            else if(res&&typeof res==="object"&&!Array.isArray(res)){
+              if(Array.isArray(res.warehouses))list=res.warehouses;
+              else if(Array.isArray(res.items))list=res.items;
+            }
+            if(!list){
+              if(Array.isArray(d.warehouses))list=d.warehouses;
+              else if(Array.isArray(d.items))list=d.items;
+            }
           }
-          if(!list){
-            if(Array.isArray(d.warehouses))list=d.warehouses;
-            else if(Array.isArray(d.items))list=d.items;
+        }catch(_e){return unk}
+        if(!list)return unk;
+        let dropped=false;const objs=[];
+        for(const w of list){if(w&&typeof w==="object"&&!Array.isArray(w))objs.push(w);else dropped=true}
+        let active=0,disabled=0,unknownStatus=0;const items=[];
+        const rg=(o,k)=>{try{return o[k]}catch(_e){return undefined}};
+        for(let i=0;i<objs.length;i++){
+          const w=objs[i];
+          const rawSt=rg(w,"status");
+          const st=typeof rawSt==="string"?rawSt.trim().toLowerCase():"";
+          if(st==="created")active++;
+          else if(st)disabled++;
+          else unknownStatus++;
+          if(i<20){
+            const rawId=rg(w,"warehouse_id");
+            let wid=null;
+            if(typeof rawId==="string"){const t=rawId.trim();if(t&&t.length<=200)wid=t}
+            else if(typeof rawId==="number"&&Number.isSafeInteger(rawId)&&rawId>0)wid=rawId;
+            items.push({warehouseId:wid,name:safe(rg(w,"name"),120),status:st});
           }
         }
-      }catch(_e){return unk}
-      if(!list)return unk;
-      let dropped=false;const objs=[];
-      for(const w of list){if(w&&typeof w==="object"&&!Array.isArray(w))objs.push(w);else dropped=true}
-      let active=0,disabled=0,unknownStatus=0;const items=[];
-      const rg=(o,k)=>{try{return o[k]}catch(_e){return undefined}};
-      for(let i=0;i<objs.length;i++){
-        const w=objs[i];
-        const rawSt=rg(w,"status");
-        const st=typeof rawSt==="string"?rawSt.trim().toLowerCase():"";
-        if(st==="created")active++;
-        else if(st)disabled++;
-        else unknownStatus++;
-        if(i<20){
-          const rawId=rg(w,"warehouse_id");
-          let wid=null;
-          if(typeof rawId==="string"){const t=rawId.trim();if(t&&t.length<=200)wid=t}
-          else if(typeof rawId==="number"&&Number.isSafeInteger(rawId)&&rawId>0)wid=rawId;
-          items.push({warehouseId:wid,name:safe(rg(w,"name"),120),status:st});
-        }
+        return{ok:true,total:objs.length,active,disabled,unknownStatus,items,
+          truncated:dropped||unknownStatus>0||objs.length>20}}),
+      overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
+        if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
+        return{ok:true,total:r.total,sampled:r.items.length,
+          archivedSampled:r.items.filter(x=>x.archived).length,
+          noStockFlagSampled:r.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length,
+          pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
+      overviewSection(async()=>{const to=new Date(),from=new Date(Date.now()-30*86400000);
+        const r=await fetchAllOrders(name,
+          Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
+        if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+        const orderNow=Date.now();
+        const pending=r.items.filter(o=>/awaiting|in_process|posting/i.test(o.status));
+        const overdue=pending.filter(o=>o.shipmentDate&&Date.parse(o.shipmentDate)<orderNow);
+        return{ok:true,total:r.total,pending:pending.length,overdue:overdue.length,
+          overduePostings:overdue.slice(0,20).map(o=>o.postingNumber),
+          pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
+      overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
+        if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
+        return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
+      overviewSection(()=>fetchAllChats(name,Object.assign(Object.create(lazy),{unreadOnly:true})))]);
+    const sections={warehouses,products,orders,returns,chats};
+    for(const[k,v]of Object.entries(sections))
+      if(!v.ok)deduct(10,({warehouses:"仓库",products:"线上商品",orders:"订单",returns:"退货",chats:"客服会话"}[k]||k)+" 查询失败："+upstreamErrorZh(v.message||v.code||"未知"));
+    if(warehouses.ok&&warehouses.unknown)risks.push({points:0,message:"仓库列表形状未知，仓库统计可能不全（未额外扣分）"});
+    else if(warehouses.ok){
+      if(warehouses.unknownStatus>0)risks.push({points:0,message:"有 "+warehouses.unknownStatus+" 个仓库状态未知，仓库统计可能不全（未额外扣分）"});
+      if(warehouses.active===0&&(warehouses.total===0||warehouses.unknownStatus===0))deduct(15,"无可用仓库（可用状态为 0）");
+      if(warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非可用状态");
+    }
+    if(products.ok&&products.shapeUnknown)risks.push({points:0,message:"商品列表形状未知，商品统计可能不全（未额外扣分）"});
+    else if(products.ok){
+      if(products.total===0)deduct(10,"线上商品为 0");
+      if(products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
+    }
+    if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
+      "有 "+orders.overdue+" 单已过发货截止未发出");
+    if(orders.ok&&orders.shapeUnknown)risks.push({points:0,message:"订单列表形状未知（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
+    else if(orders.ok&&orders.truncated)risks.push({points:0,message:"订单分页被截断（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
+    if(returns.ok&&returns.total>0)deduct(5,"有 "+returns.total+" 条退货记录待留意");
+    if(returns.ok&&returns.shapeUnknown)risks.push({points:0,message:"退货列表形状未知（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
+    else if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
+    if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
+    if(chats.ok&&chats.shapeUnknown)risks.push({points:0,message:"客服会话列表形状未知（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
+    else if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
+    const failedSections=["warehouses","products","orders","returns","chats"].filter(k=>sections[k].ok!==true);
+    const truncated=Boolean(failedSections.length>0||(warehouses.ok&&(warehouses.truncated||warehouses.unknown))||(products.ok&&(products.truncated||products.shapeUnknown))||(orders.ok&&(orders.truncated||orders.shapeUnknown))||(returns.ok&&(returns.shapeUnknown||returns.truncated))||(chats.ok&&(chats.truncated||chats.shapeUnknown)));
+    score=Math.max(0,score);
+    const result={ok:true,store:name,readOnly:true,authorized,score,
+      level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
+      scoreNote:"微光自算分（非平台官方），扣分项见 risks",
+      truncated,failedSections,risks,sections,generatedAt:new Date().toISOString()};
+    if(useCache&&failedSections.length===0){
+      for(const k of Object.keys(storeHealthCache)){
+        if(now-storeHealthCache[k].at>=STORE_HEALTH_CACHE_TTL_MS)delete storeHealthCache[k];
       }
-      return{ok:true,total:objs.length,active,disabled,unknownStatus,items,
-        truncated:dropped||unknownStatus>0||objs.length>20}}),
-    overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
-      return{ok:true,total:r.total,sampled:r.items.length,
-        archivedSampled:r.items.filter(x=>x.archived).length,
-        noStockFlagSampled:r.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length,
-        pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
-    overviewSection(async()=>{const to=new Date(),from=new Date(Date.now()-30*86400000);
-      const r=await fetchAllOrders(name,
-        Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
-      const now=Date.now();
-      const pending=r.items.filter(o=>/awaiting|in_process|posting/i.test(o.status));
-      const overdue=pending.filter(o=>o.shipmentDate&&Date.parse(o.shipmentDate)<now);
-      return{ok:true,total:r.total,pending:pending.length,overdue:overdue.length,
-        overduePostings:overdue.slice(0,20).map(o=>o.postingNumber),
-        pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
-    overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
-      return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
-    overviewSection(()=>fetchAllChats(name,Object.assign(Object.create(lazy),{unreadOnly:true})))]);
-  const sections={warehouses,products,orders,returns,chats};
-  for(const[k,v]of Object.entries(sections))
-    if(!v.ok)deduct(10,({warehouses:"仓库",products:"线上商品",orders:"订单",returns:"退货",chats:"客服会话"}[k]||k)+" 查询失败："+upstreamErrorZh(v.message||v.code||"未知"));
-  if(warehouses.ok&&warehouses.unknown)risks.push({points:0,message:"仓库列表形状未知，仓库统计可能不全（未额外扣分）"});
-  else if(warehouses.ok){
-    if(warehouses.unknownStatus>0)risks.push({points:0,message:"有 "+warehouses.unknownStatus+" 个仓库状态未知，仓库统计可能不全（未额外扣分）"});
-    if(warehouses.active===0&&(warehouses.total===0||warehouses.unknownStatus===0))deduct(15,"无可用仓库（可用状态为 0）");
-    if(warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非可用状态");
+      if(!storeHealthCache[key]){
+        const keys=Object.keys(storeHealthCache);
+        if(keys.length>=64)delete storeHealthCache[keys[0]];
+      }
+      storeHealthCache[key]={at:now,data:result};
+    }
+    return{...result,cached:false};
+  })();
+  if(useCache){
+    storeHealthInflight[key]=run;
+    run.finally(()=>{if(storeHealthInflight[key]===run)delete storeHealthInflight[key]});
   }
-  if(products.ok&&products.shapeUnknown)risks.push({points:0,message:"商品列表形状未知，商品统计可能不全（未额外扣分）"});
-  else if(products.ok){
-    if(products.total===0)deduct(10,"线上商品为 0");
-    if(products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
-  }
-  if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
-    "有 "+orders.overdue+" 单已过发货截止未发出");
-  if(orders.ok&&orders.shapeUnknown)risks.push({points:0,message:"订单列表形状未知（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
-  else if(orders.ok&&orders.truncated)risks.push({points:0,message:"订单分页被截断（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
-  if(returns.ok&&returns.total>0)deduct(5,"有 "+returns.total+" 条退货记录待留意");
-  if(returns.ok&&returns.shapeUnknown)risks.push({points:0,message:"退货列表形状未知（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
-  else if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
-  if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
-  if(chats.ok&&chats.shapeUnknown)risks.push({points:0,message:"客服会话列表形状未知（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
-  else if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
-  const failedSections=["warehouses","products","orders","returns","chats"].filter(k=>sections[k].ok!==true);
-  const truncated=Boolean(failedSections.length>0||(warehouses.ok&&(warehouses.truncated||warehouses.unknown))||(products.ok&&(products.truncated||products.shapeUnknown))||(orders.ok&&(orders.truncated||orders.shapeUnknown))||(returns.ok&&(returns.shapeUnknown||returns.truncated))||(chats.ok&&(chats.truncated||chats.shapeUnknown)));
-  score=Math.max(0,score);
-  return{ok:true,store:name,readOnly:true,authorized,score,
-    level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
-    scoreNote:"微光自算分（非平台官方），扣分项见 risks",
-    truncated,failedSections,risks,sections,generatedAt:new Date().toISOString()}}
+  return run;
+}
 function refreshListingDraft(cur,patch,hasDraft){
   /* 逐字段安全读（2026-12-23）：patch/cur throwing getter/撤销 Proxy 不抛错、不 spread；
      被采用字段不可读以哨兵对象进 cleanListingDraft 记专属 error，绝不产假 ready。 */
@@ -15161,4 +15198,4 @@ function cookieWriteCsrfBlocked(req){
   }
 }
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked};
