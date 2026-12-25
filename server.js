@@ -9428,12 +9428,15 @@ const server=http.createServer(async(req,res)=>{try{
     const om=p.match(/^\/api\/v1\/ops-config\/(watermarks|description-suffixes)\/([^/]+)$/);
     if(om&&req.method==="DELETE"){
       let id;try{id=decodeURIComponent(om[2])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
-      const isWm=om[1]==="watermarks";
-      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
-        if(isWm)ops.watermarks=ops.watermarks.filter(x=>x.id!==id);
-        else ops.descriptionSuffixes=ops.descriptionSuffixes.filter(x=>x.id!==id);
-        await store.putListingOps(ops)});
-      return send(res,200,{ok:true,message:(isWm?"水印模板":"简介后缀")+"已删除"})}
+      const isWm=om[1]==="watermarks",label=isWm?"水印模板":"简介后缀";
+      const found=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
+        const list=isWm?ops.watermarks:ops.descriptionSuffixes;
+        if(!list.some(x=>x&&x.id===id))return false;
+        if(isWm)ops.watermarks=list.filter(x=>x.id!==id);
+        else ops.descriptionSuffixes=list.filter(x=>x.id!==id);
+        await store.putListingOps(ops);return true});
+      if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该"+label});
+      return send(res,200,{ok:true,message:label+"已删除"})}
     if(req.method==="POST"&&(p==="/api/v1/ops-config/auto-message-templates"||
         p==="/api/v1/ops-config/ogl-pack-tasks")){
       const isMsg=p.endsWith("auto-message-templates");
@@ -9465,12 +9468,16 @@ const server=http.createServer(async(req,res)=>{try{
         ...renderAutoMessage(r.template,body.vars||{})})}
     const nm=p.match(/^\/api\/v1\/ops-config\/(auto-message-templates|ogl-pack-tasks)\/([^/]+)$/);
     if(nm&&req.method==="DELETE"){
-      const isMsg=nm[1]==="auto-message-templates",id=decodeURIComponent(nm[2]);
-      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
-        if(isMsg)ops.autoMessageTemplates=ops.autoMessageTemplates.filter(x=>x.id!==id);
-        else ops.oglPackTasks=ops.oglPackTasks.filter(x=>x.id!==id);
-        await store.putListingOps(ops)});
-      return send(res,200,{ok:true,message:(isMsg?"自动消息模板":"OGL组包任务")+"已删除"})}
+      let id;try{id=decodeURIComponent(nm[2])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
+      const isMsg=nm[1]==="auto-message-templates",label=isMsg?"自动消息模板":"OGL组包任务";
+      const found=await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
+        const list=isMsg?ops.autoMessageTemplates:ops.oglPackTasks;
+        if(!list.some(x=>x&&x.id===id))return false;
+        if(isMsg)ops.autoMessageTemplates=list.filter(x=>x.id!==id);
+        else ops.oglPackTasks=list.filter(x=>x.id!==id);
+        await store.putListingOps(ops);return true});
+      if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该"+label});
+      return send(res,200,{ok:true,message:label+"已删除"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/description-suffixes/apply"){
       const body=await readBody(req)||{};const ops=normalizeListingOps(await store.getListingOps());
       const storeName=body.store==="new"?"new":"old";
@@ -9491,8 +9498,12 @@ const server=http.createServer(async(req,res)=>{try{
       ops.templates=prev?ops.templates.map(t=>t.id===prev.id?r.template:t):[r.template,...ops.templates].slice(0,100);
       await store.putListingOps(ops);return send(res,200,{ok:true,template:r.template,message:"配置模板已保存"})}
     const tm=p.match(/^\/api\/v1\/listing-templates\/([^/]+)$/);
-    if(tm&&req.method==="DELETE"){const id=decodeURIComponent(tm[1]);
-      ops.templates=ops.templates.filter(t=>t.id!==id);await store.putListingOps(ops);
+    if(tm&&req.method==="DELETE"){
+      let id;try{id=decodeURIComponent(tm[1])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
+      const found=await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+        if(!ops2.templates.some(t=>t&&t.id===id))return false;
+        ops2.templates=ops2.templates.filter(t=>t.id!==id);await store.putListingOps(ops2);return true});
+      if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该配置模板"});
       return send(res,200,{ok:true,message:"配置模板已删除"})}
     if(req.method==="POST"&&p==="/api/v1/listing-oral/preview"){
       const body=await readBody(req)||{};const items=await store.list();
@@ -9558,8 +9569,12 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="POST"&&p==="/api/v1/listing-schedules/run-due"){
       const r=await processDueSchedules();return send(res,200,{ok:true,ran:r.ran,message:r.ran.length?"到期定时已执行 "+r.ran.length+" 个":"无到期已武装定时"})}
     const sm=p.match(/^\/api\/v1\/listing-schedules\/([^/]+)$/);
-    if(sm&&req.method==="DELETE"){const id=decodeURIComponent(sm[1]);
-      ops.schedules=ops.schedules.filter(x=>x.id!==id);await store.putListingOps(ops);
+    if(sm&&req.method==="DELETE"){
+      let id;try{id=decodeURIComponent(sm[1])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
+      const found=await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+        if(!ops2.schedules.some(x=>x&&x.id===id))return false;
+        ops2.schedules=ops2.schedules.filter(x=>x.id!==id);await store.putListingOps(ops2);return true});
+      if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该定时上架"});
       return send(res,200,{ok:true,message:"定时上架已删除"})}
     if(req.method==="POST"&&(p==="/api/v1/listing-batch/preview"||p==="/api/v1/listing-batch/submit"||p==="/api/v1/listing-table/drafts")){
       const body=await readBody(req)||{};const items=await store.list();
