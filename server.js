@@ -5900,11 +5900,21 @@ async function fetchAllOnlineProducts(storeName,opts){
       if(!offerIds.length)continue;
       batches.push(offerIds);
     }
-    const results=await Promise.all(batches.map(offerIds=>
-      lotmiRequest(name,"/v3/product/info/list",
-        {offer_id:offerIds,product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride)
-        .catch(e=>({ok:false,message:(e&&e.message)||"上游错误"}))
-    ));
+    const ENRICH_CONCURRENCY=4;
+    const results=new Array(batches.length);
+    let nextBatch=0;
+    const runEnrichWorker=async()=>{
+      while(nextBatch<batches.length){
+        const idx=nextBatch++;
+        try{
+          results[idx]=await lotmiRequest(name,"/v3/product/info/list",
+            {offer_id:batches[idx],product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride);
+        }catch(e){
+          results[idx]={ok:false,message:(e&&e.message)||"上游错误"};
+        }
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(ENRICH_CONCURRENCY,batches.length)},runEnrichWorker));
     for(const r of results){
       if(!r||!r.ok){enrichNote="图名价补齐失败："+upstreamErrorZh((r&&r.message)||"上游错误")+"（列表本身完整）";break}
       const list=(r.data&&Array.isArray(r.data.items))?r.data.items:[];
