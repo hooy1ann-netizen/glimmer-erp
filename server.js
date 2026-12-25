@@ -2797,7 +2797,8 @@ async function fetchAllPrices(storeName,opts){
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
       items.push(x);}
     const nextCursor=n.cursor||"";
-    if(!nextCursor||n.items.length===0)break;
+    if(!nextCursor)break;
+    if(n.items.length===0){truncated=true;break;}
     if(nextCursor===cursor||seenCursors.has(nextCursor)){truncated=true;break;}
     seenCursors.add(nextCursor);
     cursor=nextCursor;
@@ -3716,8 +3717,10 @@ function normalizeChats_raw(data){
       lastMessageId:msgId(row.last_message_id)}});
   const badCursorTypeOrLen=(res.cursor!=null&&typeof res.cursor!=="string")||(typeof res.cursor==="string"&&res.cursor.length>500);
   const rawCursor=!badCursorTypeOrLen&&typeof res.cursor==="string"?safe(res.cursor,500):"";
-  const hasBadCursor=badCursorTypeOrLen||(typeof res.cursor==="string"&&res.cursor.length>0&&!rawCursor);
-  const cursor=rawCursor.trim().toLowerCase()==="finished"?"":rawCursor;
+  const origFinished=!badCursorTypeOrLen&&typeof res.cursor==="string"&&res.cursor.trim().toLowerCase()==="finished";
+  const cleanedFinished=rawCursor.trim().toLowerCase()==="finished";
+  const hasBadCursor=badCursorTypeOrLen||(typeof res.cursor==="string"&&res.cursor.length>0&&!rawCursor)||(!origFinished&&cleanedFinished);
+  const cursor=origFinished||cleanedFinished?"":rawCursor;
   return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items},_st)}
@@ -3748,7 +3751,7 @@ async function fetchChats(storeName,opts){
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
   if(snap.v.cursor!=null&&(typeof snap.v.cursor!=="string"||snap.v.cursor.length>500))return optsBad("客服会话","cursor",{store:name});
   const cursorV=typeof snap.v.cursor==="string"&&snap.v.cursor.length>0?safe(snap.v.cursor,500):"";
-  if(typeof snap.v.cursor==="string"&&snap.v.cursor.length>0&&!cursorV)return optsBad("客服会话","cursor",{store:name});
+  if(typeof snap.v.cursor==="string"&&snap.v.cursor.length>0&&(!cursorV||cursorV.trim().toLowerCase()==="finished"))return optsBad("客服会话","cursor",{store:name});
   const body={limit:clampLimit(limV,100),
     filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL"}};
   if(snap.v.unreadOnly===true)body.filter.unread_only=true;
@@ -3861,7 +3864,8 @@ async function fetchAllChats(storeName,opts){
       if(x.chatId){if(seenIds.has(x.chatId))continue;seenIds.add(x.chatId);}
       items.push(x);}
     const nextCursor=n.cursor||"";
-    if(!nextCursor||n.items.length===0)break;
+    if(!nextCursor)break;
+    if(n.items.length===0){truncated=true;break;}
     if(nextCursor===cursor||seenCursors.has(nextCursor)){truncated=true;break;}
     seenCursors.add(nextCursor);
     cursor=nextCursor;
