@@ -2708,12 +2708,51 @@ function _normHasNext(...vals){
 function normalizeOrders_raw(data){
   const _st={bad:false};
   const _ordEntry={posting_number:null,order_id:null,status:null,substatus:null,in_process_at:null,shipment_date:null,analytics_data:normWrap({delivery_date_end:null}),delivering_date:null,financial_data:normWrap({products:normArr({price:null,currency_code:null,quantity:null},20,"filtered")}),products:normArr({offer_id:null,sku:null,name:null,quantity:null,price:null,currency_code:null},20,"filtered")};
-  data=normData(data,{postings:normArr(_ordEntry,100,"filtered"),result:normWrap({postings:normArr(_ordEntry,100,"filtered"),has_next:null}),has_next:null,cursor:null},_st);
-  const rawList=Array.isArray(data&&data.postings)?data.postings
-    :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
-  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  const hn=_normHasNext(data&&data.has_next,data&&data.result&&typeof data.result==="object"?data.result.has_next:undefined);
-  return normFinish({total:list.length,hasNext:hn.hasNext,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100||hn.unknown,
+  const _ordArr=normArr(_ordEntry,100,"raw");
+  data=normData(data,{postings:_ordArr,items:_ordArr,data:_ordArr,result:(v,st)=>{let a;try{a=Array.isArray(v)}catch(_e){st.bad=true;return{}}return a?_ordArr(v,st):normWrap({postings:_ordArr,items:_ordArr,has_next:null})(v,st)},has_next:null,cursor:null},_st);
+  const isObj=v=>Boolean(v&&typeof v==="object"&&!Array.isArray(v));
+  let rawList=null,shapeUnknown=false;
+  if(!isObj(data)){
+    shapeUnknown=true;
+  }else if(data.postings!==undefined){
+    if(Array.isArray(data.postings))rawList=data.postings;
+    else shapeUnknown=true;
+  }else if(isObj(data.result)){
+    if(data.result.postings!==undefined){
+      if(Array.isArray(data.result.postings))rawList=data.result.postings;
+      else shapeUnknown=true;
+    }else if(data.result.items!==undefined){
+      if(Array.isArray(data.result.items))rawList=data.result.items;
+      else shapeUnknown=true;
+    }else if(data.items!==undefined){
+      if(Array.isArray(data.items))rawList=data.items;
+      else shapeUnknown=true;
+    }else if(data.data!==undefined){
+      if(Array.isArray(data.data))rawList=data.data;
+      else shapeUnknown=true;
+    }else{
+      shapeUnknown=true;
+    }
+  }else if(data.result!==undefined){
+    if(Array.isArray(data.result))rawList=data.result;
+    else shapeUnknown=true;
+  }else if(data.items!==undefined){
+    if(Array.isArray(data.items))rawList=data.items;
+    else shapeUnknown=true;
+  }else if(data.data!==undefined){
+    if(Array.isArray(data.data))rawList=data.data;
+    else shapeUnknown=true;
+  }else{
+    shapeUnknown=true;
+  }
+  if(rawList===null){
+    return normFinish({total:null,hasNext:false,cursor:"",truncated:true,shapeUnknown:true,items:[]},_st);
+  }
+  const list=rawList.filter(isObj);
+  if(list.length<rawList.length)shapeUnknown=true;
+  const total=(rawList.length>0&&list.length===0)?null:list.length;
+  const hn=_normHasNext(data&&data.has_next,data&&isObj(data.result)?data.result.has_next:undefined);
+  return normFinish({total,hasNext:hn.hasNext,cursor:_ordStr(data&&data.cursor,500),truncated:shapeUnknown||list.length>100||hn.unknown,shapeUnknown,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
       inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date,true),
