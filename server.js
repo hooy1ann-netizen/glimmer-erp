@@ -8139,6 +8139,7 @@ async function buildOralListing(item,parsed,ops,opts){
         requiredAttributes=schema.map(a=>({id:Number(a.id),name:safe(a.name,120),
           dictionary:Boolean(a.dictionary_id)}));
         const seenAttrIds=new Set();let optionalFilled=0,optionalSkipped=0,optionalDictCalls=0;
+        const attrPlan=[];
         for(const a of allAttrs){
           if(!a||typeof a!=="object")continue;
           const id=Number(a.id),name=safe(a.name,120);
@@ -8151,23 +8152,38 @@ async function buildOralListing(item,parsed,ops,opts){
             if(!ax["尺码"]&&v.size)ax["尺码"]=v.size;
             return desiredAttrValue(name,copy,ax)});
           if(!desiredList.some(Boolean)){
-            if(isReq)missingRequired.push({id,name,
-              message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});
-            else optionalSkipped++;
+            attrPlan.push({kind:"empty",id,name,isReq});
             continue}
           if(a.dictionary_id&&opts.fetchDictionary!==false&&
              (isReq||optionalDictCalls<6)){
             if(!isReq)optionalDictCalls++;
-            const dv=await fetchDictionaryValues(storeName,categoryId,typeId,id,
+            const promise=(async()=>fetchDictionaryValues(storeName,categoryId,typeId,id,
               {fetchFn:attrFetchFn,configOverride:attrConfig,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
-               maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5});
+               maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5}))()
+              .catch(err=>({ok:false,message:safe(err&&err.message?err.message:String(err||"未知"),120),values:[]}));
+            attrPlan.push({kind:"dict",id,name,isReq,perVariant,desiredList,promise});
+          }else if(a.dictionary_id){
+            attrPlan.push({kind:"dictSkipped",id,name,isReq});
+          }else if(perVariant){
+            attrPlan.push({kind:"perVariant",id,name,isReq,desiredList});
+          }else{attrPlan.push({kind:"plain",id,name,isReq,desiredList})}
+        }
+        for(const p of attrPlan){
+          const{id,name,isReq}=p;
+          if(p.kind==="empty"){
+            if(isReq)missingRequired.push({id,name,
+              message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});
+            else optionalSkipped++;
+            continue}
+          if(p.kind==="dict"){
+            const dv=await p.promise;
             if(!dv.ok){
               if(isReq)missingRequired.push({id,name,
                 message:"必填字典属性「"+name+"」字典拉取失败："+dv.message});
               else optionalSkipped++;
               continue}
             const unmatched=[];
-            desiredList.forEach((desired,i)=>{
+            p.desiredList.forEach((desired,i)=>{
               let m=desired?matchDictionaryValue(dv.values,desired,name):null;
               if(!m&&id===8229&&Number(typeId)>0){
                 const byId=(dv.values||[]).find(v=>Number(v&&(v.id??v.dictionary_value_id))===Number(typeId));
@@ -8178,7 +8194,7 @@ async function buildOralListing(item,parsed,ops,opts){
                 if(i===0)notes.push("品牌字典分页未搜到无品牌，用已知无品牌字典值兜底：属性"+id+"="+m.id+"「"+m.value+"」（现有开衫上架 payload 核实）")}
               if(!m){if(desired&&!unmatched.includes(desired))unmatched.push(desired);return}
               const rec={id,name,value:m.value,dictionaryValueId:m.id};
-              if(perVariant)variantAttributes[i].push(rec);
+              if(p.perVariant)variantAttributes[i].push(rec);
               else if(i===0)attributes.push(rec)});
             if(unmatched.length){
               if(isReq){const cands=dictionaryCandidates(dv.values,unmatched[0],name);
@@ -8187,15 +8203,15 @@ async function buildOralListing(item,parsed,ops,opts){
                   "」在字典里选不到，待人工选"+
                   (cands.length?"；字典候选："+cands.join("、"):"；字典无候选")})}
               else optionalSkipped++};
-            if(!isReq&&desiredList.some(Boolean)&&unmatched.length<desiredList.filter(Boolean).length)
+            if(!isReq&&p.desiredList.some(Boolean)&&unmatched.length<p.desiredList.filter(Boolean).length)
               optionalFilled++;
-          }else if(a.dictionary_id){
+          }else if(p.kind==="dictSkipped"){
             if(isReq)missingRequired.push({id,name,message:"必填字典属性「"+name+"」未拉字典，待选字典值"});
             else optionalSkipped++;
-          }else if(perVariant){
-            desiredList.forEach((desired,i)=>{if(desired)variantAttributes[i].push({id,name,value:desired})});
+          }else if(p.kind==="perVariant"){
+            p.desiredList.forEach((desired,i)=>{if(desired)variantAttributes[i].push({id,name,value:desired})});
             if(!isReq)optionalFilled++;
-          }else{attributes.push({id,name,value:desiredList[0]});if(!isReq)optionalFilled++}
+          }else{attributes.push({id,name,value:p.desiredList[0]});if(!isReq)optionalFilled++}
         }
         if(optionalFilled||optionalSkipped)
           notes.push("可选属性富填充：已填 "+optionalFilled+" 项、跳过 "+optionalSkipped+
