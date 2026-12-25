@@ -4833,7 +4833,7 @@ function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
 const ELASTIC_PRICE_BASIS="售价=弹性后卡价，最高价由系统反推";
 function elasticHighestForCard(targetCard,cardRatio=0.88){
   const tc=parsePrice(targetCard);
-  if(!Number.isFinite(tc)||tc<=0)return{error:"目标售价（弹性后卡价）须为大于 0 的数字"};
+  if(!Number.isFinite(tc)||tc<0.01||tc>1e7)return{error:"目标售价（弹性后卡价）须为大于 0 的数字"};
   const crRaw=(cardRatio===undefined||cardRatio===null||cardRatio==="")?0.88:parsePrice(cardRatio);
   if(!Number.isFinite(crRaw)||crRaw<0.1||crRaw>1)return{error:"卡价比 cardRatio 须为 0.1–1（默认 0.88）"};
   const maxPrice=Math.ceil((tc/crRaw)*100-1e-9)/100;
@@ -8634,14 +8634,14 @@ function elasticJoinCheck_raw(input){
 
   if(hasVal(rawJoinMax)){
     joinMaxPrice=num(rawJoinMax);
-    if(joinMaxPrice===null||joinMaxPrice<=0)blockers.push("缺少有效的活动要求价 joinMaxPrice");
+    if(joinMaxPrice===null||joinMaxPrice<0.01||joinMaxPrice>1e7)blockers.push("缺少有效的活动要求价 joinMaxPrice");
   }else if(hasVal(rawTargetCard)){
     const inv=elasticHighestForCard(rawTargetCard,hasCardRatio?rawCardRatio:0.88);
     if(inv.error){
       if(cardRatioValid)blockers.push(inv.error);
       else{
         const tcCheck=parsePrice(rawTargetCard);
-        if(!Number.isFinite(tcCheck)||tcCheck<=0)blockers.push("目标售价（弹性后卡价）须为大于 0 的数字");
+        if(!Number.isFinite(tcCheck)||tcCheck<0.01||tcCheck>1e7)blockers.push("目标售价（弹性后卡价）须为大于 0 的数字");
       }
     }else{
       joinMaxPrice=inv.maxPrice;
