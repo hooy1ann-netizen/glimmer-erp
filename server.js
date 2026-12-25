@@ -9643,9 +9643,15 @@ const server=http.createServer(async(req,res)=>{try{
       const items=await store.list();return send(res,200,{ok:true,status:"deleted",itemId:id,total:items.length,message:"已删除"})}
     const body=await readBody(req),patch={};
     if(!body||typeof body!=="object"||Array.isArray(body))return send(res,400,{ok:false,message:"请求体必须为 JSON 对象"});
-    if(Object.prototype.hasOwnProperty.call(body,"title")){const t=safe(body.title,300);if(!t)return send(res,400,{ok:false,message:"标题不能为空"});patch.title=t}
-    if(Object.prototype.hasOwnProperty.call(body,"price")){const n=parsePrice(body.price);if(!Number.isFinite(n)||n<=0||n>=1e9)return send(res,400,{ok:false,message:"价格必须为大于 0 的数字"});patch.price=Math.round(n*100)/100}
-    if(Object.prototype.hasOwnProperty.call(body,"note"))patch.note=safe(body.note,500);
+    const cleanPatchText=(v,max,label)=>{
+      if(typeof v!=="string")return{error:label+"必须为字符串"};
+      const s=safe(v,v.length||1);
+      if(s.length>max)return{error:label+"长度不能超过 "+max+" 字"};
+      return{value:s};
+    };
+    if(Object.prototype.hasOwnProperty.call(body,"title")){const r=cleanPatchText(body.title,300,"标题");if(r.error)return send(res,400,{ok:false,message:r.error});if(!r.value)return send(res,400,{ok:false,message:"标题不能为空"});patch.title=r.value}
+    if(Object.prototype.hasOwnProperty.call(body,"price")){const n=parsePrice(body.price),r=Math.round(n*100)/100;if(!Number.isFinite(n)||n<=0||n>=1e9||r<=0||r>=1e9)return send(res,400,{ok:false,message:"价格必须为大于 0 的数字"});patch.price=r}
+    if(Object.prototype.hasOwnProperty.call(body,"note")){const r=cleanPatchText(body.note,500,"备注");if(r.error)return send(res,400,{ok:false,message:r.error});patch.note=r.value}
     let specMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"specSelection")||Object.prototype.hasOwnProperty.call(body,"specInstruction")){
       const cur=(await store.list()).find(x=>x.id===id);
