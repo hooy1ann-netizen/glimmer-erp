@@ -1663,8 +1663,7 @@ async function submitListingBatch(items,body,opts){
   const configOverrideV=safeGet(o,"configOverride");
   if(configOverrideV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 configOverride 不可读，整批未提交"};
   const byStore={};for(const e of ready)(byStore[e.store]=byStore[e.store]||[]).push(e);
-  const results=[];
-  for(const[storeName,es]of Object.entries(byStore)){
+  const results=await Promise.all(Object.entries(byStore).map(async([storeName,es])=>{
     let r=null,reqErr=null;
     try{r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},fetchFnV,configOverrideV)}
     catch(e){reqErr=e}
@@ -1672,9 +1671,8 @@ async function submitListingBatch(items,body,opts){
       invalidateOnlineProductsCache(storeName);
       invalidateContentRatingCache(storeName);
       let em="";try{em=typeof reqErr.message==="string"?reqErr.message:""}catch(_e){em=""}
-      results.push({store:storeName,ok:false,unknown:true,taskId:null,itemIds:es.map(e=>e.itemId),
-        offerIds:es.map(e=>e.offerId),message:"上游提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")});
-      continue;
+      return{store:storeName,ok:false,unknown:true,taskId:null,itemIds:es.map(e=>e.itemId),
+        offerIds:es.map(e=>e.offerId),message:"上游提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
     }
     const rOk=r&&typeof r==="object"?safeGet(r,"ok"):undefined;
     const rData=rOk===true?safeGet(r,"data"):undefined;
@@ -1684,8 +1682,9 @@ async function submitListingBatch(items,body,opts){
     const rMsg=rOk!==true&&r&&typeof r==="object"?safeGet(r,"message"):undefined;
     const rUnknown=r&&typeof r==="object"?safeGet(r,"unknown")===true:false;
     if(taskId!==null||(rOk===true&&rawTaskId===UNREADABLE)||rUnknown){invalidateOnlineProductsCache(storeName);invalidateContentRatingCache(storeName);}
-    results.push({store:storeName,ok:taskId!==null,...((rOk===true&&rawTaskId===UNREADABLE)||rUnknown?{unknown:true}:{}),taskId,itemIds:es.map(e=>e.itemId),
-      offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:(rOk===true&&rawTaskId===UNREADABLE?"上游已响应但 task_id 不可读，结果未知请核对后再重试":((typeof rMsg==="string"&&rMsg)||"上游未返回有效 task_id"))})}
+    return{store:storeName,ok:taskId!==null,...((rOk===true&&rawTaskId===UNREADABLE)||rUnknown?{unknown:true}:{}),taskId,itemIds:es.map(e=>e.itemId),
+      offerIds:es.map(e=>e.offerId),message:taskId!==null?"已提交 import task_id="+taskId:(rOk===true&&rawTaskId===UNREADABLE?"上游已响应但 task_id 不可读，结果未知请核对后再重试":((typeof rMsg==="string"&&rMsg)||"上游未返回有效 task_id"))};
+  }));
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),...(results.some(r=>r.unknown)?{unknown:true}:{}),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,omittedCount:prev.omittedCount,ready:ready.length,entries:prev.entries,results,
     message:results.map(r=>r.store+": "+r.message).join("；")}}
