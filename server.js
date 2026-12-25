@@ -9025,9 +9025,16 @@ const server=http.createServer(async(req,res)=>{try{
   if(rateLimited(ip))return send(res,429,{ok:false,message:"稍后再试"});
   if(req.method==="POST"&&(p==="/api/v1/auth/register"||p==="/api/v1/auth/login")){
     const body=await readBody(req);
-    const username=safe(body&&(body.email||body.username),254).toLowerCase(),password=typeof(body&&body.password)==="string"?body.password:"";
+    const resolveAuthIdentity=b=>{if(!b||typeof b!=="object")return null;
+      const hasE=b.email!==undefined&&b.email!==null&&b.email!=="",hasU=b.username!==undefined&&b.username!==null&&b.username!=="";
+      if(!hasE&&!hasU)return null;
+      const e=hasE?cleanInviteEmail(b.email):null;if(hasE&&!e)return null;
+      const u=hasU?cleanInviteEmail(b.username):null;if(hasU&&!u)return null;
+      if(hasE&&hasU&&e!==u)return null;
+      return e||u};
+    const username=resolveAuthIdentity(body),password=typeof(body&&body.password)==="string"?body.password:"";
     const isLogin=p.endsWith("/login");
-    if(username.length>254||!EMAIL_RE.test(username)||password.length<8||password.length>128){noteFail(ip);
+    if(!username||password.length<8||password.length>128){noteFail(ip);
       return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"}):send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     const outcome=await withAuthLock(async()=>{
       const auth=cleanAuthContainer(await store.getAuth());
