@@ -2600,11 +2600,40 @@ const normGuardStr=(v,st)=>{if(v==null)return v;try{return String(v)}catch(_e){s
 
 function normalizeOnlineProducts_raw(data){
   const _st={bad:false};
-  data=normData(data,{result:normWrap({items:normArr({product_id:null,offer_id:null,archived:null,sku:null,has_fbs_stocks:null,has_fbo_stocks:null,name:null,primary_image:null,images:normArr(null,20,"raw"),price:null,old_price:null,currency_code:null},100,"filtered"),total:null,last_id:null}),total:null,last_id:null},_st);
+  const _prodArr=normArr({product_id:null,offer_id:null,archived:null,sku:null,has_fbs_stocks:null,has_fbo_stocks:null,name:null,primary_image:null,images:normArr(null,20,"raw"),price:null,old_price:null,currency_code:null},10000);
+  data=normData(data,{result:normWrap({items:_prodArr,total:null,last_id:null}),items:_prodArr,data:_prodArr,total:null,last_id:null},_st);
   const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:{};
   const res=(topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:{};
-  const rawItems=Array.isArray(res.items)?res.items:[];
-  const items=rawItems.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  let rawList=null,shapeUnknown=false;
+  if(Array.isArray(data)){
+    rawList=data;
+  }else if(data&&typeof data==="object"){
+    if(data.result!==undefined){
+      if(Array.isArray(data.result))rawList=data.result;
+      else if(data.result&&typeof data.result==="object"){
+        if(data.result.items!==undefined){
+          if(Array.isArray(data.result.items))rawList=data.result.items;
+          else shapeUnknown=true;
+        }else if(data.items!==undefined){
+          if(Array.isArray(data.items))rawList=data.items;
+          else shapeUnknown=true;
+        }else if(data.data!==undefined){
+          if(Array.isArray(data.data))rawList=data.data;
+          else shapeUnknown=true;
+        }else shapeUnknown=true;
+      }else shapeUnknown=true;
+    }else if(data.items!==undefined){
+      if(Array.isArray(data.items))rawList=data.items;
+      else shapeUnknown=true;
+    }else if(data.data!==undefined){
+      if(Array.isArray(data.data))rawList=data.data;
+      else shapeUnknown=true;
+    }else shapeUnknown=true;
+  }else shapeUnknown=true;
+  const arr=rawList||[];
+  const items=arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  const hasBadItems=!shapeUnknown&&items.length<arr.length;
+  if(hasBadItems)shapeUnknown=true;
   const parseLastId=v=>{
     if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
     if(typeof v==="string"){
@@ -2653,9 +2682,10 @@ function normalizeOnlineProducts_raw(data){
   }else if(tTot.provided){
     parsedTotal=tTot.val;
   }
-  const total=parsedTotal!==null?parsedTotal:items.length;
+  const lastIdOut=rawList===null?"":lastId;
+  const total=(rawList===null||(hasBadItems&&items.length===0))?null:(parsedTotal!==null?parsedTotal:items.length);
   const sliced=items.slice(0,100);
-  const truncated=items.length>100||total>sliced.length||total<items.length||lastIdUnknown||totalInvalid;
+  const truncated=shapeUnknown||items.length>100||(total!==null&&(total>sliced.length||total<items.length))||lastIdUnknown||totalInvalid;
   const parseBoolFlag=(v,unknownVal)=>{
     if(v===true||v===1)return true;
     if(v===false||v===0||v===undefined||v===null)return false;
@@ -2677,7 +2707,7 @@ function normalizeOnlineProducts_raw(data){
     }
     return null;
   };
-  return normFinish({total,lastId,truncated,
+  return normFinish({total,lastId:lastIdOut,shapeUnknown,truncated,
     items:sliced.map(x=>{const img=[x.primary_image,...(Array.isArray(x.images)?x.images:[])]
         .find(v=>typeof v==="string"&&/^https:\/\/[^\s"'<>]{1,2000}$/.test(v.trim()));
       return{productId:posSafeInt(x.product_id),
@@ -2920,11 +2950,40 @@ async function fetchAllReturns(storeName,opts){
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
 function normalizePrices_raw(data){
   const _st={bad:false};
-  const _priceArr=normArr({price:normWrap({price:null,old_price:null,min_price:null,currency_code:null,marketing_price:null,auto_action_enabled:null}),product_id:null,offer_id:null},100,"filtered");
-  data=normData(data,{result:normWrap({items:_priceArr,cursor:null}),items:_priceArr,cursor:null},_st);
+  const _priceArr=normArr({price:normWrap({price:null,old_price:null,min_price:null,currency_code:null,marketing_price:null,auto_action_enabled:null}),product_id:null,offer_id:null},10000);
+  data=normData(data,{result:normWrap({items:_priceArr,cursor:null}),items:_priceArr,data:_priceArr,cursor:null},_st);
   const res=(data&&typeof data.result==="object"&&!Array.isArray(data.result)&&data.result)||{};
-  const rawList=Array.isArray(res.items)?res.items:(Array.isArray(data&&data.items)?data.items:[]);
-  const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  let rawList=null,shapeUnknown=false;
+  if(Array.isArray(data)){
+    rawList=data;
+  }else if(data&&typeof data==="object"){
+    if(data.result!==undefined){
+      if(Array.isArray(data.result))rawList=data.result;
+      else if(data.result&&typeof data.result==="object"){
+        if(data.result.items!==undefined){
+          if(Array.isArray(data.result.items))rawList=data.result.items;
+          else shapeUnknown=true;
+        }else if(data.items!==undefined){
+          if(Array.isArray(data.items))rawList=data.items;
+          else shapeUnknown=true;
+        }else if(data.data!==undefined){
+          if(Array.isArray(data.data))rawList=data.data;
+          else shapeUnknown=true;
+        }else shapeUnknown=true;
+      }else shapeUnknown=true;
+    }else if(data.items!==undefined){
+      if(Array.isArray(data.items))rawList=data.items;
+      else shapeUnknown=true;
+    }else if(data.data!==undefined){
+      if(Array.isArray(data.data))rawList=data.data;
+      else shapeUnknown=true;
+    }else shapeUnknown=true;
+  }else shapeUnknown=true;
+  const arr=rawList||[];
+  const list=arr.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  const hasBadItems=!shapeUnknown&&list.length<arr.length;
+  if(hasBadItems)shapeUnknown=true;
+  const total=shapeUnknown?(list.length>0?list.length:null):list.length;
   const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:{};
   const parseCursor=v=>{
     if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
@@ -2951,7 +3010,7 @@ function normalizePrices_raw(data){
   }
   const priceStr=v=>{if(typeof v==="number")return(Number.isFinite(v)&&v>=0&&v<1e9)?String(v):null;
     if(typeof v!=="string")return null;const t=v.trim();return(/^\d+(\.\d+)?$/.test(t)&&Number.isFinite(Number(t))&&Number(t)<1e9)?t:null;};
-  return normFinish({total:list.length,cursor,truncated:list.length>100||cursorUnknown,
+  return normFinish({total,cursor,shapeUnknown,truncated:shapeUnknown||list.length>100||cursorUnknown,
     items:list.slice(0,100).map(x=>{const pr=(x.price&&typeof x.price==="object"&&!Array.isArray(x.price))?x.price:{};
       return{productId:posSafeInt(x.product_id),offerId:(typeof x.offer_id==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(x.offer_id.trim()))?x.offer_id.trim():"",
         price:priceStr(pr.price),oldPrice:priceStr(pr.old_price),
@@ -4789,7 +4848,7 @@ async function fetchAllOnlineProducts(storeName,opts){
       upstreamTotal=Math.floor(rawRes.total);}
     const n=normalizeOnlineProducts(r.data);
     const rawItemsCount=rawRes&&Array.isArray(rawRes.items)?rawRes.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).length:0;
-    if(n.inputUnreadable)truncated=true;
+    if(n.inputUnreadable||n.shapeUnknown)truncated=true;
     if(n.truncated&&(rawItemsCount>n.items.length||upstreamTotal===null))truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
