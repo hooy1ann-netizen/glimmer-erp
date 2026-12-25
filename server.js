@@ -4082,8 +4082,8 @@ async function fetchAllChats(storeName,opts){
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   const chatStatus=({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL";
   const unreadOnly=snap.v.unreadOnly===true;
-  let cursor="",pages=0,truncated=false,fallback=false;
-  const seenCursors=new Set(),seenIds=new Set(),items=[];
+  let cursor="",pages=0,truncated=false,fallback=false,unknownDroppedUnnamed=0;
+  const seenCursors=new Set(),seenIds=new Set(),droppedUnknownIds=new Set(),items=[];
   while(pages<maxPages){
     const body={limit,filter:{chat_status:chatStatus}};
     if(unreadOnly&&!fallback)body.filter.unread_only=true;
@@ -4094,7 +4094,13 @@ async function fetchAllChats(storeName,opts){
       r=await lotmiRequest(storeName,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
       fallback=true;
       if(r.ok){
-        for(let i=items.length-1;i>=0;i--)if(!(items[i].unreadCount>0))items.splice(i,1);
+        for(let i=items.length-1;i>=0;i--)if(!(items[i].unreadCount>0)){
+          if(items[i].unreadCount===null){
+            if(items[i].chatId)droppedUnknownIds.add(items[i].chatId);
+            else unknownDroppedUnnamed+=1;
+          }
+          items.splice(i,1);
+        }
         seenIds.clear();for(const x of items)if(x.chatId)seenIds.add(x.chatId);
       }
     }
@@ -4106,7 +4112,13 @@ async function fetchAllChats(storeName,opts){
     const n=normalizeChats(r.data);
     if(n.truncated)truncated=true;
     for(const x of n.items){
-      if(fallback&&!(x.unreadCount>0))continue;
+      if(fallback&&!(x.unreadCount>0)){
+        if(x.unreadCount===null){
+          if(x.chatId){if(!seenIds.has(x.chatId))droppedUnknownIds.add(x.chatId);}
+          else unknownDroppedUnnamed+=1;
+        }
+        continue;
+      }
       if(x.chatId){if(seenIds.has(x.chatId))continue;seenIds.add(x.chatId);}
       items.push(x);}
     const nextCursor=n.cursor||"";
@@ -4118,7 +4130,8 @@ async function fetchAllChats(storeName,opts){
     if(pages>=maxPages){truncated=true;break;}
   }
   const unreadChats=items.filter(x=>x.unreadCount>0).length;
-  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,items,pages,truncated,cursor:"",...(fallback?{unreadOnlyFallback:true}:{})};
+  const unknownUnread=items.filter(x=>x.unreadCount===null).length+droppedUnknownIds.size+unknownDroppedUnnamed;
+  return{ok:true,store:storeName,readOnly:true,total:items.length,unreadChats,unknownUnread,items,pages,truncated,cursor:"",...(fallback?{unreadOnlyFallback:true}:{})};
 }
 
 async function fetchChatHistory(storeName,chatId,opts){
