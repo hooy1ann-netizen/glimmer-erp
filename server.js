@@ -10147,12 +10147,14 @@ function desktopImageReturnGate_raw(input){
     addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","任务包回传槽位缺失/不可读");
   for(const sl of slotSnap.items){
     if(!pureObj(sl)){addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","槽位条目非法");continue}
-    const idRaw=pureField(sl,"slotId"),isSampleRaw=pureField(sl,"isSample");
+    const idRaw=pureField(sl,"slotId"),isSampleRaw=pureField(sl,"isSample"),slotKindRaw=pureField(sl,"shotKind");
     const id=(typeof idRaw==="string"&&idRaw.trim())?idRaw.trim():"";
     if(!id||slots.has(id)){addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","槽位 slotId 缺失或重复");continue}
+    const slotKind=(typeof slotKindRaw==="string"&&slotKindRaw.trim())?slotKindRaw.trim():"";
+    if(!slotKind){addBlock("INVALID_SLOT_MAPPING","packet.returnSlots","槽位 "+id+" 缺 shotKind");continue}
     if(isSampleRaw!==true&&isSampleRaw!==false&&isSampleRaw!==undefined)
       addBlock("INVALID_BOOLEAN",id,"槽位 isSample 须为布尔");
-    slots.set(id,{slotId:id,isSample:isSampleRaw===true});
+    slots.set(id,{slotId:id,isSample:isSampleRaw===true,shotKind:slotKind});
     if(isSampleRaw===true){sampleSlotCount++;sampleSlotId=id}}
   if(slots.size&&sampleSlotCount!==1)
     addBlock(sampleSlotCount>1?"SAMPLE_MULTIPLE":"INVALID_SLOT_MAPPING","packet.returnSlots",
@@ -10212,6 +10214,10 @@ function desktopImageReturnGate_raw(input){
       nameRaw=pureField(r,"name"),kindRaw=pureField(r,"shotKind");
     if([providerRaw,driveRaw,masterRaw,urlRaw,sharingRaw,overlayRaw,qcRaw,sourceRaw,promptRaw,nameRaw,kindRaw].includes(UNREADABLE)){
       addBlock("INVALID_INPUT",slotId,"回传字段不可读");continue}
+    const expectedShotKind=slots.get(slotId).shotKind;
+    const shotKind=(typeof kindRaw==="string"&&kindRaw.trim())?kindRaw.trim():"";
+    if(!shotKind||shotKind!==expectedShotKind)
+      addBlock("SHOT_KIND_MISMATCH",slotId,"回传 shotKind（"+(shotKind||"缺失")+"）与槽位 "+slotId+" 预期（"+expectedShotKind+"）不一致");
     const provider=typeof providerRaw==="string"?providerRaw.trim():"";
     if(!DESKTOP_PROVIDERS.includes(provider))
       addBlock("INVALID_PROVIDER",slotId,"生图来源须为 desktop-gpt（主）或 desktop-gemini（辅）");
@@ -11181,7 +11187,13 @@ function pricingFreightGate_raw(input){
     const err=pureField(t,"error");
     if(err!==undefined&&err!==null){add("TIERS_UNREACHABLE","tiers."+key,"该档目标利润率达不到，须降档或核采购价");return true}
     const rate=num(pureField(t,rateKey)),mp=num(pureField(t,"maxPrice"));
-    if(rate===null||!(mp>0)){add("TIERS_INCOMPLETE","tiers."+key,"双档明细不全","unknown");return true}
+    if(rate===null||!(mp>0&&mp<=1e7)){add("TIERS_INCOMPLETE","tiers."+key,"双档明细不全或 maxPrice 越界","unknown");return true}
+    if(!snap){add("TIERS_UNRECONCILED","tiers."+key,"定价输入缺失，无法重算核验该档","unknown");return true}
+    const tr=calcAtMax(snap,mp);
+    if(!tr||tr.error||tr[rateKey]===null||!Number.isFinite(tr[rateKey])){
+      add("TIERS_MISMATCH","tiers."+key,"该档按定版重算失败或利润率不可判");return true}
+    if(Math.round(rate*10000)!==Math.round(tr[rateKey]*10000))
+      add("TIERS_MISMATCH","tiers."+key,"该档声明利润率与定版重算不符");
     if(rate<floor)add("TIERS_BELOW_FLOOR","tiers."+key,"该档利润率未达底线");
     return true};
   const hasNow=tierCheck("now25","profitRate",0.25);
@@ -11348,10 +11360,13 @@ function listedMaintenanceGate_raw(input){
         else add("PRICE_RELATION_INVALID",label,"priceState 非法值，划线口径未核","unknown");}
       const rating=num(pureField(it,"rating"));
       if(rating===null)add("RATING_UNKNOWN",label,"内容评级未直读","unknown");
+      else if(rating>100)add("RATING_INVALID",label,"内容评级须 <=100，异常值不采信");
       else if(!(rating>80))add("RATING_NOT_ABOVE_80",label,"评级须强制 >80，补属性/视频后复核");
       const mergeCount=pureField(it,"mergeCount");
       if(!Number.isInteger(mergeCount)||mergeCount<1)
         add("MERGE_COUNT_INVALID",label,"合并 count 须为正整数直读值");
+      else if(Number.isInteger(expCount)&&expCount>=1&&mergeCount>expCount)
+        add("MERGE_COUNT_MISMATCH",label,`合并 count (${mergeCount}) 超过全店预期在售款数 (${expCount})，不采信`);
       const elastic=obj(it,"elastic");
       if(!elastic)add("ELASTIC_UNKNOWN",label,"弹性状态未直读","unknown");
       else{
@@ -11376,6 +11391,7 @@ function listedMaintenanceGate_raw(input){
           add("PRICE_WATCH_UNREGISTERED",label,"未登记价守望，登记后才可巡查");
         const rate=num(pureField(watch,"profitRate"));
         if(rate===null)add("PROFIT_RATE_UNKNOWN",label,"纯利润率未测算","unknown");
+        else if(rate>1)add("PROFIT_RATE_INVALID",label,"纯利润率须 <=1（小数口径，如 0.35），异常值不采信");
         else{
           const below=stockOk&&stock>0&&rate<0.25;
           const belowField=pureField(watch,"belowFloor");
