@@ -2631,14 +2631,23 @@ function _ordQty(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&v<=1
 function _ordPrice(v){if(typeof v==="number")return Number.isFinite(v)&&v>=0&&v<1e9?String(v):null;if(typeof v==="string"){const t=v.trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<1e9?safe(t,40):null}return null}
 const FUTURE_DATE_MAX_MS=1830*86400000; /* 未来到期/排期字段上限≈5年，挡 2999 脏值 */
 function _ordDate(v,future){return strictOrigUpdatedAt(v,future?FUTURE_DATE_MAX_MS:300000)||null}
+function _normHasNext(...vals){
+  const seen=vals.filter(v=>v!==undefined&&v!==null);
+  if(!seen.length)return{hasNext:false,unknown:false};
+  if(seen.some(v=>typeof v!=="boolean"))return{hasNext:false,unknown:true};
+  const first=seen[0];
+  if(seen.some(v=>v!==first))return{hasNext:false,unknown:true};
+  return{hasNext:first,unknown:false};
+}
 function normalizeOrders_raw(data){
   const _st={bad:false};
   const _ordEntry={posting_number:null,order_id:null,status:null,substatus:null,in_process_at:null,shipment_date:null,analytics_data:normWrap({delivery_date_end:null}),delivering_date:null,financial_data:normWrap({products:normArr({price:null,currency_code:null,quantity:null},20,"filtered")}),products:normArr({offer_id:null,sku:null,name:null,quantity:null,price:null,currency_code:null},20,"filtered")};
-  data=normData(data,{postings:normArr(_ordEntry,100,"filtered"),result:normWrap({postings:normArr(_ordEntry,100,"filtered")}),has_next:null,cursor:null},_st);
+  data=normData(data,{postings:normArr(_ordEntry,100,"filtered"),result:normWrap({postings:normArr(_ordEntry,100,"filtered"),has_next:null}),has_next:null,cursor:null},_st);
   const rawList=Array.isArray(data&&data.postings)?data.postings
     :(data&&data.result&&Array.isArray(data.result.postings)?data.result.postings:[]);
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return normFinish({total:list.length,hasNext:(data&&data.has_next)===true,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100,
+  const hn=_normHasNext(data&&data.has_next,data&&data.result&&typeof data.result==="object"?data.result.has_next:undefined);
+  return normFinish({total:list.length,hasNext:hn.hasNext,cursor:_ordStr(data&&data.cursor,500),truncated:list.length>100||hn.unknown,
     items:list.slice(0,100).map(x=>({postingNumber:_ordStr(x.posting_number,120),orderId:_ordId(x.order_id),
       status:_ordStr(x.status,60),substatus:_ordStr(x.substatus,60),
       inProcessAt:_ordDate(x.in_process_at),shipmentDate:_ordDate(x.shipment_date,true),
@@ -2666,7 +2675,9 @@ function normalizeReturns_raw(data){
   const res=(data&&typeof data==="object"&&data.result&&typeof data.result==="object")?data.result:(data&&typeof data==="object"?data:{});
   const rawList=Array.isArray(res.returns)?res.returns:(Array.isArray(res)?res:(Array.isArray(data&&data.returns)?data.returns:[]));
   const list=rawList.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return normFinish({total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
+  const resHasNext=(data&&typeof data==="object"&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))?data.result.has_next:undefined;
+  const hn=_normHasNext(resHasNext,data&&data.has_next);
+  return normFinish({total:list.length,hasNext:hn.hasNext,truncated:list.length>100||hn.unknown,
     items:list.slice(0,100).map(x=>{const pr=(x.product&&typeof x.product==="object"&&!Array.isArray(x.product))?x.product:{};
       const st=x.state&&typeof x.state==="object"?x.state.state:"";
       return{returnId:_ordId(x.return_id!=null?x.return_id:x.id),postingNumber:_ordStr(x.posting_number,120),
@@ -3790,7 +3801,8 @@ function normalizeChatHistory_raw(data){
     if(typeof m.data==="string")return m.data;
     if(Array.isArray(m.data))return m.data.map(d=>typeof d==="string"?d:(d&&typeof d==="object"&&typeof d.text==="string"?d.text:"")).filter(Boolean).join(" ");
     return (m.data&&typeof m.data==="object"&&typeof m.data.text==="string")?m.data.text:""};
-  return normFinish({total:list.length,hasNext:res.has_next===true,truncated:list.length>100,
+  const hn=_normHasNext(data&&data.result&&typeof data.result==="object"?data.result.has_next:undefined,data&&data.has_next);
+  return normFinish({total:list.length,hasNext:hn.hasNext,truncated:list.length>100||hn.unknown,
     items:list.slice(0,100).map(m=>{
       const row=m&&typeof m==="object"&&!Array.isArray(m)?m:{};
       return{messageId:msgId(row.message_id)??msgId(row.id),
