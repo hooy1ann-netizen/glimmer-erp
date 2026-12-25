@@ -1807,7 +1807,7 @@ function cleanListingSchedule_raw(raw,prev){
     const lr=pvLastRunAt.trim();
     if(!lr){lastRunAt=null;}
     else{
-      lastRunAt=strictOrigUpdatedAt(lr);
+      lastRunAt=strictOrigUpdatedAt(lr,FUTURE_DATE_MAX_MS);
       if(!lastRunAt)return{error:"定时上架lastRunAt须为合法日期字符串"};
     }
   }else{
@@ -2400,6 +2400,16 @@ function normalizeListingOps(raw){
     autoMessageTemplates:cleanList(get(o,"autoMessageTemplates"),50,x=>cleanAutoMessageTemplate(x,x).template),
     oglPackTasks:cleanList(get(o,"oglPackTasks"),100,x=>cleanOglPackTask(x,x).task),
     aiSettings:cleanAiSettings(rawAi)}}
+const SCHEDULE_STALE_MS=30*60*1000;
+const SCHEDULE_STALE_MSG="定时执行中断（进程重启或超时），提交结果未知，请核对后再重新武装，未自动重提";
+const activeScheduleIds=new Set();
+function isStaleRunningSchedule(sch,at){
+  if(!sch||sch.status!=="running"||activeScheduleIds.has(sch.id))return false;
+  if(!sch.lastRunAt)return true;
+  const lastMs=Date.parse(sch.lastRunAt);
+  if(!Number.isFinite(lastMs))return true;
+  return at-lastMs>SCHEDULE_STALE_MS;
+}
 async function processDueSchedules(now,deps){
   let at;
   if(!now){at=Date.now()}
@@ -2417,27 +2427,41 @@ async function processDueSchedules(now,deps){
   let snapFetchFn,snapConfigOverride,snapItems,hasSnapItems=false;
   const claimDue=async()=>{
     const ops=depsOps?normalizeListingOps(depsOps):normalizeListingOps(await store.getListingOps());
+    const stale=ops.schedules.filter(sch=>isStaleRunningSchedule(sch,at));
     const due=ops.schedules.filter(sch=>sch.status==="pending"&&sch.armed&&Date.parse(sch.runAt)<=at);
-    if(!due.length)return{ops,due};
+    if(!stale.length&&!due.length)return{ops,stale,due,staleRan:[]};
     const fV=safeGet(d,"fetchFn");
-    if(fV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.fetchFn 不可读，未执行任何定时"};
+    if(fV===UNREADABLE)return{ops,stale:[],due:[],staleRan:[],error:"定时执行 deps.fetchFn 不可读，未执行任何定时"};
     const cV=safeGet(d,"configOverride");
-    if(cV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.configOverride 不可读，未执行任何定时"};
+    if(cV===UNREADABLE)return{ops,stale:[],due:[],staleRan:[],error:"定时执行 deps.configOverride 不可读，未执行任何定时"};
     const iV=safeGet(d,"items");
-    if(iV===UNREADABLE)return{ops,due:[],error:"定时执行 deps.items 不可读，未执行任何定时"};
+    if(iV===UNREADABLE)return{ops,stale:[],due:[],staleRan:[],error:"定时执行 deps.items 不可读，未执行任何定时"};
     snapFetchFn=fV;snapConfigOverride=cV;
     if(iV!==undefined&&iV!==null){snapItems=iV;hasSnapItems=true}
     if(depsOps){
       try{
         depsOps.templates=ops.templates;depsOps.schedules=ops.schedules;depsOps.records=ops.records;
         depsOps.autoMessageTemplates=ops.autoMessageTemplates;depsOps.oglPackTasks=ops.oglPackTasks;
-      }catch(_e){return{ops,due:[],error:"定时执行 deps.ops 不可写，未执行任何定时"}}
+      }catch(_e){return{ops,stale:[],due:[],staleRan:[],error:"定时执行 deps.ops 不可写，未执行任何定时"}}
     }
+    const staleRan=[];const staleRecords=[];
+    for(const sch of stale){
+      sch.status="failed";
+      sch.result={ok:false,message:SCHEDULE_STALE_MSG,results:[]};
+      sch.updatedAt=new Date().toISOString();
+      unshiftListingRecord(staleRecords,{kind:"schedule",status:"failed",message:SCHEDULE_STALE_MSG,scheduleId:sch.id});
+      staleRan.push({scheduleId:sch.id,status:"failed",message:SCHEDULE_STALE_MSG});
+    }
+    if(staleRecords.length)ops.records=[...staleRecords,...ops.records].slice(0,200);
     for(const sch of due){
       sch.status="running";sch.lastRunAt=new Date(at).toISOString();sch.updatedAt=new Date().toISOString();
     }
+    if(depsOps&&!due.length){
+      depsOps.schedules=ops.schedules;depsOps.records=ops.records;
+    }
     if(!depsOps)await store.putListingOps(ops);
-    return{ops,due};
+    for(const sch of due)activeScheduleIds.add(sch.id);
+    return{ops,stale,due,staleRan};
   };
   let claimed;
   try{claimed=depsOps?await claimDue():await withAuthLock(claimDue)}
@@ -2445,46 +2469,51 @@ async function processDueSchedules(now,deps){
     let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
     return{ok:false,ran:[],ops:null,message:"定时领取失败，未提交任何定时"+(em?"："+safe(em,200):"")};
   }
-  const{ops,due}=claimed;
+  const{ops,stale,due,staleRan}=claimed;
   if(claimed.error)return{ok:false,ran:[],ops,message:claimed.error};
-  if(!due.length)return{ok:true,ran:[],ops};
-  let items=null,itemsErr=null;
-  if(hasSnapItems)items=snapItems;
-  else{try{items=await store.list()}catch(e){itemsErr=e}}
-  const ran=[];const newRecords=[];
-  for(const sch of due){
-    let r;
-    if(itemsErr){
-      let em="";try{em=typeof itemsErr.message==="string"?itemsErr.message:""}catch(_e){em=""}
-      r={ok:false,submitted:false,results:[],message:"读取采集箱失败，定时未提交"+(em?"："+safe(em,200):"")};
-    }else{
-      try{
-        r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
-          templates:ops.templates,fetchFn:snapFetchFn,configOverride:snapConfigOverride});
-      }catch(e){
-        let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
-        r={ok:false,submitted:false,results:[],message:"定时提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
+  if(!due.length)return{ok:true,ran:staleRan,ops};
+  const ran=[...staleRan];const newRecords=[];
+  try{
+    let items=null,itemsErr=null;
+    if(hasSnapItems)items=snapItems;
+    else{try{items=await store.list()}catch(e){itemsErr=e}}
+    for(const sch of due){
+      let r;
+      if(itemsErr){
+        let em="";try{em=typeof itemsErr.message==="string"?itemsErr.message:""}catch(_e){em=""}
+        r={ok:false,submitted:false,results:[],message:"读取采集箱失败，定时未提交"+(em?"："+safe(em,200):"")};
+      }else{
+        try{
+          r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
+            templates:ops.templates,fetchFn:snapFetchFn,configOverride:snapConfigOverride});
+        }catch(e){
+          let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
+          r={ok:false,submitted:false,results:[],message:"定时提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
+        }
       }
+      const rOk=r&&typeof r==="object"?safeGet(r,"ok")===true:false;
+      const rSubmitted=r&&typeof r==="object"?safeGet(r,"submitted")===true:false;
+      const rMsgRaw=r&&typeof r==="object"?safeGet(r,"message"):undefined;
+      const rMessage=typeof rMsgRaw==="string"?rMsgRaw:"";
+      const rResultsRaw=r&&typeof r==="object"?safeGet(r,"results"):undefined;
+      const rResults=Array.isArray(rResultsRaw)?rResultsRaw:[];
+      sch.status=rSubmitted?"done":"failed";sch.result={ok:rOk,message:rMessage,results:rResults};
+      sch.updatedAt=new Date().toISOString();
+      for(const res of rResults){
+        const g=k=>res&&typeof res==="object"?safeGet(res,k):undefined;
+        const resOk=g("ok")===true;
+        unshiftListingRecord(newRecords,{kind:"schedule",
+          store:g("store")===UNREADABLE?undefined:g("store"),taskId:g("taskId")===UNREADABLE?null:g("taskId"),
+          itemIds:g("itemIds")===UNREADABLE?[]:g("itemIds"),offerIds:g("offerIds")===UNREADABLE?[]:g("offerIds"),
+          status:resOk?"submitted":"failed",message:g("message")===UNREADABLE?"":g("message"),scheduleId:sch.id});
+      }
+      if(!rResults.length)unshiftListingRecord(newRecords,{kind:"schedule",
+        status:"failed",message:rMessage||"定时提交失败",scheduleId:sch.id});
+      ran.push({scheduleId:sch.id,status:sch.status,message:rMessage});
     }
-    const rOk=r&&typeof r==="object"?safeGet(r,"ok")===true:false;
-    const rSubmitted=r&&typeof r==="object"?safeGet(r,"submitted")===true:false;
-    const rMsgRaw=r&&typeof r==="object"?safeGet(r,"message"):undefined;
-    const rMessage=typeof rMsgRaw==="string"?rMsgRaw:"";
-    const rResultsRaw=r&&typeof r==="object"?safeGet(r,"results"):undefined;
-    const rResults=Array.isArray(rResultsRaw)?rResultsRaw:[];
-    sch.status=rSubmitted?"done":"failed";sch.result={ok:rOk,message:rMessage,results:rResults};
-    sch.updatedAt=new Date().toISOString();
-    for(const res of rResults){
-      const g=k=>res&&typeof res==="object"?safeGet(res,k):undefined;
-      const resOk=g("ok")===true;
-      unshiftListingRecord(newRecords,{kind:"schedule",
-        store:g("store")===UNREADABLE?undefined:g("store"),taskId:g("taskId")===UNREADABLE?null:g("taskId"),
-        itemIds:g("itemIds")===UNREADABLE?[]:g("itemIds"),offerIds:g("offerIds")===UNREADABLE?[]:g("offerIds"),
-        status:resOk?"submitted":"failed",message:g("message")===UNREADABLE?"":g("message"),scheduleId:sch.id});
-    }
-    if(!rResults.length)unshiftListingRecord(newRecords,{kind:"schedule",
-      status:"failed",message:rMessage||"定时提交失败",scheduleId:sch.id});
-    ran.push({scheduleId:sch.id,status:sch.status,message:rMessage})}
+  }finally{
+    for(const sch of due)activeScheduleIds.delete(sch.id);
+  }
   if(depsOps){
     ops.records=[...newRecords,...ops.records].slice(0,200);
     try{
@@ -2497,7 +2526,7 @@ async function processDueSchedules(now,deps){
   try{
     finalOps=await withAuthLock(async()=>{
       const latest=normalizeListingOps(await store.getListingOps());
-      const byId=new Map(due.map(s=>[s.id,s]));
+      const byId=new Map([...stale,...due].map(s=>[s.id,s]));
       latest.schedules=latest.schedules.map(s=>byId.get(s.id)||s);
       latest.records=[...newRecords,...latest.records].slice(0,200);
       await store.putListingOps(latest);
