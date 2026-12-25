@@ -10970,6 +10970,7 @@ function collectionFidelityGate_raw(input){
       const n=pureField(imgs,k),sn=pureField(imgs,sk);
       if(!(Number.isInteger(n)&&n>=0)||!(Number.isInteger(sn)&&sn>=0))
         add("IMAGE_EVIDENCE_UNKNOWN","images."+k,label+"计数/源计数缺失或非法","unknown");
+      else if(n===0||sn===0)add("IMAGE_COUNT_MISMATCH","images."+k,"源页"+label+"为 0 不得进入口头上架准备");
       else if(n!==sn)add("IMAGE_COUNT_MISMATCH","images."+k,label+"计数与源页不一致")}
     const refs=pureField(imgs,"variantMainRefs");
     if(!Array.isArray(refs))add("IMAGE_EVIDENCE_UNKNOWN","images.variantMainRefs","变体主图引用清单缺失","unknown");
