@@ -11014,12 +11014,19 @@ function collectionFidelityGate_raw(input){
             add("CERTIFICATE_COVERAGE_MISMATCH","certificates","声称无证书但清单非空，状态矛盾");
           if(st==="checked"&&len===0)
             add("CERTIFICATE_COVERAGE_MISMATCH","certificates","声称已核有证书但清单为空，须改 none 或补清单");
+          const seenCerts=new Set();
           for(let i=0;i<len;i++){
             const it=pureField(items,String(i)),item="certificates.items["+i+"]";
             if(!it||typeof it!=="object"||Array.isArray(it)){
               add("CERTIFICATE_UNCHECKED",item,"证书条目类型非法","unknown");continue}
-            if(!str(pureField(it,"standard"))||!str(pureField(it,"issuer"))||!str(pureField(it,"reportNo")))
+            const std=str(pureField(it,"standard")),iss=str(pureField(it,"issuer")),rep=str(pureField(it,"reportNo"));
+            if(!std||!iss||!rep)
               add("CERTIFICATE_UNCHECKED",item,"证书标准/机构/报告号不齐","unknown");
+            else{
+              const certKey=JSON.stringify([std,iss,rep]);
+              if(seenCerts.has(certKey))
+                add("CERTIFICATE_COVERAGE_MISMATCH",item,"证书清单存在重复条目");
+              else seenCerts.add(certKey)}
             const cov=pureField(it,"coverage");
             if(cov==="unmapped")
               add("CERTIFICATE_UNCHECKED",item+".coverage",
