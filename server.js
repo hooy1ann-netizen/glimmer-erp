@@ -10820,8 +10820,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return send(res,200,{ok:true,[isMsg?"template":"task"]:out.rec,
         message:isMsg?"自动消息模板已保存（仅预览，不自动发送）":"OGL组包任务已保存（本地任务，未提交物流）"})}
     if(req.method==="POST"&&p==="/api/v1/ops-config/auto-message-templates/preview"){
-      const body=await readBody(req)||{};const ops=normalizeListingOps(await store.getListingOps());
-      const tpl=body.templateId?findPrevByBodyId(ops.autoMessageTemplates,body.templateId):null;
+      const body=await readBody(req)||{};
+      const tpl=body.templateId?findPrevByBodyId(normalizeListingOps(await store.getListingOps()).autoMessageTemplates,body.templateId):null;
       const r=tpl?{template:tpl}:cleanAutoMessageTemplate(body);
       if(r.error)return send(res,400,{ok:false,message:r.error});
       if(body.templateId&&!tpl)return send(res,404,{ok:false,message:"未找到自动消息模板"});
