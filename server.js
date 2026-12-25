@@ -8285,15 +8285,21 @@ function isValidAccount(acct,key){
   try{hash=acct.hash}catch(_e){return false}
   return typeof hash==="string"&&/^[0-9a-f]{128}$/.test(hash)}
 function verifyPassword(pw,acct){
-  let acctIsArr;try{acctIsArr=Array.isArray(acct)}catch(_e){return false}
-  if(typeof pw!=="string"||!acct||typeof acct!=="object"||acctIsArr)return false;
-  let salt,hash;
-  try{salt=acct.salt}catch(_e){return false}
-  if(typeof salt!=="string"||!/^[0-9a-f]{32}$/.test(salt))return false;
-  try{hash=acct.hash}catch(_e){return false}
-  if(typeof hash!=="string"||!/^[0-9a-f]{128}$/.test(hash))return false;
-  try{const h=crypto.scryptSync(pw,salt,64);
-    return crypto.timingSafeEqual(h,Buffer.from(hash,"hex"))}catch(_e){return false}}
+  if(typeof pw!=="string")return false;
+  let valid=false,salt="",hash="";
+  try{
+    if(acct&&typeof acct==="object"&&!Array.isArray(acct)){
+      const s=acct.salt,h=acct.hash;
+      if(typeof s==="string"&&/^[0-9a-f]{32}$/.test(s)&&typeof h==="string"&&/^[0-9a-f]{128}$/.test(h)){
+        valid=true;salt=s;hash=h;
+      }
+    }
+  }catch(_e){valid=false}
+  const useSalt=valid?salt:"00000000000000000000000000000000";
+  const useHash=valid?hash:"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+  try{const h=crypto.scryptSync(pw,useSalt,64);
+    const eq=crypto.timingSafeEqual(h,Buffer.from(useHash,"hex"));
+    return valid&&eq}catch(_e){return false}}
 function sessionCookie(req,token,maxAge){const secure=String(req.headers["x-forwarded-proto"]||"").split(",")[0].trim()==="https"||/^https:/i.test(String(req.headers.origin||""));
   return"glimmer_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age="+maxAge+(secure?"; Secure":"")}
 const HTML=fs.readFileSync(path.join(__dirname,"workbench.html"),"utf8");
@@ -9065,7 +9071,8 @@ const server=http.createServer(async(req,res)=>{try{
       const existing=hasOwnKey?auth.accounts[username]:null;
       const hasSuper=Object.entries(auth.accounts).some(([k,a])=>isValidAccount(a,k)&&a.role==="superadmin");
       if(p.endsWith("/login")){
-        if(!isValidAccount(existing,username)||!verifyPassword(password,existing))
+        const pwOk=verifyPassword(password,existing);
+        if(!isValidAccount(existing,username)||!pwOk)
           return{status:401,body:{ok:false,status:"auth_error",message:"邮箱或密码不正确"}};
         return{status:200,acct:{username,email:username,role:existing.role==="superadmin"?"superadmin":"user"}};
       }
