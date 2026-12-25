@@ -7871,6 +7871,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   async getSessions(){return cleanSessionsContainer(this.state.sessions)}
   async putSessions(v){this.state.sessions=cleanSessionsContainer(v);this.save();invalidateAuthInfoCache()}
   async list(){this.state.items=cleanItemsContainer(this.state.items);return this.state.items.slice()}
+  async get(id){if(typeof id!=="string"||!id)return null;this.state.items=cleanItemsContainer(this.state.items);return this.state.items.find(i=>i.id===id)||null}
+  async count(){this.state.items=cleanItemsContainer(this.state.items);return this.state.items.length}
   async listDeleted(){this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);return this.state.deletedKeys.slice()}
   async add(item){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
     const ex=this.state.items.find(i=>i.dedupeKey===item.dedupeKey);
@@ -7968,6 +7970,8 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
   async putSessions(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('sessions',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanSessionsContainer(v))]);invalidateAuthInfoCache()}
   async list(){await this.init();const r=await this.sql("SELECT data FROM glimmer_items ORDER BY created_at DESC,id DESC LIMIT 1000");
     return cleanItemsContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.data:null}catch(_e){return null}}):[])}
+  async get(id){if(typeof id!=="string"||!id)return null;await this.init();return neonItem(await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]))}
+  async count(){await this.init();return neonTotal(await this.sql("SELECT count(*)::int AS n FROM glimmer_items"))}
   async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");
     return cleanDeletedKeysContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.dedupe_key:null}catch(_e){return null}}):[])}
   withItemLock(fn){const run=this._itemLock.then(fn,fn);this._itemLock=run.then(()=>{},()=>{});return run}
@@ -9535,7 +9539,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());delete stores[lm[1]];await store.putLotmiStores(stores)});
       return send(res,200,{ok:true,store:publicLotmiStore(lm[1],null),message:"店铺授权已清除"})}
     return deny(res)}
-  if(req.method==="GET"&&p==="/api/v1/status"){const items=await store.list();return send(res,200,{ok:true,count:items.length})}
+  if(req.method==="GET"&&p==="/api/v1/status"){const count=await store.count();return send(res,200,{ok:true,count})}
   if(req.method==="POST"&&p==="/api/v1/lotmi/stocks"){
     if(info.role!=="superadmin")return deny(res);
     const body=await readBody(req)||{};
@@ -9960,7 +9964,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   if(ms&&req.method==="POST"){
     if(info.role!=="superadmin")return deny(res);
     let id;try{id=decodeURIComponent(ms[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
-    const it=(await store.list()).find(x=>x.id===id);
+    const it=await store.get(id);
     if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const body=await readBody(req)||{};
     if(ms[2]==="image-public-links"){
@@ -10020,7 +10024,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   }
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
   if(mp&&req.method==="GET"){let id;try{id=decodeURIComponent(mp[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
-    const it=(await store.list()).find(x=>x.id===id);
+    const it=await store.get(id);
     if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const payload=buildListingPayload(it);
     return send(res,payload.ok?200:422,{ok:payload.ok,dryRun:true,payload,message:payload.ok?"提交包预览已生成（dry-run，未真上架）":"草稿未就绪，不能生成提交包"})}
@@ -10033,8 +10037,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   const m=p.match(/^\/api\/v1\/inbox\/([^/]+)$/);
   if(m&&(req.method==="PATCH"||req.method==="DELETE")){let id;try{id=decodeURIComponent(m[1])}catch(_e){return send(res,400,{ok:false,status:"bad_request",message:"商品 ID 编码无效"})}
     if(req.method==="DELETE"){const it=await store.remove(id);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-      const items=await store.list();return send(res,200,{ok:true,status:"deleted",itemId:id,total:items.length,message:"已删除"})}
+      const total=await store.count();return send(res,200,{ok:true,status:"deleted",itemId:id,total,message:"已删除"})}
     const body=await readBody(req),patch={};
+    let cachedCur=undefined;
+    const getCur=async()=>{if(cachedCur===undefined)cachedCur=await store.get(id);return cachedCur};
     if(!body||typeof body!=="object"||Array.isArray(body))return send(res,400,{ok:false,message:"请求体必须为 JSON 对象"});
     const cleanPatchText=(v,max,label)=>{
       if(typeof v!=="string")return{error:label+"必须为字符串"};
@@ -10047,7 +10053,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(Object.prototype.hasOwnProperty.call(body,"note")){const r=cleanPatchText(body.note,500,"备注");if(r.error)return send(res,400,{ok:false,message:r.error});patch.note=r.value}
     let specMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"specSelection")||Object.prototype.hasOwnProperty.call(body,"specInstruction")){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const r=Object.prototype.hasOwnProperty.call(body,"specInstruction")
         ?parseSpecInstruction(body.specInstruction,cur)
@@ -10057,7 +10063,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     let listingMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"listingDraft"))patch.listingDraft=body.listingDraft;
     if(Object.prototype.hasOwnProperty.call(body,"listingInstruction")){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const r=parseListingInstruction(body.listingInstruction);
       if(r.error)return send(res,400,{ok:false,message:r.error});
@@ -10068,7 +10074,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):""].filter(Boolean).join(" · ")}
     let videoMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"video")){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const r=cleanVideo(body.video,cur.video);
       if(r.error)return send(res,400,{ok:false,message:r.error});
@@ -10082,7 +10088,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       patch.pricing=r.pricing;pricingCalc=r.calc}
     let imagePlanMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"imagePlan")||Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const raw=Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")
         ?{instruction:safe(body.imagePlanInstruction,500)}:body.imagePlan;
@@ -10092,7 +10098,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       imagePlanMsg="生图策划已保存（"+({draft:"草案",approved:"已批图",done:"已完成"}[r.imagePlan.status])+" · 分镜 "+r.imagePlan.shots.length+" 张）"}
     let lifecycleMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"assetLifecycle")||body.archive===true){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const raw=body.archive===true?{archived:true}:(body.assetLifecycle||{});
       const r=cleanAssetLifecycle(raw,cur.assetLifecycle);
@@ -10102,13 +10108,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         ?"已归档，Google网盘原图清理队列："+r.assetLifecycle.cleanup.status+"；Yandex证据单独清理："+r.assetLifecycle.evidenceCleanup.status
         :"资产生命周期已保存（原图Google网盘、证据Yandex，阶段 "+r.assetLifecycle.stage+"）"}
     if(Object.prototype.hasOwnProperty.call(patch,"listingDraft")||Object.prototype.hasOwnProperty.call(patch,"pricing")||Object.prototype.hasOwnProperty.call(patch,"assetLifecycle")||Object.prototype.hasOwnProperty.call(patch,"specSelection")){
-      const cur=(await store.list()).find(x=>x.id===id);
+      const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       refreshListingDraft(cur,patch,Object.prototype.hasOwnProperty.call(patch,"listingDraft"));
     }
     if(!Object.keys(patch).length)return send(res,400,{ok:false,message:"请提供标题、价格、备注、规格筛选、定价测算、生图策划、视频或资产生命周期"});
     const it=await store.patch(id,patch);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-    const items=await store.list();return send(res,200,{ok:true,status:"updated",item:publicInboxItem(it),total:items.length,
+    const total=await store.count();return send(res,200,{ok:true,status:"updated",item:publicInboxItem(it),total,
       ...(pricingCalc?{pricingCalc}:{}),
       message:listingMsg||lifecycleMsg||imagePlanMsg||videoMsg||specMsg||(pricingCalc?"定价测算已保存：售价(弹性后卡价) ¥"+pricingCalc.cardPrice+" · 最高价系统反推 ¥"+pricingCalc.maxPrice+" · 纯利润率 "+(pricingCalc.profitRate===null?"—（到手≤0）":(pricingCalc.profitRate*100).toFixed(1)+"%"):"已保存")})}
   return deny(res);
