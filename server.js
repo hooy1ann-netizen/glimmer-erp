@@ -3438,11 +3438,38 @@ function normalizePromotionProducts_raw(data){
   const _st={bad:false};
   const _ppArr=normArr({id:null,product_id:null,offer_id:null,sku:null,price:normMoney,action_price:normMoney,max_action_price:normMoney,min_action_price:normMoney,currency_code:null},100,"filtered");
   data=normData(data,{result:normWrap({products:_ppArr,items:_ppArr,last_id:null}),products:_ppArr,items:_ppArr,last_id:null},_st);
-  const res=(data&&typeof data==="object"&&!Array.isArray(data)&&data.result&&typeof data.result==="object"&&!Array.isArray(data.result))
-    ?data.result:(data&&typeof data==="object"&&!Array.isArray(data)?data:{});
-  const raw=Array.isArray(res.products)?res.products:(Array.isArray(res.items)?res.items:[]);
+  const topObj=(data&&typeof data==="object"&&!Array.isArray(data))?data:null;
+  const resObj=(topObj&&topObj.result&&typeof topObj.result==="object"&&!Array.isArray(topObj.result))?topObj.result:null;
+  const raw=(resObj&&Array.isArray(resObj.products))?resObj.products
+    :(resObj&&Array.isArray(resObj.items))?resObj.items
+    :(topObj&&Array.isArray(topObj.products))?topObj.products
+    :(topObj&&Array.isArray(topObj.items))?topObj.items:[];
   const list=raw.filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
-  return normFinish({total:list.length,lastId:cleanPromoStr(res.last_id,200),
+  const parseLastId=v=>{
+    if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s)return{provided:false,valid:true,val:""};
+      return s.length<=200?{provided:true,valid:true,val:s}:{provided:true,valid:false,val:""};
+    }
+    if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
+    return{provided:true,valid:false,val:""};
+  };
+  const rLid=parseLastId(resObj?resObj.last_id:undefined);
+  const tLid=parseLastId(topObj?topObj.last_id:undefined);
+  let lastId="",lastIdUnknown=false;
+  if(!rLid.valid||!tLid.valid){
+    lastIdUnknown=true;
+  }else if(rLid.provided&&tLid.provided){
+    if(rLid.val===tLid.val)lastId=rLid.val;
+    else lastIdUnknown=true;
+  }else if(rLid.provided){
+    lastId=rLid.val;
+  }else if(tLid.provided){
+    lastId=tLid.val;
+  }
+  const truncated=list.length>100||lastIdUnknown;
+  return normFinish({total:list.length,lastId,truncated,
     items:list.slice(0,100).map(x=>({productId:cleanPromoId(x.id!=null?x.id:x.product_id),offerId:cleanPromoStr(x.offer_id,200),sku:cleanPromoId(x.sku),
       price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
       minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))},_st)}
@@ -3486,13 +3513,14 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,actionId:id,pages,total:0};
     pages+=1;
     const n=normalizePromotionProducts(r.data);
-    if(n.inputUnreadable)truncated=true;
+    if(n.inputUnreadable||n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
       items.push(x);}
     const nextLastId=n.lastId||"";
-    if(!nextLastId||n.items.length===0)break;
+    if(!nextLastId)break;
+    if(n.items.length===0){truncated=true;break;}
     if(nextLastId===lastId||seenLastIds.has(nextLastId)){truncated=true;break;}
     seenLastIds.add(nextLastId);
     lastId=nextLastId;
@@ -3981,7 +4009,8 @@ async function fetchAllChatHistory(storeName,chatId,opts){
     for(const x of n.items){
       if(x.messageId!=null){const key=String(x.messageId);if(seenIds.has(key))continue;seenIds.add(key);}
       items.push(x);}
-    if(!n.hasNext||n.items.length===0)break;
+    if(!n.hasNext)break;
+    if(n.items.length===0){truncated=true;break;}
     let nextCursor=null;
     for(let i=n.items.length-1;i>=0;i--){
       if(n.items[i].messageId!=null&&String(n.items[i].messageId)!==""){nextCursor=n.items[i].messageId;break;}}
