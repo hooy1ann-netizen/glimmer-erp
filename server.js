@@ -4339,20 +4339,41 @@ async function fetchDailyProfit(storeName,days,opts){
   const tr=await lotmiRequest(name,"/v1/finance/accrual/types",{},snap.v.fetchFn,snap.v.configOverride);
   if(tr.ok)for(const e of (Array.isArray(tr.data&&tr.data.accrual_types)?tr.data.accrual_types:[]))
     if(e&&Number.isInteger(e.id))typeNames[e.id]=safe(e.description||e.name||"",120);
+  const parseLastId=v=>{
+    if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
+    if(typeof v==="string"){
+      const s=v.trim();
+      if(!s)return{provided:false,valid:true,val:""};
+      return s.length<=200?{provided:true,valid:true,val:s}:{provided:true,valid:false,val:""};
+    }
+    if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
+    return{provided:true,valid:false,val:""};
+  };
   const rows=[],errors=[],truncatedDates=[];
   for(const date of dates){ // 顺序逐天，避免并发打爆上游限流
-    const accruals=[];let lastId="",failed=null,dayTruncated=false;
+    const accruals=[],seenCursors=new Set();let lastId="",failed=null,dayTruncated=false;
     for(let page=0;page<50;page++){
       const body={date};if(lastId)body.last_id=lastId;
       const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,snap.v.fetchFn,snap.v.configOverride);
       if(!r.ok){failed=r;break}
-      const batch=Array.isArray(r.data&&r.data.accruals)?r.data.accruals:[];
-      const nextRaw=r.data&&r.data.last_id;
-      const next=(typeof nextRaw==="string"||typeof nextRaw==="number")?String(nextRaw):"";
+      let batch=null,nextRaw;
+      try{
+        const d=r.data;
+        if(!d||typeof d!=="object"||Array.isArray(d)){dayTruncated=true;break;}
+        if(!Array.isArray(d.accruals)){dayTruncated=true;break;}
+        batch=d.accruals;
+        nextRaw=d.last_id;
+      }catch(_e){dayTruncated=true;break;}
+      const nextLid=parseLastId(nextRaw);
+      const next=nextLid.valid?nextLid.val:"";
       if(next&&next===lastId){dayTruncated=true;break;} // 游标无进展：本页为重复页，丢弃防金额重复累计
       accruals.push(...batch);
+      if(!nextLid.valid){dayTruncated=true;break;}
+      if(!nextLid.provided)break;
+      if(!batch.length){dayTruncated=true;break;}
+      if(seenCursors.has(next)){dayTruncated=true;break;}
+      seenCursors.add(next);
       lastId=next;
-      if(!lastId||!batch.length)break;
       if(page===49)dayTruncated=true;}
     if(failed){const safeMsg=safe(String(failed.message||"").replace(/(Bearer\s+|Api-Key[:\s=]+|Client-Id[:\s=]+|token[:\s=]+)[^\s,;]+/gi,"$1***"),200);
       errors.push({date,status:failed.status,code:failed.code,message:safeMsg,
