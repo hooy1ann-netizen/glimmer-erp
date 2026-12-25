@@ -3714,7 +3714,9 @@ function normalizeChats_raw(data){
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
-  return normFinish({total:list.length,cursor:typeof res.cursor==="string"?safe(res.cursor,500):"",truncated:list.length>100,
+  const rawCursor=typeof res.cursor==="string"?safe(res.cursor,500):"";
+  const cursor=rawCursor.trim().toLowerCase()==="finished"?"":rawCursor;
+  return normFinish({total:list.length,cursor,truncated:list.length>100,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items},_st)}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
