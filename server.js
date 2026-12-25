@@ -3714,9 +3714,10 @@ function normalizeChats_raw(data){
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
-  const rawCursor=typeof res.cursor==="string"?safe(res.cursor,500):"";
+  const hasBadCursor=(res.cursor!=null&&typeof res.cursor!=="string")||(typeof res.cursor==="string"&&res.cursor.length>500);
+  const rawCursor=!hasBadCursor&&typeof res.cursor==="string"?safe(res.cursor,500):"";
   const cursor=rawCursor.trim().toLowerCase()==="finished"?"":rawCursor;
-  return normFinish({total:list.length,cursor,truncated:list.length>100,
+  return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
     items},_st)}
 /* 单页上限 100（全量拉取由 fetchAllChatHistory 按 from_message_id 逐页合并，单页 limit≤100 时 slice 不截断）。 */
@@ -3744,6 +3745,7 @@ async function fetchChats(storeName,opts){
   const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
   if(snap.bad)return optsBad("客服会话",snap.bad,{store:name});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
+  if(snap.v.cursor!=null&&(typeof snap.v.cursor!=="string"||snap.v.cursor.length>500))return optsBad("客服会话","cursor",{store:name});
   const body={limit:clampLimit(limV,100),
     filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL"}};
   if(snap.v.unreadOnly===true)body.filter.unread_only=true;
