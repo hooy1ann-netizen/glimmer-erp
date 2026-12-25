@@ -10871,13 +10871,17 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该配置模板"});
       return send(res,200,{ok:true,message:"配置模板已删除"})}
     if(req.method==="POST"&&p==="/api/v1/listing-oral/preview"){
-      const body=await readBody(req)||{};const items=await store.list();
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const opsP=startRead(getOps);opsP.catch(()=>{});
+      const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+      const itemsP=startRead(()=>store.list());itemsP.catch(()=>{});
+      const body=(await bodyP)||{};const items=await itemsP;
       const parsed=parseOralListInstruction(body.instruction,items);
       if(parsed.error)return send(res,400,{ok:false,message:parsed.error});
       if(!parsed.itemId)return send(res,422,{ok:false,candidates:parsed.candidates,
         message:parsed.candidates.length?"口头指令命中多件，请说清标题关键词或“最新采集的”":"采集箱没找到对应商品，请核对关键词或先采集"});
       const item=items.find(x=>x.id===parsed.itemId);
-      const preview=await buildOralListing(item,parsed,await getOps(),{templateId:body.templateId});
+      const preview=await buildOralListing(item,parsed,await opsP,{templateId:body.templateId});
       const patch={listingDraft:preview.draft};
       if(preview.assetLifecyclePatch)patch.assetLifecycle=preview.assetLifecyclePatch;
       if(preview.specSelection)patch.specSelection=preview.specSelection;
@@ -10885,7 +10889,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       await store.patch(item.id,patch);
       return send(res,200,{ok:true,preview,message:preview.message})}
     if(req.method==="POST"&&p==="/api/v1/listing-oral/submit"){
-      const body=await readBody(req)||{};const items=await store.list();
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+      const itemsP=startRead(()=>store.list());itemsP.catch(()=>{});
+      const body=(await bodyP)||{};const items=await itemsP;
       const it=findPrevByBodyId(items,body.itemId);
       if(!it)return send(res,404,{ok:false,message:"未找到该商品，先口头预览生成草稿"});
       if(body.confirm!==true){
@@ -10948,8 +10955,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该定时上架"});
       return send(res,200,{ok:true,message:"定时上架已删除"})}
     if(req.method==="POST"&&(p==="/api/v1/listing-batch/preview"||p==="/api/v1/listing-batch/submit"||p==="/api/v1/listing-table/drafts")){
-      const ops=await getOps();
-      const body=await readBody(req)||{};const items=await store.list();
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const opsP=startRead(getOps);opsP.catch(()=>{});
+      const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+      const itemsP=startRead(()=>store.list());itemsP.catch(()=>{});
+      const ops=await opsP;
+      const body=await bodyP||{};const items=await itemsP;
       if(p.endsWith("/drafts")){
         const prev=batchPreview(items,body,ops.templates);
         if(!prev.ok)return send(res,prev.status||422,prev);
