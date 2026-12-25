@@ -8871,27 +8871,93 @@ function oralDryRunChecklistGate(input){try{return oralDryRunChecklistGate_raw(i
   return{status:"unknown",ok:false,readyForUserConfirm:false,steps:[],inputUnreadable:true,
     blockers:[{code:"FIELD_UNKNOWN",item:"input",detail:"干跑输入不可读"}],
     nextActions:["input：干跑输入不可读，直读后再验收"]}}}
+function summaryContradiction(res){
+  const sm=pureField(res,"summary");
+  if(sm===undefined)return null;
+  if(sm===UNREADABLE||!sm||typeof sm!=="object"||Array.isArray(sm))return"门禁 summary 非普通对象";
+  for(const k of["readyForAcceptance","readyForUserRecognition","readyForOralListingPrep","readyForRealDevice","readyForFullChainAcceptance","readyForUserConfirm"]){
+    const v=pureField(sm,k);
+    if(v!==undefined&&v!==true)return"门禁 summary 旗标矛盾："+k+" 非 true"}
+  for(const k of["failed","unknown"]){
+    const v=pureField(sm,k);
+    if(v!==undefined&&(typeof v!=="number"||!Number.isFinite(v)||v>0))return"门禁 summary 计数矛盾："+k+" 异常"}
+  const ps=pureField(sm,"passed"),tt=pureField(sm,"total");
+  if(ps!==undefined&&(typeof ps!=="number"||!Number.isFinite(ps)))return"门禁 summary 计数矛盾：passed 非有限数";
+  if(tt!==undefined&&(typeof tt!=="number"||!Number.isFinite(tt)))return"门禁 summary 计数矛盾：total 非有限数";
+  if(ps!==undefined&&tt!==undefined&&ps<tt)return"门禁 summary 计数矛盾：passed 小于 total";
+  return null}
 function fullChainAcceptanceGate_raw(input){
   const o=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
-  const m=pureField(o,"maintenanceResult"),d=pureField(o,"oralDryRunResult");
+  const c=pureField(o,"collectionResult"),p=pureField(o,"pricingResult"),
+    img=pureField(o,"imageResult"),m=pureField(o,"maintenanceResult"),d=pureField(o,"oralDryRunResult"),
+    mk=pureField(o,"marketResult"),ui=pureField(o,"uiResult");
   const gaps=[];
-  const take=(source,res)=>{
+  const pushGaps=(source,status,bl)=>{
+    if(Array.isArray(bl)&&bl.length)for(const b of bl.slice(0,100)){
+      const bc=b&&typeof b==="object"?pureField(b,"code"):undefined;
+      const bd=b&&typeof b==="object"?pureField(b,"detail"):undefined;
+      gaps.push({source,status,code:typeof bc==="string"&&bc?bc:"FIELD_UNKNOWN",
+        detail:typeof bd==="string"&&bd?bd:"未通过"})}
+    else gaps.push({source,status,code:"FIELD_UNKNOWN",detail:"未通过且无 blocker 明细"})};
+  const takeStatus=(source,res)=>{
     if(res===UNREADABLE||!(res&&typeof res==="object"&&!Array.isArray(res))){
       gaps.push({source,status:"unknown",code:"FIELD_UNKNOWN",detail:"门禁结果缺失或不可读"});return"unknown"}
     const st=pureField(res,"status"),bl=pureField(res,"blockers");
-    let status=st==="pass"||st==="fail"||st==="unknown"?st:"unknown";
-    if(status==="pass"&&Array.isArray(bl)&&bl.length)status="fail";
-    if(status!=="pass"){
-      if(Array.isArray(bl)&&bl.length)for(const b of bl.slice(0,100)){
-        const bc=b&&typeof b==="object"?pureField(b,"code"):undefined;
-        const bd=b&&typeof b==="object"?pureField(b,"detail"):undefined;
-        gaps.push({source,status,code:typeof bc==="string"&&bc?bc:"FIELD_UNKNOWN",
-          detail:typeof bd==="string"&&bd?bd:"未通过"})}
-      else gaps.push({source,status,code:"FIELD_UNKNOWN",detail:"未通过且无 blocker 明细"})}
-    return status};
-  const ms=take("maintenance",m),ds=take("oralDryRun",d);
-  const acceptable=ms==="pass"&&ds==="pass";
-  return{status:acceptable?"pass":(ms==="fail"||ds==="fail"?"fail":"unknown"),
+    let status;
+    if(st==="fail"||st==="blocked")status="fail";
+    else if(st==="pass"||st==="ready"){
+      if(!Array.isArray(bl))status="unknown";
+      else status=bl.length?"fail":"pass";
+    }else status="unknown";
+    if(status!=="pass"){pushGaps(source,status,bl);return status}
+    for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+      const v=pureField(res,k);
+      if(v!==undefined&&v!==true){
+        gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 true"});
+        return"fail"}}
+    for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
+      const v=pureField(res,k);
+      if(v!==undefined&&v!==false){
+        gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 false"});
+        return"fail"}}
+    const smErr=summaryContradiction(res);
+    if(smErr){gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:smErr});return"fail"}
+    return"pass"};
+  const takeImage=(source,res)=>{
+    if(res===UNREADABLE||!(res&&typeof res==="object"&&!Array.isArray(res))){
+      gaps.push({source,status:"unknown",code:"FIELD_UNKNOWN",detail:"门禁结果缺失或不可读"});return"unknown"}
+    const ok=pureField(res,"ok"),stage=pureField(res,"stage"),bl=pureField(res,"blockers");
+    let status;
+    if(ok===false||stage==="awaiting_sample")status="fail";
+    else if(ok===true&&(stage==="sample"||stage==="batch")){
+      if(!Array.isArray(bl))status="unknown";
+      else status=bl.length?"fail":"pass";
+    }else status="unknown";
+    if(status!=="pass"){pushGaps(source,status,bl);return status}
+    for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+      const v=pureField(res,k);
+      if(v!==undefined&&v!==true){
+        gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 true"});
+        return"fail"}}
+    for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
+      const v=pureField(res,k);
+      if(v!==undefined&&v!==false){
+        gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:"门禁旗标矛盾："+k+" 非 false"});
+        return"fail"}}
+    const smErr=summaryContradiction(res);
+    if(smErr){gaps.push({source,status:"fail",code:"FLAG_CONTRADICTION",detail:smErr});return"fail"}
+    return"pass"};
+  const statuses=[
+    takeStatus("collection",c),
+    takeStatus("pricing",p),
+    takeImage("image",img),
+    takeStatus("maintenance",m),
+    takeStatus("oralDryRun",d),
+    takeStatus("market",mk),
+    takeStatus("ui",ui)
+  ];
+  const acceptable=statuses.every(s=>s==="pass");
+  return{status:acceptable?"pass":(statuses.includes("fail")?"fail":"unknown"),
     ok:acceptable,acceptable,gaps,
     nextActions:gaps.map(g=>g.source+"："+g.detail)}}
 function fullChainAcceptanceGate(input){try{return fullChainAcceptanceGate_raw(input)}catch(_e){
@@ -9950,13 +10016,39 @@ function fullChainAcceptancePrep_raw(input){
   const gateCheck=(name,g)=>{
     if(!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS",name,"门禁结果不可读，补直读");return}
     const st=pureField(g,"status"),bl=pureField(g,"blockers");
-    if(st!=="pass")addBlock("GATE_NOT_PASS",name,"门禁未 pass，不进入全链验收");
+    if(st!=="pass"&&st!=="ready")addBlock("GATE_NOT_PASS",name,"门禁未 pass/ready，不进入全链验收");
     if(!Array.isArray(bl))addBlock("GATE_HAS_BLOCKERS",name,"门禁 blockers 不可读，不冒充无阻塞");
-    else if(bl.length>0)addBlock("GATE_HAS_BLOCKERS",name,"门禁 pass 带 blockers，判不通过")};
+    else if(bl.length>0)addBlock("GATE_HAS_BLOCKERS",name,"门禁带 blockers，判不通过");
+    else if(st==="pass"||st==="ready"){
+      let bad=false;
+      for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+        const v=pureField(g,k);
+        if(v!==undefined&&v!==true){addBlock("FLAG_CONTRADICTION",name,"门禁旗标矛盾："+k+" 非 true");bad=true;break}}
+      if(!bad)for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
+        const v=pureField(g,k);
+        if(v!==undefined&&v!==false){addBlock("FLAG_CONTRADICTION",name,"门禁旗标矛盾："+k+" 非 false");bad=true;break}}
+      if(!bad){const smErr=summaryContradiction(g);if(smErr)addBlock("FLAG_CONTRADICTION",name,smErr)}}};
+  const imageGateCheck=(g)=>{
+    if(!g||typeof g!=="object"||Array.isArray(g)){addBlock("GATE_NOT_PASS","image","生图门禁结果不可读，补直读");return}
+    const ok=pureField(g,"ok"),stage=pureField(g,"stage"),bl=pureField(g,"blockers");
+    if(ok!==true||(stage!=="sample"&&stage!=="batch"))addBlock("GATE_NOT_PASS","image","生图门禁未就绪，不进入全链验收");
+    if(!Array.isArray(bl))addBlock("GATE_HAS_BLOCKERS","image","生图门禁 blockers 不可读，不冒充无阻塞");
+    else if(bl.length>0)addBlock("GATE_HAS_BLOCKERS","image","生图门禁带 blockers，判不通过");
+    else if(ok===true&&(stage==="sample"||stage==="batch")){
+      let bad=false;
+      for(const k of["ok","ready","readyForUserConfirm","acceptable","readyForRealDevice","readyForFullChainAcceptance","readOnly","readyForAcceptance","readyForUserRecognition","readyForOralListingPrep"]){
+        const v=pureField(g,k);
+        if(v!==undefined&&v!==true){addBlock("FLAG_CONTRADICTION","image","门禁旗标矛盾："+k+" 非 true");bad=true;break}}
+      if(!bad)for(const k of["inputUnreadable","executed","submitted","writeAttempted","unknown"]){
+        const v=pureField(g,k);
+        if(v!==undefined&&v!==false){addBlock("FLAG_CONTRADICTION","image","门禁旗标矛盾："+k+" 非 false");bad=true;break}}
+      if(!bad){const smErr=summaryContradiction(g);if(smErr)addBlock("FLAG_CONTRADICTION","image",smErr)}}};
   if(!gates||typeof gates!=="object"||Array.isArray(gates)){
-    addBlock("GATE_NOT_PASS","gates","两门禁结果缺失，补直读")}
-  else{gateCheck("maintenance",pureField(gates,"maintenance"));
-    gateCheck("oralDryRun",pureField(gates,"oralDryRun"))}
+    for(const k of["collection","pricing","image","maintenance","oralDryRun","market","ui"])
+      addBlock("GATE_NOT_PASS",k,"门禁结果缺失，补直读")}
+  else{for(const k of["collection","pricing","maintenance","oralDryRun","market","ui"])
+      gateCheck(k,pureField(gates,k));
+    imageGateCheck(pureField(gates,"image"))}
   if(submitted===true)addBlock("DRY_RUN_SUBMITTED","oral_listing_dry_run","干跑已提交，全链准备不通过");
   else if(submitted!==false)addBlock("DRY_RUN_STATE_INVALID","oral_listing_dry_run","干跑 submitted 须明确为 false");
   const ready=base.readyForRealDevice===true&&blockers.length===0;
@@ -11875,7 +11967,7 @@ function marketDataStage7Gate_raw(input){
             if(!host)throw new Error("empty host");
             let path=decodeURIComponent(u.pathname).normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/;[^/]*/g,"").replace(/\/+/g,"/").replace(/\/+$/,"").toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
             let prevPath;
-            do{prevPath=path;path=path.replace(/(?:\/(?:amp|print|index\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml)|default\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml))|\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml)|[._-]+)$/,"");}while(path!==prevPath);
+            do{prevPath=path;path=path.replace(/(?:\/(?:amp|print|index\.(?:dhtml\d{0,2}|rhtml\d{0,2}|shtml\d{0,2}|xhtml\d{0,2}|html\d{0,2}|htm\d{0,2}|blade\.php\d{0,2}|php\d{0,2}|aspx\d{0,2}|asp\d{0,2}|jsp\d{0,2}|cfm\d{0,2}|erb\d{0,2}|ejs\d{0,2}|hbs\d{0,2}|mustache\d{0,2}|pug\d{0,2}|jade\d{0,2}|njk\d{0,2}|liquid\d{0,2}|twig\d{0,2}|handlebars\d{0,2}|jinja\d{0,2}|smarty\d{0,2}|volt\d{0,2}|tpl\d{0,2}|ftlh\d{0,2}|ftl\d{0,2}|velocity\d{0,2}|peb\d{0,2}|vm\d{0,2}|thymeleaf\d{0,2}|gsp\d{0,2}|ssp\d{0,2}|scaml\d{0,2}|haml\d{0,2}|slim\d{0,2}|heex\d{0,2}|eex\d{0,2}|razor\d{0,2}|cshtml\d{0,2}|vbhtml\d{0,2}|asax\d{0,2}|ascx\d{0,2}|ashx\d{0,2}|asmx\d{0,2}|axd\d{0,2}|svc\d{0,2}|xaml(?:x|\d{0,2}))|default\.(?:dhtml\d{0,2}|rhtml\d{0,2}|shtml\d{0,2}|xhtml\d{0,2}|html\d{0,2}|htm\d{0,2}|blade\.php\d{0,2}|php\d{0,2}|aspx\d{0,2}|asp\d{0,2}|jsp\d{0,2}|cfm\d{0,2}|erb\d{0,2}|ejs\d{0,2}|hbs\d{0,2}|mustache\d{0,2}|pug\d{0,2}|jade\d{0,2}|njk\d{0,2}|liquid\d{0,2}|twig\d{0,2}|handlebars\d{0,2}|jinja\d{0,2}|smarty\d{0,2}|volt\d{0,2}|tpl\d{0,2}|ftlh\d{0,2}|ftl\d{0,2}|velocity\d{0,2}|peb\d{0,2}|vm\d{0,2}|thymeleaf\d{0,2}|gsp\d{0,2}|ssp\d{0,2}|scaml\d{0,2}|haml\d{0,2}|slim\d{0,2}|heex\d{0,2}|eex\d{0,2}|razor\d{0,2}|cshtml\d{0,2}|vbhtml\d{0,2}|asax\d{0,2}|ascx\d{0,2}|ashx\d{0,2}|asmx\d{0,2}|axd\d{0,2}|svc\d{0,2}|xaml(?:x|\d{0,2})))|\.(?:dhtml\d{0,2}|rhtml\d{0,2}|shtml\d{0,2}|xhtml\d{0,2}|html\d{0,2}|htm\d{0,2}|blade\.php\d{0,2}|php\d{0,2}|aspx\d{0,2}|asp\d{0,2}|jsp\d{0,2}|cfm\d{0,2}|erb\d{0,2}|ejs\d{0,2}|hbs\d{0,2}|mustache\d{0,2}|pug\d{0,2}|jade\d{0,2}|njk\d{0,2}|liquid\d{0,2}|twig\d{0,2}|handlebars\d{0,2}|jinja\d{0,2}|smarty\d{0,2}|volt\d{0,2}|tpl\d{0,2}|ftlh\d{0,2}|ftl\d{0,2}|velocity\d{0,2}|peb\d{0,2}|vm\d{0,2}|thymeleaf\d{0,2}|gsp\d{0,2}|ssp\d{0,2}|scaml\d{0,2}|haml\d{0,2}|slim\d{0,2}|heex\d{0,2}|eex\d{0,2}|razor\d{0,2}|cshtml\d{0,2}|vbhtml\d{0,2}|asax\d{0,2}|ascx\d{0,2}|ashx\d{0,2}|asmx\d{0,2}|axd\d{0,2}|svc\d{0,2}|xaml(?:x|\d{0,2}))|[._-]+)$/,"");}while(path!==prevPath);
             if(!/[\p{L}\p{N}]/u.test(path))throw new Error("empty path");
             normUrl=`${host}${path}`;
           }catch(_e){normUrl=""}
