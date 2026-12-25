@@ -15,7 +15,7 @@ const safe=(v,n)=>{if(typeof v!=="string")return"";let s=v.replace(/\u0000/g,"")
 const overlongErr=(field,max)=>`采集字段 ${field} 过长（最多${max}字），请精简后重新采集`;
 const cleanStr=(v,max,field)=>{if(typeof v!=="string")return{val:""};const s=safe(v,v.length+1);if(s.length>max)return{error:overlongErr(field,max)};return{val:s}};
 const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v.trim()))return Number(v.trim());return NaN};
-const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0?r:null};
+const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0&&r<1e9?r:null};
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
   if(!Number.isFinite(n)||n<0)return null;return Math.min(Math.floor(n),cap||999999999)};
 function* safeArrayItems(arr){const CAP=10000;let custom=false;try{custom=arr[Symbol.iterator]!==Array.prototype[Symbol.iterator]}catch(_e){return}
@@ -5841,7 +5841,7 @@ function sanitize(raw){try{if(!raw||typeof raw!=="object"||Array.isArray(raw))re
   const titleRes=cleanStr(g("title"),300,"title");if(titleRes.error)return{error:titleRes.error};const title=titleRes.val;
   if(!/^https?:\/\//i.test(url))return{error:"缺少有效的商品链接 url"};if(!title)return{error:"缺少商品标题 title"};
   let price=null;const rawPrice=g("price");if(rawPrice!==null&&rawPrice!==undefined&&rawPrice!==""){const n=parsePrice(rawPrice);
-    if(!Number.isFinite(n)||n>=1e9)return{error:"价格字段 price 无效"};price=n>0?Math.round(n*100)/100:null;if(price!==null&&price<=0)price=null;}
+    if(!Number.isFinite(n)||n>=1e9)return{error:"价格字段 price 无效"};price=n>0?Math.round(n*100)/100:null;if(price!==null&&price>=1e9)return{error:"价格字段 price 无效"};if(price!==null&&price<=0)price=null;}
   let images=[],detailImages=[],skus=[],attributes=[];
   try{const r=cleanUrlList(g("images"),30,"images[]");if(r.error)return{error:r.error};images=r.list}catch(_e){}
   try{const r=cleanUrlList(g("detailImages"),40,"detailImages[]");if(r.error)return{error:r.error};detailImages=r.list}catch(_e){}
