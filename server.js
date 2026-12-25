@@ -7350,7 +7350,11 @@ function cleanImagePlan_raw(raw,prev){
 const DRIVE_ID=/^[A-Za-z0-9_-]{10,128}$/;
 const ASSET_STATUS=["generated","approved","rejected"];
 const DESKTOP_PROVIDERS=["desktop-gpt","desktop-gemini"];
-function cleanDriveId(v,label){const id=safe(v,128);if(!id)return{id:""};
+function cleanDriveId(v,label){
+  if(v===undefined||v===null)return{id:""};
+  if(typeof v!=="string")return{error:label+"须为Google网盘ID（字母数字_-，10-128位），不接受本地路径或图片数据"};
+  const id=v.trim();
+  if(!id)return{id:""};
   if(!DRIVE_ID.test(id))return{error:label+"须为Google网盘ID（字母数字_-，10-128位），不接受本地路径或图片数据"};
   return{id}}
 function cleanAssetLifecycle_raw(raw,prev){
@@ -7486,9 +7490,14 @@ function cleanAssetLifecycle_raw(raw,prev){
     else{const pvSku=safeGet(pv,"evidenceSku");
       if(pvSku===UNREADABLE)return{error:"资产生命周期字段 evidenceSku 不可读"};
       evidenceSkuRaw=pvSku||""}}
-  const evidenceSku=safe(evidenceSkuRaw,80);
-  if(evidenceSku&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(evidenceSku))
-    return{error:"证据SKU只能含字母数字 . _ -，用于Yandex路径 /evidence-sku/<SKU>/"};
+  let evidenceSku="";
+  if(evidenceSkuRaw!==undefined&&evidenceSkuRaw!==null){
+    if(typeof evidenceSkuRaw!=="string")
+      return{error:"证据SKU只能含字母数字 . _ -，用于Yandex路径 /evidence-sku/<SKU>/"};
+    evidenceSku=evidenceSkuRaw.trim();
+    if(evidenceSku&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(evidenceSku))
+      return{error:"证据SKU只能含字母数字 . _ -，用于Yandex路径 /evidence-sku/<SKU>/"};
+  }
   const evidencePath=evidenceSku?"/evidence-sku/"+evidenceSku+"/":"";
   let evidenceFilesSrc=[];let evidenceFilesFromPrev=false;
   if(rawEvidenceFilesV!==undefined){
