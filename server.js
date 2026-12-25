@@ -2884,7 +2884,7 @@ async function fetchAllOrders(storeName,opts){
   if(status)filter.status=status;
   const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
   const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
-  let cursor="",pages=0,truncated=false;
+  let cursor="",pages=0,truncated=false,shapeUnknown=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const body={dir,filter,limit,with:{analytics_data:true,financial_data:true}};
@@ -2893,6 +2893,7 @@ async function fetchAllOrders(storeName,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeOrders(r.data);
+    if(n.shapeUnknown||n.inputUnreadable){shapeUnknown=true;truncated=true;}
     if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.postingNumber?"pn:"+x.postingNumber:null;
@@ -2905,7 +2906,8 @@ async function fetchAllOrders(storeName,opts){
     cursor=nextCursor;
     if(pages>=maxPages){truncated=true;break;}
   }
-  return{ok:true,total:items.length,items,pages,truncated,hasNext:false};
+  const total=(shapeUnknown&&items.length===0)?null:items.length;
+  return{ok:true,total,items,pages,truncated,shapeUnknown,hasNext:false};
 }
 /* 退货全量只读分页拉取：按 last_id 翻页（每页最多 100，last_id 取本页最后一条 returnId 数字），
    去重 returnId，防死循环（hasNext=false 停；空/重复/非数字 last_id 或达到页数上限即停并标 truncated），任一页失败返回 ok:false。 */
@@ -2920,7 +2922,7 @@ async function fetchAllReturns(storeName,opts){
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
   const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
   const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
-  let lastId=null,pages=0,truncated=false;
+  let lastId=null,pages=0,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const body={limit};
@@ -2929,6 +2931,7 @@ async function fetchAllReturns(storeName,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0};
     pages+=1;
     const n=normalizeReturns(r.data);
+    if(n.shapeUnknown||n.inputUnreadable||n.unknownEntries>0){shapeUnknown=true;truncated=true;}
     if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.returnId!=null?"r:"+String(x.returnId):null;
@@ -2944,7 +2947,8 @@ async function fetchAllReturns(storeName,opts){
     lastId=nextLastId;
     if(pages>=maxPages){truncated=true;break;}
   }
-  return{ok:true,total:items.length,items,pages,truncated,hasNext:false};
+  const total=(shapeUnknown&&items.length===0)?null:items.length;
+  return{ok:true,total,items,pages,truncated,shapeUnknown,hasNext:false};
 }
 /* 价格维护：读 /v5/product/info/prices；写 /v1/product/import/prices，
    confirm!==true 只 dry-run，确认才写（与库存同一门禁）。 */
@@ -3050,7 +3054,7 @@ async function fetchAllPrices(storeName,opts){
   if(productIdsCopy)filter.product_id=productIdsCopy;
   const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
   const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
-  let cursor="",pages=0,upstreamTotal=null,truncated=false;
+  let cursor="",pages=0,upstreamTotal=null,truncated=false,shapeUnknown=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(name,"/v5/product/info/prices",
@@ -3089,6 +3093,7 @@ async function fetchAllPrices(storeName,opts){
       upstreamTotal=tTot.val;
     }
     const n=normalizePrices(r.data);
+    if(n.shapeUnknown||n.inputUnreadable){shapeUnknown=true;truncated=true;}
     if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
@@ -3103,8 +3108,8 @@ async function fetchAllPrices(storeName,opts){
     if(pages>=maxPages){truncated=true;break;}
   }
   if(upstreamTotal!==null&&items.length!==upstreamTotal)truncated=true;
-  const total=upstreamTotal!==null?upstreamTotal:items.length;
-  return{ok:true,total,items,pages,truncated,cursor:""};
+  const total=upstreamTotal!==null?upstreamTotal:(shapeUnknown&&items.length===0?null:items.length);
+  return{ok:true,total,items,pages,truncated,shapeUnknown,cursor:""};
 }
 function priceToCents(v){
   const n=optPrice(v);
@@ -3931,7 +3936,7 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
   const maxPagesN=optsNum(snap.v.maxPages);if(maxPagesN===UNREADABLE)return optsBad("促销商品","maxPages",{store:storeName,actionId:id,pages:0,total:0});
   const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
-  let lastId="",pages=0,truncated=false;
+  let lastId="",pages=0,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(storeName,"/v2/actions/products",
@@ -3939,7 +3944,8 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,actionId:id,pages,total:0};
     pages+=1;
     const n=normalizePromotionProducts(r.data);
-    if(n.inputUnreadable||n.truncated)truncated=true;
+    if(n.shapeUnknown||n.inputUnreadable){shapeUnknown=true;truncated=true;}
+    if(n.truncated)truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
       if(key){if(seenKeys.has(key))continue;seenKeys.add(key);}
@@ -3952,7 +3958,8 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
     lastId=nextLastId;
     if(pages>=maxPages){truncated=true;break;}
   }
-  return{ok:true,store:storeName,actionId:id,readOnly:true,total:items.length,items,pages,truncated,lastId:""};
+  const total=shapeUnknown&&items.length===0?null:items.length;
+  return{ok:true,store:storeName,actionId:id,readOnly:true,total,items,pages,truncated,shapeUnknown,lastId:""};
 }
 /* 广告入口：Performance API 与 Seller API 是两套凭证。未单独授权前只报未配置，
    不拿 Lotmi Seller 密钥冒充广告密钥、不编造花费。写操作后续一律 confirm=true。 */
@@ -4553,7 +4560,7 @@ async function fetchAllChatHistory(storeName,chatId,opts){
   if(maxPagesN===UNREADABLE)return optsBad("客服历史","maxPages",{store:storeName,chatId:id,pages:0,total:0});
   const limit=clampLimit(limV,100);
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
-  let fromMessageId=null,pages=0,truncated=false;
+  let fromMessageId=null,pages=0,truncated=false,shapeUnknown=false;
   const seenCursors=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
     const body={chat_id:id,limit,direction:"BACKWARD"};
@@ -4562,6 +4569,7 @@ async function fetchAllChatHistory(storeName,chatId,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,chatId:id,pages,total:0};
     pages+=1;
     const n=normalizeChatHistory(r.data);
+    if(n.shapeUnknown||n.inputUnreadable){shapeUnknown=true;truncated=true;}
     if(n.truncated)truncated=true;
     for(const x of n.items){
       if(x.messageId!=null){const key=String(x.messageId);if(seenIds.has(key))continue;seenIds.add(key);}
@@ -4578,7 +4586,8 @@ async function fetchAllChatHistory(storeName,chatId,opts){
     fromMessageId=nextCursor;
     if(pages>=maxPages){truncated=true;break;}
   }
-  return{ok:true,store:storeName,chatId:id,readOnly:true,total:items.length,items,pages,truncated,hasNext:truncated};
+  const total=shapeUnknown&&items.length===0?null:items.length;
+  return{ok:true,store:storeName,chatId:id,readOnly:true,total,items,pages,truncated,shapeUnknown,hasNext:truncated};
 }
 /* 买家议价只读：POST /v2/actions/discounts-task/list（v1 已弃用）。
    只看申请，不同意/不拒绝；审批须口头确认后单独走写接口。 */
@@ -4684,7 +4693,7 @@ async function fetchAllDiscountTasks(storeName,opts){
     .includes(snap.v.status)?snap.v.status:"NEW";
   const limit=clampLimit(limV,100);
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
-  let lastId="",pages=0,truncated=false;
+  let lastId="",pages=0,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenIds=new Set(),items=[];
   while(pages<maxPages){
     const body={status,limit};
@@ -4693,6 +4702,7 @@ async function fetchAllDiscountTasks(storeName,opts){
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0};
     pages+=1;
     const n=normalizeDiscountTasks(r.data);
+    if(n.shapeUnknown||n.inputUnreadable){shapeUnknown=true;truncated=true;}
     if(n.truncated)truncated=true;
     for(const x of n.items){
       if(x.taskId!=null){const key=String(x.taskId);if(seenIds.has(key))continue;seenIds.add(key);}
@@ -4704,7 +4714,8 @@ async function fetchAllDiscountTasks(storeName,opts){
     lastId=nextLastId;
     if(pages>=maxPages){truncated=true;break;}
   }
-  return{ok:true,store:storeName,status,readOnly:true,total:items.length,items,pages,truncated,hasNext:truncated};
+  const total=shapeUnknown&&items.length===0?null:items.length;
+  return{ok:true,store:storeName,status,readOnly:true,total,items,pages,truncated,shapeUnknown,hasNext:truncated};
 }
 /* 每日利润日报：财务应计 /v1/finance/accrual/by-day 按天汇总（一次一天、last_id 分页）。
    口径明示：这是平台应计净额（收入-佣金-物流-服务费等），不含采购成本，
@@ -5025,7 +5036,7 @@ async function fetchAllOnlineProducts(storeName,opts){
   const visibility=["ALL","VISIBLE","INVISIBLE","EMPTY_STOCK","ARCHIVED"].includes(snap.v.visibility)?snap.v.visibility:"ALL";
   const limit=Math.min(100,Math.max(1,Math.floor(limitN)||100));
   const maxPages=Math.min(50,Math.max(1,Math.floor(maxPagesN)||20));
-  let lastId="",pages=0,upstreamTotal=null,truncated=false;
+  let lastId="",pages=0,upstreamTotal=null,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
     const r=await lotmiRequest(name,"/v3/product/list",
@@ -5037,7 +5048,7 @@ async function fetchAllOnlineProducts(storeName,opts){
       upstreamTotal=Math.floor(rawRes.total);}
     const n=normalizeOnlineProducts(r.data);
     const rawItemsCount=rawRes&&Array.isArray(rawRes.items)?rawRes.items.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)).length:0;
-    if(n.inputUnreadable||n.shapeUnknown)truncated=true;
+    if(n.inputUnreadable||n.shapeUnknown){shapeUnknown=true;truncated=true;}
     if(n.truncated&&(rawItemsCount>n.items.length||upstreamTotal===null))truncated=true;
     for(const x of n.items){
       const key=x.productId!=null?"p:"+x.productId:(x.offerId?"o:"+x.offerId:null);
@@ -5051,7 +5062,7 @@ async function fetchAllOnlineProducts(storeName,opts){
     if(pages>=maxPages){truncated=true;break;}
   }
   if(upstreamTotal!==null&&items.length<upstreamTotal)truncated=true;
-  const total=upstreamTotal!==null?upstreamTotal:items.length;
+  const total=upstreamTotal!==null?upstreamTotal:((shapeUnknown&&items.length===0)?null:items.length);
   let enrichNote="";
   if(snap.v.enrich===true&&items.length){
     /* 图名价补齐（真机修复）：批量 /v3/product/info/list 取名称/主图/价，每批≤100；
@@ -5079,7 +5090,7 @@ async function fetchAllOnlineProducts(storeName,opts){
       }
     }
   }
-  return{ok:true,total,items,pages,truncated,...(enrichNote?{enrichNote}:{})};}
+  return{ok:true,total,items,pages,truncated,shapeUnknown,...(enrichNote?{enrichNote}:{})};}
 /* 组装 /api/v1/lotmi/products 全量分页响应：成功附兼容旧形状 data.result（items 为归一化字段），失败返回 ok:false 带 status/code/message/pages 不冒充全量 */
 function formatLotmiProductsResponse(rawStore,r){
   if(rawStore&&typeof rawStore==="object"){try{Object.getPrototypeOf(rawStore)}catch(_e){rawStore=""}}
@@ -5108,13 +5119,13 @@ async function fetchOverview(storeName,days,opts){
     "useCache","cacheScope","now","fetchFn","configOverride"]);
   const [products,orders,returns,market]=await Promise.all([
     overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
-        pages:r.pages,truncated:r.truncated}}),
+        pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(async()=>{const r=await fetchAllOrders(name,
       Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
       const byStatus={},amounts={};let unknownAmounts=0;
       for(const o of r.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
         for(const pr of o.products){
@@ -5122,12 +5133,12 @@ async function fetchOverview(storeName,days,opts){
           const cur=typeof pr.currency==="string"?pr.currency.trim().toUpperCase():"";
           if(pr.quantity==null||pr.price==null||!/^[A-Z]{3}$/.test(cur)){unknownAmounts++;continue}
           amounts[cur]=Math.round(((amounts[cur]||0)+pr.price*pr.quantity)*100)/100}}
-      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:Boolean(r.truncated||unknownAmounts>0),unknownAmounts,byStatus,amountsByCurrency:amounts}}),
+      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:Boolean(r.truncated||unknownAmounts>0),shapeUnknown:Boolean(r.shapeUnknown),unknownAmounts,byStatus,amountsByCurrency:amounts}}),
     overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
-      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated}}),
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(()=>fetchMarket(name,d,lazy))]);
-  const truncated=Boolean(products.truncated||orders.truncated||returns.truncated||(market.ok&&(market.truncated||market.shapeUnknown)));
+  const truncated=Boolean(products.truncated||products.shapeUnknown||orders.truncated||orders.shapeUnknown||returns.truncated||returns.shapeUnknown||(market.ok&&(market.truncated||market.shapeUnknown)));
   return{ok:true,store:name,days:d,readOnly:true,truncated,generatedAt:new Date().toISOString(),
     products,orders,returns,
     market:market.ok?{ok:true,cached:Boolean(market.cached),totals:market.totals,
@@ -5196,24 +5207,24 @@ async function fetchStoreHealth(storeName,opts){
       return{ok:true,total:objs.length,active,disabled,unknownStatus,items,
         truncated:dropped||unknownStatus>0||objs.length>20}}),
     overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
         noStockFlagSampled:r.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length,
-        pages:r.pages,truncated:r.truncated}}),
+        pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(async()=>{const to=new Date(),from=new Date(Date.now()-30*86400000);
       const r=await fetchAllOrders(name,
         Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
       const now=Date.now();
       const pending=r.items.filter(o=>/awaiting|in_process|posting/i.test(o.status));
       const overdue=pending.filter(o=>o.shipmentDate&&Date.parse(o.shipmentDate)<now);
       return{ok:true,total:r.total,pending:pending.length,overdue:overdue.length,
         overduePostings:overdue.slice(0,20).map(o=>o.postingNumber),
-        pages:r.pages,truncated:r.truncated}}),
+        pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages};
-      return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated}}),
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(()=>fetchAllChats(name,Object.assign(Object.create(lazy),{unreadOnly:true})))]);
   const sections={warehouses,products,orders,returns,chats};
   for(const[k,v]of Object.entries(sections))
@@ -5224,16 +5235,22 @@ async function fetchStoreHealth(storeName,opts){
     if(warehouses.active===0&&(warehouses.total===0||warehouses.unknownStatus===0))deduct(15,"无可用仓库（可用状态为 0）");
     if(warehouses.disabled>0)deduct(5,"有 "+warehouses.disabled+" 个仓库非可用状态");
   }
-  if(products.ok&&products.total===0)deduct(10,"线上商品为 0");
-  if(products.ok&&products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
+  if(products.ok&&products.shapeUnknown)risks.push({points:0,message:"商品列表形状未知，商品统计可能不全（未额外扣分）"});
+  else if(products.ok){
+    if(products.total===0)deduct(10,"线上商品为 0");
+    if(products.truncated)risks.push({points:0,message:"商品分页被截断（已拉 "+products.pages+" 页），商品统计可能不全（未额外扣分）"});
+  }
   if(orders.ok&&orders.overdue>0)deduct(Math.min(30,orders.overdue*10),
     "有 "+orders.overdue+" 单已过发货截止未发出");
-  if(orders.ok&&orders.truncated)risks.push({points:0,message:"订单分页被截断（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
+  if(orders.ok&&orders.shapeUnknown)risks.push({points:0,message:"订单列表形状未知（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
+  else if(orders.ok&&orders.truncated)risks.push({points:0,message:"订单分页被截断（已拉 "+orders.pages+" 页），总数与逾期统计可能不全（未额外扣分）"});
   if(returns.ok&&returns.total>0)deduct(5,"有 "+returns.total+" 条退货记录待留意");
-  if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
+  if(returns.ok&&returns.shapeUnknown)risks.push({points:0,message:"退货列表形状未知（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
+  else if(returns.ok&&returns.truncated)risks.push({points:0,message:"退货分页被截断（已拉 "+returns.pages+" 页），退货统计可能不全（未额外扣分）"});
   if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
-  if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
-  const truncated=Boolean((warehouses.ok&&warehouses.truncated)||(products.ok&&products.truncated)||(orders.ok&&orders.truncated)||(returns.ok&&returns.truncated)||(chats.ok&&chats.truncated));
+  if(chats.ok&&chats.shapeUnknown)risks.push({points:0,message:"客服会话列表形状未知（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
+  else if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
+  const truncated=Boolean((warehouses.ok&&(warehouses.truncated||warehouses.unknown))||(products.ok&&(products.truncated||products.shapeUnknown))||(orders.ok&&(orders.truncated||orders.shapeUnknown))||(returns.ok&&(returns.truncated||returns.shapeUnknown))||(chats.ok&&(chats.truncated||chats.shapeUnknown)));
   score=Math.max(0,score);
   return{ok:true,store:name,readOnly:true,authorized,score,
     level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
@@ -8706,7 +8723,7 @@ const server=http.createServer(async(req,res)=>{try{
       const filter={visibility:"ALL"};if(offerId)filter.offer_id=[offerId];
       const r=await fetchAllPrices(rawStore,{limit,filter,maxPages:offerId?1:20});
       if(!r.ok)return send(res,r.status||502,{ok:false,store:rawStore,code:r.code,message:r.message,pages:r.pages});
-      return send(res,200,{ok:true,store:rawStore,readOnly:true,total:r.total,cursor:r.cursor,items:r.items,pages:r.pages,truncated:r.truncated});}
+      return send(res,200,{ok:true,store:rawStore,readOnly:true,total:r.total,cursor:r.cursor,items:r.items,pages:r.pages,truncated:r.truncated,shapeUnknown:r.shapeUnknown});}
     if(p==="/api/v1/lotmi/promotions"){
       const rawStore=u.searchParams.get("store");
       if(rawStore!=="old"&&rawStore!=="new")return send(res,400,{ok:false,code:"invalid_store",message:"store 必须为 old 或 new"});
