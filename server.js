@@ -8869,8 +8869,9 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   async patch(id,p){this.state.items=cleanItemsContainer(this.state.items);const it=this.state.items.find(i=>i.id===id);if(!it)return null;
     it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(p)])];
     Object.assign(it,p,{userEdited:true,updatedAt:new Date().toISOString()});this.save();return it}
-  async remove(id){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
+  async remove(id,onDeleted){this.state.items=cleanItemsContainer(this.state.items);this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
     const ix=this.state.items.findIndex(i=>i.id===id);if(ix<0)return null;const[it]=this.state.items.splice(ix,1);
+    if(typeof onDeleted==="function")try{onDeleted()}catch(_e){}
     this.state.deletedKeys=cleanDeletedKeysContainer([...this.state.deletedKeys,it.dedupeKey]);this.save();return it}}
 function stripSecret(s,conn){
   let m;try{m=String(s||"")}catch(_e){return"[redacted]"}
@@ -9014,8 +9015,9 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     const upd=await this.sql("UPDATE glimmer_items SET data=$2 WHERE id=$1 RETURNING id",[id,JSON.stringify(it)]);
     if(!neonRows(upd)[0])return null;
     return it})}
-  async remove(id){await this.init();return this.withItemLock(async()=>{const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data,dedupe_key",[id]);
+  async remove(id,onDeleted){await this.init();return this.withItemLock(async()=>{const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data,dedupe_key",[id]);
     const row=neonRows(r)[0];if(!row)return null;
+    if(typeof onDeleted==="function")try{onDeleted()}catch(_e){}
     const it=neonItem(r);let key="";try{key=row&&typeof row==="object"&&typeof row.dedupe_key==="string"&&row.dedupe_key?row.dedupe_key:(it?it.dedupeKey:"")}catch(_e){key=it?it.dedupeKey:""}
     if(key)await this.sql("INSERT INTO glimmer_deleted(dedupe_key) VALUES($1) ON CONFLICT(dedupe_key) DO NOTHING",[key]);
     return it||{id,dedupeKey:key}})}}
@@ -11103,8 +11105,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:r.total,message:"已直达微光 ERP 采集箱"})}
   const m=p.match(/^\/api\/v1\/inbox\/([^/]+)$/);
   if(m&&(req.method==="PATCH"||req.method==="DELETE")){let id;try{id=decodeURIComponent(m[1])}catch(_e){return send(res,400,{ok:false,status:"bad_request",message:"商品 ID 编码无效"})}
-    if(req.method==="DELETE"){const it=await store.remove(id);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
-      const total=await store.count();return send(res,200,{ok:true,status:"deleted",itemId:id,total,message:"已删除"})}
+    if(req.method==="DELETE"){const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      let countP=null;const startCount=()=>{if(!countP){countP=startRead(()=>store.count());countP.catch(()=>{})}};
+      const it=await store.remove(id,startCount);if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
+      const total=await (countP||store.count());return send(res,200,{ok:true,status:"deleted",itemId:id,total,message:"已删除"})}
     const body=await readBody(req),patch={};
     let cachedCur=undefined;
     const getCur=async()=>{if(cachedCur===undefined)cachedCur=await store.get(id);return cachedCur};
