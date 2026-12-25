@@ -8901,8 +8901,17 @@ function priceDoublingCheck_raw(input){
   const eRaw=pureField(o,"expectedMaxPrice"),aRaw=pureField(o,"actualMaxPrice");
   if(eRaw===UNREADABLE||aRaw===UNREADABLE)
     return{doubled:false,action:"recheck",blockers:["价格输入不可读，直读后再定"]};
-  const exp=typeof eRaw==="number"&&Number.isFinite(eRaw)&&eRaw>0?eRaw:null;
-  const act=typeof aRaw==="number"&&Number.isFinite(aRaw)&&aRaw>0?aRaw:null;
+  const parsePrice=(v)=>{
+    let n=null;
+    if(typeof v==="number")n=v;
+    else if(typeof v==="string"){
+      const s=v.trim();
+      if(/^\d+(\.\d+)?$/.test(s))n=Number(s);
+    }
+    return n!==null&&Number.isFinite(n)&&n>0&&n<1e9&&Math.round(n*100)/100>0?n:null;
+  };
+  const exp=parsePrice(eRaw);
+  const act=parsePrice(aRaw);
   if(exp===null||act===null)return{doubled:false,action:"recheck",blockers:["预期/实际最高价未明，直读后再定"]};
   const ratio=act/exp;
   if(ratio>=1.8&&ratio<=2.2)
