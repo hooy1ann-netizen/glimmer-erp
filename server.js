@@ -4026,7 +4026,7 @@ async function fetchLotmiSelfCheck(storeName,opts){
     {name:"chats",path:"/v3/chat/list",body:{limit:1,filter:{chat_status:"ALL"}}}
   ];
   const checks=[];
-  let roles=[],expiresAt=null,rateLimited=false,rolesRecognized=false;
+  let roles=[],expiresAt=null,rateLimited=false,rolesRecognized=false,expiresUnknown=false,rolesTruncated=false;
   let ovKey=snap.v.configOverride?optsRead(snap.v.configOverride,"apiKey"):"";
   let ovCid=snap.v.configOverride?optsRead(snap.v.configOverride,"clientId"):"";
   if(!snap.v.configOverride){try{const realCfg=await lotmiConfig(name);ovKey=realCfg.apiKey||"";ovCid=realCfg.clientId||""}catch(_e){}}
@@ -4038,35 +4038,63 @@ async function fetchLotmiSelfCheck(storeName,opts){
     }
     const r=await lotmiRequest(name,sp.path,sp.body,snap.v.fetchFn,snap.v.configOverride);
     const entry={name:sp.name,ok:Boolean(r.ok),status:r.status??(r.ok?200:502)};
+    let entryShapeUnknown=false;
     if(!r.ok){
       if(r.code)entry.code=r.code;
       if(r.upstreamMessage)entry.upstreamMessage=safe(cleanText(r.upstreamMessage),300);
       if(r.diag)entry.diag=r.diag;
       if(r.status===429)rateLimited=true;
     }else if(sp.name==="roles"){
-      const resObj=(r.data&&typeof r.data==="object"&&!Array.isArray(r.data))
-        ?((r.data.result&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:r.data):{};
-      const rawExp=resObj.expires_at??resObj.expiresAt;
-      if(typeof rawExp==="string"&&rawExp.trim())expiresAt=safe(cleanText(rawExp.trim()),80)||null;
-      let rawRoles=null;
-      if(Array.isArray(resObj.roles))rawRoles=resObj.roles;
-      else if(resObj.roles&&typeof resObj.roles==="object")rawRoles=Object.keys(resObj.roles);
-      else if(Array.isArray(r.data))rawRoles=r.data;
-      else if(r.data&&Array.isArray(r.data.data))rawRoles=r.data.data;
-      if(rawRoles)rolesRecognized=true;
-      const seen=new Set();
-      const pushRole=v=>{if(roles.length>=50||typeof v!=="string")return;const cleaned=safe(cleanText(v.trim()),80);if(cleaned&&!seen.has(cleaned)){seen.add(cleaned);roles.push(cleaned)}};
-      for(const item of rawRoles||[]){
-        if(typeof item==="string")pushRole(item);
-        else if(item&&typeof item==="object"&&!Array.isArray(item)){
-          pushRole(typeof item.name==="string"?item.name:(typeof item.role==="string"?item.role:(typeof item.title==="string"?item.title:"")));
-          if(Array.isArray(item.methods))for(const m of item.methods)pushRole(typeof m==="string"?m:(m&&typeof m==="object"&&typeof m.name==="string"?m.name:""));
+      try{
+        const resObj=(r.data&&typeof r.data==="object"&&!Array.isArray(r.data))
+          ?((r.data.result&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:r.data):{};
+        const rawExp=resObj.expires_at??resObj.expiresAt;
+        if(rawExp!==null&&rawExp!==undefined&&!(typeof rawExp==="string"&&!rawExp.trim())){
+          const parsedExp=strictOrigUpdatedAt(rawExp,FUTURE_DATE_MAX_MS);
+          if(parsedExp)expiresAt=safe(cleanText(parsedExp),80)||null;
+          else expiresUnknown=true;
         }
-      }
+        let rawRoles=null;
+        if(Array.isArray(resObj.roles))rawRoles=resObj.roles;
+        else if(resObj.roles&&typeof resObj.roles==="object")rawRoles=Object.keys(resObj.roles);
+        else if(Array.isArray(r.data))rawRoles=r.data;
+        else if(r.data&&Array.isArray(r.data.data))rawRoles=r.data.data;
+        if(rawRoles)rolesRecognized=true;
+        const seen=new Set();
+        const pushRole=v=>{
+          if(typeof v!=="string")return;
+          const cleaned=safe(cleanText(v.trim()),80);
+          if(!cleaned||seen.has(cleaned))return;
+          seen.add(cleaned);
+          if(roles.length<50)roles.push(cleaned);
+          else rolesTruncated=true;
+        };
+        for(const item of rawRoles||[]){
+          if(typeof item==="string")pushRole(item);
+          else if(item&&typeof item==="object"&&!Array.isArray(item)){
+            pushRole(typeof item.name==="string"?item.name:(typeof item.role==="string"?item.role:(typeof item.title==="string"?item.title:"")));
+            if(Array.isArray(item.methods))for(const m of item.methods)pushRole(typeof m==="string"?m:(m&&typeof m==="object"&&typeof m.name==="string"?m.name:""));
+          }
+        }
+        if(!rolesRecognized||(rawRoles.length>0&&roles.length===0))entryShapeUnknown=true;
+      }catch(_e){entryShapeUnknown=true}
+    }else if(sp.name==="products"||sp.name==="chats"){
+      try{
+        const d=r.data,k=sp.name==="products"?"items":"chats";
+        const okShape=Boolean(d&&typeof d==="object"&&!Array.isArray(d)&&(
+          Array.isArray(d.result)||(d.result&&typeof d.result==="object"&&!Array.isArray(d.result)&&Array.isArray(d.result[k]))||Array.isArray(d[k])
+        ));
+        if(!okShape)entryShapeUnknown=true;
+      }catch(_e){entryShapeUnknown=true}
+    }
+    if(entryShapeUnknown){
+      entry.ok=false;
+      entry.shapeUnknown=true;
+      entry.upstreamMessage=entry.upstreamMessage?`${entry.upstreamMessage}；响应形状未知`:"响应形状未知";
     }
     checks.push(entry);
   }
-  return{ok:checks.every(c=>c.ok),store:name,checks,roles,rolesRecognized,expiresAt};
+  return{ok:checks.every(c=>c.ok),shapeUnknown:checks.some(c=>c.shapeUnknown===true),store:name,checks,roles,rolesRecognized,rolesTruncated,expiresAt,expiresUnknown};
 }
 
 /* 全量拉取客服会话：/v3/chat/list 按 cursor 翻页合并，按 chatId 去重并全量重算 unreadChats；
@@ -6147,31 +6175,97 @@ function estimateContentRating_raw(input){
 function estimateContentRating(input){try{return estimateContentRating_raw(input)}catch(_e){
   const r=estimateContentRating_raw({});r.inputUnreadable=true;r.pass=false;r.improve.unshift("评级估算输入不可读");return r}}
 async function fetchContentRating(storeName,skus,opts){
-  const list=[...new Set((Array.isArray(skus)?skus:[skus]).map(Number).filter(n=>Number.isInteger(n)&&n>0))];
+  const parseSku=v=>{
+    if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
+    if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null}
+    return null;
+  };
+  const parseDec=(v,min,max)=>{
+    let n;
+    if(typeof v==="number")n=v;
+    else if(typeof v==="string"){const s=v.trim();if(!/^\d+(\.\d+)?$/.test(s))return null;n=Number(s)}
+    else return null;
+    return Number.isFinite(n)&&n>=min&&n<=max?n:null;
+  };
+  const rawList=Array.isArray(skus)?skus:[skus];
+  const listSet=new Set();
+  for(let i=0;i<rawList.length;i++){try{const s=parseSku(rawList[i]);if(s!==null)listSet.add(s)}catch(_e){}}
+  const list=[...listSet];
   if(!list.length)return{ok:false,message:"评级直读须传 SKU"};
   const snap=optsSnap(opts,["fetchFn","configOverride"]);
   if(snap.bad)return optsBad("评级直读",snap.bad,{store:storeName});
   const r=await lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},snap.v.fetchFn,snap.v.configOverride);
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message};
+  const requested=list.length;
+  let arr=null,shapeUnknown=false;
+  try{
+    const d=r.data;
+    if(d&&typeof d==="object"){
+      if(Array.isArray(d.products))arr=d.products;
+      else if(d.result&&typeof d.result==="object"&&Array.isArray(d.result.products))arr=d.result.products;
+    }
+  }catch(_e){arr=null}
+  if(!arr){
+    shapeUnknown=true;
+    return{ok:true,store:storeName,requested,products:[],missingSkus:[...list],shapeUnknown:true,
+      complete:false,allPass:false,message:"评级核实不完整：上游响应形状未知，未核实不视为通过"};
+  }
   const requestedSet=new Set(list);
   const bySku=new Map();
-  for(const p of (r.data&&r.data.products)||[]){
-    const sku=Number(p&&p.sku);
-    if(!requestedSet.has(sku)||bySku.has(sku))continue;
-    const ratingNum=Number(p.rating);
-    bySku.set(sku,{sku,rating:p.rating,
-      pass:Number.isFinite(ratingNum)&&ratingNum>80,
-      groups:(p.groups||[]).map(g=>({key:g.key,rating:g.rating,weight:g.weight}))});
+  for(let i=0;i<arr.length;i++){
+    let p;
+    try{p=arr[i]}catch(_e){continue}
+    if(!p||typeof p!=="object"||Array.isArray(p))continue;
+    let sku=null;
+    try{sku=parseSku(p.sku)}catch(_e){sku=null}
+    if(sku===null||!requestedSet.has(sku))continue;
+    let ratingNum=null;
+    try{ratingNum=parseDec(p.rating,0,100)}catch(_e){ratingNum=null}
+    const rowRatingUnknown=ratingNum===null;
+    const rowPass=!rowRatingUnknown&&ratingNum>80;
+    let groups=[],groupsUnknown=false;
+    try{
+      const rawG=p.groups;
+      if(rawG!==undefined){
+        if(!Array.isArray(rawG)){groupsUnknown=true}
+        else{
+          for(let j=0;j<rawG.length;j++){
+            let g;
+            try{g=rawG[j]}catch(_e){groupsUnknown=true;continue}
+            if(!g||typeof g!=="object"||Array.isArray(g)){groupsUnknown=true;continue}
+            let key=null,gr=null,gw=null;
+            try{if(typeof g.key==="string"){const kt=g.key.trim();if(kt&&kt.length<=80)key=kt}}catch(_e){key=null}
+            try{gr=parseDec(g.rating,0,100)}catch(_e){gr=null}
+            try{gw=parseDec(g.weight,0,100)}catch(_e){gw=null}
+            if(key===null||gr===null||gw===null)groupsUnknown=true;
+            groups.push({key,rating:gr,weight:gw});
+          }
+        }
+      }
+    }catch(_e){groups=[];groupsUnknown=true}
+    const prev=bySku.get(sku);
+    if(!prev){
+      bySku.set(sku,{sku,rating:rowRatingUnknown?null:ratingNum,pass:rowPass,ratingUnknown:rowRatingUnknown,groups,groupsUnknown});
+    }else{
+      const combinedUnknown=prev.ratingUnknown||rowRatingUnknown;
+      const combinedRating=combinedUnknown?null:Math.min(prev.rating,ratingNum);
+      const combinedPass=prev.pass&&rowPass&&!combinedUnknown;
+      const combinedGroupsUnknown=prev.groupsUnknown||groupsUnknown;
+      const combinedGroups=groups.length?groups:prev.groups;
+      bySku.set(sku,{sku,rating:combinedRating,pass:combinedPass,ratingUnknown:combinedUnknown,groups:combinedGroups,groupsUnknown:combinedGroupsUnknown});
+    }
   }
   const products=[],missingSkus=[];
   for(const sku of list){if(bySku.has(sku))products.push(bySku.get(sku));else missingSkus.push(sku)}
-  const requested=list.length;
-  const complete=missingSkus.length===0;
+  const hasUnknown=products.some(p=>p.ratingUnknown||p.groupsUnknown);
+  const complete=missingSkus.length===0&&!hasUnknown;
   const allPass=complete&&products.every(p=>p.pass);
-  const message=!complete
+  const message=missingSkus.length>0
     ?"评级核实不完整：上游未返回 SKU "+missingSkus.join(",")+"（缺 "+missingSkus.length+"/"+requested+"），未核实不视为通过"
-    :(allPass?"评级全部 >80":"评级未达 >80，须补视频/属性/图片/简介后复核");
-  return{ok:true,store:storeName,requested,products,missingSkus,complete,allPass,message}}
+    :hasUnknown
+      ?"评级核实不完整：上游评级或分组字段未知，未核实不视为通过"
+      :(allPass?"评级全部 >80":"评级未达 >80，须补视频/属性/图片/简介后复核");
+  return{ok:true,store:storeName,requested,products,missingSkus,shapeUnknown,complete,allPass,message}}
 async function buildOralListing(item,parsed,ops,opts){
   /* opts 门禁（2026-12-23）：门控字段入口单读快照不可读 422 不调上游；
      fetchFn/configOverride 仅被采用时单读缓存（开关全关不读），杜绝 {...opts} 展开与整传 */
