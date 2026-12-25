@@ -10403,7 +10403,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   if(rateLimited(ip))return send(res,429,{ok:false,message:"稍后再试"});
   if(req.method==="POST"&&(p==="/api/v1/auth/register"||p==="/api/v1/auth/login")){
     if(authCsrfBlocked(req))return deny(res,403);
-    const body=await readBody(req);
+    const isLogin=p.endsWith("/login");
+    const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+    const bodyP=startRead(()=>readBody(req));bodyP.catch(()=>{});
+    const authP=isLogin?startRead(()=>store.getAuth()):null;if(authP)authP.catch(()=>{});
+    const body=await bodyP;
     const resolveAuthIdentity=b=>{if(!b||typeof b!=="object")return null;
       const hasE=b.email!==undefined&&b.email!==null&&b.email!=="",hasU=b.username!==undefined&&b.username!==null&&b.username!=="";
       if(!hasE&&!hasU)return null;
@@ -10412,12 +10416,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(hasE&&hasU&&e!==u)return null;
       return e||u};
     const username=resolveAuthIdentity(body),password=typeof(body&&body.password)==="string"?body.password:"";
-    const isLogin=p.endsWith("/login");
     if(!username||password.length<8||password.length>128){noteFail(ip);
       return isLogin?send(res,401,{ok:false,message:"邮箱或密码不正确"}):send(res,400,{ok:false,message:"注册失败，请核对邮箱、密码与验证码"})}
     let outcome;
     if(isLogin){
-      const auth=cleanAuthContainer(await store.getAuth());
+      const auth=cleanAuthContainer(await authP);
       const hasOwnKey=Object.prototype.hasOwnProperty.call(auth.accounts,username);
       const existing=hasOwnKey?auth.accounts[username]:null;
       const pwOk=await verifyPasswordAsync(password,existing);
