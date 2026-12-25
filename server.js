@@ -10851,8 +10851,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     return deny(res)}
   if(p.startsWith("/api/v1/listing-")){
     if(info.role!=="superadmin")return deny(res);
-    const ops=normalizeListingOps(await store.getListingOps());
-    if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:ops.templates});
+    let opsP=null;const getOps=()=>(opsP||(opsP=store.getListingOps().then(normalizeListingOps)));
+    if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:(await getOps()).templates});
     if(req.method==="POST"&&p==="/api/v1/listing-templates"){
       const body=await readBody(req)||{};
       const out=await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
@@ -10877,7 +10877,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!parsed.itemId)return send(res,422,{ok:false,candidates:parsed.candidates,
         message:parsed.candidates.length?"口头指令命中多件，请说清标题关键词或“最新采集的”":"采集箱没找到对应商品，请核对关键词或先采集"});
       const item=items.find(x=>x.id===parsed.itemId);
-      const preview=await buildOralListing(item,parsed,ops,{templateId:body.templateId});
+      const preview=await buildOralListing(item,parsed,await getOps(),{templateId:body.templateId});
       const patch={listingDraft:preview.draft};
       if(preview.assetLifecyclePatch)patch.assetLifecycle=preview.assetLifecyclePatch;
       if(preview.specSelection)patch.specSelection=preview.specSelection;
@@ -10910,9 +10910,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
             ops2.records=ops2.records.slice(0,200);await store.putListingOps(ops2)})}
         return send(res,r.ok?200:422,r);
       }finally{oralSubmitInFlight.delete(it.id)}}
-    if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
-    if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:ops.schedules});
+    if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:(await getOps()).records});
+    if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:(await getOps()).schedules});
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
+      const ops=await getOps();
       const body=await readBody(req)||{};const prev0=findPrevByBodyId(ops.schedules,body.id);
       const r0=cleanListingSchedule(body,prev0);if(r0.error)return send(res,400,{ok:false,message:r0.error});
       /* 保存前先预览：武装但当前 0 件就绪时降为草稿定时并明说原因，绝不静默拒绝或假武装 */
@@ -10947,6 +10948,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!found)return send(res,404,{ok:false,status:"not_found",message:"未找到该定时上架"});
       return send(res,200,{ok:true,message:"定时上架已删除"})}
     if(req.method==="POST"&&(p==="/api/v1/listing-batch/preview"||p==="/api/v1/listing-batch/submit"||p==="/api/v1/listing-table/drafts")){
+      const ops=await getOps();
       const body=await readBody(req)||{};const items=await store.list();
       if(p.endsWith("/drafts")){
         const prev=batchPreview(items,body,ops.templates);
