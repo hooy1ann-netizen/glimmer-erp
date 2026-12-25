@@ -1674,11 +1674,11 @@ function cleanListingSchedule_raw(raw,prev){
   const runAtR=resolveTextField(raw,pv,"runAt","定时上架",64);if(runAtR.error)return runAtR;
   const runAt=runAtR.t;
   const runAtClean=strictOrigUpdatedAt(runAt,FUTURE_DATE_MAX_MS);if(!runAtClean)return{error:"定时时间 runAt 须为有效时间（如 2026-12-20T09:00:00+08:00）"};
-  const instructionR=resolveTextField(raw,pv,"instruction","定时上架",500);if(instructionR.error)return instructionR;
+  const instructionR=resolveTextField(raw,pv,"instruction","定时上架",500,{rejectOverlong:true});if(instructionR.error)return instructionR;
   const instruction=instructionR.t;
-  const nameR=resolveTextField(raw,pv,"name","定时上架",80);if(nameR.error)return nameR;
-  const templateIdR=resolveTextField(raw,pv,"templateId","定时上架",80);if(templateIdR.error)return templateIdR;
-  const tableTextR=resolveTextField(raw,pv,"tableText","定时上架",20000);if(tableTextR.error)return tableTextR;
+  const nameR=resolveTextField(raw,pv,"name","定时上架",80,{rejectOverlong:true});if(nameR.error)return nameR;
+  const templateIdR=resolveTextField(raw,pv,"templateId","定时上架",80,{rejectOverlong:true});if(templateIdR.error)return templateIdR;
+  const tableTextR=resolveTextField(raw,pv,"tableText","定时上架",20000,{rejectOverlong:true});if(tableTextR.error)return tableTextR;
   const tableText=tableTextR.t;
   const rawItemIdsRaw=safeGet(raw,"itemIds");
   if(rawItemIdsRaw===UNREADABLE)return{error:"定时上架字段 itemIds 不可读"};
@@ -4222,10 +4222,10 @@ function cleanWatermark_raw(raw,prev){
   {let _ok=false;try{_ok=!!raw&&typeof raw==="object"&&!Array.isArray(raw)}catch(_e){return{error:"水印模板不可读"}}if(!_ok)return{error:"水印模板须为对象"}}
   const pi=resolvePrevAndId(raw,prev,"水印模板","wm_");if(pi.error)return pi;
   const pv=pi.pv;
-  const nameR=resolveTextField(raw,pv,"name","水印模板",80);if(nameR.error)return nameR;
+  const nameR=resolveTextField(raw,pv,"name","水印模板",80,{rejectOverlong:true});if(nameR.error)return nameR;
   const name=nameR.t;
   if(!name)return{error:"水印模板须有名称"};
-  const textR=resolveTextField(raw,pv,"text","水印模板",200);if(textR.error)return textR;
+  const textR=resolveTextField(raw,pv,"text","水印模板",200,{rejectOverlong:true});if(textR.error)return textR;
   const text=textR.t;
   if(!text)return{error:"水印文字不能为空"};
   const storeR=resolveTextField(raw,pv,"store","水印模板",10);if(storeR.error)return storeR;
