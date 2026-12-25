@@ -3,7 +3,7 @@
 /* 微光 ERP 云端版：Render 免费层先跑通，后续同一代码 Docker 迁 VPS。
    存储：DATABASE_URL(Neon Postgres, HTTP SQL) 优先；无则 DATA_DIR/state.json（本地/VPS）。
    账号：首个邮箱账号凭用户预设的唯一验证码（环境变量 GLIMMER_REGISTRATION_CODE，只在 Render/VPS 环境设置，用户在网页填写，绝不进聊天/代码/日志）注册为超管；超管登录后台生成一次性注册验证码（只存哈希、限时、显示一次），普通邮箱账号凭码注册；密码 scrypt 哈希，会话令牌只存 sha256 哈希（网页 Cookie / 插件记住）。 */
-const http=require("http"),fs=require("fs"),path=require("path"),crypto=require("crypto");
+const http=require("http"),fs=require("fs"),path=require("path"),crypto=require("crypto"),{domainToUnicode}=require("url");
 const PORT=Number(process.env.PORT||10000), HOST=process.env.HOST||"0.0.0.0";
 const DATA_DIR=process.env.DATA_DIR||path.join(__dirname,"data");
 const DB_URL=(process.env.DATABASE_URL||"").trim();
@@ -11636,9 +11636,37 @@ function marketDataStage7Gate_raw(input){
     return(v&&typeof v==="object"&&!Array.isArray(v))?v:null};
   const arr=(p,k)=>{const v=p?pureField(p,k):UNREADABLE;return Array.isArray(v)?v:null};
   const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:null;
-  const str=v=>typeof v==="string"&&v.trim()?v.trim():null;
-  const ms=v=>typeof v==="string"?Date.parse(v)
-    :(typeof v==="number"&&Number.isFinite(v)?v:NaN);
+  const str=v=>{if(typeof v!=="string")return null;const t=v.trim();return t&&/[\p{L}\p{N}]/u.test(t)?t:null;};
+  const ms=v=>{
+    let t=NaN;
+    if(typeof v==="number")t=Number.isFinite(v)?v:NaN;
+    else if(typeof v==="string"){
+      const s=v.trim();
+      const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(s);
+      if(!m)return NaN;
+      const yr=+m[1],mo=+m[2],dy=+m[3];
+      if(mo<1||mo>12||dy<1)return NaN;
+      const leap=(yr%4===0&&yr%100!==0)||yr%400===0;
+      const maxDay=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+      if(dy>maxDay)return NaN;
+      if(m[4]===undefined)t=Date.UTC(yr,mo-1,dy);
+      else{
+        const hr=+m[4],mn=+m[5],sc=m[6]!==undefined?+m[6]:0;
+        if(hr>23||mn>59||sc>59)return NaN;
+        const frac=m[7]?+m[7].slice(0,3).padEnd(3,"0"):0;
+        let offsetMin=0;
+        const tz=m[8];
+        if(tz!=="Z"){
+          const sign=tz[0]==="-"?-1:1;
+          const tzh=+tz.slice(1,3),tzm=+tz.slice(tz[3]===":"?4:3);
+          if(tzh>14||tzm>59||(tzh===14&&tzm>0))return NaN;
+          offsetMin=sign*(tzh*60+tzm);
+        }
+        t=Date.UTC(yr,mo-1,dy,hr,mn,sc,frac)-offsetMin*60*1000;
+      }
+    }
+    return(Number.isFinite(t)&&t>=946684800000&&t<=4102444800000)?t:NaN;
+  };
   const summary={candidateCount:0,painEvidence:0,dataGaps:0,seasonRisk:0,
     priceInBand:0,top100Rows:0,top100Required:null,top100Status:"unknown",
     top100UniqueSkuCount:0};
@@ -11680,6 +11708,8 @@ function marketDataStage7Gate_raw(input){
     if(v===null||!(v>0))add("RATE_INVALID","exchangeRate.cnyRub","汇率须为正数","unknown");
     else if(Math.abs(v-5.96)<0.005)
       add("RATE_LEGACY_5_96","exchangeRate.cnyRub","旧汇率 5.96 已作废，永不恢复");
+    else if(v<5||v>20)
+      add("RATE_OUT_OF_BOUNDS","exchangeRate.cnyRub","汇率量级异常（合法区间 [5,20]），须复核来源/口径");
     if(!str(pureField(rate,"source")))
       add("RATE_SOURCE_UNKNOWN","exchangeRate.source","汇率须标来源","unknown");
     const rMs=ms(pureField(rate,"checkedAt"));
@@ -11693,21 +11723,24 @@ function marketDataStage7Gate_raw(input){
   else if(cands.length>10000)add("CANDIDATES_TOO_MANY","candidates","候选超 10000 条上限，分批核");
   else{
     summary.candidateCount=cands.length;
-    const seen=new Set();
+    const seen=new Set(),urls=new Set(),quotes=new Set();
     cands.forEach((raw,idx)=>{
       const it=(raw&&typeof raw==="object"&&!Array.isArray(raw))?raw:null;
       const at="candidates["+idx+"]";
       if(!it){add("CANDIDATE_UNREADABLE",at,"候选条目不可读","unknown");return}
-      const id=str(pureField(it,"id"))||str(pureField(it,"name"));
+      const rawId=str(pureField(it,"id")),rawName=str(pureField(it,"name"));
+      const id=rawId||rawName;
+      const normKey=v=>v?v.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch):"";
+      const keys=[...new Set([normKey(rawId),normKey(rawName)].filter(Boolean))];
       const label=id||at;
-      if(!id)add("CANDIDATE_ID_MISSING",at,"候选 id/名称缺失","unknown");
-      else if(seen.has(id))add("DUPLICATE_CANDIDATE",label,"候选重复");
-      else seen.add(id);
+      if(!keys.length)add("CANDIDATE_ID_MISSING",at,"候选 id/名称缺失","unknown");
+      else if(keys.some(k=>seen.has(k)))add("DUPLICATE_CANDIDATE",label,"候选重复");
+      else keys.forEach(k=>seen.add(k));
       const pain=arr(it,"painEvidence");
       if(!pain)add("PAIN_EVIDENCE_MISSING",label,"痛点证据缺失，无痛点证据不上榜","unknown");
       else if(pain.length>100)add("PAIN_EVIDENCE_TOO_MANY",label,"痛点证据超 100 条上限，精选独立原文再核");
       else{
-        let valid=0;const urls=new Set(),quotes=new Set();
+        let valid=0;
         for(const p of pain){
           const po=(p&&typeof p==="object"&&!Array.isArray(p))?p:null;
           if(!po){add("PAIN_EVIDENCE_INVALID",label,"痛点条目不可读","unknown");continue}
@@ -11716,12 +11749,112 @@ function marketDataStage7Gate_raw(input){
           if(!quote||quote.length<8||!url||!/^https?:\/\//.test(url)||!platform
             ||!Number.isFinite(dMs)){
             add("PAIN_EVIDENCE_INVALID",label,"痛点须附原文+链接+日期+平台");continue}
+          let parsedUrl=null;
+          try{parsedUrl=new URL(url)}catch(_e){parsedUrl=null}
+          if(parsedUrl&&(parsedUrl.username||parsedUrl.password)){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点链接不得包含账号或密码信息");continue}
+          const normPlat=platform.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").trim().toLowerCase().replace(/ё/g,"е").replace(/[\s_]+/g,"-");
+          const CYR_HOMOGLYPHS={а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"};
+          const foldPlat=normPlat.replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>CYR_HOMOGLYPHS[ch]||ch);
+          const PAIN_PLATFORM_HOSTS={
+            ozon:["ozon.ru","ozon.com"],
+            wildberries:["wildberries.ru","wildberries.com","wb.ru"],
+            wb:["wildberries.ru","wildberries.com","wb.ru"],
+            "detsky-mir":["detmir.ru","detsky-mir.ru"],
+            "детский-мир":["detmir.ru","detsky-mir.ru"],
+            "детскии-мир":["detmir.ru","detsky-mir.ru"],
+            detskymir:["detmir.ru","detsky-mir.ru"],
+          };
+          const hasMinCyrillic=(s,minCount)=>{
+            const cyr=(s.match(/[\u0400-\u04FF]/g)||[]).length;
+            if(cyr<minCount)return false;
+            const lat=(s.match(/\p{Script=Latin}/gu)||[]).length;
+            const han=(s.match(/\p{Script=Han}/gu)||[]).length;
+            return cyr*2>=(cyr+lat+han);
+          };
+          const resolvePainPlatformHosts=s=>{
+            if(!s)return null;
+            if(PAIN_PLATFORM_HOSTS[s])return PAIN_PLATFORM_HOSTS[s];
+            for(const hosts of Object.values(PAIN_PLATFORM_HOSTS)){
+              if(hosts.some(h=>s===h||s.endsWith("."+h)))return hosts;
+            }
+            const tokens=s.split(/[-./]+/).filter(Boolean);
+            for(const t of tokens){if(PAIN_PLATFORM_HOSTS[t])return PAIN_PLATFORM_HOSTS[t]}
+            for(let i=0;i<tokens.length-1;i++){
+              const pair=tokens[i]+"-"+tokens[i+1];
+              if(PAIN_PLATFORM_HOSTS[pair])return PAIN_PLATFORM_HOSTS[pair];
+            }
+            const compact=s.replace(/[-./]+/g,"");
+            const PAIN_PLATFORM_COMPACT={
+              ozonmarketplace:PAIN_PLATFORM_HOSTS.ozon,
+              marketplaceozon:PAIN_PLATFORM_HOSTS.ozon,
+              ozonru:PAIN_PLATFORM_HOSTS.ozon,
+              ozonshop:PAIN_PLATFORM_HOSTS.ozon,
+              wildberriesrussia:PAIN_PLATFORM_HOSTS.wildberries,
+              wildberriesmarketplace:PAIN_PLATFORM_HOSTS.wildberries,
+              wbmarketplace:PAIN_PLATFORM_HOSTS.wildberries,
+              wbrussia:PAIN_PLATFORM_HOSTS.wildberries,
+              detskymirrussia:PAIN_PLATFORM_HOSTS.detskymir,
+              "детскиимир":PAIN_PLATFORM_HOSTS.detskymir,
+              "детскиймир":PAIN_PLATFORM_HOSTS.detskymir,
+              "детскиимирроссия":PAIN_PLATFORM_HOSTS.detskymir,
+              "детскиймирроссия":PAIN_PLATFORM_HOSTS.detskymir,
+            };
+            if(PAIN_PLATFORM_COMPACT[compact])return PAIN_PLATFORM_COMPACT[compact];
+            return null;
+          };
+          const KNOWN_RU_PAIN_HOSTS=["ozon.ru","ozon.com","wildberries.ru","wildberries.com","wb.ru","detmir.ru","detsky-mir.ru"];
+          let host="";
+          try{host=new URL(url).hostname.toLowerCase().replace(/\.+$/,"")}catch(_e){host=""}
+          let decodedHost="";
+          if(host){
+            try{decodedHost=domainToUnicode(host)}catch(_e){decodedHost=""}
+            if(!decodedHost){
+              add("PAIN_EVIDENCE_INVALID",label,"痛点链接域名解码失败");continue}
+          }
+          const foldHost=decodedHost.toLowerCase().replace(/\.+$/,"").normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>CYR_HOMOGLYPHS[ch]||ch);
+          const isKnownHost=h=>!!h&&KNOWN_RU_PAIN_HOSTS.some(k=>h===k||h.endsWith("."+k));
+          if(isKnownHost(foldHost)&&!isKnownHost(host)){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点链接疑似仿冒已知俄站域名");continue}
+          const allowedHosts=resolvePainPlatformHosts(normPlat)||resolvePainPlatformHosts(foldPlat);
+          if(allowedHosts){
+            if(!host||!allowedHosts.some(h=>host===h||host.endsWith("."+h))){
+              add("PAIN_EVIDENCE_PLATFORM_MISMATCH",label,"痛点平台与链接域名不匹配");continue}
+          }
+          if((allowedHosts||(host&&KNOWN_RU_PAIN_HOSTS.some(h=>host===h||host.endsWith("."+h))))&&!hasMinCyrillic(quote,8)){
+            add("PAIN_EVIDENCE_NOT_RUSSIAN",label,"已知俄站痛点原文须为真俄文（至少8个西里尔字母且占比>=50%）");continue}
           if(Number.isFinite(nowMs)&&dMs>nowMs+24*60*60*1000){
             add("PAIN_EVIDENCE_INVALID",label,"痛点日期在未来");continue}
           if(Number.isFinite(nowMs)&&nowMs-dMs>365*24*60*60*1000){
             add("PAIN_EVIDENCE_STALE",label,"痛点证据超一年，补近期评价原文","unknown");continue}
-          const normUrl=url.split("#")[0].split("?")[0].replace(/\/+$/,"").toLowerCase();
-          const normQuote=quote.replace(/\s+/g," ").toLowerCase();
+          let normUrl="";
+          try{
+            const u=new URL(url);
+            if(u.protocol!=="http:"&&u.protocol!=="https:")throw new Error("bad protocol");
+            const rawHost=u.hostname.toLowerCase().replace(/\.+$/,"");
+            if(!rawHost)throw new Error("empty host");
+            if(rawHost.startsWith("[")||/^\d+\.\d+\.\d+\.\d+$/.test(rawHost))throw new Error("ip host");
+            if(!rawHost.includes("."))throw new Error("single-label host");
+            if(rawHost==="localhost"||rawHost.endsWith(".localhost"))throw new Error("localhost");
+            if(["example.com","example.net","example.org"].some(d=>rawHost===d||rawHost.endsWith("."+d)))throw new Error("reserved example domain");
+            if([".local",".test",".invalid",".example",".internal",".home",".lan",".corp"].some(tld=>rawHost.endsWith(tld)))throw new Error("reserved tld");
+            if(rawHost.length>253)throw new Error("host too long");
+            const labels=rawHost.split(".");
+            if(labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)))throw new Error("bad dns label");
+            const tld=labels[labels.length-1];
+            if(!/^[a-z]{2,}$/.test(tld)&&!/^xn--[a-z0-9-]+$/.test(tld))throw new Error("bad tld");
+            const host=rawHost.replace(/^www\./,"");
+            if(!host)throw new Error("empty host");
+            const port=(u.port&&u.port!=="80"&&u.port!=="443")?(":"+u.port):"";
+            const path=decodeURIComponent(u.pathname).normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/\/+/g,"/").replace(/\/+$/,"").toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
+            if(!/[\p{L}\p{N}]/u.test(path))throw new Error("empty path");
+            normUrl=`${host}${port}${path}`;
+          }catch(_e){normUrl=""}
+          if(!normUrl){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点链接格式无效或无法规范化");continue}
+          const normQuote=quote.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/[\p{P}\p{S}]+/gu," ").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
+          if(!normQuote){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点原文去标点后为空，不算有效证据");continue}
           if(urls.has(normUrl)||quotes.has(normQuote)){
             add("PAIN_EVIDENCE_DUPLICATE",label,"痛点同源/同原文重复，不算独立证据");continue}
           urls.add(normUrl);quotes.add(normQuote);valid++;}
@@ -11738,8 +11871,18 @@ function marketDataStage7Gate_raw(input){
           add("COUNTER_SEARCH_MISSING",label,"须查俄站同类反证并留记录","unknown");
         if(pureField(diff,"mainImageVisible")!==true)
           add("DIFFERENCE_NOT_VISIBLE",label,"差异须主图可见");
-        if(!str(pureField(diff,"ruSellingPoint")))
-          add("RU_SELLING_POINT_MISSING",label,"须附主图俄语卖点","unknown");}
+        const ruSp=str(pureField(diff,"ruSellingPoint"));
+        const hasMinCyrillicSp=(s,minCount)=>{
+          const cyr=(s.match(/[\u0400-\u04FF]/g)||[]).length;
+          if(cyr<minCount)return false;
+          const lat=(s.match(/\p{Script=Latin}/gu)||[]).length;
+          const han=(s.match(/\p{Script=Han}/gu)||[]).length;
+          return cyr*2>=(cyr+lat+han);
+        };
+        if(!ruSp)
+          add("RU_SELLING_POINT_MISSING",label,"须附主图俄语卖点","unknown");
+        else if(!hasMinCyrillicSp(ruSp,4))
+          add("RU_SELLING_POINT_NOT_RUSSIAN",label,"主图俄语卖点须为真俄文（至少4个西里尔字母且占比>=50%）");}
       const season=str(pureField(it,"seasonFit"));
       const targetMs=ms(pureField(it,"targetSaleDate"));
       if(season!=="fit"&&season!=="risk")
@@ -11778,11 +11921,21 @@ function marketDataStage7Gate_raw(input){
       const gaps=arr(it,"dataGaps");
       if(gaps===null)add("DATA_GAPS_UNKNOWN",label,"数据缺口字段缺失，缺口须如实标注不编数","unknown");
       else if(gaps.length>0){
-        summary.dataGaps+=gaps.length;
-        decisions.push({code:"DATA_GAPS",item:label,
-          detail:"数据缺口 "+gaps.length+" 项已标注，待用户知悉"});
-        if(pureField(it,"acknowledgedGaps")!==true&&!acked("dataGaps"))
-          add("DATA_GAP_UNACKNOWLEDGED",label,"数据缺口未明示知悉");}});}
+        const seenGaps=new Set();
+        let hasInvalidGap=false;
+        for(const g of gaps){
+          if(typeof g!=="string"){hasInvalidGap=true;continue;}
+          const normGap=g.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
+          if(!normGap||!/[\p{L}\p{N}]/u.test(normGap)){hasInvalidGap=true;continue;}
+          seenGaps.add(normGap);}
+        if(hasInvalidGap)
+          add("DATA_GAPS_INVALID",label,"数据缺口条目须为非空字符串","unknown");
+        if(seenGaps.size>0){
+          summary.dataGaps+=seenGaps.size;
+          decisions.push({code:"DATA_GAPS",item:label,
+            detail:"数据缺口 "+seenGaps.size+" 项已标注，待用户知悉"});
+          if(pureField(it,"acknowledgedGaps")!==true&&!acked("dataGaps"))
+            add("DATA_GAP_UNACKNOWLEDGED",label,"数据缺口未明示知悉");}}});}
   const topReq=o?pureField(o,"top100Required"):undefined;
   if(topReq!==true&&topReq!==false)
     add("FIELD_UNKNOWN","top100Required","top100Required 须严格声明 true/false，未声明不得默认跳过 Top100","unknown");
