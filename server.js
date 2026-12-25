@@ -7815,9 +7815,19 @@ function cleanFileState_raw(raw){
   const lotmiStores=get("lotmiStores");if(lotmiStores!==undefined)out.lotmiStores=cleanLotmiStoresContainer(lotmiStores);
   const listingOps=get("listingOps");if(listingOps!==undefined)out.listingOps=normalizeListingOps(listingOps);
   return out}
-class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state=cleanFileState(null);
-    try{this.state=cleanFileState(JSON.parse(fs.readFileSync(this.file,"utf8")))}catch(_e){}}
-  save(){fs.mkdirSync(DATA_DIR,{recursive:true});const t=this.file+".tmp";fs.writeFileSync(t,JSON.stringify(this.state,null,2),{mode:0o600});fs.renameSync(t,this.file);}
+class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state=cleanFileState(null);this.corruptUnquarantined=false;
+    let raw;try{raw=fs.readFileSync(this.file,"utf8")}catch(e){if(e&&e.code==="ENOENT")return;this._quarantine("read_error");return}
+    let parsed;try{parsed=JSON.parse(raw)}catch(_e){this._quarantine("parse_error");return}
+    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed)){this._quarantine("non_object_root");return}
+    this.state=cleanFileState(parsed)}
+  _quarantine(reason){
+    const dir=path.dirname(this.file),base=path.basename(this.file)+".corrupt-"+Date.now();
+    let q=path.join(dir,base),n=0;while(fs.existsSync(q))q=path.join(dir,base+"-"+(++n));
+    try{fs.renameSync(this.file,q);try{fs.chmodSync(q,0o600)}catch(_e){}
+      console.error("[glimmer-store] quarantined corrupt state file:",path.basename(q),"reason=",reason)}
+    catch(_e){this.corruptUnquarantined=true;console.error("[glimmer-store] failed to quarantine corrupt state file; save disabled reason=",reason)}}
+  save(){if(this.corruptUnquarantined)throw new Error("state_file_corrupt_unquarantined");
+    fs.mkdirSync(DATA_DIR,{recursive:true});const t=this.file+".tmp";fs.writeFileSync(t,JSON.stringify(this.state,null,2),{mode:0o600});fs.renameSync(t,this.file);}
   async getAuth(){if(this.state.auth!==undefined&&this.state.auth!==null)return cleanAuthContainer(this.state.auth);
     const auth={accounts:{},inviteCodes:{}};
     const migrated=migrateLegacyAccount(this.state.account);
@@ -7885,7 +7895,7 @@ function throwNeonTimeout(store,err){
   console.error(`[glimmer-db] status=timeout code=db_timeout message=${stripSecret((err&&err.message)||"db_timeout",store.conn)}`);
   throw new Error("db_timeout");
 }
-class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this.timeoutMs=parseDbTimeoutMs(opts);try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
+class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._itemLock=Promise.resolve();this.timeoutMs=parseDbTimeoutMs(opts);try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
     const host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);
     this.altEndpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,u.hostname+(u.port?":"+u.port:""));this.conn=cleaned;}
     catch(_e){this.endpoint="";this.altEndpoint="";this.conn="";this.lastError={code:"invalid_db_url"};console.error("[glimmer-db] invalid DATABASE_URL format")}}
@@ -7923,7 +7933,8 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this.t
     return cleanItemsContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.data:null}catch(_e){return null}}):[])}
   async listDeleted(){await this.init();const r=await this.sql("SELECT dedupe_key FROM glimmer_deleted ORDER BY deleted_at DESC LIMIT 1000");
     return cleanDeletedKeysContainer(Array.isArray(r)?r.map(x=>{try{return x&&typeof x==="object"?x.dedupe_key:null}catch(_e){return null}}):[])}
-  async add(item){await this.init();const ex=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
+  withItemLock(fn){const run=this._itemLock.then(fn,fn);this._itemLock=run.then(()=>{},()=>{});return run}
+  async add(item){await this.init();return this.withItemLock(async()=>{const ex=await this.sql("SELECT data FROM glimmer_items WHERE dedupe_key=$1",[item.dedupeKey]);
     if(neonRows(ex)[0]){const cur=neonItem(ex);
       if(!cur){await this.sql("UPDATE glimmer_items SET data=$2 WHERE dedupe_key=$1",[item.dedupeKey,JSON.stringify(item)]);
         const c=await this.sql("SELECT count(*)::int AS n FROM glimmer_items");return{duplicate:true,updated:true,item,total:neonTotal(c)}}
@@ -7941,18 +7952,20 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this.t
         return{duplicate:true,updated:upd2,item:cur2,total:neonTotal(c)}}
       return{duplicate:true,updated:false,item,total:neonTotal(c)}}
     await this.sql("DELETE FROM glimmer_deleted WHERE dedupe_key=$1",[item.dedupeKey]);
-    return{duplicate:false,item,total:neonTotal(c)}}
-  async patch(id,p){await this.init();const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);
+    return{duplicate:false,item,total:neonTotal(c)}})}
+  async patch(id,p){await this.init();return this.withItemLock(async()=>{const r=await this.sql("SELECT data FROM glimmer_items WHERE id=$1",[id]);
     const it=neonItem(r);if(!it)return null;
     const pp=p&&typeof p==="object"&&!Array.isArray(p)?p:{};
     it.editedFields=[...new Set([...editedFieldsOf(it),...Object.keys(pp)])];
     Object.assign(it,pp,{userEdited:true,updatedAt:new Date().toISOString()});
-    await this.sql("UPDATE glimmer_items SET data=$2 WHERE id=$1",[id,JSON.stringify(it)]);return it}
-  async remove(id){await this.init();const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data,dedupe_key",[id]);
+    const upd=await this.sql("UPDATE glimmer_items SET data=$2 WHERE id=$1 RETURNING id",[id,JSON.stringify(it)]);
+    if(!neonRows(upd)[0])return null;
+    return it})}
+  async remove(id){await this.init();return this.withItemLock(async()=>{const r=await this.sql("DELETE FROM glimmer_items WHERE id=$1 RETURNING data,dedupe_key",[id]);
     const row=neonRows(r)[0];if(!row)return null;
     const it=neonItem(r);let key="";try{key=row&&typeof row==="object"&&typeof row.dedupe_key==="string"&&row.dedupe_key?row.dedupe_key:(it?it.dedupeKey:"")}catch(_e){key=it?it.dedupeKey:""}
     if(key)await this.sql("INSERT INTO glimmer_deleted(dedupe_key) VALUES($1) ON CONFLICT(dedupe_key) DO NOTHING",[key]);
-    return it||{id,dedupeKey:key}}}
+    return it||{id,dedupeKey:key}})}}
 if(!DB_URL&&(process.env.RENDER||process.env.RENDER_SERVICE_ID||process.env.RENDER_EXTERNAL_URL||process.env.REQUIRE_DB==="1"||process.env.REQUIRE_DB==="true")){console.error("[glimmer-erp] 云端必须配置 DATABASE_URL，拒绝以临时文件存储启动（防休眠丢数据）");process.exit(1)}
 const store=DB_URL?new NeonStore(DB_URL):new FileStore();
 const storageMode=DB_URL?"neon-postgres":"file";
