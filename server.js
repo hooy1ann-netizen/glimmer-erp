@@ -10785,6 +10785,8 @@ function collectionFidelityGate_raw(input){
       add("VARIANT_COUNT_UNKNOWN","variants","采集规格条数非法","unknown");
     else{
       variantCount=len;
+      if(len===0)
+        add("SELECTED_VARIANTS_EMPTY","variants","选中规格数为 0（variants 为空），选中 0 规格不得进入口头上架准备");
       const seenSku=selectedSkus,seenName=selectedNames;
       for(let i=0;i<len;i++){
         const v=pureField(varsRaw,String(i)),item="variants["+i+"]";
