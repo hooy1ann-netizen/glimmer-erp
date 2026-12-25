@@ -11061,9 +11061,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return send(res,r.ok?200:(r.status||502),verification?{...r,verification}:r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
-    if(r.submitted){await store.patch(id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:priceWatchFromItem(it,r.store)})});
-      await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());unshiftListingRecord(ops.records,{kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message});
-        ops.records=ops.records.slice(0,200);await store.putListingOps(ops)})}
+    if(r.submitted){
+      const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+      const pw=priceWatchFromItem(it,r.store);
+      const patchP=startRead(()=>store.patch(id,{listingSubmission:cleanListingSubmission({taskId:r.taskId,store:r.store,status:"submitted",submittedAt:new Date().toISOString(),submittedBy:info.email,priceWatch:pw})}));patchP.catch(()=>{});
+      const opsP=startRead(()=>withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());unshiftListingRecord(ops.records,{kind:"single",store:r.store,taskId:r.taskId,itemIds:[id],offerIds:[it.listingDraft&&it.listingDraft.offerId||""],status:"submitted",message:r.message});
+        ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}));opsP.catch(()=>{});
+      await patchP;await opsP}
     return send(res,r.ok?200:422,r);
   }
   const mp=p.match(/^\/api\/v1\/inbox\/([^/]+)\/listing-payload$/);
