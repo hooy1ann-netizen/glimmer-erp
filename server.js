@@ -8152,10 +8152,13 @@ function capSessionsMap(map,protectKey){
   return res}
 async function issueSession(username,role){
   if(!username||cleanInviteEmail(username)!==username)throw new Error("invalid_session_username");
-  const token=crypto.randomBytes(32).toString("hex");const now=Date.now(),sessions=cleanSessionsContainer(await store.getSessions(),now);
-  const tokenHash=sha(token);sessions[tokenHash]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};
-  await store.putSessions(capSessionsMap(sessions,tokenHash));
-  return{token,expiresAt:new Date(now+SESSION_MS).toISOString()}}
+  return withAuthLock(async()=>{
+    const token=crypto.randomBytes(32).toString("hex");const now=Date.now(),sessions=cleanSessionsContainer(await store.getSessions(),now);
+    const tokenHash=sha(token);sessions[tokenHash]={username,role:role==="superadmin"?"superadmin":"user",exp:now+SESSION_MS};
+    await store.putSessions(capSessionsMap(sessions,tokenHash));
+    return{token,expiresAt:new Date(now+SESSION_MS).toISOString()};
+  });
+}
 function cleanAuthSession_raw(sess,acct,nowMs=Date.now()){
   if(!sess||typeof sess!=="object"||Array.isArray(sess)||!acct||typeof acct!=="object"||Array.isArray(acct))return null;
   const username=sess.username;if(!username||cleanInviteEmail(username)!==username||acct.username!==username)return null;
@@ -9096,7 +9099,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(!info)return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404);
     return send(res,200,{ok:true,email:info.email,role:info.role})}
   if(req.method==="POST"&&p==="/api/v1/auth/logout"){const tokens=presentedSessionTokens(req);
-    if(tokens.length){try{const sessions=cleanSessionsContainer(await store.getSessions());for(const t of tokens)delete sessions[sha(t)];await store.putSessions(sessions)}catch(_e){return send(res,503,{ok:false,message:"退出失败，请稍后重试"})}}
+    if(tokens.length){try{await withAuthLock(async()=>{const sessions=cleanSessionsContainer(await store.getSessions());for(const t of tokens)delete sessions[sha(t)];await store.putSessions(sessions)})}catch(_e){return send(res,503,{ok:false,message:"退出失败，请稍后重试"})}}
     res.setHeader("Set-Cookie",sessionCookie(req,"",0));return send(res,200,{ok:true})}
   const info=await authInfo(req);
   if(!info){noteFail(ip);return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404)}
@@ -9493,10 +9496,14 @@ const server=http.createServer(async(req,res)=>{try{
     const ops=normalizeListingOps(await store.getListingOps());
     if(req.method==="GET"&&p==="/api/v1/listing-templates")return send(res,200,{ok:true,templates:ops.templates});
     if(req.method==="POST"&&p==="/api/v1/listing-templates"){
-      const body=await readBody(req)||{};const prev=findPrevByBodyId(ops.templates,body.id);
-      const r=cleanListingTemplate(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
-      ops.templates=prev?ops.templates.map(t=>t.id===prev.id?r.template:t):[r.template,...ops.templates].slice(0,100);
-      await store.putListingOps(ops);return send(res,200,{ok:true,template:r.template,message:"配置模板已保存"})}
+      const body=await readBody(req)||{};
+      const out=await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+        const prev=findPrevByBodyId(ops2.templates,body.id);
+        const r=cleanListingTemplate(body,prev);if(r.error)return r;
+        ops2.templates=prev?ops2.templates.map(t=>t.id===prev.id?r.template:t):[r.template,...ops2.templates].slice(0,100);
+        await store.putListingOps(ops2);return{template:r.template}});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
+      return send(res,200,{ok:true,template:out.template,message:"配置模板已保存"})}
     const tm=p.match(/^\/api\/v1\/listing-templates\/([^/]+)$/);
     if(tm&&req.method==="DELETE"){
       let id;try{id=decodeURIComponent(tm[1])}catch{return send(res,400,{ok:false,message:"无效的资源 ID"})}
@@ -9548,24 +9555,29 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==="GET"&&p==="/api/v1/listing-records")return send(res,200,{ok:true,records:ops.records});
     if(req.method==="GET"&&p==="/api/v1/listing-schedules")return send(res,200,{ok:true,schedules:ops.schedules});
     if(req.method==="POST"&&p==="/api/v1/listing-schedules"){
-      const body=await readBody(req)||{};const prev=findPrevByBodyId(ops.schedules,body.id);
-      const r=cleanListingSchedule(body,prev);if(r.error)return send(res,400,{ok:false,message:r.error});
+      const body=await readBody(req)||{};const prev0=findPrevByBodyId(ops.schedules,body.id);
+      const r0=cleanListingSchedule(body,prev0);if(r0.error)return send(res,400,{ok:false,message:r0.error});
       /* 保存前先预览：武装但当前 0 件就绪时降为草稿定时并明说原因，绝不静默拒绝或假武装 */
       const items=await store.list();
-      const prev2=batchPreview(items,r.schedule,ops.templates);
-      let warning="";
-      if(r.schedule.armed&&(!prev2.ok||!prev2.ready)){
-        r.schedule.armed=false;
+      const prev2=batchPreview(items,r0.schedule,ops.templates);
+      let warning="";let forceDisarm=false;
+      if(r0.schedule.armed&&(!prev2.ok||!prev2.ready)){
+        forceDisarm=true;
         const why=!prev2.ok?(prev2.message||"未选中商品")
           :"当前预览 "+prev2.ready+"/"+prev2.total+" 件可提交，缺："+[...new Set(prev2.entries.flatMap(e=>(e.errors||[]).map(x=>x.field)))].slice(0,8).join("、");
         warning="已保存为草稿定时（未武装）："+why+"。修好草稿后重新保存并确认武装，到点才会真提交";}
       else if(prev2.ok&&prev2.ready<prev2.total)
         warning="注意：当前预览 "+prev2.ready+"/"+prev2.total+" 件可提交，未就绪件到点会整批拦截（除非 allowPartial）";
-      ops.schedules=prev?ops.schedules.map(x=>x.id===prev.id?r.schedule:x):[r.schedule,...ops.schedules].slice(0,100);
-      await store.putListingOps(ops);
-      return send(res,200,{ok:true,schedule:r.schedule,
+      const out=await withAuthLock(async()=>{const ops2=normalizeListingOps(await store.getListingOps());
+        const prev=findPrevByBodyId(ops2.schedules,body.id);
+        const r=cleanListingSchedule(body,prev);if(r.error)return r;
+        if(forceDisarm)r.schedule.armed=false;
+        ops2.schedules=prev?ops2.schedules.map(x=>x.id===prev.id?r.schedule:x):[r.schedule,...ops2.schedules].slice(0,100);
+        await store.putListingOps(ops2);return{schedule:r.schedule}});
+      if(out.error)return send(res,400,{ok:false,message:out.error});
+      return send(res,200,{ok:true,schedule:out.schedule,
         preview:prev2.ok?{total:prev2.total,ready:prev2.ready}:null,
-        message:warning||(r.schedule.armed?"定时上架已确认武装，到点真提交并写记录":"定时草稿已保存，未确认武装、到点不提交")})}
+        message:warning||(out.schedule.armed?"定时上架已确认武装，到点真提交并写记录":"定时草稿已保存，未确认武装、到点不提交")})}
     if(req.method==="POST"&&p==="/api/v1/listing-schedules/run-due"){
       const r=await processDueSchedules();return send(res,200,{ok:true,ran:r.ran,message:r.ran.length?"到期定时已执行 "+r.ran.length+" 个":"无到期已武装定时"})}
     const sm=p.match(/^\/api\/v1\/listing-schedules\/([^/]+)$/);
