@@ -3477,10 +3477,28 @@ function normalizeMarket_raw(data){
     if(!Array.isArray(row.dimensions)){
       shapeUnknown=true;
     }else{
+      if(row.dimensions.length>10)shapeUnknown=true;
       dimensions=row.dimensions.slice(0,10).map(d=>{
-        const dim=d&&typeof d==="object"?d:{};
-        const id=typeof dim.id==="string"?safe(dim.id.trim(),120):(typeof dim.id==="number"&&Number.isSafeInteger(dim.id)?String(dim.id):"");
-        return{id,name:safe(dim.name,120)};
+        if(!d||typeof d!=="object"||Array.isArray(d)){
+          shapeUnknown=true;
+          return{id:"",name:""};
+        }
+        let id="";
+        if(typeof d.id==="string"){
+          const t=d.id.trim();
+          if(!t||t.length>120)shapeUnknown=true;
+          id=safe(t,120);
+        }else if(typeof d.id==="number"&&Number.isSafeInteger(d.id)){
+          id=String(d.id);
+        }else{
+          shapeUnknown=true;
+        }
+        let name="";
+        if(d.name!==undefined){
+          if(typeof d.name!=="string"||!d.name.trim()||d.name.trim().length>120)shapeUnknown=true;
+          name=safe(d.name,120);
+        }
+        return{id,name};
       });
     }
     let metrics;
@@ -5119,13 +5137,13 @@ async function fetchOverview(storeName,days,opts){
     "useCache","cacheScope","now","fetchFn","configOverride"]);
   const [products,orders,returns,market]=await Promise.all([
     overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
         pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(async()=>{const r=await fetchAllOrders(name,
       Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
       const byStatus={},amounts={};let unknownAmounts=0;
       for(const o of r.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
         for(const pr of o.products){
@@ -5135,16 +5153,18 @@ async function fetchOverview(storeName,days,opts){
           amounts[cur]=Math.round(((amounts[cur]||0)+pr.price*pr.quantity)*100)/100}}
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:Boolean(r.truncated||unknownAmounts>0),shapeUnknown:Boolean(r.shapeUnknown),unknownAmounts,byStatus,amountsByCurrency:amounts}}),
     overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
       return{ok:true,total:r.total,hasNext:r.hasNext,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(()=>fetchMarket(name,d,lazy))]);
-  const truncated=Boolean(products.truncated||products.shapeUnknown||orders.truncated||orders.shapeUnknown||returns.truncated||returns.shapeUnknown||(market.ok&&(market.truncated||market.shapeUnknown)));
-  return{ok:true,store:name,days:d,readOnly:true,truncated,generatedAt:new Date().toISOString(),
+  const failedSections=[["products",products],["orders",orders],["returns",returns],["market",market]]
+    .filter(([,v])=>v.ok!==true).map(([k])=>k);
+  const truncated=Boolean(failedSections.length>0||products.truncated||products.shapeUnknown||orders.truncated||orders.shapeUnknown||returns.truncated||returns.shapeUnknown||(market.ok&&(market.truncated||market.shapeUnknown)));
+  return{ok:true,store:name,days:d,readOnly:true,truncated,failedSections,generatedAt:new Date().toISOString(),
     products,orders,returns,
     market:market.ok?{ok:true,cached:Boolean(market.cached),totals:market.totals,
       truncated:Boolean(market.truncated),shapeUnknown:Boolean(market.shapeUnknown),
       metrics:market.metrics||["ordered_units","revenue","delivered_units"]}
-      :{ok:false,code:market.code,message:market.message}}}
+      :{ok:false,code:market.code,message:market.message,truncated:true,shapeUnknown:false}}}
 /* 店铺健康：微光自算分（非平台官方），扣分项逐条列明，可复核。
    查授权/仓库/商品/逾期发货/退货/未读客服，单项失败扣分并标注。 */
 async function fetchStoreHealth(storeName,opts){
@@ -5207,7 +5227,7 @@ async function fetchStoreHealth(storeName,opts){
       return{ok:true,total:objs.length,active,disabled,unknownStatus,items,
         truncated:dropped||unknownStatus>0||objs.length>20}}),
     overviewSection(async()=>{const r=await fetchAllOnlineProducts(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
       return{ok:true,total:r.total,sampled:r.items.length,
         archivedSampled:r.items.filter(x=>x.archived).length,
         noStockFlagSampled:r.items.filter(x=>!x.archived&&!x.hasFbsStocks&&!x.hasFboStocks).length,
@@ -5223,7 +5243,7 @@ async function fetchStoreHealth(storeName,opts){
         overduePostings:overdue.slice(0,20).map(o=>o.postingNumber),
         pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(async()=>{const r=await fetchAllReturns(name,lazy);
-      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,shapeUnknown:false};
+      if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
       return{ok:true,total:r.total,pages:r.pages,truncated:r.truncated,shapeUnknown:Boolean(r.shapeUnknown)}}),
     overviewSection(()=>fetchAllChats(name,Object.assign(Object.create(lazy),{unreadOnly:true})))]);
   const sections={warehouses,products,orders,returns,chats};
@@ -5250,12 +5270,13 @@ async function fetchStoreHealth(storeName,opts){
   if(chats.ok&&chats.unreadChats>0)deduct(5,"有 "+chats.unreadChats+" 个未读客服会话");
   if(chats.ok&&chats.shapeUnknown)risks.push({points:0,message:"客服会话列表形状未知（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
   else if(chats.ok&&chats.truncated)risks.push({points:0,message:"客服会话分页被截断（已拉 "+chats.pages+" 页），未读统计可能不全（未额外扣分）"});
-  const truncated=Boolean((warehouses.ok&&(warehouses.truncated||warehouses.unknown))||(products.ok&&(products.truncated||products.shapeUnknown))||(orders.ok&&(orders.truncated||orders.shapeUnknown))||(returns.ok&&(returns.truncated||returns.shapeUnknown))||(chats.ok&&(chats.truncated||chats.shapeUnknown)));
+  const failedSections=["warehouses","products","orders","returns","chats"].filter(k=>sections[k].ok!==true);
+  const truncated=Boolean(failedSections.length>0||(warehouses.ok&&(warehouses.truncated||warehouses.unknown))||(products.ok&&(products.truncated||products.shapeUnknown))||(orders.ok&&(orders.truncated||orders.shapeUnknown))||(returns.ok&&(returns.shapeUnknown||returns.truncated))||(chats.ok&&(chats.truncated||chats.shapeUnknown)));
   score=Math.max(0,score);
   return{ok:true,store:name,readOnly:true,authorized,score,
     level:score>=90?"健康":score>=70?"留意":score>=40?"风险":"严重",
     scoreNote:"微光自算分（非平台官方），扣分项见 risks",
-    truncated,risks,sections,generatedAt:new Date().toISOString()}}
+    truncated,failedSections,risks,sections,generatedAt:new Date().toISOString()}}
 function refreshListingDraft(cur,patch,hasDraft){
   /* 逐字段安全读（2026-12-23）：patch/cur throwing getter/撤销 Proxy 不抛错、不 spread；
      被采用字段不可读以哨兵对象进 cleanListingDraft 记专属 error，绝不产假 ready。 */
