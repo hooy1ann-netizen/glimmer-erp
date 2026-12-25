@@ -5589,9 +5589,7 @@ async function fetchDailyProfit(storeName,days,opts){
   }
   const run=(async()=>{
   const dates=[];for(let i=d-1;i>=0;i--)dates.push(shiftYmd(today,-i));
-  const tr=await fetchAccrualTypes(name,{fetchFn:snap.v.fetchFn,configOverride:snap.v.configOverride,useCache:snap.v.useCache,cacheScope:snap.v.cacheScope,now:snap.v.now});
-  const typeNames=tr.typeNames||{};
-  const typesShapeUnknown=!tr.ok||Boolean(tr.shapeUnknown);
+  const typesPromise=fetchAccrualTypes(name,{fetchFn:snap.v.fetchFn,configOverride:snap.v.configOverride,useCache:snap.v.useCache,cacheScope:snap.v.cacheScope,now:snap.v.now}).catch(()=>({ok:false,shapeUnknown:true,typeNames:{}}));
   const parseLastId=v=>{
     if(v===undefined||v===null||v===0)return{provided:false,valid:true,val:""};
     if(typeof v==="string"){
@@ -5602,7 +5600,7 @@ async function fetchDailyProfit(storeName,days,opts){
     if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return{provided:true,valid:true,val:String(v)};
     return{provided:true,valid:false,val:""};
   };
-  const rows=[],errors=[],truncatedDates=[];
+  const dayItems=[],rows=[],errors=[],truncatedDates=[];
   let dayShapeUnknown=false;
   for(const date of dates){ // 顺序逐天，避免并发打爆上游限流
     const accruals=[],seenCursors=new Set();let lastId="",failed=null,dayTruncated=false;
@@ -5644,9 +5642,14 @@ async function fetchDailyProfit(storeName,days,opts){
       retryAfterSeconds:failed.retryAfterSeconds||null});
       if(failed.status===429)break; // 限流即停，不硬冲剩余天数
       continue;}
-    const row=normalizeAccrualDay(date,accruals,typeNames);
-    row.truncated=dayTruncated||row.unknownAmounts>0;
-    if(row.truncated)truncatedDates.push(date);
+    dayItems.push({date,accruals,dayTruncated});}
+  const tr=await typesPromise;
+  const typeNames=tr.typeNames||{};
+  const typesShapeUnknown=!tr.ok||Boolean(tr.shapeUnknown);
+  for(const item of dayItems){
+    const row=normalizeAccrualDay(item.date,item.accruals,typeNames);
+    row.truncated=item.dayTruncated||row.unknownAmounts>0;
+    if(row.truncated)truncatedDates.push(item.date);
     rows.push(row);}
   const totals={};
   for(const row of rows)for(const b of row.byCurrency){
