@@ -7761,11 +7761,23 @@ function publicAiSettings(ops){
     updatedAt:ai.updatedAt||null,updatedBy:ai.updatedBy||null,
     message:ai.apiKeyEnc&&dec.ok?"DeepSeek 已配置（密钥加密存储，不回显）":
       ai.apiKeyEnc?"已保存密钥解密失败，请重新填写":"未配置，口头上架用规则模板生成"}}
-async function deepseekCopy(item,copy,ops,fetchFn){
+const DEEPSEEK_INFLIGHT_MAX=64;
+const deepseekInflight=new Map();
+async function deepseekCopy(item,copy,ops,fetchFn,opts){
+  let useCache,cacheScope="";
+  if(opts!==undefined&&opts!==null){
+    if(typeof opts!=="object")throw new Error("opts 参数无效");
+    useCache=opts.useCache;
+    if(opts.cacheScope!==undefined&&opts.cacheScope!==null){
+      cacheScope=safe(String(opts.cacheScope),40);
+    }
+  }
+  const shouldDedupe=useCache!==false&&(!fetchFn||useCache===true);
   let rawAi=null;try{rawAi=ops&&typeof ops==="object"&&!Array.isArray(ops)?ops.aiSettings:null}catch(_e){}
   const ai=cleanAiSettings(rawAi);if(!ai.apiKeyEnc)return null;
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
+  const model=ai.model||"deepseek-chat";
   const prompt="你是 Ozon 俄文上架文案。只根据给定事实改写，禁止编造材质成分/尺寸/功能。"+
     "ERP默认规则（所有用户直接生效、不可关闭）：先读懂原商品图，细节卖点按原图特写核实后写，数量/样式写死、不画蛇添足；刺绣等卖点详情图单独特写、Logo原图贴入不重绘（徽章右上、Logo右下）；单色上架文案只写该颜色、多生活场景；评级须>80、多变体同合并键并卡。"+
     "实物原则：绣花/刺绣/蕾丝/印花/条纹/手工等装饰工艺词，只在采集属性明确写明或有图片证据时才进标题/标签/简介；仅采集标题含手工绣花而无证据时按纯色款，不写 с вышивкой。"+
@@ -7776,34 +7788,46 @@ async function deepseekCopy(item,copy,ops,fetchFn){
     "输出 JSON：{\"titleRu\":\"标题\",\"hashtags\":[\"#标签\"],\"descriptionRu\":\"俄文简介\"}。事实："+JSON.stringify({
       title:item.title,attributes:item.attributes||[],ruleTitle:copy.titleRu,
       ruleHashtags:copy.hashtags,ruleDescription:copy.descriptionRu});
-  const r=await fn("https://api.deepseek.com/chat/completions",{method:"POST",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
-    body:JSON.stringify({model:ai.model||"deepseek-chat",temperature:0.3,
-      messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
-    signal:AbortSignal.timeout(30000),redirect:"manual"});
-  const parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
-  if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
-  if(parsed.tooLarge)throw new Error("DeepSeek 返回体过大");
-  const data=parsed.ok?parsed.data:null;
-  const text=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
-  const j=JSON.parse(text||"{}");
-  if(!j||typeof j!=="object"||Array.isArray(j))throw new Error("DeepSeek 返回非 JSON 对象");
-  const rawTitle=typeof j.titleRu==="string"?j.titleRu.trim():"";
-  if(rawTitle.length>300)throw new Error("DeepSeek 标题超长："+rawTitle.length);
-  const titleRu=safe(rawTitle,300);
-  let descriptionRu=safe(j.descriptionRu,5000);
-  if(!copy.facts.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
-  const hashtags=cleanHashtags(j.hashtags);
-  const v0=copy.variants[0]||{},color0=ruColorOf(v0.color);
-  const errs=[...validatePenguinTitle(titleRu,copy.facts,color0,v0.size),
-    ...validatePenguinHashtags(hashtags,copy.facts)];
-  if(!copy.facts.craftKnown&&DECOR_CRAFT_RE.test(descriptionRu))
-    errs.push("实物原则：绣花/图案/工艺无证据，不得进简介");
-  if(/[A-Za-z\u4e00-\u9fff]/.test(descriptionRu)&&/(?:бренд|brand|nike|adidas|zara|артикул)/i.test(descriptionRu))
-    errs.push("简介不得含品牌或货号参数");
-  if(errs.length||!/[Ѐ-ӿ]/.test(descriptionRu))
-    throw new Error("DeepSeek 生成未通过企鹅公式校验："+errs.join("；"));
-  return{titleRu,hashtags,descriptionRu}}
+  const execute=async()=>{
+    const r=await fn("https://api.deepseek.com/chat/completions",{method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
+      body:JSON.stringify({model,temperature:0.3,
+        messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
+      signal:AbortSignal.timeout(30000),redirect:"manual"});
+    const parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
+    if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
+    if(parsed.tooLarge)throw new Error("DeepSeek 返回体过大");
+    const data=parsed.ok?parsed.data:null;
+    const text=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    const j=JSON.parse(text||"{}");
+    if(!j||typeof j!=="object"||Array.isArray(j))throw new Error("DeepSeek 返回非 JSON 对象");
+    const rawTitle=typeof j.titleRu==="string"?j.titleRu.trim():"";
+    if(rawTitle.length>300)throw new Error("DeepSeek 标题超长："+rawTitle.length);
+    const titleRu=safe(rawTitle,300);
+    let descriptionRu=safe(j.descriptionRu,5000);
+    if(!copy.facts.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
+    const hashtags=cleanHashtags(j.hashtags);
+    const v0=copy.variants[0]||{},color0=ruColorOf(v0.color);
+    const errs=[...validatePenguinTitle(titleRu,copy.facts,color0,v0.size),
+      ...validatePenguinHashtags(hashtags,copy.facts)];
+    if(!copy.facts.craftKnown&&DECOR_CRAFT_RE.test(descriptionRu))
+      errs.push("实物原则：绣花/图案/工艺无证据，不得进简介");
+    if(/[A-Za-z\u4e00-\u9fff]/.test(descriptionRu)&&/(?:бренд|brand|nike|adidas|zara|артикул)/i.test(descriptionRu))
+      errs.push("简介不得含品牌或货号参数");
+    if(errs.length||!/[Ѐ-ӿ]/.test(descriptionRu))
+      throw new Error("DeepSeek 生成未通过企鹅公式校验："+errs.join("；"));
+    return{titleRu,hashtags,descriptionRu};
+  };
+  if(!shouldDedupe)return execute();
+  const key=crypto.createHash("sha256").update(prompt+"\0"+model+"\0"+dec.value).digest("hex")+":"+cacheScope;
+  let run=deepseekInflight.get(key);
+  if(!run){
+    if(deepseekInflight.size>=DEEPSEEK_INFLIGHT_MAX)return execute();
+    run=execute().finally(()=>{if(deepseekInflight.get(key)===run)deepseekInflight.delete(key);});
+    deepseekInflight.set(key,run);
+  }
+  const res=await run;
+  return structuredClone(res);}
 
 /* 内容评级强制门禁（用户 2026-12-19 定）：所有上架商品评级须 >80。
    估算按平台三组权重（2026-12-19 黑色开衫直读核实）：媒体45%（图1-2=10/3-4=30/5-7=50/8+=60，视频+40封顶100）、
