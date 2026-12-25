@@ -1272,16 +1272,27 @@ function parseTableRows(text){
   const grid=splitDelimited(raw,delim);
   if(grid.length<2)return{error:"表格须含表头和至少一行数据"};
   const head=grid[0].map(h=>h.toLowerCase().replace(/[\s_-]/g,""));
-  const idx={};for(const[k,aliases]of Object.entries(TABLE_ALIASES)){
+  const idx={},duplicateColumns=[];
+  for(const[k,aliases]of Object.entries(TABLE_ALIASES)){
     const norm=aliases.map(a=>a.toLowerCase().replace(/[\s_-]/g,""));
-    const i=head.findIndex(h=>norm.includes(h));if(i>=0)idx[k]=i}
+    let first=-1;
+    for(let i=0;i<head.length;i++){
+      if(!norm.includes(head[i]))continue;
+      if(first<0){first=i;idx[k]=i}
+      else{const col=grid[0][i];if(col&&!duplicateColumns.includes(col))duplicateColumns.push(col)}}}
   if(!Object.keys(idx).length)return{error:"表头未识别：须含 商品ID/标题/offerId/俄文标题 等列"};
+  const dataGrid=grid.slice(1);
+  const totalRows=dataGrid.length;
+  const truncated=totalRows>100;
+  const omittedRows=Math.max(0,totalRows-100);
   const rows=[];
-  for(const c of grid.slice(1,101)){const row={};
+  let droppedRows=0;
+  for(const c of dataGrid.slice(0,100)){const row={};
     for(const[k,i]of Object.entries(idx))if(c[i])row[k]=c[i];
-    if(Object.keys(row).length)rows.push(row)}
+    if(Object.keys(row).length)rows.push(row);
+    else droppedRows++}
   if(!rows.length)return{error:"表格数据行为空"};
-  return{rows}}
+  return{rows,totalRows,truncated,omittedRows,droppedRows,duplicateColumns}}
 function tableRowToDraft(row,template,item){
   let draftIn={};
   if(item&&typeof item==="object"){
@@ -1358,7 +1369,7 @@ function batchPreview(items,body,templates){
         tpl=e.v;break}}
     if(!tpl&&seenUnread)return{ok:false,status:400,message:"配置模板不可读"}}
   const{list:itemList}=batchItemList(items);
-  let selected,tableRows=null;
+  let selected,tableRows=null,tableMeta=null;
   const snapItem=it=>{
     const r=snapOwn(it,null);
     if(r.ok)return r.out;
@@ -1374,12 +1385,14 @@ function batchPreview(items,body,templates){
     if(tableRowsIsArr&&!rowsScan)return{ok:false,status:400,message:"批量预览请求不可读"};
     if(rowsScan&&rowsScan.length>10000)return{ok:false,status:400,message:"表格行超过10000，须分批"};
     let parsed;
-    if(rowsScan)parsed={rows:rowsScan.entries.map(e=>e.ok?e.v:null)};
+    if(rowsScan)parsed={rows:rowsScan.entries.map(e=>e.ok?e.v:null),truncated:false,omittedRows:0,droppedRows:0,duplicateColumns:[]};
     else{
       let tt="";try{tt=typeof tableTextV==="string"?tableTextV:String(tableTextV||"")}catch(_e){tt=""}
       parsed=parseTableRows(tt)}
     if(parsed.error)return{ok:false,status:400,message:parsed.error};
     tableRows=parsed.rows;
+    tableMeta={tableTruncated:!!parsed.truncated,tableOmittedRows:parsed.omittedRows||0,
+      tableDroppedRows:parsed.droppedRows||0,tableDuplicateColumns:Array.isArray(parsed.duplicateColumns)?parsed.duplicateColumns:[]};
     const matchRow=row=>{
       if(batchClassify(row)!=="obj")return null;
       const rv={};
@@ -1430,7 +1443,11 @@ function batchPreview(items,body,templates){
       if(r.ok){snapDraftNested(r.out,r.unread);o.listingDraft=r.out}
       else{const d={};markUnreadable(d,"store");o.listingDraft=d}}
     return o});
-  const selectedTotal=selected.length,truncated=selectedTotal>100,omittedCount=Math.max(0,selectedTotal-100);
+  const selectedTotal=selected.length;
+  const tableTruncated=!!(tableMeta&&tableMeta.tableTruncated);
+  const tableOmittedRows=tableMeta?tableMeta.tableOmittedRows:0;
+  const truncated=selectedTotal>100||tableTruncated;
+  const omittedCount=Math.max(0,selectedTotal-100)+tableOmittedRows;
   const entries=selected.slice(0,100).map(it=>{
     const idV=safeGet(it,"id"),titleV=safeGet(it,"title"),draftV=safeGet(it,"listingDraft");
     const draftOk=batchClassify(draftV)==="obj";
@@ -1482,11 +1499,19 @@ function batchPreview(items,body,templates){
       e.ready=false;
       e.errors=[...(e.errors||[]),{field:"offerId",message:"同店铺批内存在重复 offer_id: "+dups.join(", ")}]}}
   const readyCount=entries.filter(e=>e.ready).length;
-  return{ok:true,dryRun:true,submitted:false,total:entries.length,selectedTotal,truncated,omittedCount,
-    ready:readyCount,entries,tableRows,
-    message:truncated
-      ?"批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+omittedCount+" 件，须分批）；前100中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"
-      :"批量预览："+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true"}}
+  let message;
+  if(selectedTotal>100&&tableTruncated)
+    message="批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+Math.max(0,selectedTotal-100)+" 件），且表格截断漏 "+tableOmittedRows+" 行，须分批；前100中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true";
+  else if(tableTruncated)
+    message="批量预览：表格截断漏 "+tableOmittedRows+" 行，须分批；已匹配 "+selectedTotal+" 件中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true";
+  else if(truncated)
+    message="批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+omittedCount+" 件，须分批）；前100中 "+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true";
+  else
+    message="批量预览："+readyCount+"/"+entries.length+" 件可提交；未真提交，确认须 confirm=true";
+  const res={ok:true,dryRun:true,submitted:false,total:entries.length,selectedTotal,truncated,omittedCount,
+    ready:readyCount,entries,tableRows,message};
+  if(tableMeta)Object.assign(res,tableMeta);
+  return res}
 
 async function submitListingBatch(items,body,opts){
   const o=opts===undefined||opts===null?{}:opts;
