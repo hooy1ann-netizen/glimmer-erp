@@ -9237,10 +9237,12 @@ async function getAuthInfoAuth(){
   try{return await p}finally{if(authInfoAuthInflight===p)authInfoAuthInflight=null}
 }
 async function authInfo(req){const bt=bearer(req),ct=cookieVal(req,"glimmer_session");const t=bt||ct;if(!isValidSessionTokenShape(t))return null;
-  let sessions,auth;try{sessions=await getAuthInfoSessions()}catch(_e){return null}
+  const sessionsP=getAuthInfoSessions().catch(()=>null);
+  const authP=getAuthInfoAuth().catch(()=>null);
+  const [sessions,auth]=await Promise.all([sessionsP,authP]);
+  if(!sessions||!auth)return null;
   const sess=sessions[sha(t)],now=Date.now();
   if(!cleanAuthSession(sess,{username:sess&&sess.username},now))return null;
-  try{auth=await getAuthInfoAuth()}catch(_e){return null}
   const acct=auth.accounts[sess.username];if(!isValidAccount(acct,sess.username))return null;
   const clean=cleanAuthSession(sess,acct,now);if(!clean)return null;
   return{username:clean.username,email:clean.email,role:clean.role,via:bt?"bearer":"cookie",token:t}}
