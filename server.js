@@ -11053,11 +11053,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           :(it.listingDraft&&it.listingDraft.offerId?[it.listingDraft.offerId]:undefined);
         verification=await verifyListingImportOnline(storeName,{importItems:r.items,expectedOfferIds:body.expectedOfferIds||draftOffers,
           expectedCount:body.expectedCount,minRating:body.minRating});
-        await store.patch(id,{listingSubmission:cleanListingSubmission({...(prevSub||{}),taskId:r.taskId,store:r.store,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification})});
-        await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());const rec=findListingRecordForPoll(ops.records,r.store,r.taskId);
+        const startRead=fn=>{try{return Promise.resolve(fn())}catch(e){return Promise.reject(e)}};
+        const patchP=startRead(()=>store.patch(id,{listingSubmission:cleanListingSubmission({...(prevSub||{}),taskId:r.taskId,store:r.store,status:r.status,polledAt:new Date().toISOString(),items:r.items,verification})}));patchP.catch(()=>{});
+        const opsP=startRead(()=>withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());const rec=findListingRecordForPoll(ops.records,r.store,r.taskId);
           if(rec){rec.status=r.status||rec.status;rec.items=r.items;rec.updatedAt=new Date().toISOString()}
           else unshiftListingRecord(ops.records,{kind:"poll",store:r.store,taskId:r.taskId,itemIds:[id],status:r.status||"polled",items:r.items});
-          ops.records=ops.records.slice(0,200);await store.putListingOps(ops)})}
+          ops.records=ops.records.slice(0,200);await store.putListingOps(ops)}));opsP.catch(()=>{});
+        await patchP;await opsP}
       return send(res,r.ok?200:(r.status||502),verification?{...r,verification}:r);
     }
     const r=await submitListing(it,{confirm:body.confirm===true});
