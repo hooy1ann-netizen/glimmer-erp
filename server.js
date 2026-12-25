@@ -8495,11 +8495,27 @@ async function lotmiConfig(storeName){
   const clientId=hasRec?clean.clientId:"";
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
   return{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
+function normalizeUpstreamStatus(status){
+  let n=NaN;
+  if(typeof status==="number")n=status;
+  else if(typeof status==="string"&&/^\s*\d+\s*$/.test(status))n=Number(status.trim());
+  return Number.isInteger(n)&&n>=100&&n<=599?n:0;
+}
+function redactUpstreamSecrets(s){
+  return s
+    .replace(/(api[-_]?key|client[-_]?id|token|secret|password|passwd|authorization|bearer)(\s*[:=]\s*|\s+)([^\s,;]+)/gi,"$1$2[redacted]")
+    .replace(/(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g,"[redacted]");
+}
+function cleanUpstreamZh(s){
+  return redactUpstreamSecrets(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"").replace(/\s+/g," ").trim()).slice(0,240);
+}
 /* 上游英文错误中文化（真机修复）：英文 message 不直显用户，映射常见错误，未知英文中文兜底。 */
 function upstreamErrorZh(msg,status){
-  const t=String(msg||"").trim();
-  if(!t)return status?("平台返回错误（状态码 "+status+"）"):"平台返回错误";
-  if(/[\u4e00-\u9fff]/.test(t))return t;
+  const st=normalizeUpstreamStatus(status);
+  const raw=typeof msg==="string"?msg:(typeof msg==="number"&&Number.isFinite(msg)?String(msg):"");
+  const t=redactUpstreamSecrets(raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"").replace(/\s+/g," ").trim());
+  if(!t)return st?("平台返回错误（状态码 "+st+"）"):"平台返回错误";
+  if(/[\u4e00-\u9fff]/.test(t))return cleanUpstreamZh(t);
   const l=t.toLowerCase();
   const rules=[
     [/rate.?limit|too many requests|429/,"请求太频繁被平台限流，请稍后再试"],
@@ -8513,8 +8529,8 @@ function upstreamErrorZh(msg,status){
     [/duplicate|already exists/,"平台提示数据重复"],
     [/chat.*(closed|not.*open)|closed.*chat/,"该客服会话已关闭"],
     [/premium|subscription|tariff/,"该功能需要平台付费套餐"]];
-  for(const[re,zh]of rules)if(re.test(l))return zh+(status?"（状态码 "+status+"）":"");
-  return "平台返回错误"+(status?"（状态码 "+status+"）":"")+"，请稍后再试";
+  for(const[re,zh]of rules)if(re.test(l))return zh+(st?"（状态码 "+st+"）":"");
+  return "平台返回错误"+(st?"（状态码 "+st+"）":"")+"，请稍后再试";
 }
 async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method){
   const excMsg=e=>{try{const m=e===null||e===undefined?"":safeGet(e,"message");
