@@ -8110,6 +8110,26 @@ function readBody(req,opts){
 }
 function bearer(req){const a=req.headers.authorization||"";const m=String(a).match(/^Bearer\s+(.+)$/i);return m?m[1].trim():""}
 function cookieVal(req,name){const c=String(req.headers.cookie||"");for(const part of c.split(";")){const i=part.indexOf("=");if(i>0&&part.slice(0,i).trim()===name){try{return decodeURIComponent(part.slice(i+1).trim())}catch(_e){return part.slice(i+1).trim()}}}return""}
+function presentedSessionTokens(req){
+  const headers=(req&&req.headers&&typeof req.headers==="object")?req.headers:{};
+  const seen=new Set(),out=[];
+  const add=v=>{if(!v||typeof v!=="string"||v.length>512||seen.has(v))return;seen.add(v);out.push(v)};
+  const a=headers.authorization||"";
+  const m=typeof a==="string"?a.match(/^Bearer\s+(.+)$/i):null;
+  if(m&&out.length<20)add(m[1].trim());
+  const c=typeof headers.cookie==="string"?headers.cookie:"";
+  for(const part of c.split(";")){
+    if(out.length>=20)break;
+    const i=part.indexOf("=");
+    if(i>0&&part.slice(0,i).trim()==="glimmer_session"){
+      const raw=part.slice(i+1).trim();
+      let val=raw;
+      try{val=decodeURIComponent(raw)}catch(_e){}
+      add(val);
+    }
+  }
+  return out;
+}
 const SESSION_MS=180*24*3600*1000;
 const SESSION_MAX_PER_USER=20,SESSION_MAX_TOTAL=1000;
 function capSessionsMap(map,protectKey){
@@ -9075,8 +9095,8 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==="GET"&&p==="/api/v1/auth/me"){const info=await authInfo(req);
     if(!info)return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404);
     return send(res,200,{ok:true,email:info.email,role:info.role})}
-  if(req.method==="POST"&&p==="/api/v1/auth/logout"){const info=await authInfo(req);
-    if(info){try{const sessions=cleanSessionsContainer(await store.getSessions());delete sessions[sha(info.token)];await store.putSessions(sessions)}catch(_e){}}
+  if(req.method==="POST"&&p==="/api/v1/auth/logout"){const tokens=presentedSessionTokens(req);
+    if(tokens.length){try{const sessions=cleanSessionsContainer(await store.getSessions());for(const t of tokens)delete sessions[sha(t)];await store.putSessions(sessions)}catch(_e){return send(res,503,{ok:false,message:"退出失败，请稍后重试"})}}
     res.setHeader("Set-Cookie",sessionCookie(req,"",0));return send(res,200,{ok:true})}
   const info=await authInfo(req);
   if(!info){noteFail(ip);return deny(res,bearer(req)||cookieVal(req,"glimmer_session")?401:404)}
