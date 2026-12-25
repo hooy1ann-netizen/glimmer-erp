@@ -8530,6 +8530,7 @@ function decryptSecretResult(rec){
     return value.length>=16?{ok:true,code:"ok",value}:fail}
   catch(_e){return fail}}
 function decryptSecret(rec){return decryptSecretResult(rec).value}
+function normalizeLotmiClientId(id){return String(id||"").replace(/^0+/,"")||"0"}
 function cleanLotmiStoreEntry(rec){
   if(!isObjSafe(rec))return null;
   let proto;try{proto=Object.getPrototypeOf(rec)}catch(_e){return null}
@@ -8537,12 +8538,13 @@ function cleanLotmiStoreEntry(rec){
   const get=k=>{try{return rec[k]}catch(_e){return undefined}};
   const rawCid=get("clientId");
   const clientId=typeof rawCid==="string"?rawCid.trim():"";
-  if(!/^\d{3,32}$/.test(clientId))return null;
+  if(!/^\d{3,32}$/.test(clientId)||normalizeLotmiClientId(clientId)==="0")return null;
   const rawEnc=get("apiKeyEnc");
   // 密文存在但形状损坏：保留哨兵报解密失败，不误报未授权（Codex互查）；无密文才整条丢弃
   const apiKeyEnc=rawEnc==="invalid"?"invalid":(cleanSecretEnc(rawEnc)||(rawEnc?"invalid":null));
   if(!apiKeyEnc)return null;
   const out={clientId,apiKeyEnc};
+  if(get("duplicateClientId")===true)out.duplicateClientId=true;
   const updatedAt=strictOrigUpdatedAt(get("updatedAt"));
   if(updatedAt)out.updatedAt=updatedAt;
   const updatedBy=cleanInviteEmail(get("updatedBy"));
@@ -8560,26 +8562,42 @@ function cleanLotmiStoresContainer(raw){
     const clean=cleanLotmiStoreEntry(entryRaw);
     if(clean)out[k]=clean;
   }
+  if(out.old&&out.new&&normalizeLotmiClientId(out.old.clientId)===normalizeLotmiClientId(out.new.clientId)){
+    out.old.duplicateClientId=true;
+    out.new.duplicateClientId=true;
+  }else{
+    if(out.old)delete out.old.duplicateClientId;
+    if(out.new)delete out.new.duplicateClientId;
+  }
   return out}
-function cleanLotmiCredential_raw(body){
+function cleanLotmiCredential_raw(body,existingStores){
   if(!body||typeof body!=="object"||Array.isArray(body))return{error:"请求体格式不正确"};
   const storeName=body.store==="new"?"new":body.store==="old"?"old":"";
   const clientId=typeof body.clientId==="string"?body.clientId.trim():"";
   const apiKey=typeof body.apiKey==="string"?body.apiKey.trim():"";
   if(!storeName)return{error:"店铺须为 old 或 new"};
   if(!/^\d{3,32}$/.test(clientId))return{error:"Client-Id 须为数字"};
+  const normCid=normalizeLotmiClientId(clientId);
+  if(normCid==="0")return{error:"Client-Id 不能为 0"};
   if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
+  const otherStore=storeName==="old"?"new":"old";
+  let stores={};try{stores=cleanLotmiStoresContainer(existingStores)}catch(_e){stores={}}
+  if(stores[otherStore]&&normalizeLotmiClientId(stores[otherStore].clientId)===normCid){
+    return{error:"两家店不能使用相同的 Client-Id，请核对后重新填写"};
+  }
   return{store:storeName,clientId,apiKey}}
 function apiKeyFingerprint(v){return typeof v==="string"&&v?crypto.createHash("sha256").update(v,"utf8").digest("hex").slice(0,8):null}
 function publicLotmiStore(storeName,rec){
   const clean=cleanLotmiStoreEntry(rec);
   const hasRec=Boolean(clean);
-  const dec=!hasRec?{ok:false,code:"lotmi_not_configured"}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed"}:decryptSecretResult(clean.apiKeyEnc);
-  const configured=hasRec&&dec.ok;
+  const isDup=hasRec&&clean.duplicateClientId===true;
+  const dec=!hasRec?{ok:false,code:"lotmi_not_configured"}:isDup?{ok:false,code:"lotmi_duplicate_client_id"}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed"}:decryptSecretResult(clean.apiKeyEnc);
+  const configured=hasRec&&!isDup&&dec.ok;
   const status=configured?"configured":hasRec?dec.code:"not_configured";
   return{store:typeof storeName==="string"?storeName:"",configured,authorized:configured,status,
     errorCode:configured?null:status,
-    message:configured?"已授权":status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
+    message:configured?"已授权":status==="lotmi_duplicate_client_id"?"两家店 Client-Id 相同，存在串店风险，请核对后重新填写"
+      :status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
     clientIdMasked:hasRec&&clean.clientId.length>4?("••"+clean.clientId.slice(-4)):null,
     apiKeyLen:configured?dec.value.length:null,
@@ -8591,9 +8609,10 @@ async function lotmiConfig(storeName){
   let stores={};try{stores=cleanLotmiStoresContainer(await store.getLotmiStores())}catch(_e){stores={}}
   const clean=Object.prototype.hasOwnProperty.call(stores,name)?cleanLotmiStoreEntry(stores[name]):null;
   const hasRec=Boolean(clean);
+  const isDup=hasRec&&clean.duplicateClientId===true;
   const clientId=hasRec?clean.clientId:"";
-  const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
-  return{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&dec.ok,code:hasRec&&dec.ok?"ok":dec.code}}
+  const dec=!hasRec?{ok:false,code:"lotmi_not_configured",value:""}:isDup?{ok:false,code:"lotmi_duplicate_client_id",value:""}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed",value:""}:decryptSecretResult(clean.apiKeyEnc);
+  return{store:name,clientId,apiKey:dec.value,updatedAt:hasRec?(clean.updatedAt||null):null,configured:hasRec&&!isDup&&dec.ok,code:hasRec&&!isDup&&dec.ok?"ok":dec.code}}
 function normalizeUpstreamStatus(status){
   let n=NaN;
   if(typeof status==="number")n=status;
@@ -8834,9 +8853,12 @@ const server=http.createServer(async(req,res)=>{try{
       if(!lotmiMasterKey())return send(res,503,{ok:false,code:"encryption_key_not_configured",
         message:"服务端独立主密钥未设置：请先在 Render 环境变量设置 GLIMMER_ENCRYPTION_KEY（32 字节 base64），再保存店铺授权"});
       const saved=await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
-        stores[c.store]={clientId:c.clientId,apiKeyEnc:encryptSecret(c.apiKey),
+        const c2=cleanLotmiCredential(body,stores);
+        if(c2.error)return{error:c2.error};
+        stores[c2.store]={clientId:c2.clientId,apiKeyEnc:encryptSecret(c2.apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
-        await store.putLotmiStores(stores);return stores[c.store]});
+        await store.putLotmiStores(stores);return stores[c2.store]});
+      if(saved&&saved.error)return send(res,400,{ok:false,message:saved.error});
       return send(res,200,{ok:true,store:publicLotmiStore(c.store,saved),message:"店铺授权已保存（密钥加密存储，不回显）"})}
     if(req.method==="GET"&&p==="/api/v1/admin/ai-settings"){
       return send(res,200,{ok:true,ai:publicAiSettings(normalizeListingOps(await store.getListingOps()))})}
