@@ -3714,8 +3714,9 @@ function normalizeChats_raw(data){
       chatId:cid==null?"":String(cid),chatType:safe(c.chat_type||"",80),status:safe(c.chat_status||c.status||"",80),
       createdAt:strictOrigUpdatedAt(ca)||null,unreadCount,
       lastMessageId:msgId(row.last_message_id)}});
-  const hasBadCursor=(res.cursor!=null&&typeof res.cursor!=="string")||(typeof res.cursor==="string"&&res.cursor.length>500);
-  const rawCursor=!hasBadCursor&&typeof res.cursor==="string"?safe(res.cursor,500):"";
+  const badCursorTypeOrLen=(res.cursor!=null&&typeof res.cursor!=="string")||(typeof res.cursor==="string"&&res.cursor.length>500);
+  const rawCursor=!badCursorTypeOrLen&&typeof res.cursor==="string"?safe(res.cursor,500):"";
+  const hasBadCursor=badCursorTypeOrLen||(typeof res.cursor==="string"&&res.cursor.length>0&&!rawCursor);
   const cursor=rawCursor.trim().toLowerCase()==="finished"?"":rawCursor;
   return normFinish({total:list.length,cursor,truncated:list.length>100||hasBadCursor,
     unreadChats:items.filter(x=>x.unreadCount>0).length,
@@ -3746,10 +3747,12 @@ async function fetchChats(storeName,opts){
   if(snap.bad)return optsBad("客服会话",snap.bad,{store:name});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服会话","limit",{store:name});
   if(snap.v.cursor!=null&&(typeof snap.v.cursor!=="string"||snap.v.cursor.length>500))return optsBad("客服会话","cursor",{store:name});
+  const cursorV=typeof snap.v.cursor==="string"&&snap.v.cursor.length>0?safe(snap.v.cursor,500):"";
+  if(typeof snap.v.cursor==="string"&&snap.v.cursor.length>0&&!cursorV)return optsBad("客服会话","cursor",{store:name});
   const body={limit:clampLimit(limV,100),
     filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL"}};
   if(snap.v.unreadOnly===true)body.filter.unread_only=true;
-  if(snap.v.cursor)body.cursor=safe(snap.v.cursor,500);
+  if(cursorV)body.cursor=cursorV;
   let r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride),fallback=false;
   if(!r.ok&&r.status===400&&body.filter.unread_only===true){
     const retryBody={...body,filter:{...body.filter}};delete retryBody.filter.unread_only;
