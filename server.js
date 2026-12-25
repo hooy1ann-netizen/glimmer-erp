@@ -5878,13 +5878,19 @@ async function fetchAllOnlineProducts(storeName,opts){
        失败只降级标注、不挂列表、不编造。价格口径人民币（currency_code 为空按人民币）。 */
     const byOffer=new Map(),byPid=new Map();
     for(const x of items){if(x.offerId)byOffer.set(x.offerId,x);if(x.productId!=null)byPid.set(x.productId,x)}
+    const batches=[];
     for(let i=0;i<items.length;i+=100){
-      const batch=items.slice(i,i+100);
-      const offerIds=batch.map(x=>x.offerId).filter(Boolean);
+      const offerIds=items.slice(i,i+100).map(x=>x.offerId).filter(Boolean);
       if(!offerIds.length)continue;
-      const r=await lotmiRequest(name,"/v3/product/info/list",
-        {offer_id:offerIds,product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride);
-      if(!r.ok){enrichNote="图名价补齐失败："+upstreamErrorZh(r.message||"上游错误")+"（列表本身完整）";break}
+      batches.push(offerIds);
+    }
+    const results=await Promise.all(batches.map(offerIds=>
+      lotmiRequest(name,"/v3/product/info/list",
+        {offer_id:offerIds,product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride)
+        .catch(e=>({ok:false,message:(e&&e.message)||"上游错误"}))
+    ));
+    for(const r of results){
+      if(!r||!r.ok){enrichNote="图名价补齐失败："+upstreamErrorZh((r&&r.message)||"上游错误")+"（列表本身完整）";break}
       const list=(r.data&&Array.isArray(r.data.items))?r.data.items:[];
       for(const it of list){if(!it||typeof it!=="object")continue;
         const tgt=byOffer.get(it.offer_id)||byPid.get(it.id)||byPid.get(it.product_id);
