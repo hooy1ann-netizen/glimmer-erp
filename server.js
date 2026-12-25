@@ -7847,9 +7847,78 @@ const store=DB_URL?new NeonStore(DB_URL):new FileStore();
 const storageMode=DB_URL?"neon-postgres":"file";
 
 /* ---------- HTTP ---------- */
-const fails=new Map();
-function rateLimited(ip){const now=Date.now(),a=(fails.get(ip)||[]).filter(t=>now-t<600000);fails.set(ip,a);return a.length>=30}
-function noteFail(ip){const a=fails.get(ip)||[];a.push(Date.now());fails.set(ip,a)}
+function safeProp(obj,key){try{return obj&&typeof obj==="object"?obj[key]:undefined}catch(_e){return undefined}}
+function clientIpForRateLimit(req,trustProxy){
+  const sock=safeProp(req,"socket");
+  const rawRemote=safeProp(sock,"remoteAddress");
+  const remote=typeof rawRemote==="string"?rawRemote.trim():"";
+  if(!trustProxy)return remote;
+  const headers=safeProp(req,"headers");
+  const rawXff=safeProp(headers,"x-forwarded-for");
+  const xff=typeof rawXff==="string"?rawXff:(Array.isArray(rawXff)?rawXff.join(","):"");
+  if(!xff)return remote;
+  const parts=xff.split(",").map(s=>s.trim()).filter(Boolean);
+  if(!parts.length)return remote;
+  const last=parts[parts.length-1];
+  if(last.length>=1&&last.length<=64&&/^[0-9A-Fa-f:.]+$/.test(last)&&/\d/.test(last))return last;
+  return remote;
+}
+function trustProxyEnabled(env){
+  const tp=safeProp(env,"TRUST_PROXY");
+  if(tp==="1"||tp==="true")return true;
+  if(tp==="0"||tp==="false")return false;
+  for(const k of ["RENDER","RENDER_EXTERNAL_URL","RENDER_SERVICE_ID"]){
+    const v=safeProp(env,k);
+    if(typeof v==="string"&&v.length>0)return true;
+  }
+  return false;
+}
+function createFailLimiter(opts){
+  const posInt=(v,d)=>Number.isSafeInteger(v)&&v>0?v:d;
+  const maxFails=posInt(safeProp(opts,"maxFails"),30);
+  const windowMs=posInt(safeProp(opts,"windowMs"),600000);
+  const maxKeys=posInt(safeProp(opts,"maxKeys"),10000);
+  const map=new Map();
+  const normKey=ip=>typeof ip==="string"?ip.trim().slice(0,128):"";
+  const normNow=nowMs=>Number.isFinite(nowMs)?nowMs:Date.now();
+  const prune=(arr,now)=>arr.filter(t=>now-t<windowMs);
+  function rateLimited(ip,nowMs){
+    const k=normKey(ip),now=normNow(nowMs);
+    const cur=map.get(k);
+    if(!cur)return false;
+    const kept=prune(cur,now);
+    if(!kept.length){map.delete(k);return false}
+    if(kept.length!==cur.length)map.set(k,kept);
+    return kept.length>=maxFails;
+  }
+  function noteFail(ip,nowMs){
+    const k=normKey(ip),now=normNow(nowMs);
+    const cur=map.get(k);
+    if(cur){
+      const kept=prune(cur,now);
+      if(kept.length<maxFails)kept.push(now);
+      map.delete(k);
+      map.set(k,kept);
+      return;
+    }
+    if(map.size>=maxKeys){
+      for(const [ek,earr] of map.entries()){
+        const ekept=prune(earr,now);
+        if(!ekept.length)map.delete(ek);
+        else if(ekept.length!==earr.length)map.set(ek,ekept);
+      }
+      while(map.size>=maxKeys){
+        const oldest=map.keys().next().value;
+        map.delete(oldest);
+      }
+    }
+    map.set(k,[now]);
+  }
+  return{rateLimited,noteFail,size:()=>map.size};
+}
+const failLimiter=createFailLimiter();
+function rateLimited(ip){return failLimiter.rateLimited(ip)}
+function noteFail(ip){return failLimiter.noteFail(ip)}
 function send(res,code,obj){const b=JSON.stringify(obj);res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});res.end(b)}
 /* 黑盒：未登录/未知路径统一无结构响应，不暴露接口存在与否、字段与数据 */
 function deny(res,code){return send(res,code||404,{ok:false})}
@@ -8734,8 +8803,7 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
 }
 const server=http.createServer(async(req,res)=>{try{
   const u=new URL(req.url||"/","http://x"),p=u.pathname.replace(/\/+$/,"")||"/";
-  const trustProxy=process.env.TRUST_PROXY==="1"||process.env.TRUST_PROXY==="true";
-  const ip=trustProxy?String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim():String(req.socket.remoteAddress||"");
+  const ip=clientIpForRateLimit(req,trustProxyEnabled(process.env));
   res.on("finish",()=>console.log(`[glimmer] ${req.method} ${p} ${res.statusCode}`));
   const pageHeaders={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow",
     "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: http: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
@@ -14123,4 +14191,4 @@ function marketDataStage7Gate(input){try{return stampGateSubject({...marketDataS
     decisions:[],blockers:[{code:"INPUT_UNREADABLE",item:"input",detail:"输入不可读，fail-closed",kind:"fail"}],
     note:"ready 只表示市场数据/选品证据包齐全可呈用户拍板，不等于阶段7验收通过；上架/采购须用户确认后另走，本门禁不执行、不编数。"},input)}}
 
-module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll};
+module.exports={server,store,NeonStore,stripSecret,sanitize,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,normalizeReturns,fetchAllReturns,normalizePrices,fetchAllPrices,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,countCategoryTree,flattenCategoryTree,fetchCategorySearch,resolveCategoryType,fetchDictionaryValues,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,fetchPromotionProducts,fetchAllPromotionProducts,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,fetchLotmiSelfCheck,fetchChatHistory,fetchAllChatHistory,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,fetchOverview,fetchStoreHealth,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,lotmiRequest,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter};
