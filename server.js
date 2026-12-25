@@ -3401,9 +3401,12 @@ function creditRecords(auth){
 /* 促销活动只读：GET /v1/actions + POST /v2/actions/products。只看不报名/不退出/不改价。 */
 function cleanPromoStr(v,max){return typeof v==="string"?safe(v,max):""}
 function cleanPromoInt(v){
-  if(typeof v==="boolean"||v==null||typeof v==="object")return null;
-  const n=Number(v);
-  return Number.isFinite(n)&&n>=0?Math.floor(n):null;
+  if(typeof v==="number")return Number.isSafeInteger(v)&&v>=0&&v<=1e9?v:null;
+  if(typeof v==="string"){
+    const s=v.trim();
+    if(/^\d+$/.test(s)){const n=Number(s);return Number.isSafeInteger(n)&&n<=1e9?n:null}
+  }
+  return null;
 }
 function cleanPromoId(v){
   if(typeof v==="number")return Number.isInteger(v)&&v>0?v:null;
@@ -3416,9 +3419,11 @@ function cleanPromoDate(v){
 function moneyText(v){
   if(v==null||typeof v==="boolean"||Array.isArray(v))return null;
   const raw=typeof v==="object"?v.amount:v;
-  if(typeof raw==="number")return Number.isFinite(raw)&&raw>=0?String(raw):null;
-  if(typeof raw==="string"){const s=raw.trim();return s&&Number.isFinite(Number(s))&&Number(s)>=0?safe(s,32):null}
-  return null;
+  if(typeof raw==="boolean"||Array.isArray(raw)||(raw!=null&&typeof raw==="object"))return null;
+  if(typeof raw==="number")return Number.isFinite(raw)&&raw>=0&&raw<1e9?String(raw):null;
+  if(typeof raw!=="string")return null;
+  const t=raw.trim();
+  return /^\d+(\.\d+)?$/.test(t)&&Number(t)<1e9?t:null;
 }
 function normalizePromotions_raw(data){
   const _st={bad:false};
