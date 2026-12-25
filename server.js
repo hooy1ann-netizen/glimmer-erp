@@ -8200,6 +8200,9 @@ async function buildOralListing(item,parsed,ops,opts){
           dictionary:Boolean(a.dictionary_id)}));
         const seenAttrIds=new Set();let optionalFilled=0,optionalSkipped=0,optionalDictCalls=0;
         const attrPlan=[];
+        let dictActive=0;const dictWaiters=[];
+        const acquireDict=()=>dictActive<6?(dictActive++,Promise.resolve()):new Promise(r=>dictWaiters.push(r));
+        const releaseDict=()=>{if(dictWaiters.length){dictWaiters.shift()()}else{dictActive=Math.max(0,dictActive-1)}};
         for(const a of allAttrs){
           if(!a||typeof a!=="object")continue;
           const id=Number(a.id),name=safe(a.name,120);
@@ -8217,10 +8220,14 @@ async function buildOralListing(item,parsed,ops,opts){
           if(a.dictionary_id&&opts.fetchDictionary!==false&&
              (isReq||optionalDictCalls<6)){
             if(!isReq)optionalDictCalls++;
-            const promise=(async()=>fetchDictionaryValues(storeName,categoryId,typeId,id,
-              {fetchFn:attrFetchFn,configOverride:attrConfig,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
-               maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5}))()
-              .catch(err=>({ok:false,message:safe(err&&err.message?err.message:String(err||"未知"),120),values:[]}));
+            const promise=(async()=>{
+              await acquireDict();
+              try{
+                return await fetchDictionaryValues(storeName,categoryId,typeId,id,
+                  {fetchFn:attrFetchFn,configOverride:attrConfig,attrName:name,matchDesiredList:[...new Set(desiredList.filter(Boolean))],
+                   maxPages:/бренд/i.test(name)?60:/российский размер/i.test(name)?10:5});
+              }finally{releaseDict()}
+            })().catch(err=>({ok:false,message:safe(err&&err.message?err.message:String(err||"未知"),120),values:[]}));
             attrPlan.push({kind:"dict",id,name,isReq,perVariant,desiredList,promise});
           }else if(a.dictionary_id){
             attrPlan.push({kind:"dictSkipped",id,name,isReq});
