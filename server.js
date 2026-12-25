@@ -8881,9 +8881,11 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       logDbError(`[glimmer-db] status=${r.status} code=${code||"-"} message=${msg}`);throw new Error("db_error_"+r.status)}
     this.lastError=null;return j&&Array.isArray(j.rows)?j.rows:[]}
   init(){let branded=false;try{branded=!!this.ready&&this.ready._glimmerInit===true}catch(_e){}
-    if(!branded){const p=(async()=>{await this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)");
-      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())");
-      await this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())");})();p._glimmerInit=true;this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
+    if(!branded){const p=Promise.all([
+      Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)")),
+      Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())")),
+      Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())"))
+    ]).then(()=>{});p._glimmerInit=true;this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
     return this.ready}
   async getAuth(){await this.init();const s=neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='auth'"));
     if(s.present)return cleanAuthContainer(s.value);
