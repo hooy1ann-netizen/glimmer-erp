@@ -4256,19 +4256,19 @@ async function fetchAllDiscountTasks(storeName,opts){
    口径明示：这是平台应计净额（收入-佣金-物流-服务费等），不含采购成本，
    不是最终纯利润；采购成本在平台外，须另行扣减，绝不冒充。 */
 function moneyNum(v){
-  if(typeof v==="bigint")return v<=9007199254740991n&&v>=-9007199254740991n?Number(v):0;
-  if(typeof v==="number")return Number.isFinite(v)?v:0;
+  if(typeof v==="bigint")return v>-1000000000n&&v<1000000000n?Number(v):null;
+  if(typeof v==="number")return Number.isFinite(v)&&Math.abs(v)<1e9?v:null;
   if(typeof v==="string"){const t=v.trim();
-    if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(t))return 0;
-    const n=Number(t);return Number.isFinite(n)?n:0}
-  return 0}
+    if(!/^-?\d+(\.\d+)?$/.test(t))return null;
+    const n=Number(t);return Number.isFinite(n)&&Math.abs(n)<1e9?n:null}
+  return null}
 function moneyAmount(v){
-  if(v===null||v===undefined||typeof v==="boolean")return 0;
+  if(v===null||v===undefined||typeof v==="boolean")return null;
   if(typeof v==="object"){
-    let isArr;try{isArr=Array.isArray(v)}catch(_e){return 0}
-    if(isArr)return 0;
+    let isArr;try{isArr=Array.isArray(v)}catch(_e){return null}
+    if(isArr)return null;
     const raw=safeGet(v,"amount");
-    if(raw===UNREADABLE)return 0;
+    if(raw===UNREADABLE)return null;
     return moneyNum(raw)}
   return moneyNum(v)}
 function moneyCurrency(v){
@@ -4277,7 +4277,8 @@ function moneyCurrency(v){
   if(isArr)return"";
   const cur=safeGet(v,"currency");
   if(cur===UNREADABLE||typeof cur!=="string")return"";
-  return safe(cur,16).toUpperCase()}
+  const s=cur.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(s)?s:""}
 function accrualServices(acc){
   let accIsArr;try{accIsArr=Array.isArray(acc)}catch(_e){return[]}
   if(!acc||typeof acc!=="object"||accIsArr)return[];
@@ -4297,18 +4298,21 @@ function accrualServices(acc){
     for(const f of safeArrayItems(arrField(e,"fees")))pushSvc(f);}
   return out;}
 function normalizeAccrualDay(date,accruals,typeNames){
-  if(typeof date!=="string"||!date)return{date:"",accruals:0,byCurrency:{}};
+  if(typeof date!=="string"||!date)return{date:"",accruals:0,unknownAmounts:0,byCurrency:{}};
   const byCurrency={};let list;try{list=Array.isArray(accruals)?accruals:[]}catch(_e){list=[]}
-  let validCount=0;
+  let validCount=0,unknownAmounts=0;
   const bucket=cur=>byCurrency[cur]||(byCurrency[cur]={currency:cur,income:0,expenses:0,net:0,
     count:0,byCategory:{},byService:{},returns:0});
   for(const acc of safeArrayItems(list)){
-    let accIsArr;try{accIsArr=Array.isArray(acc)}catch(_e){continue}
-    if(!acc||typeof acc!=="object"||accIsArr)continue;
-    let totalAmt;try{totalAmt=acc.total_amount}catch(_e){continue}
+    let accIsArr;try{accIsArr=Array.isArray(acc)}catch(_e){validCount++;unknownAmounts++;continue}
+    if(!acc||typeof acc!=="object"||accIsArr){validCount++;unknownAmounts++;continue}
+    let totalAmt;try{totalAmt=acc.total_amount}catch(_e){validCount++;unknownAmounts++;continue}
     validCount++;
-    const cur=moneyCurrency(totalAmt)||"RUB";
-    const b=bucket(cur),amt=moneyAmount(totalAmt);
+    const amt=moneyAmount(totalAmt);
+    if(amt===null){unknownAmounts++;continue}
+    const cur=moneyCurrency(totalAmt);
+    if(!cur){unknownAmounts++;continue}
+    const b=bucket(cur);
     b.count++;b.net=Math.round((b.net+amt)*100)/100;
     if(amt>=0)b.income=Math.round((b.income+amt)*100)/100;
     else b.expenses=Math.round((b.expenses+amt)*100)/100;
@@ -4320,12 +4324,15 @@ function normalizeAccrualDay(date,accruals,typeNames){
       if(!Number.isInteger(tid))continue;
       try{accrued=sv.accrued}catch(_e){continue}
       const sa=moneyAmount(accrued);
+      if(sa===null){unknownAmounts++;continue}
+      const sc=moneyCurrency(accrued);
+      if(!sc||sc!==cur){unknownAmounts++;continue}
       let tn;try{tn=typeNames?typeNames[tid]:undefined}catch(_e){tn=undefined}
       const label=(typeof tn==="string"&&tn)||typeof tn==="number"||typeof tn==="boolean"
         ?tid+" — "+tn:String(tid);
       b.byService[label]=Math.round(((b.byService[label]||0)+sa)*100)/100;
       if(tid===45||tid===59)b.returns=Math.round((b.returns+sa)*100)/100;}}
-  return{date,accruals:validCount,byCurrency:Object.values(byCurrency)}}
+  return{date,accruals:validCount,unknownAmounts,byCurrency:Object.values(byCurrency)}}
 async function fetchDailyProfit(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["now","fetchFn","configOverride"]);
@@ -4380,9 +4387,9 @@ async function fetchDailyProfit(storeName,days,opts){
       retryAfterSeconds:failed.retryAfterSeconds||null});
       if(failed.status===429)break; // 限流即停，不硬冲剩余天数
       continue;}
-    if(dayTruncated)truncatedDates.push(date);
     const row=normalizeAccrualDay(date,accruals,typeNames);
-    row.truncated=dayTruncated;
+    row.truncated=dayTruncated||row.unknownAmounts>0;
+    if(row.truncated)truncatedDates.push(date);
     rows.push(row);}
   const totals={};
   for(const row of rows)for(const b of row.byCurrency){
