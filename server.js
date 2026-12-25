@@ -10816,8 +10816,13 @@ function collectionFidelityGate_raw(input){
               "采集源库存与独立证据冲突（未封顶采集值≠证据值）");
             evStats.blockedCount++}
           else if(vv.ok){
-            evStats.passedCount++;
-            if(!(capped===false&&stockValid))evStats.rescuedCount++}}
+            if(vv.rawStock===0){
+              add("SOURCE_STOCK_ZERO",item+".sourceStock",
+                "选中规格独立证据源库存为 0，只上原网页有库存规格");
+              evStats.blockedCount++}
+            else{
+              evStats.passedCount++;
+              if(!(capped===false&&stockValid))evStats.rescuedCount++}}}
         else if(capped===true)
           add("SOURCE_STOCK_CAPPED_OR_UNKNOWN",item+".sourceStock",
             "采集箱封顶值（如100）不得冒充源库存，须独立源库存证据","unknown");
@@ -10825,6 +10830,8 @@ function collectionFidelityGate_raw(input){
           add("SOURCE_STOCK_CAPPED_OR_UNKNOWN",item+".stockCapped","stockCapped 须严格为 false","unknown");
         else if(stock===null||stock<0||!Number.isInteger(stock))
           add("SOURCE_STOCK_CAPPED_OR_UNKNOWN",item+".sourceStock","源库存缺失或非法","unknown");
+        else if(stock===0)
+          add("SOURCE_STOCK_ZERO",item+".sourceStock","选中规格源库存为 0，只上原网页有库存规格");
         const weight=num(pureField(v,"weightG")),pack=str(pureField(v,"packaging")),
           wsrc=str(pureField(v,"weightSource"));
         if(weight===null||weight<=0||!pack)
