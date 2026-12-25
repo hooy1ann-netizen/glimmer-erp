@@ -7839,15 +7839,34 @@ function neonTotal(r){const row=neonRows(r)[0];try{const n=row&&typeof row==="ob
 function neonStateValue(r){try{const row=neonRows(r)[0];if(row===undefined||row===null)return{present:false};
   if(typeof row!=="object"||Array.isArray(row)||typeof row.v!=="string")return{present:true};
   return{present:true,value:JSON.parse(row.v)}}catch(_e){return{present:true}}}
-class NeonStore{constructor(url){this.lastError=null;this.ready=null;try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
+function parseDbTimeoutMs(opts){
+  let rawOpts;try{rawOpts=opts&&typeof opts==="object"?opts.timeoutMs:undefined}catch(_e){}
+  let rawEnv;try{rawEnv=process.env.GLIMMER_DB_TIMEOUT_MS}catch(_e){}
+  for(const v of[rawOpts,rawEnv]){
+    let n=NaN;
+    if(typeof v==="number")n=v;
+    else if(typeof v==="string"&&/^\s*\d+(?:\.\d+)?\s*$/.test(v))n=Number(v);
+    if(Number.isFinite(n)&&n>0)return Math.min(30000,Math.max(50,n));
+  }
+  return 15000;
+}
+function isNeonTimeoutErr(err){try{const n=err&&typeof err==="object"?err.name:"";return n==="TimeoutError"||n==="AbortError"}catch(_e){return false}}
+function throwNeonTimeout(store,err){
+  store.lastError={status:"timeout",code:"db_timeout"};
+  console.error(`[glimmer-db] status=timeout code=db_timeout message=${stripSecret((err&&err.message)||"db_timeout",store.conn)}`);
+  throw new Error("db_timeout");
+}
+class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this.timeoutMs=parseDbTimeoutMs(opts);try{const cleaned=cleanConn(url);const u=new URL(cleaned);if(!/^postgres(?:ql)?:$/i.test(u.protocol))throw 0;
     const host=u.hostname.replace(/-pooler(?=\.)/i,"")+(u.port?":"+u.port:"");this.endpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,host);
     this.altEndpoint=pickEndpoint(process.env.NEON_HTTP_ENDPOINT,u.hostname+(u.port?":"+u.port:""));this.conn=cleaned;}
     catch(_e){this.endpoint="";this.altEndpoint="";this.conn="";this.lastError={code:"invalid_db_url"};console.error("[glimmer-db] invalid DATABASE_URL format")}}
   async sql(query,params,_retried){if(!this.endpoint){this.lastError={code:"invalid_db_url"};throw new Error("db_invalid_url")}
+    let signal;try{if(typeof AbortSignal!=="undefined"&&typeof AbortSignal.timeout==="function"){const ms=typeof this.timeoutMs==="number"&&Number.isFinite(this.timeoutMs)&&this.timeoutMs>0?Math.min(30000,Math.max(50,this.timeoutMs)):15000;signal=AbortSignal.timeout(ms)}}catch(_e){signal=undefined}
     let r;try{r=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":this.conn},
-      body:JSON.stringify({query,params:params||[]})});}catch(err){let ec=safeCode(err&&err.code);if(ec&&stripSecret(ec,this.conn)!==ec)ec="";ec=ec||"network_error";this.lastError={status:"network_error",code:ec};
+      body:JSON.stringify({query,params:params||[]}),signal});}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);
+      let ec=safeCode(err&&err.code);if(ec&&stripSecret(ec,this.conn)!==ec)ec="";ec=ec||"network_error";this.lastError={status:"network_error",code:ec};
       console.error(`[glimmer-db] status=network_error code=${ec} message=${stripSecret(err&&err.message||"fetch_failed",this.conn)}`);throw new Error("db_network_error")}
-    const j=await r.json().catch(()=>({}));
+    let j;try{j=await r.json();}catch(err){if(isNeonTimeoutErr(err))throwNeonTimeout(this,err);j={}}
     if(!r.ok){if(r.status===400&&!_retried&&this.altEndpoint&&this.altEndpoint!==this.endpoint){const t=this.endpoint;this.endpoint=this.altEndpoint;this.altEndpoint=t;
         console.error("[glimmer-db] status=400 retry alternate endpoint");return this.sql(query,params,true)}
       let code=safeCode(j&&j.code);if(code&&stripSecret(code,this.conn)!==code)code="";this.lastError=code?{status:r.status,code}:{status:r.status};const msg=stripSecret((j&&j.message)||(j&&j.error)||r.statusText||"http_error",this.conn);
