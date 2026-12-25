@@ -11710,7 +11710,8 @@ function marketDataStage7Gate_raw(input){
       add("RATE_LEGACY_5_96","exchangeRate.cnyRub","旧汇率 5.96 已作废，永不恢复");
     else if(v<5||v>20)
       add("RATE_OUT_OF_BOUNDS","exchangeRate.cnyRub","汇率量级异常（合法区间 [5,20]），须复核来源/口径");
-    if(!str(pureField(rate,"source")))
+    const rateSrc=str(pureField(rate,"source"));
+    if(!rateSrc||new Set(rateSrc.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").toLowerCase().replace(/ё/g,"е").match(/\p{L}/gu)||[]).size<3)
       add("RATE_SOURCE_UNKNOWN","exchangeRate.source","汇率须标来源","unknown");
     const rMs=ms(pureField(rate,"checkedAt"));
     if(!Number.isFinite(rMs))add("RATE_TIME_UNKNOWN","exchangeRate.checkedAt","汇率核对日期缺失","unknown");
@@ -11732,8 +11733,9 @@ function marketDataStage7Gate_raw(input){
       const id=rawId||rawName;
       const normKey=v=>v?v.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch):"";
       const keys=[...new Set([normKey(rawId),normKey(rawName)].filter(Boolean))];
+      const hasValidIdKey=keys.some(k=>new Set(k.match(/[\p{L}\p{N}]/gu)||[]).size>=2);
       const label=id||at;
-      if(!keys.length)add("CANDIDATE_ID_MISSING",at,"候选 id/名称缺失","unknown");
+      if(!hasValidIdKey)add("CANDIDATE_ID_MISSING",at,"候选 id/名称缺失","unknown");
       else if(keys.some(k=>seen.has(k)))add("DUPLICATE_CANDIDATE",label,"候选重复");
       else keys.forEach(k=>seen.add(k));
       const pain=arr(it,"painEvidence");
@@ -11754,16 +11756,28 @@ function marketDataStage7Gate_raw(input){
           if(parsedUrl&&(parsedUrl.username||parsedUrl.password)){
             add("PAIN_EVIDENCE_INVALID",label,"痛点链接不得包含账号或密码信息");continue}
           const normPlat=platform.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").trim().toLowerCase().replace(/ё/g,"е").replace(/[\s_]+/g,"-");
+          if(new Set(normPlat.match(/\p{L}/gu)||[]).size<2){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点平台须含至少2个不同字母");continue}
           const CYR_HOMOGLYPHS={а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"};
           const foldPlat=normPlat.replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>CYR_HOMOGLYPHS[ch]||ch);
           const PAIN_PLATFORM_HOSTS={
             ozon:["ozon.ru","ozon.com"],
+            "озон":["ozon.ru","ozon.com"],
             wildberries:["wildberries.ru","wildberries.com","wb.ru"],
+            wildberris:["wildberries.ru","wildberries.com","wb.ru"],
+            vayldberriz:["wildberries.ru","wildberries.com","wb.ru"],
+            "ваилдберриз":["wildberries.ru","wildberries.com","wb.ru"],
+            "ваилдберрис":["wildberries.ru","wildberries.com","wb.ru"],
             wb:["wildberries.ru","wildberries.com","wb.ru"],
+            "вб":["wildberries.ru","wildberries.com","wb.ru"],
             "detsky-mir":["detmir.ru","detsky-mir.ru"],
+            "detskiy-mir":["detmir.ru","detsky-mir.ru"],
+            "detskii-mir":["detmir.ru","detsky-mir.ru"],
             "детский-мир":["detmir.ru","detsky-mir.ru"],
             "детскии-мир":["detmir.ru","detsky-mir.ru"],
             detskymir:["detmir.ru","detsky-mir.ru"],
+            "детмир":["detmir.ru","detsky-mir.ru"],
+            detmir:["detmir.ru","detsky-mir.ru"],
           };
           const hasMinCyrillic=(s,minCount)=>{
             const cyr=(s.match(/[\u0400-\u04FF]/g)||[]).length;
@@ -11778,19 +11792,29 @@ function marketDataStage7Gate_raw(input){
             for(const hosts of Object.values(PAIN_PLATFORM_HOSTS)){
               if(hosts.some(h=>s===h||s.endsWith("."+h)))return hosts;
             }
-            const tokens=s.split(/[-./]+/).filter(Boolean);
-            for(const t of tokens){if(PAIN_PLATFORM_HOSTS[t])return PAIN_PLATFORM_HOSTS[t]}
+            const tokens=s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+            for(const t of tokens){
+              if(PAIN_PLATFORM_HOSTS[t])return PAIN_PLATFORM_HOSTS[t];
+              const tBase=t.replace(/\d+/g,"");
+              if(tBase&&PAIN_PLATFORM_HOSTS[tBase])return PAIN_PLATFORM_HOSTS[tBase];
+            }
             for(let i=0;i<tokens.length-1;i++){
               const pair=tokens[i]+"-"+tokens[i+1];
               if(PAIN_PLATFORM_HOSTS[pair])return PAIN_PLATFORM_HOSTS[pair];
+              const pairBase=pair.replace(/\d+/g,"");
+              if(pairBase&&PAIN_PLATFORM_HOSTS[pairBase])return PAIN_PLATFORM_HOSTS[pairBase];
             }
-            const compact=s.replace(/[-./]+/g,"");
+            const compact=s.replace(/[^\p{L}\p{N}]+/gu,"");
             const PAIN_PLATFORM_COMPACT={
               ozonmarketplace:PAIN_PLATFORM_HOSTS.ozon,
               marketplaceozon:PAIN_PLATFORM_HOSTS.ozon,
+              "озонмаркетплеис":PAIN_PLATFORM_HOSTS.ozon,
+              "озонроссия":PAIN_PLATFORM_HOSTS.ozon,
               ozonru:PAIN_PLATFORM_HOSTS.ozon,
               ozonshop:PAIN_PLATFORM_HOSTS.ozon,
+              ozontm:PAIN_PLATFORM_HOSTS.ozon,
               wildberriesrussia:PAIN_PLATFORM_HOSTS.wildberries,
+              "ваилдберризроссия":PAIN_PLATFORM_HOSTS.wildberries,
               wildberriesmarketplace:PAIN_PLATFORM_HOSTS.wildberries,
               wbmarketplace:PAIN_PLATFORM_HOSTS.wildberries,
               wbrussia:PAIN_PLATFORM_HOSTS.wildberries,
@@ -11801,6 +11825,9 @@ function marketDataStage7Gate_raw(input){
               "детскиймирроссия":PAIN_PLATFORM_HOSTS.detskymir,
             };
             if(PAIN_PLATFORM_COMPACT[compact])return PAIN_PLATFORM_COMPACT[compact];
+            const compactBase=compact.replace(/\d+/g,"");
+            if(compactBase&&PAIN_PLATFORM_HOSTS[compactBase])return PAIN_PLATFORM_HOSTS[compactBase];
+            if(compactBase&&PAIN_PLATFORM_COMPACT[compactBase])return PAIN_PLATFORM_COMPACT[compactBase];
             return null;
           };
           const KNOWN_RU_PAIN_HOSTS=["ozon.ru","ozon.com","wildberries.ru","wildberries.com","wb.ru","detmir.ru","detsky-mir.ru"];
@@ -11823,7 +11850,7 @@ function marketDataStage7Gate_raw(input){
           }
           if((allowedHosts||(host&&KNOWN_RU_PAIN_HOSTS.some(h=>host===h||host.endsWith("."+h))))&&!hasMinCyrillic(quote,8)){
             add("PAIN_EVIDENCE_NOT_RUSSIAN",label,"已知俄站痛点原文须为真俄文（至少8个西里尔字母且占比>=50%）");continue}
-          if(Number.isFinite(nowMs)&&dMs>nowMs+24*60*60*1000){
+          if(Number.isFinite(nowMs)&&dMs>nowMs+5*60*1000){
             add("PAIN_EVIDENCE_INVALID",label,"痛点日期在未来");continue}
           if(Number.isFinite(nowMs)&&nowMs-dMs>365*24*60*60*1000){
             add("PAIN_EVIDENCE_STALE",label,"痛点证据超一年，补近期评价原文","unknown");continue}
@@ -11843,18 +11870,25 @@ function marketDataStage7Gate_raw(input){
             if(labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)))throw new Error("bad dns label");
             const tld=labels[labels.length-1];
             if(!/^[a-z]{2,}$/.test(tld)&&!/^xn--[a-z0-9-]+$/.test(tld))throw new Error("bad tld");
-            const host=rawHost.replace(/^www\./,"");
+            const knownHost=KNOWN_RU_PAIN_HOSTS.find(k=>rawHost===k||rawHost.endsWith("."+k));
+            const host=knownHost||rawHost.replace(/^(?:(?:www|m|mobile|wap|touch|amp)\.)+/,"");
             if(!host)throw new Error("empty host");
-            const port=(u.port&&u.port!=="80"&&u.port!=="443")?(":"+u.port):"";
-            const path=decodeURIComponent(u.pathname).normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/\/+/g,"/").replace(/\/+$/,"").toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
+            let path=decodeURIComponent(u.pathname).normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/;[^/]*/g,"").replace(/\/+/g,"/").replace(/\/+$/,"").toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
+            let prevPath;
+            do{prevPath=path;path=path.replace(/(?:\/(?:amp|print|index\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml)|default\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml))|\.(?:dhtml|rhtml|shtml|xhtml|html?|blade\.php|php|aspx|asp|jsp|cfm|erb2|erb|ejs|hbs|mustache|pug|jade|njk|liquid|twig|handlebars|jinja2|jinja|smarty|volt|tpl|ftlh|ftl|velocity|peb|vm|thymeleaf|gsp|ssp|scaml|haml|slim|heex|eex|razor|cshtml|vbhtml|asax|ascx|ashx2|ashx|asmx21|asmx20|asmx19|asmx18|asmx17|asmx16|asmx15|asmx14|asmx13|asmx12|asmx11|asmx10|asmx9|asmx8|asmx7|asmx6|asmx5|asmx4|asmx3|asmx2|asmx|axd21|axd20|axd19|axd18|axd17|axd16|axd15|axd14|axd13|axd12|axd11|axd10|axd9|axd8|axd7|axd6|axd5|axd4|axd3|axd2|axd|svc21|svc20|svc19|svc18|svc17|svc16|svc15|svc14|svc13|svc12|svc11|svc10|svc9|svc8|svc7|svc6|svc5|svc4|svc3|svc2|svc|xaml21|xaml20|xaml19|xaml18|xaml17|xaml16|xaml15|xaml14|xaml13|xaml12|xaml11|xaml10|xaml9|xaml8|xaml7|xaml6|xaml5|xaml4|xaml3|xamlx|xaml2|xaml)|[._-]+)$/,"");}while(path!==prevPath);
             if(!/[\p{L}\p{N}]/u.test(path))throw new Error("empty path");
-            normUrl=`${host}${port}${path}`;
+            normUrl=`${host}${path}`;
           }catch(_e){normUrl=""}
           if(!normUrl){
             add("PAIN_EVIDENCE_INVALID",label,"痛点链接格式无效或无法规范化");continue}
           const normQuote=quote.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").replace(/[\p{P}\p{S}]+/gu," ").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
           if(!normQuote){
             add("PAIN_EVIDENCE_INVALID",label,"痛点原文去标点后为空，不算有效证据");continue}
+          const quoteLetters=quote.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").toLowerCase().replace(/ё/g,"е");
+          const wordTokens=quoteLetters.match(/\p{L}{2,}/gu)||[];
+          const uniqueLetters=new Set(quoteLetters.match(/\p{L}/gu)||[]);
+          if(wordTokens.length<2||uniqueLetters.size<4){
+            add("PAIN_EVIDENCE_INVALID",label,"痛点原文须含至少2个词且不少于4个不同字母");continue}
           if(urls.has(normUrl)||quotes.has(normQuote)){
             add("PAIN_EVIDENCE_DUPLICATE",label,"痛点同源/同原文重复，不算独立证据");continue}
           urls.add(normUrl);quotes.add(normQuote);valid++;}
@@ -11867,7 +11901,7 @@ function marketDataStage7Gate_raw(input){
         if(pureField(diff,"existsInProduct")!==true)
           add("DIFFERENCE_UNPROVEN",label,"差异须产品本身已有，未确认定制不算差异");
         if(pureField(diff,"counterSearchDone")!==true
-          ||!str(pureField(diff,"counterSearchNote")))
+          ||!hasMeaningfulNote(pureField(diff,"counterSearchNote")))
           add("COUNTER_SEARCH_MISSING",label,"须查俄站同类反证并留记录","unknown");
         if(pureField(diff,"mainImageVisible")!==true)
           add("DIFFERENCE_NOT_VISIBLE",label,"差异须主图可见");
@@ -11881,20 +11915,29 @@ function marketDataStage7Gate_raw(input){
         };
         if(!ruSp)
           add("RU_SELLING_POINT_MISSING",label,"须附主图俄语卖点","unknown");
-        else if(!hasMinCyrillicSp(ruSp,4))
-          add("RU_SELLING_POINT_NOT_RUSSIAN",label,"主图俄语卖点须为真俄文（至少4个西里尔字母且占比>=50%）");}
+        else{
+          const spLetters=ruSp.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").toLowerCase().replace(/ё/g,"е");
+          const spWordTokens=spLetters.match(/\p{L}{2,}/gu)||[];
+          const spUniqueLetters=new Set(spLetters.match(/\p{L}/gu)||[]);
+          if(!hasMinCyrillicSp(ruSp,4)||spWordTokens.length<2||spUniqueLetters.size<4)
+            add("RU_SELLING_POINT_NOT_RUSSIAN",label,"主图俄语卖点须为真俄文（至少4个西里尔字母且占比>=50%，且含至少2个词和不少于4个不同字母）");}}
       const season=str(pureField(it,"seasonFit"));
       const targetMs=ms(pureField(it,"targetSaleDate"));
       if(season!=="fit"&&season!=="risk")
         add("SEASON_UNVERIFIABLE",label,"季节适配未按跨境约30天倒推核实","unknown");
       if(!Number.isFinite(targetMs))
         add("SEASON_UNVERIFIABLE",label,"目标销售日期缺失，季节倒推不可核","unknown");
+      else if(Number.isFinite(nowMs)&&targetMs<=nowMs){
+        if(season==="risk")summary.seasonRisk++;
+        add("SEASON_UNVERIFIABLE",label,"目标销售日期已过期或早于当前时间，季节倒推不可核","unknown");}
       else if(Number.isFinite(nowMs)&&targetMs-nowMs<30*24*60*60*1000){
         summary.seasonRisk++;
         decisions.push({code:"SEASON_RISK",item:label,
           detail:"目标销售距今不足跨境约30天，赶不上季节/春节窗口风险"});
         if(season!=="risk"||!acked("seasonRisk"))
           add("SEASON_RISK_UNACKNOWLEDGED",label,"季节风险未明示知悉");}
+      else if(Number.isFinite(nowMs)&&targetMs-nowMs>366*24*60*60*1000)
+        add("SEASON_UNVERIFIABLE",label,"目标销售距今超过一年，季节倒推与证据时效不可核","unknown");
       else if(season==="risk"){summary.seasonRisk++;
         decisions.push({code:"SEASON_RISK",item:label,detail:"季节风险已标注，待用户拍板"});
         if(!acked("seasonRisk"))
@@ -11907,7 +11950,7 @@ function marketDataStage7Gate_raw(input){
         const eac=pureField(comp,"eacRequired");
         if(eac!==true&&eac!==false)
           add("EAC_UNKNOWN",label,"EAC 是否需要未核","unknown");
-        else if(eac===true&&!str(pureField(comp,"note")))
+        else if(eac===true&&!hasMeaningfulNote(pureField(comp,"note")))
           add("EAC_UNRESOLVED",label,"需 EAC 但无解决说明，不得上榜");}
       const card=num(pureField(it,"cardPriceCny")),
         ceiling=num(pureField(it,"purchaseCeilingCny"));
@@ -11918,6 +11961,8 @@ function marketDataStage7Gate_raw(input){
       if(!(ceiling>0))add("PURCHASE_CEILING_MISSING",label,"采购价上限缺失","unknown");
       else if(card>0&&ceiling>=card)
         add("PURCHASE_CEILING_INVALID",label,"采购价上限不低于卡价，利润不可行");
+      else if(card>0&&Math.round((card-ceiling)*100)<2000)
+        add("PURCHASE_CEILING_INVALID",label,"卡价与采购价上限毛空间不足 ¥20，扣配送佣金税费后达不到每件至少 ¥20 净利润");
       const gaps=arr(it,"dataGaps");
       if(gaps===null)add("DATA_GAPS_UNKNOWN",label,"数据缺口字段缺失，缺口须如实标注不编数","unknown");
       else if(gaps.length>0){
@@ -11926,7 +11971,7 @@ function marketDataStage7Gate_raw(input){
         for(const g of gaps){
           if(typeof g!=="string"){hasInvalidGap=true;continue;}
           const normGap=g.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu,"").replace(/\s+/g," ").trim().toLowerCase().replace(/ё/g,"е").replace(/[аеорсухкмнтвіјѕοαρεικντυχ]/g,ch=>({а:"a",е:"e",о:"o",р:"p",с:"c",у:"y",х:"x",к:"k",м:"m",н:"h",т:"t",в:"b",і:"i",ј:"j",ѕ:"s",ο:"o",α:"a",ρ:"p",ε:"e",ι:"i",κ:"k",ν:"v",τ:"t",υ:"u",χ:"x"})[ch]||ch);
-          if(!normGap||!/[\p{L}\p{N}]/u.test(normGap)){hasInvalidGap=true;continue;}
+          if(!normGap||new Set(normGap.match(/\p{L}/gu)||[]).size<3){hasInvalidGap=true;continue;}
           seenGaps.add(normGap);}
         if(hasInvalidGap)
           add("DATA_GAPS_INVALID",label,"数据缺口条目须为非空字符串","unknown");
@@ -11936,11 +11981,17 @@ function marketDataStage7Gate_raw(input){
             detail:"数据缺口 "+seenGaps.size+" 项已标注，待用户知悉"});
           if(pureField(it,"acknowledgedGaps")!==true&&!acked("dataGaps"))
             add("DATA_GAP_UNACKNOWLEDGED",label,"数据缺口未明示知悉");}}});}
+  function hasMeaningfulNote(v){
+    const s=str(v);
+    if(!s)return false;
+    const norm=s.normalize("NFKD").replace(/[\p{M}\p{Cf}]+/gu,"").toLowerCase().replace(/ё/g,"е");
+    return new Set(norm.match(/\p{L}/gu)||[]).size>=4;
+  }
   const topReq=o?pureField(o,"top100Required"):undefined;
   if(topReq!==true&&topReq!==false)
     add("FIELD_UNKNOWN","top100Required","top100Required 须严格声明 true/false，未声明不得默认跳过 Top100","unknown");
   else{summary.top100Required=topReq;
-    if(topReq===false&&!str(pureField(o,"top100NotRequiredReason")))
+    if(topReq===false&&!hasMeaningfulNote(pureField(o,"top100NotRequiredReason")))
       add("TOP100_EXEMPTION_UNJUSTIFIED","top100NotRequiredReason",
         "声明不验 Top100 须留豁免理由，不得静默豁免冒充已验","unknown");}
   const topRaw=o?pureField(o,"top100"):undefined;
@@ -11975,8 +12026,8 @@ function marketDataStage7Gate_raw(input){
           const r=rows[i];
           const ro=(r&&typeof r==="object"&&!Array.isArray(r))?r:null;
           const price=ro?num(pureField(ro,"priceRub")):null;
-          if(!(price>500))
-            add("TOP100_PRICE_INVALID","top100.rows["+i+"]","Top100 只收 ₽500 以上（恰500不收）");
+          if(!(price>500&&price<=10000000))
+            add("TOP100_PRICE_INVALID","top100.rows["+i+"]","Top100 只收 ₽500 以上且不超 ₽10000000（恰500不收）");
           const skuRaw=ro?pureField(ro,"sku"):undefined;
           const skuStr=str(skuRaw);
           const sku=(typeof skuRaw==="number"&&Number.isSafeInteger(skuRaw)&&skuRaw>0)
@@ -11984,7 +12035,8 @@ function marketDataStage7Gate_raw(input){
             :(skuStr&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(skuStr)
               ?(/^[0-9]+$/.test(skuStr)?(skuStr.replace(/^0+/,"")||null)
                 :skuStr.toLowerCase()):null);
-          if(!sku)add("TOP100_SKU_MISSING","top100.rows["+i+"]","Top100 行须附 SKU 身份，无身份行不算数");
+          const skuAlnum=sku?sku.replace(/[^a-z0-9]/g,""):"";
+          if(!sku||skuAlnum.length<6||new Set(skuAlnum).size<2)add("TOP100_SKU_MISSING","top100.rows["+i+"]","Top100 行须附 SKU 身份，无身份行不算数");
           else if(seenSku.has(sku))
             add("TOP100_SKU_DUPLICATE","top100.rows["+i+"]","Top100 SKU 重复（"+sku+"），重复行不得凑满 100");
           else seenSku.add(sku);}
@@ -11993,7 +12045,7 @@ function marketDataStage7Gate_raw(input){
       const rc=pureField(top,"rowCount"),minP=num(pureField(top,"minPriceRub"));
       if(rc!==100)add("TOP100_ROW_COUNT_INVALID","top100.rowCount","Top100 须恰 100 行");
       else summary.top100Rows=100;
-      if(!(minP>500))add("TOP100_PRICE_INVALID","top100.minPriceRub","Top100 只收 ₽500 以上（恰500不收）");
+      if(!(minP>500&&minP<=10000000))add("TOP100_PRICE_INVALID","top100.minPriceRub","Top100 只收 ₽500 以上且不超 ₽10000000（恰500不收）");
       add("TOP100_UNVERIFIABLE","top100","只有聚合字段无法逐行验价，附行数据再核","unknown");}
     const tRaw=pureField(top,"checkedAt"),tMs=ms(tRaw);
     if(typeof tRaw==="string"&&!/^\d{4}-\d{2}-\d{2}$/.test(tRaw.trim())
