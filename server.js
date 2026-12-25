@@ -8378,8 +8378,24 @@ function verifyListingLive_raw(input){
     return null;
   };
   const threshold=parseThreshold(cfg.minRating)??parseThreshold(cfg.ratingThreshold)??80;
-  const expectedCountRaw=cfg.expectedCount!=null?cfg.expectedCount:(cfg.expectedModelCount!=null?cfg.expectedModelCount:cfg.modelCount);
-  const expectedCount=(expectedCountRaw!=null&&expectedCountRaw!==""&&Number.isFinite(Number(expectedCountRaw))&&Number(expectedCountRaw)>0)?Math.floor(Number(expectedCountRaw)):null;
+  let expectedCount=null;
+  let expectedCountInvalid=false;
+  for(const k of["expectedCount","expectedModelCount","modelCount"]){
+    const v=cfg[k];
+    if(v==null||(typeof v==="string"&&v.trim()===""))continue;
+    if(typeof v==="number"){
+      if(Number.isSafeInteger(v)&&v>0){expectedCount=v}else{expectedCountInvalid=true}
+    }else if(typeof v==="string"){
+      const s=v.trim();
+      if(/^\d+$/.test(s)){
+        const n=Number(s);
+        if(Number.isSafeInteger(n)&&n>0){expectedCount=n}else{expectedCountInvalid=true}
+      }else{expectedCountInvalid=true}
+    }else{
+      expectedCountInvalid=true;
+    }
+    break;
+  }
 
   const getOfferId=o=>{
     if(!o||typeof o!=="object")return"";
@@ -8462,6 +8478,7 @@ function verifyListingLive_raw(input){
   }
 
   const verified=[],missing=[],failed=[],ratingBelow=[],countMismatch=[],ratingUnknown=[];
+  if(expectedCountInvalid)failed.push({offerId:"*",reason:"expected_count_invalid"});
 
   for(const offerId of offerIds){
     const imps=importMap.get(offerId)||[];
