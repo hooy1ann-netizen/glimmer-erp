@@ -10373,6 +10373,7 @@ const LOGIN_HTML=`<!doctype html>
           root.dataset.theme = dark ? "dark" : "light";
           var fl=document.getElementById("favicon-light"),fd=document.getElementById("favicon-dark");
           if(fl&&fd){fl.media=dark?"not all":"(prefers-color-scheme: light)";fd.media=dark?"all":"(prefers-color-scheme: dark)";}
+          var tc=document.getElementById("themeColor");if(tc)tc.content=dark?"${LOGIN_THEME_COLOR_DARK}":"${LOGIN_THEME_COLOR_LIGHT}";
         }
         apply();
         if (mq.addEventListener) mq.addEventListener("change", apply);
