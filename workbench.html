@@ -1832,7 +1832,9 @@ $("oglSaveBtn").onclick=function(){
   status:$("oglStatus").value,postingNumbers:$("oglPostings").value.trim()};
  api("/api/v1/ops-config/ogl-pack-tasks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   btn.disabled=false;
-  if(r.j.ok){msg(r.j.message||"已保存");loadOpsConfig()}
+  if(r.j.ok){msg(r.j.message||"已保存");
+   var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
+   if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
   else{var m=r.j.message||"保存失败";msg(m,true);$("oglList").textContent=m}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("oglList").textContent=m;msg(m,true)})};
 function genInvite(){var btn=$("genInviteBtn");if(btn.disabled)return;btn.disabled=true;
