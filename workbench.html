@@ -2239,7 +2239,7 @@ function render(items){
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
-  '<div class="priceedit">¥<input aria-label="采集价" id="p-'+esc(it.id)+'" type="number" step="0.01" min="0.01" max="999999999.99" value="'+(priceNum!=null?esc(r2(priceNum).toFixed(2)):"")+'" placeholder="改价" inputmode="decimal">'+
+  '<div class="priceedit">¥<input aria-label="采集价" id="p-'+esc(it.id)+'" type="number" step="0.01" min="0.01" max="999999999.99" value="'+(priceNum!=null?esc(r2(priceNum).toFixed(2)):"")+'" placeholder="改价" inputmode="decimal" enterkeyhint="done">'+
   '<button class="link" data-act="save" data-id="'+esc(it.id)+'">保存</button></div>'+
   specInfo(it)+(pricingBadge(it)?'<div>'+pricingBadge(it)+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+'</td>'+
   '<td class="src"><div><span class="lab">货源</span><b>'+esc(platformLabel(it.platform))+'</b>'+
@@ -2266,6 +2266,7 @@ function render(items){
    api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({note:v})}).then(function(r){msg(r.j.message||"");load()}).catch(function(e){msg((e&&e.message)||"保存备注失败",true)})}
   else{var inp=$("p-"+id),v=Number(inp&&inp.value);if(!isFinite(v)||v<=0){msg("采集价须为大于 0 的数字");return}
    b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({price:v})}).then(function(r){if(r&&r.j&&r.j.ok===false){b.disabled=false;msg(r.j.message||"修改采集价失败",true);return}msg(r.j.message||"");load()}).catch(function(e){b.disabled=false;msg((e&&e.message)||"修改采集价失败",true)})}}});
+ box.querySelectorAll(".priceedit input").forEach(function(inp){inp.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();var sb=inp.parentNode?inp.parentNode.querySelector('button[data-act="save"]'):null;if(sb&&!sb.disabled)sb.click()}})});
 }
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
 $("refresh").onclick=load;
