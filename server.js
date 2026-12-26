@@ -5269,6 +5269,25 @@ async function fetchAllChats(storeName,opts){
   return run;
 }
 
+const CHAT_HISTORY_MAX_CONC=4;
+let chatHistoryInFlightCount=0;
+const chatHistoryWaiters=[];
+function acquireChatHistorySlot(){
+  if(chatHistoryInFlightCount<CHAT_HISTORY_MAX_CONC){
+    chatHistoryInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>chatHistoryWaiters.push(resolve));
+}
+function releaseChatHistorySlot(){
+  if(chatHistoryWaiters.length){
+    const next=chatHistoryWaiters.shift();
+    next();
+    return;
+  }
+  if(chatHistoryInFlightCount>0)chatHistoryInFlightCount--;
+}
+
 async function fetchChatHistory(storeName,chatId,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   if(typeof chatId!=="string")return{ok:false,status:400,code:"invalid_chat_id",message:"chatId 须为字符串"};
@@ -5277,9 +5296,15 @@ async function fetchChatHistory(storeName,chatId,opts){
   const name=storeName,snap=optsSnap(opts,["limit","fetchFn","configOverride"]);
   if(snap.bad)return optsBad("客服历史",snap.bad,{store:name,chatId:id});
   const limV=optsLim(snap.v.limit);if(limV===UNREADABLE)return optsBad("客服历史","limit",{store:name,chatId:id});
-  const r=await lotmiRequest(name,"/v3/chat/history",
-    {chat_id:id,limit:clampLimit(limV,50),direction:"BACKWARD"},
-    snap.v.fetchFn,snap.v.configOverride);
+  await acquireChatHistorySlot();
+  let r;
+  try{
+    r=await lotmiRequest(name,"/v3/chat/history",
+      {chat_id:id,limit:clampLimit(limV,50),direction:"BACKWARD"},
+      snap.v.fetchFn,snap.v.configOverride);
+  }finally{
+    releaseChatHistorySlot();
+  }
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,chatId:id};
   return{ok:true,store:name,chatId:id,readOnly:true,...normalizeChatHistory(r.data)}}
 /* 全量拉取客服会话历史：/v3/chat/history 按 from_message_id 游标向后翻页合并（每页最多 100），
@@ -5314,7 +5339,13 @@ async function fetchAllChatHistory(storeName,chatId,opts){
   while(pages<maxPages){
     const body={chat_id:id,limit,direction:"BACKWARD"};
     if(fromMessageId!=null)body.from_message_id=fromMessageId;
-    const r=await lotmiRequest(storeName,"/v3/chat/history",body,snap.v.fetchFn,snap.v.configOverride);
+    await acquireChatHistorySlot();
+    let r;
+    try{
+      r=await lotmiRequest(storeName,"/v3/chat/history",body,snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseChatHistorySlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,chatId:id,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const n=normalizeChatHistory(r.data);
