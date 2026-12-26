@@ -2611,7 +2611,7 @@ function show(key){
     if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   var h1=main.querySelector(".head h1"),hp=main.querySelector(".head p");
   if(h1)h1.textContent=TITLES[key][0];if(hp)hp.textContent=TITLES[key][1];
-  document.title=TITLES[key][0]+" · 微光Glimmer-ERP";
+  document.title=TITLES[key][0]+" · 微光Glimmer-ERP";if(push&&window.scrollTo)window.scrollTo(0,0);
   if(key==="overview"&&typeof loadOverview==="function"&&!window.__overviewAutoLoaded){window.__overviewAutoLoaded=true;loadOverview("old",true)}
   var targetHash="#/"+key;
   if(location.hash!==targetHash){
