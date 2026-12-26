@@ -2420,18 +2420,19 @@ if($("imageSave"))$("imageSave").onclick=function(){
  var parsedAssets=parseAssetLines($("imAssets").value);
  if(parsedAssets.error){msg(parsedAssets.error);return}
  $("imageSave").disabled=true;
+ var saveImageId=imageItemId;
  var assets=parsedAssets.assets;
  var videoUrl=$("imVideoUrl").value.trim();
  var video=videoUrl?{url:videoUrl,coverUrl:$("imVideoCover").value.trim(),
   durationSec:$("imVideoDuration").value?Number($("imVideoDuration").value):null,
   sizeMb:$("imVideoSize").value?Number($("imVideoSize").value):null,status:"ready"}:null;
- api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({video:video,imagePlan:{
+ api("/api/v1/inbox/"+encodeURIComponent(saveImageId),{method:"PATCH",body:JSON.stringify({video:video,imagePlan:{
   status:imageStatus,designLanguage:$("imDesign").value.trim(),instruction:$("imInstruction").value.trim(),shots:shots},
   assetLifecycle:{driveFolderId:$("imDriveFolder").value.trim(),assets:assets,evidenceStatus:evidenceStatus,
    evidenceSku:$("imEvidenceSku").value.trim(),
    evidenceFiles:$("imEvidence").value.split("\n").map(function(line){var a=line.split("|").map(function(x){return x.trim()});
     return{kind:a[0]||"",name:a[1]||""}}).filter(function(e){return e.kind||e.name}).slice(0,60)}})})
- .then(function(r){$("imageSave").disabled=false;if(r.j.ok){msg(r.j.message||r.j.error||"");closeImagePlan();load()}else{msg(r.j.message||r.j.error||"",true)}})
+ .then(function(r){$("imageSave").disabled=false;if(r.j.ok){msg(r.j.message||r.j.error||"");if(imageItemId===saveImageId)closeImagePlan(); load()}else{msg(r.j.message||r.j.error||"",true)}})
  .catch(function(err){$("imageSave").disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("manualSave"))$("manualSave").onclick=function(){
  var title=$("mTitle").value.trim(),url=$("mUrl").value.trim();
