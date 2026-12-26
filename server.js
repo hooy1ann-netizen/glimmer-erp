@@ -3150,6 +3150,24 @@ function normalizeReturns_raw(data){
     shapeUnknown,unknownEntries,duplicateEntries,
     items:deduped.slice(0,100)},_st);
 }
+const ORDERS_RETURNS_PRICES_MAX_CONC=4;
+let ordersReturnsPricesInFlightCount=0;
+const ordersReturnsPricesWaiters=[];
+function acquireOrdersReturnsPricesSlot(){
+  if(ordersReturnsPricesInFlightCount<ORDERS_RETURNS_PRICES_MAX_CONC){
+    ordersReturnsPricesInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>ordersReturnsPricesWaiters.push(resolve));
+}
+function releaseOrdersReturnsPricesSlot(){
+  if(ordersReturnsPricesWaiters.length){
+    const next=ordersReturnsPricesWaiters.shift();
+    next();
+    return;
+  }
+  if(ordersReturnsPricesInFlightCount>0)ordersReturnsPricesInFlightCount--;
+}
 /* 订单全量只读分页拉取：按 cursor 翻页（每页最多 100），去重 postingNumber，
    防死循环（hasNext=false 停；空/重复 cursor 或达到页数上限即停并标 truncated），任一页失败返回 ok:false 不冒充全量。 */
 async function fetchAllOrders(storeName,opts){
@@ -3210,7 +3228,13 @@ async function fetchAllOrders(storeName,opts){
   while(pages<maxPages){
     const body={dir,filter,limit,with:{analytics_data:true,financial_data:true}};
     if(cursor)body.cursor=cursor;
-    const r=await lotmiRequest(name,"/v4/posting/fbs/list",body,fetchFnV,configOverrideV);
+    await acquireOrdersReturnsPricesSlot();
+    let r;
+    try{
+      r=await lotmiRequest(name,"/v4/posting/fbs/list",body,fetchFnV,configOverrideV);
+    }finally{
+      releaseOrdersReturnsPricesSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const n=normalizeOrders(r.data);
@@ -3279,7 +3303,13 @@ async function fetchAllReturns(storeName,opts){
   while(pages<maxPages){
     const body={limit};
     if(lastId!==null)body.last_id=lastId;
-    const r=await lotmiRequest(name,"/v2/returns/rfbs/list",body,fetchFnV,configOverrideV);
+    await acquireOrdersReturnsPricesSlot();
+    let r;
+    try{
+      r=await lotmiRequest(name,"/v2/returns/rfbs/list",body,fetchFnV,configOverrideV);
+    }finally{
+      releaseOrdersReturnsPricesSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const n=normalizeReturns(r.data);
@@ -3444,8 +3474,14 @@ async function fetchAllPrices(storeName,opts){
   let cursor="",pages=0,upstreamTotal=null,truncated=false,shapeUnknown=false;
   const seenCursors=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
-    const r=await lotmiRequest(name,"/v5/product/info/prices",
-      {limit,cursor,filter},fetchFnV,configOverrideV);
+    await acquireOrdersReturnsPricesSlot();
+    let r;
+    try{
+      r=await lotmiRequest(name,"/v5/product/info/prices",
+        {limit,cursor,filter},fetchFnV,configOverrideV);
+    }finally{
+      releaseOrdersReturnsPricesSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const readProp=(obj,k)=>{try{return obj[k]}catch(_e){return UNREADABLE}};
