@@ -10411,15 +10411,15 @@ const LOGIN_HTML=`<!doctype html>
         var loginBtn = document.getElementById("login");
         var registerBtn = document.getElementById("register");
         function fail(input, msg) {
-          [email, password, code].forEach(function (i) { i.removeAttribute("aria-invalid"); });
-          if (input) input.setAttribute("aria-invalid", "true");
+          [email, password, code].forEach(function (i) { i.removeAttribute("aria-invalid"); i.removeAttribute("aria-errormessage"); });
+          if (input) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-errormessage", "error"); }
           error.textContent = msg; error.classList.add("show");
           panel.classList.remove("shake"); void panel.offsetWidth; panel.classList.add("shake");
           if (input) input.focus();
         }
         [email, password, code].forEach(function (i) {
           i.addEventListener("input", function () {
-            i.removeAttribute("aria-invalid"); error.classList.remove("show"); error.textContent = "";
+            i.removeAttribute("aria-invalid"); i.removeAttribute("aria-errormessage"); error.classList.remove("show"); error.textContent = "";
           });
         });
         function checkBase() {
