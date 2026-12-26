@@ -10246,6 +10246,7 @@ const LOGIN_HTML=`<!doctype html>
       }
       .btn:active { transform: scale(0.97); }
       .btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+      .btn:focus-visible, .eye:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
       .btn-primary { background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg); }
       .btn-outline { background: transparent; color: var(--ink); border: 1px solid var(--hairline-strong); font-weight: 500; }
 
@@ -10281,6 +10282,7 @@ const LOGIN_HTML=`<!doctype html>
         .error { transform: none; }
       }
       .noscript-note { background: var(--field-bg); color: var(--ink); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; line-height: 1.5; }
+      @media (forced-colors: active) { input:focus { outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none; } .btn:focus-visible, .eye:focus-visible { outline-color: Highlight; } input { caret-color: auto; } ::selection { background: Highlight; color: HighlightText; } }
     </style>
   </head>
   <body>
