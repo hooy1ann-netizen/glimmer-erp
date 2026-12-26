@@ -9888,6 +9888,26 @@ let HTML_GZIP=null;try{HTML_GZIP=zlib.gzipSync(HTML_BUF,{level:6})}catch(_e){HTM
 const FAVICON_LIGHT="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#FAF6EF\"/><g transform=\"translate(-11.2,-11.2) scale(2.7)\"><defs><linearGradient id=\"sL\" x1=\"4\" y1=\"6\" x2=\"18\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#92400E\"/><stop offset=\"100%\" stop-color=\"#D97706\"/></linearGradient><linearGradient id=\"gL\" x1=\"12\" y1=\"6\" x2=\"28\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#F59E0B\" stop-opacity=\"0.9\"/><stop offset=\"100%\" stop-color=\"#FBBF24\" stop-opacity=\"0.45\"/></linearGradient></defs><path d=\"M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z\" fill=\"url(#sL)\"/><path d=\"M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z\" fill=\"url(#gL)\"/><path d=\"M14.5 6L19.5 26\" stroke=\"#FFFFFF\" stroke-width=\"1.2\" stroke-opacity=\"0.8\"/></g></svg>";
 const FAVICON_DARK="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#16130F\"/><g transform=\"translate(-11.2,-11.2) scale(2.7)\"><defs><linearGradient id=\"sD\" x1=\"4\" y1=\"6\" x2=\"18\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#D97706\"/><stop offset=\"100%\" stop-color=\"#F59E0B\"/></linearGradient><linearGradient id=\"gD\" x1=\"12\" y1=\"6\" x2=\"28\" y2=\"26\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0%\" stop-color=\"#FBBF24\" stop-opacity=\"0.9\"/><stop offset=\"100%\" stop-color=\"#FDE68A\" stop-opacity=\"0.45\"/></linearGradient></defs><path d=\"M5 8.5C5 7.1 6.1 6 7.5 6H14.5L19.5 26H11.5C10.3 26 9.3 25.2 9.1 24L5 8.5Z\" fill=\"url(#sD)\"/><path d=\"M13.5 10.5C13.8 9.1 15 8 16.4 8H24.5C25.9 8 27 9.1 27 10.5L22.5 24C22.2 25.2 21.1 26 19.9 26H11.5L13.5 10.5Z\" fill=\"url(#gD)\"/><path d=\"M14.5 6L19.5 26\" stroke=\"#FFFBEB\" stroke-width=\"1.2\" stroke-opacity=\"0.8\"/></g></svg>";
 const TOUCH_ICON_PNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYyAAAEaElEQVR4nO3csYpkRRiG4erFXXAQdMFwwcCLMDb1CowEMTHxakzMTPcKTI29CAPBUFgFGWEHWQOZpbfndE+fPnW6Tn31POEEPRW8+0/9NcPuyka8vn31pvUZuNyzm+e71mcopZRmhxBwtlaBX/WbinhM14x79W8kYvatHfdqHy5kTlkr7OofKmTmqB32k5ofJmbmqt1MlX8dQqaGGtN68YQWM7XUaGlR0GKmtqVNXTTihcw1XHIFmT2hxcy1XNLarKDFzLXNbe7soMVMK3Paq/oODa2dFbTpTGvnNvho0GJmK85p8WTQYmZrHmvSHZooR4M2ndmqU21OBi1mtu5Yo64cRHkQtOlML6ZaNaGJ8k7QpjO9OWzWhCaKoInyNmjXDXq1364JTRRBE+VJKa4b9O++YROaKIImiqCJsnN/Jsl7rQ9wiR+++KT1ESZ99/Nfvxx+7e6fPz9rcZZRuXIQRdBE6TLob3/6rfURJn3/+YcPrhdP3//owTWE9XQZNBwjaKIImiiCJoqgidJt0F46mNLlbwp7dPfyxa+tz3CJp1/+/mnrM8zR7YSGKYImiqAr++arf7u8Wkzp7bpRSudBb3UxvP3xg48Pv3bz9d9/tDjLaLoOGg4JmiiCJoqgK7IQtidoonQftJcO9nUfNOwTNFEEXYmFcBsETZSIoC2G3IsIGu4JmiiCrsBCuB2CJoqgiRITtJcOSgkKGkoR9GIWwm0RNFEETZSooC2GRAUNgl7AQrg9giaKoIkiaKLEBe2lY2xxQV+LhXCbBE0UQRNF0ESJDNpiOK7IoNdmIdwuQRNF0EQRNFEETZTYoNd66Vi6EG7ppSNtISwlOGjGJGiiCJoogiZKdNC1F8NavyHcwmKYuBCWEh404xE0UQRNFEETRdBn8iejfYgP2h/7jyU+aMYiaKIImiiCPoOFsB9DBG0xHMcQQTMOQRNF0EQR9CMshH0RNFGGCdpLxxiGCZoxCJoogj7BQtgfQRNlqKAthvmGCpp8giaKoI+wEPZJ0EQRNFGGC9pLR7bhgiaboCdYCPslaKIImihDBm0xzDVk0OQS9AELYd8ETRRBE0XQRBk2aC8dmYYNeoqFsH+CJoqgiSJoogwdtMUwz9BB77MQZhA0UQRNFEETRdBE2b2+ffWm9SFau3v5YpML4dTLxtQLyL6RF8JSTGjCCJoou1JKce0gwbOb5zsTmiiCJoqgifKklP/vHq0PAkvcN2xCE0XQRHkbtGsHvdpv14QmiqCJ8k7Qrh305rBZE5ooD4I2penFVKsmNFEmgzal2bpjjR6d0KJmq0616cpBlJNBm9JszWNNPjqhRc1WnNPiWVcOUdPauQ26QxPl7KBNaVqZ096sCS1qrm1uc7OvHKLmWi5pbVGc/j8P1rBkaC5aCk1ralva1OJXDlFTS42WqsboCsIlag7Fqu/QpjVz1W5mtQBNa05Za/itPlGFzb61f4pf9Yog7jFd8yra7M4r7myt9qnNLHEC79tWHgT+AwEUjgLdvJTvAAAAAElFTkSuQmCC","base64");
+function iconEtagFor(body){try{return'"'+crypto.createHash("sha256").update(body).digest("hex").slice(0,16)+'"'}catch{return""}}
+const FAVICON_LIGHT_ETAG=iconEtagFor(FAVICON_LIGHT);
+const FAVICON_DARK_ETAG=iconEtagFor(FAVICON_DARK);
+const TOUCH_ICON_ETAG=iconEtagFor(TOUCH_ICON_PNG);
+function ifNoneMatchHits(headerVal,etag){
+  try{
+    if(!etag||typeof headerVal!=="string"||!headerVal||headerVal.length>8192)return false;
+    const trimmed=headerVal.trim();
+    if(!trimmed)return false;
+    if(trimmed==="*")return true;
+    const norm=s=>s.startsWith("W/")?s.slice(2).trim():s;
+    const target=norm(etag);
+    for(const part of trimmed.split(",")){
+      const tok=part.trim();
+      if(!tok)continue;
+      if(tok==="*"||norm(tok)===target)return true;
+    }
+    return false;
+  }catch{return false}
+}
 const LOGIN_HTML=`<!doctype html>
 <html lang="zh-CN">
   <head>
@@ -10818,11 +10838,18 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     const headers={...pageHeaders,"Content-Length":String(body.length),"Vary":"Accept-Encoding",...(useGzip?{"Content-Encoding":"gzip"}:{})};
     res.writeHead(200,headers);return res.end(isHead?undefined:body)}
   if(isPublicGet&&p==="/apple-touch-icon.png"){
-    res.writeHead(200,{"Content-Type":"image/png","Content-Length":String(TOUCH_ICON_PNG.length),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+    if(ifNoneMatchHits(req.headers["if-none-match"],TOUCH_ICON_ETAG)){
+      res.writeHead(304,{"ETag":TOUCH_ICON_ETAG,"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+      return res.end()}
+    res.writeHead(200,{"Content-Type":"image/png","Content-Length":String(TOUCH_ICON_PNG.length),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":TOUCH_ICON_ETAG});
     return res.end(isHead?undefined:TOUCH_ICON_PNG)}
   if(isPublicGet&&(p==="/favicon.svg"||p==="/favicon-light.svg"||p==="/favicon-dark.svg"||p==="/favicon.ico")){
-    const body=p==="/favicon-dark.svg"?FAVICON_DARK:FAVICON_LIGHT;
-    res.writeHead(200,{"Content-Type":"image/svg+xml","Content-Length":String(Buffer.byteLength(body)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+    const isDark=p==="/favicon-dark.svg";
+    const body=isDark?FAVICON_DARK:FAVICON_LIGHT,etag=isDark?FAVICON_DARK_ETAG:FAVICON_LIGHT_ETAG;
+    if(ifNoneMatchHits(req.headers["if-none-match"],etag)){
+      res.writeHead(304,{"ETag":etag,"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+      return res.end()}
+    res.writeHead(200,{"Content-Type":"image/svg+xml","Content-Length":String(Buffer.byteLength(body)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":etag});
     return res.end(isHead?undefined:body)}
   if(isPublicGet&&p==="/health"){const ok=await healthChecker();const code=ok?200:503,b=JSON.stringify({ok});
     res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});
