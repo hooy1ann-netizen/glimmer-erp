@@ -668,7 +668,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="row"><input id="msgName" maxlength="80" placeholder="模板名" aria-label="自动消息模板名" class="f-1-130">
 <select id="msgStore" aria-label="模板店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <select id="msgTrigger" aria-label="触发条件"><option value="manual">手动</option><option value="order_created">下单后</option><option value="order_shipped">发货后</option><option value="order_delivered">签收后</option><option value="return_created">退货后</option></select></div>
-<textarea id="msgContent" rows="3" placeholder="俄文模板，如：Здравствуйте! Ваш заказ {{postingNumber}} отправлен." aria-label="模板内容" class="w-full mt-8"></textarea>
+<textarea id="msgContent" rows="3" maxlength="2000" placeholder="俄文模板，如：Здравствуйте! Ваш заказ {{postingNumber}} отправлен." aria-label="模板内容" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="msgSaveBtn">保存模板</button><button id="msgPreviewBtn" class="ghost">预览（不发送）</button></div>
 <div class="meta" id="msgList"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <hr class="divider">
@@ -707,7 +707,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>上架时拼到俄文简介末尾（幂等，不重复拼）。</p>
 <div class="row"><input id="sfxName" maxlength="80" placeholder="后缀名" aria-label="后缀名" class="f-1-130">
 <select id="sfxStore" aria-label="后缀店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select></div>
-<textarea id="sfxContent" rows="3" placeholder="俄文后缀内容，如：Доставка из Китая, срок около 30 дней." aria-label="后缀内容" class="w-full mt-8"></textarea>
+<textarea id="sfxContent" rows="3" maxlength="2000" placeholder="俄文后缀内容，如：Доставка из Китая, срок около 30 дней." aria-label="后缀内容" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="sfxSaveBtn">保存简介后缀</button></div>
 <div class="meta" id="sfxList"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 </div>
@@ -723,7 +723,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <input id="presetMultiplier" inputmode="decimal" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
 <input id="presetOfferPrefix" maxlength="40" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
-<textarea id="presetSuffix" rows="2" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
+<textarea id="presetSuffix" rows="2" maxlength="1000" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="presetSaveBtn" class="ghost">保存预设</button></div>
 <div class="meta" id="presetList">登录后加载预设</div>
 </div>
