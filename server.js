@@ -10436,6 +10436,7 @@ const LOGIN_HTML=`<!doctype html>
           if (!checkBase()) return;
           if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
           if (navigator.onLine === false) { fail(null, "当前离线，请检查网络连接后重试"); return; }
+          var activeBtn = document.activeElement === registerBtn ? registerBtn : document.activeElement === loginBtn ? loginBtn : null;
           loginBtn.disabled = true; registerBtn.disabled = true; form.setAttribute("aria-busy", "true");
           error.classList.remove("show"); error.textContent = "";
           var AC = window.AbortController;
@@ -10453,11 +10454,13 @@ const LOGIN_HTML=`<!doctype html>
               if (ok) { location.reload(); return; }
               loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
               fail(null, kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
+              if (activeBtn) activeBtn.focus();
             })
             .catch(function () {
               done();
               loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
               fail(null, timedOut ? (kind === "register" ? "请求超时，结果未知，请先试登录" : "请求超时，稍后再试") : "连不上服务，稍后再试");
+              if (activeBtn) activeBtn.focus();
             });
         }
         form.addEventListener("submit", function (e) { e.preventDefault(); go("login"); });
