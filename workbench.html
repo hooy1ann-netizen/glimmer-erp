@@ -697,8 +697,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="row"><input id="wmName" maxlength="80" placeholder="模板名" aria-label="水印模板名" class="f-1-130">
 <input id="wmText" maxlength="200" placeholder="水印文字（如店铺名）" aria-label="水印文字" class="f-2-200">
 <select id="wmStore" aria-label="水印店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="wmOpacity" inputmode="decimal" placeholder="不透明度 0.12" aria-label="不透明度" class="f-0-120">
-<input id="wmAngle" inputmode="numeric" placeholder="角度 -28" aria-label="角度" class="f-0-100">
+<input id="wmOpacity" inputmode="decimal" pattern="(0(\.[0-9]+)?|1(\.0+)?)" placeholder="不透明度 0.12" aria-label="不透明度" class="f-0-120">
+<input id="wmAngle" inputmode="decimal" pattern="-?(180(\.0+)?|1[0-7][0-9](\.[0-9]+)?|[0-9]{1,2}(\.[0-9]+)?)" placeholder="角度 -28" aria-label="角度" class="f-0-100">
 <select id="wmPosition" aria-label="水印位置"><option value="tile">斜铺</option><option value="center">居中</option><option value="top-right">右上</option><option value="bottom-right">右下</option><option value="top-left">左上</option><option value="bottom-left">左下</option></select>
 <button id="wmSaveBtn">保存水印模板</button></div>
 <div class="meta" id="wmList"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
