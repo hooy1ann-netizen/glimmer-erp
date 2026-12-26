@@ -10460,6 +10460,7 @@ const LOGIN_HTML=`<!doctype html>
         }
         form.addEventListener("submit", function (e) { e.preventDefault(); go("login"); });
         registerBtn.addEventListener("click", function () { go("register"); });
+        code.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go("register"); } });
         var eye = document.getElementById("eye");
         eye.addEventListener("click", function () {
           var show = password.type === "password";
