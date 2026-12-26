@@ -1762,7 +1762,8 @@ $("offerSaveBtn").onclick=function(){
   seqDigits:Number($("offerSeqDigits").value),nextSeq:Number($("offerNextSeq").value)};
  api("/api/v1/ops-config/offer-no",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   btn.disabled=false;
-  if(r.j.ok){$("offerResult").textContent="已保存，下一货号预览 "+r.j.preview;loadOpsConfig()}
+  if(r.j.ok){$("offerResult").textContent="已保存，下一货号预览 "+r.j.preview;
+   if(offerStoreSel===payload.store&&$("offerPrefix").value.trim()===payload.prefix&&$("offerDateFormat").value===payload.dateFormat&&$("offerSeparator").value===payload.separator&&Number($("offerSeqDigits").value)===payload.seqDigits&&Number($("offerNextSeq").value)===payload.nextSeq)loadOpsConfig()}
   else{var m=r.j.message||"保存失败";$("offerResult").textContent=m;msg(m,true)}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("offerResult").textContent=m;msg(m,true)})};
 $("offerAllocBtn").onclick=async function(){
