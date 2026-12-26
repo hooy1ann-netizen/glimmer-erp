@@ -10462,6 +10462,14 @@ const LOGIN_HTML=`<!doctype html>
           eye.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
           password.focus();
         });
+        window.addEventListener("pageshow", function (e) {
+          if (!e.persisted) return;
+          loginBtn.disabled = false; registerBtn.disabled = false;
+          password.type = "password";
+          eye.setAttribute("aria-pressed", "false");
+          eye.setAttribute("aria-label", "显示密码");
+          apply();
+        });
         var auroraInner = document.getElementById("aurora-inner");
         var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
         var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
