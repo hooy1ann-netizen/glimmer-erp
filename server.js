@@ -10042,6 +10042,7 @@ const LOGIN_HTML=`<!doctype html>
       }
 
       html, body { height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+      button, input, label { touch-action: manipulation; }
       body {
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
           "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
