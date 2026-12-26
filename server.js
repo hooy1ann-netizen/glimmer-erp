@@ -9524,6 +9524,10 @@ function send(res,code,obj,extraHeaders){
       }
     }
   }
+  if(code===429&&!headers["Retry-After"]){
+    let ra;try{ra=obj&&typeof obj==="object"&&Object.prototype.hasOwnProperty.call(obj,"retryAfterSeconds")?obj.retryAfterSeconds:undefined}catch(_e){ra=undefined}
+    if(typeof ra==="number"&&Number.isSafeInteger(ra)&&ra>=1&&ra<=86400)headers["Retry-After"]=String(ra);
+  }
   res.writeHead(code,headers);
   res.end(body);
 }
