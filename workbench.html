@@ -1901,7 +1901,7 @@ function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old"
  var totalN=skuCountOf(it),selN=(it.specSelection&&typeof it.specSelection.matchedSkuCount==="number"&&it.specSelection.matchedSkuCount>0)?it.specSelection.matchedSkuCount:0;
  var skuText=selN>0?("SKU × "+selN+(totalN&&totalN!==selN?"（共 "+totalN+"，已按口头指令筛选）":"")):(totalN>0?"SKU × "+totalN:"SKU × —（未采集规格）");
  if(totalN>1&&!(Array.isArray(it.skus)&&it.skus.length))skuText+=" · 规格明细未采集（仅知数量，校验不会放行）";
- $("listingSummary").textContent=it.title+" · "+skuText+" · "+(d.store==="new"?"口袋里的纽扣":d.store==="old"?"TimeLife Gear":"未选店")+" · 类目 "+(d.categoryId||"未选")+(d.categoryName?" "+d.categoryName:"")+" · 仓库 "+(d.warehouseId||"未选")+(d.warehouseName?" "+d.warehouseName:"");$("listingInstruction").value="";listingStatus(d);$("listingPayload").textContent="";$("listingModal").classList.add("open")}
+ $("listingSummary").textContent=it.title+" · "+skuText+" · "+(d.store==="new"?"口袋里的纽扣":d.store==="old"?"TimeLife Gear":"未选店")+" · 类目 "+(d.categoryId||"未选")+(d.categoryName?" "+d.categoryName:"")+" · 仓库 "+(d.warehouseId||"未选")+(d.warehouseName?" "+d.warehouseName:"");$("listingInstruction").value="";listingStatus(d);$("listingPayload").textContent="";$("listingModal").classList.add("open");$("listingInstruction").focus()}
 function closeListing(){var m=$("listingModal");if(m&&m.classList)m.classList.remove("open")}
 $("listingCancel").onclick=closeListing;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeListing();md=null})})($("listingModal"));
@@ -2291,7 +2291,7 @@ function batchShow(t){$("batchResult").textContent=t}
 function batchFail(){batchShow("连不上服务（部署/休眠唤醒中），稍后再试")}
 function localDatetimeMin(){var d=new Date(),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
 function localDatetimeMax(){var d=new Date(Date.now()+1830*86400000),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
-function openBatch(){if($("batchRunAt")){$("batchRunAt").min=localDatetimeMin();$("batchRunAt").max=localDatetimeMax()}$("batchModal").classList.add("open")}
+function openBatch(){if($("batchRunAt")){$("batchRunAt").min=localDatetimeMin();$("batchRunAt").max=localDatetimeMax()}$("batchModal").classList.add("open");$("batchTable").focus()}
 if($("tableList"))$("tableList").onclick=openBatch;
 var batchListSeq=0;
 function loadSchedules(){var seq=++batchListSeq;api("/api/v1/listing-schedules").then(function(r){
@@ -2371,7 +2371,7 @@ if($("batchSchedule"))$("batchSchedule").onclick=async function(){var btn=$("bat
  batchShow(r.j.message||"定时保存失败");loadSchedules()}catch(e){batchFail(e)}finally{btn.disabled=false}};
 
 function closeManual(){var m=$("manualModal");if(m&&m.classList)m.classList.remove("open")}
-if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open")};
+if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open");$("mTitle").focus()};
 if($("manualCancel"))$("manualCancel").onclick=closeManual;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeManual();md=null})})($("manualModal"));
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){var m=$("manualModal");if(m&&m.classList&&m.classList.contains("open"))closeManual()}});
