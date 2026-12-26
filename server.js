@@ -10284,6 +10284,7 @@ const LOGIN_HTML=`<!doctype html>
       .noscript-note { background: var(--field-bg); color: var(--ink); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; line-height: 1.5; }
       @media (forced-colors: active) { input:focus { outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none; } .btn:focus-visible, .eye:focus-visible { outline-color: Highlight; } input { caret-color: auto; } ::selection { background: Highlight; color: HighlightText; } }
       @media (prefers-reduced-transparency: reduce) { .aurora { display: none; } .veil { display: none; } }
+      @media (prefers-contrast: more) { :root { --ink-2: #48484a; --ink-3: #48484a; --hairline: #8e8e93; --hairline-strong: #6e6e73; } html[data-theme="dark"] { --ink-2: #d1d1d6; --ink-3: #d1d1d6; --hairline: #98989d; --hairline-strong: #aeaeb2; } }
     </style>
   </head>
   <body>
