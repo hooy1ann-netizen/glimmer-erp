@@ -10487,6 +10487,7 @@ const LOGIN_HTML=`<!doctype html>
           apply();
         });
         document.addEventListener("visibilitychange", function () { if (!document.hidden) return; password.type = "password"; eye.setAttribute("aria-pressed", "false"); eye.setAttribute("aria-label", "显示密码"); });
+        window.addEventListener("blur", function () { password.type = "password"; eye.setAttribute("aria-pressed", "false"); eye.setAttribute("aria-label", "显示密码"); });
         var capsHint = document.getElementById("caps-hint");
         function capsCheck(e) { if (capsHint && e.getModifierState) capsHint.hidden = !e.getModifierState("CapsLock"); }
         password.addEventListener("keydown", capsCheck);
