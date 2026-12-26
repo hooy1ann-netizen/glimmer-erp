@@ -1105,7 +1105,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    if(!clientId||!apiKey){msg("请填写 Client-Id 与 Api-Key");return}
    b.disabled=true;
    api("/api/v1/admin/lotmi-stores",{method:"POST",body:JSON.stringify({store:storeName,clientId:clientId,apiKey:apiKey})})
-    .then(function(rr){b.disabled=false;if(!rr||!rr.j||!rr.j.ok){msg((rr&&rr.j&&rr.j.message)||"保存失败",true);return}$("lotmiKey-"+storeName).value="";msg(rr.j.message||"已保存");loadLotmiStores()})
+    .then(function(rr){b.disabled=false;if(!rr||!rr.j||!rr.j.ok){msg((rr&&rr.j&&rr.j.message)||"保存失败",true);return}var curClient=$("lotmiClient-"+storeName),curKey=$("lotmiKey-"+storeName);msg(rr.j.message||"已保存");if(!curClient||!curKey){loadLotmiStores();return}if(curClient.value.trim()===clientId&&curKey.value.trim()===apiKey){curKey.value="";loadLotmiStores()}})
     .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
   box.querySelectorAll("button[data-lotmi-clear]").forEach(function(b){b.onclick=async function(){
    if(b.disabled)return;
