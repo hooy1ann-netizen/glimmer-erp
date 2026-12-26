@@ -10262,6 +10262,7 @@ const LOGIN_HTML=`<!doctype html>
         .btn-primary:hover { opacity: 0.88; }
         .btn-outline:hover { opacity: 0.72; }
         .eye:hover { opacity: 0.72; }
+        .btn:disabled:hover, .eye:disabled:hover { opacity: 0.38; }
         
         
       }
