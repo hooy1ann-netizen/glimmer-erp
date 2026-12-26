@@ -763,15 +763,15 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="modal" id="priceModal" role="dialog" aria-modal="true" aria-labelledby="priceTitle">
 <div class="sheet wide"><h2 id="priceTitle">定价测算</h2><p id="priceSub">按 2026-12-17 定版口径：分档基数最高价折卢布（¥1≈₽10.4，1500/7000₽），电子服务费 2% clamp 15–200₽，收单 1.9%×卡价，佣金下限公式。</p>
 <div class="pgrid">
-<div><label for="prPurchase">采购价（元）</label><input id="prPurchase" type="number" step="0.01" min="0" placeholder="如 34.90" inputmode="decimal"></div>
-<div><label for="prWeight">毛重（g）</label><input id="prWeight" type="number" step="1" min="1" placeholder="如 300" inputmode="numeric"></div>
+<div><label for="prPurchase">采购价（元）</label><input id="prPurchase" type="number" step="0.01" min="0.01" max="10000000" placeholder="如 34.90" inputmode="decimal"></div>
+<div><label for="prWeight">毛重（g）</label><input id="prWeight" type="number" step="1" min="1" max="200000" placeholder="如 300" inputmode="numeric"></div>
 <div><label for="prCommission">佣金率 %（直读占位，上架后回填）</label><input id="prCommission" type="number" step="0.1" min="0" max="90" placeholder="如 20.5" inputmode="decimal"></div>
-<div><label for="prLen">包装长（cm）</label><input id="prLen" type="number" step="0.1" min="0" placeholder="30" inputmode="decimal"></div>
-<div><label for="prWid">包装宽（cm）</label><input id="prWid" type="number" step="0.1" min="0" placeholder="25" inputmode="decimal"></div>
-<div><label for="prHei">包装高（cm）</label><input id="prHei" type="number" step="0.1" min="0" placeholder="4" inputmode="decimal"></div>
+<div><label for="prLen">包装长（cm）</label><input id="prLen" type="number" step="0.1" min="0.1" max="1000" placeholder="30" inputmode="decimal"></div>
+<div><label for="prWid">包装宽（cm）</label><input id="prWid" type="number" step="0.1" min="0.1" max="1000" placeholder="25" inputmode="decimal"></div>
+<div><label for="prHei">包装高（cm）</label><input id="prHei" type="number" step="0.1" min="0.1" max="1000" placeholder="4" inputmode="decimal"></div>
 <div class="full"><label>测算方式</label><div class="seg" role="group" aria-label="测算方式">
 <button type="button" id="prModeCard" class="on" aria-pressed="true" tabindex="0">按目标卡价</button><button type="button" id="prModeRate" aria-pressed="false" tabindex="-1">按目标纯利润率</button></div></div>
-<div id="prCardWrap"><label for="prTargetCard">目标卡价（元，买家实付）</label><input id="prTargetCard" type="number" step="0.01" min="0" placeholder="如 248" inputmode="decimal"></div>
+<div id="prCardWrap"><label for="prTargetCard">目标卡价（元，买家实付）</label><input id="prTargetCard" type="number" step="0.01" min="0.01" max="10000000" placeholder="如 248" inputmode="decimal"></div>
 <div id="prRateWrap" class="is-hidden"><label for="prTargetRate">目标纯利润率 %（÷到手）</label><input id="prTargetRate" type="number" step="0.5" min="0" max="95" value="25" inputmode="decimal"></div>
 <div><label for="prRatio">卡价比 %（卡价÷最高价）</label><input id="prRatio" type="number" step="0.5" min="10" max="100" value="88" inputmode="decimal"></div>
 </div>
