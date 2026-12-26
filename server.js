@@ -10232,6 +10232,7 @@ const LOGIN_HTML=`<!doctype html>
       .eye[aria-pressed="true"] .icon-off { display: block; }
 
       .hint { margin-top: 7px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+      .caps-hint { color: var(--amber); }
 
       .error {
         min-height: 20px;
@@ -10358,6 +10359,7 @@ const LOGIN_HTML=`<!doctype html>
                 </svg>
               </button>
             </div>
+            <p class="hint caps-hint" id="caps-hint" role="status" hidden>大写锁定已开启，密码区分大小写。</p>
           </div>
 
           <div class="field rise d3">
@@ -10470,6 +10472,11 @@ const LOGIN_HTML=`<!doctype html>
           eye.setAttribute("aria-label", "显示密码");
           apply();
         });
+        var capsHint = document.getElementById("caps-hint");
+        function capsCheck(e) { if (capsHint && e.getModifierState) capsHint.hidden = !e.getModifierState("CapsLock"); }
+        password.addEventListener("keydown", capsCheck);
+        password.addEventListener("keyup", capsCheck);
+        password.addEventListener("blur", function () { if (capsHint) capsHint.hidden = true; });
         var auroraInner = document.getElementById("aurora-inner");
         var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
         var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
