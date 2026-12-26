@@ -9965,6 +9965,7 @@ const LOGIN_HTML=`<!doctype html>
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" id="themeColor" content="${LOGIN_THEME_COLOR_LIGHT}" />
     <meta name="robots" content="noindex,nofollow" />
+    <meta name="format-detection" content="telephone=no" />
     <link id="favicon-light" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: light)" href="/favicon-light.svg" />
     <link id="favicon-dark" rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="/favicon-dark.svg" /><link rel="icon" href="/favicon.ico" sizes="any" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>微光Glimmer-ERP</title>
