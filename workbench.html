@@ -2392,15 +2392,17 @@ document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isCompos
 document.querySelectorAll("button[data-imstatus]").forEach(function(b){b.onclick=function(){setImageStatus(b.getAttribute("data-imstatus"))}});
 document.querySelectorAll("button[data-evstatus]").forEach(function(b){b.onclick=function(){setEvidenceStatus(b.getAttribute("data-evstatus"))}});
 if($("imagePublicLinks"))$("imagePublicLinks").onclick=function(){var b=$("imagePublicLinks");if(b.disabled||!imageItemId)return;
- b.disabled=true;
- api("/api/v1/inbox/"+encodeURIComponent(imageItemId)+"/image-public-links",{method:"POST",body:JSON.stringify({})})
- .then(async function(r){if(!r.j.ok){b.disabled=false;msg(r.j.message||"转换预览失败",true);return}
+ b.disabled=true;var linksId=imageItemId;
+ api("/api/v1/inbox/"+encodeURIComponent(linksId)+"/image-public-links",{method:"POST",body:JSON.stringify({})})
+ .then(async function(r){if(imageItemId!==linksId){b.disabled=false;return}
+  if(!r.j.ok){b.disabled=false;msg(r.j.message||"转换预览失败",true);return}
   $("imLifecycle").textContent="公开链接预览（未写回）："+(r.j.links||[]).map(function(x){return x.publicUrl}).join("；");
   if(!await uiConfirm("已在 Google 网盘把这些图片设为“知道链接的人可查看”？确认后才写回草稿与原图。")){b.disabled=false;return}
-  return api("/api/v1/inbox/"+encodeURIComponent(imageItemId)+"/image-public-links",{method:"POST",body:JSON.stringify({confirm:true})})
-  .then(function(r2){b.disabled=false;if(r2.j.ok){msg(r2.j.message||"");closeImagePlan();load()}else{msg(r2.j.message||"",true)}})
-  .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})})
- .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
+  if(imageItemId!==linksId){b.disabled=false;return}
+  return api("/api/v1/inbox/"+encodeURIComponent(linksId)+"/image-public-links",{method:"POST",body:JSON.stringify({confirm:true})})
+  .then(function(r2){b.disabled=false;if(r2.j.ok){if(imageItemId===linksId)msg(r2.j.message||"");if(imageItemId===linksId)closeImagePlan();load()}else if(imageItemId===linksId){msg(r2.j.message||"",true)}})
+  .catch(function(err){b.disabled=false;if(imageItemId===linksId)msg((err&&err.message)||"连不上服务，稍后再试",true)})})
+ .catch(function(err){b.disabled=false;if(imageItemId===linksId)msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("imageArchive"))$("imageArchive").onclick=async function(){var b=$("imageArchive");if(b.disabled||!imageItemId)return;
  var _cur=(allItems||[]).find(function(x){return x&&x.id===imageItemId});
  var _t=confirmLabel((_cur&&_cur.title)||imageItemTitle,60);
