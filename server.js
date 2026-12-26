@@ -10051,6 +10051,7 @@ const LOGIN_HTML=`<!doctype html>
         color: var(--ink);
         transition: background-color 600ms var(--ease-out), color 600ms var(--ease-out);
         -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
         text-rendering: optimizeLegibility;
         padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
       }
