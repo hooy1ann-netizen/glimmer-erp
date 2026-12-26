@@ -10041,7 +10041,7 @@ const LOGIN_HTML=`<!doctype html>
         color-scheme: dark;
       }
 
-      html, body { height: 100%; }
+      html, body { height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
       body {
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
           "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -10201,7 +10201,9 @@ const LOGIN_HTML=`<!doctype html>
         outline: none;
         appearance: none;
         -webkit-appearance: none;
+        caret-color: var(--amber);
       }
+      ::selection { background: var(--amber-ring); }
       input::placeholder { color: var(--ink-3); }
       input:focus {
         border-color: var(--amber);
