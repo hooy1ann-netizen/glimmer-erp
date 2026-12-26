@@ -2229,7 +2229,7 @@ function render(items){
    if(cands.indexOf(u)<0)cands.push(u)}
   cands.sort(function(a,b){var pa=/\/img\/ibank\/|imgextra|mms-material-img/i.test(a)?0:1,pb=/\/img\/ibank\/|imgextra|mms-material-img/i.test(b)?0:1;return pa-pb});
   if(!cands.length&&Array.isArray(it.skus))for(var si2=0;si2<it.skus.length;si2++){var su=safeUrl(it.skus[si2]&&it.skus[si2].image);if(su!=="#"){cands.push(su);break}}
-  var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" decoding="async" width="56" height="56" alt="'+esc(String(it.title||"").slice(0,60))+'">':'<div class="noimg">✦</div>';
+  var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" fetchpriority="'+(idx<6?'high':'low')+'" decoding="async" width="56" height="56" alt="'+esc(String(it.title||"").slice(0,60))+'">':'<div class="noimg">✦</div>';
   var priceNum=typeof it.price==="number"&&isFinite(it.price)?it.price:null;
   var sid=sourceId(it),t=fmtTime(it),note=String(it.note||""),meta=metaSummary(it);
   return '<tr>'+
