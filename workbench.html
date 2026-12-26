@@ -1567,6 +1567,7 @@ function loadChats(storeName){
     if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList(true)};return}
     var ms=rr.j.items||[];
     var renderBubbles=function(trs,note){
+     var prevCb=box.querySelector(".chatbox");var stickBottom=!prevCb||(prevCb.scrollHeight-prevCb.scrollTop-prevCb.clientHeight<80);
      box.innerHTML='<div class="chat-detail-head"><button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button>'+
       '<div class="chat-detail-title">'+esc(catZh)+' · '+esc(stZh)+'（只读，不回复不标已读）</div></div>'+
       (note?'<div class="meta">'+esc(note)+'</div>':"")+
@@ -1579,6 +1580,7 @@ function loadChats(storeName){
        :'<div class="chat-empty">暂无消息</div>');
      var backBtn=box.querySelector("button[data-chat-back]");
      if(backBtn)backBtn.onclick=function(){chatsSeq++;renderList(true)};
+     if(stickBottom){var cb=box.querySelector(".chatbox");if(cb)cb.scrollTop=cb.scrollHeight}
     };
     renderBubbles(null,"中文翻译加载中…");
     var texts=ms.map(function(m){return m.text||""});
