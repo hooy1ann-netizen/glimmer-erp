@@ -10280,6 +10280,7 @@ const LOGIN_HTML=`<!doctype html>
         .eye:active { transform: translateY(-50%); }
         .error { transform: none; }
       }
+      .noscript-note { background: var(--field-bg); color: var(--ink); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; line-height: 1.5; }
     </style>
   </head>
   <body>
@@ -10317,6 +10318,8 @@ const LOGIN_HTML=`<!doctype html>
           <h1>微光Glimmer-ERP</h1>
           <p class="sub">使用邮箱登录，或凭验证码注册新账号。</p>
         </div>
+
+        <noscript><div class="noscript-note" role="alert">微光Glimmer-ERP需要启用JavaScript才能登录和使用，请在浏览器设置中允许JavaScript后刷新。</div></noscript>
 
         <form id="form" novalidate>
           <div class="field rise d1">
