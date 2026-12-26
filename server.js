@@ -5206,6 +5206,25 @@ function invalidateLotmiSelfCheckCache(storeName){
   }catch(_e){}
 }
 
+const SELF_CHECK_MAX_CONC=4;
+let selfCheckInFlightCount=0;
+const selfCheckWaiters=[];
+function acquireSelfCheckSlot(){
+  if(selfCheckInFlightCount<SELF_CHECK_MAX_CONC){
+    selfCheckInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>selfCheckWaiters.push(resolve));
+}
+function releaseSelfCheckSlot(){
+  if(selfCheckWaiters.length){
+    const next=selfCheckWaiters.shift();
+    next();
+    return;
+  }
+  if(selfCheckInFlightCount>0)selfCheckInFlightCount--;
+}
+
 async function fetchLotmiSelfCheck(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["fetchFn","configOverride","useCache","cacheScope","now"]);
@@ -5239,7 +5258,13 @@ async function fetchLotmiSelfCheck(storeName,opts){
       checks.push({name:sp.name,ok:false,skipped:true,status:null,code:"rate_limited_skipped"});
       continue;
     }
-    const r=await lotmiRequest(name,sp.path,sp.body,snap.v.fetchFn,snap.v.configOverride);
+    await acquireSelfCheckSlot();
+    let r;
+    try{
+      r=await lotmiRequest(name,sp.path,sp.body,snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseSelfCheckSlot();
+    }
     const entry={name:sp.name,ok:Boolean(r.ok),status:r.status??(r.ok?200:502)};
     let entryShapeUnknown=false;
     if(!r.ok){
