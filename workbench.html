@@ -1921,27 +1921,30 @@ $("listingApply").onclick=function(){var btn=$("listingApply");if(btn.disabled)r
 $("listingAttrs").onclick=function(){var btn=$("listingAttrs");if(btn.disabled)return;btn.disabled=true;var attrsId=listingItemId;$("listingPayload").textContent="拉类目属性中…";api("/api/v1/inbox/"+encodeURIComponent(attrsId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){btn.disabled=false;if(listingItemId!==attrsId)return;var j=(r&&r.j)||{};$("listingPayload").textContent=(j.message||"拉取失败")+((j.missingRequired&&j.missingRequired.length)?"\n缺："+JSON.stringify(j.missingRequired,null,2):"");if(j.ok===false)msg(j.message||"拉取失败",true);if(j.item)openListing(j.item)}).catch(function(err){btn.disabled=false;if(listingItemId!==attrsId)return;var m=(err&&err.message)||"连不上服务，稍后再试";$("listingPayload").textContent=m;msg(m,true)})};
 if($("catSearchBtn"))$("catSearchBtn").onclick=function(){
  var btn=$("catSearchBtn");if(btn.disabled)return;btn.disabled=true;
+ var searchId=listingItemId;
  var q=$("catSearch").value.trim(),box=$("catResults");
  var storeName="old";try{storeName=JSON.parse($("listingJson").value).store==="new"?"new":"old"}catch(e){}
  box.textContent="搜类目树中…";
  api("/api/v1/lotmi/category-search?store="+storeName+"&q="+encodeURIComponent(q)).then(function(r){
   btn.disabled=false;
+  if(listingItemId!==searchId)return;
   var j=(r&&r.j)||{},list=j.entries||[];
   if(!j.ok){var em=j.message||"类目搜索失败";box.textContent=em;msg(em,true);return}
   if(!list.length){box.textContent=j.message||"没搜到，换俄文关键词再搜";return}
   box.innerHTML=list.map(function(x,i){return '<div>'+esc(x.path)+' <span class="tag">类目 '+esc(x.categoryId)+' · 类型 '+esc(x.typeId)+'</span>'+
    ' <button class="link" data-cat-pick="'+i+'">选此为类目</button></div>'}).join("");
   box.querySelectorAll("button[data-cat-pick]").forEach(function(b){b.onclick=function(){
+   if(listingItemId!==searchId)return;
    var x=list[Number(b.getAttribute("data-cat-pick"))];if(!x)return;
    var d;try{d=JSON.parse($("listingJson").value)}catch(e){d={}}
    d.categoryId=x.categoryId;d.typeId=x.typeId;d.categoryName=x.path;
    $("listingJson").value=JSON.stringify(d,null,2);
    box.textContent="已填入类目 "+x.categoryId+" · 类型 "+x.typeId+"（"+x.path+"），保存草稿后点拉类目属性";
-   api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingDraft:d})})
-   .then(function(rr){if(rr&&rr.j&&rr.j.item){listingStatus(rr.j.item.listingDraft);load()}
-    else box.textContent=(rr&&rr.j&&rr.j.message)||"草稿保存失败"})
-   .catch(function(err){var m="已填入 JSON，但保存失败："+((err&&err.message)||"连不上服务，点保存草稿重试");box.textContent=m;msg(m,true)})}})})
- .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";box.textContent=m;msg(m,true)})};
+   api("/api/v1/inbox/"+encodeURIComponent(searchId),{method:"PATCH",body:JSON.stringify({listingDraft:d})})
+   .then(function(rr){if(rr&&rr.j&&rr.j.item){if(listingItemId===searchId)listingStatus(rr.j.item.listingDraft);load()}
+    else if(listingItemId===searchId)box.textContent=(rr&&rr.j&&rr.j.message)||"草稿保存失败"})
+   .catch(function(err){if(listingItemId!==searchId)return;var m="已填入 JSON，但保存失败："+((err&&err.message)||"连不上服务，点保存草稿重试");box.textContent=m;msg(m,true)})}})})
+ .catch(function(err){btn.disabled=false;if(listingItemId!==searchId)return;var m=(err&&err.message)||"连不上服务，稍后再试";box.textContent=m;msg(m,true)})};
 if($("catSearch"))$("catSearch").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();if($("catSearchBtn"))$("catSearchBtn").click()}else if(e.key==="Escape"&&!e.isComposing&&this.value){e.preventDefault();e.stopPropagation();this.value="";if($("catResults"))$("catResults").textContent=""}});
 if($("listingInstruction"))$("listingInstruction").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();if($("listingApply"))$("listingApply").click()}});
 if($("selectionKeyword"))$("selectionKeyword").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}else if(e.key==="Escape"&&!e.isComposing&&this.value){e.preventDefault();this.value=""}});
