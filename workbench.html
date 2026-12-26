@@ -1121,7 +1121,7 @@ function loadOnlineProducts(storeName){
   var items=r.j.items||[];
   box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，已自动加载全部 "+items.length+" 款"+(r.j.truncated?"，分页未翻完":"")+"）"+
    (r.j.enrichNote?'<div>'+esc(errZh(r.j.enrichNote))+'</div>':"")+
-   items.map(function(x){var img=(x.primaryImage&&/^https:\/\//.test(x.primaryImage))?'<img src="'+esc(x.primaryImage)+'" alt="" loading="lazy" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">':"";
+   items.map(function(x){var img=(x.primaryImage&&/^https:\/\//.test(x.primaryImage))?'<img src="'+esc(x.primaryImage)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="44" height="44" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">':"";
     return '<div>'+img+'<span class="tag">'+(x.archived?"已归档":"在售")+'</span><b>'+esc(x.name||x.offerId||"—")+'</b>'+
     (x.price!=null?' · '+moneyCny(x.price,x.currency):'')+
     ' · '+esc(x.offerId||"—")+' · SKU '+esc(x.sku||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");
