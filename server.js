@@ -10290,6 +10290,7 @@ const LOGIN_HTML=`<!doctype html>
       @media (forced-colors: active) { input:focus { outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none; } .btn:focus-visible, .eye:focus-visible { outline-color: Highlight; } input { caret-color: auto; } ::selection { background: Highlight; color: HighlightText; } }
       @media (prefers-reduced-transparency: reduce) { .aurora { display: none; } .veil { display: none; } }
       @media (prefers-contrast: more) { :root { --ink-2: #48484a; --ink-3: #48484a; --hairline: #8e8e93; --hairline-strong: #6e6e73; } html[data-theme="dark"] { --ink-2: #d1d1d6; --ink-3: #d1d1d6; --hairline: #98989d; --hairline-strong: #aeaeb2; } }
+      @media print { .aurora, .veil { display: none !important; } :root, html[data-theme="dark"] { --bg: #ffffff; --ink: #000; --ink-2: #333333; --ink-3: #555555; --field-bg: #ffffff; --hairline: #999999; --hairline-strong: #666666; --btn-bg: #ffffff; --btn-ink: #000000; --badge-bg: #ffffff; --badge-border: #999999; --error: #000000; } html, body { background: #ffffff !important; color: #000000 !important; } main { min-height: auto; padding: 24px; } .rise { opacity: 1; transform: none; animation: none; } .badge, input, .btn { box-shadow: none !important; } }
     </style>
   </head>
   <body>
