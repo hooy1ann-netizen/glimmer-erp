@@ -10453,7 +10453,7 @@ const LOGIN_HTML=`<!doctype html>
               done();
               if (res.ok) { location.reload(); return; }
               loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
-              fail(null, res.status === 429 ? ("请求太频繁，请" + (Number.isInteger(res.retry) && res.retry >= 1 && res.retry <= 600 ? res.retry + " 秒后再试" : "稍后再试")) : kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
+              fail(null, res.status === 429 ? ("请求太频繁，请" + (Number.isInteger(res.retry) && res.retry >= 1 && res.retry <= 600 ? res.retry + " 秒后再试" : "稍后再试")) : res.status >= 500 ? "服务暂时不可用，稍后再试" : kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
               if (activeBtn) activeBtn.focus();
             })
             .catch(function () {
