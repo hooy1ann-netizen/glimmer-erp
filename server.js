@@ -13869,10 +13869,14 @@ function buildFastLanePlan_raw(input){
     if(planVariants.length===0){
       blockers.push("无入选变体，无法复算弹性守线");
     }else{
+      const hasMinVal=v=>{try{return v!==undefined&&v!==null&&v!==""}catch(_e){return true}};
+      const globalHasMin=hasMinVal(inp.minProfit)||hasMinVal(inp.minNetProfit);
       planVariants.forEach((pv,idx)=>{
         const label=vLabel(pv,idx);
         const liveJoin=pv.offerId?num(joinedMap[pv.offerId]):null;
         const effectiveJoin=(liveJoin!==null&&liveJoin>0)?liveJoin:pv.pricing.joinMaxPrice;
+        const variantHasMin=hasMinVal(pv.minProfit)||hasMinVal(pv.minNetProfit);
+        const minProfitSource=variantHasMin?"variant":(globalHasMin?"global":null);
         const ej=elasticJoinCheck({
           joinMaxPrice:effectiveJoin,
           purchasePrice:pv.purchasePrice,
@@ -13881,10 +13885,10 @@ function buildFastLanePlan_raw(input){
           lenCm:pv.lenCm,widCm:pv.widCm,heiCm:pv.heiCm,
           freight:pv.freight,
           tier:inp.tier,
-          minProfit:inp.minProfit,
-          minNetProfit:inp.minNetProfit
+          minProfit:variantHasMin?pv.minProfit:inp.minProfit,
+          minNetProfit:variantHasMin?pv.minNetProfit:inp.minNetProfit
         });
-        elasticResults.push({offerId:pv.offerId,variant:label,...ej});
+        elasticResults.push({offerId:pv.offerId,variant:label,minProfitSource,...ej});
         if(!ej.ok){
           if(inp.profitOverrideConfirmed===true){
             warnings.push("变体 "+label+" 弹性守线未过，已按用户 profitOverrideConfirmed=true 放行："+ej.blockers.join("；"));
