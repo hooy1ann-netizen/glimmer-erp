@@ -2781,6 +2781,24 @@ function optsLim(v){try{if(typeof v==="boolean"||Array.isArray(v))return v}catch
   return optsNum(v)}
 function writeUnknown(label,detail){return{ok:false,status:502,code:"write_result_unknown",dryRun:false,submitted:false,unknown:true,
   message:label+"写入结果未知请直读核实后再重试"+(detail?"："+detail:"")}}
+const PRICE_STOCK_WRITE_MAX_CONC=4;
+let priceStockWriteInFlight=0;
+const priceStockWriteWaiters=[];
+function acquirePriceStockWriteSlot(){
+  if(priceStockWriteInFlight<PRICE_STOCK_WRITE_MAX_CONC){
+    priceStockWriteInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>priceStockWriteWaiters.push(resolve));
+}
+function releasePriceStockWriteSlot(){
+  if(priceStockWriteWaiters.length){
+    const next=priceStockWriteWaiters.shift();
+    next();
+    return;
+  }
+  if(priceStockWriteInFlight>0)priceStockWriteInFlight--;
+}
 async function updateStocks(storeName,raw,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",submitted:false,message:"store 必须为 old 或 new"};
   const c=cleanStockUpdates(raw);
@@ -2792,7 +2810,13 @@ async function updateStocks(storeName,raw,opts){
     message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
   const fetchFnV=optsRead(o,"fetchFn");if(fetchFnV===UNREADABLE)return unreadable("fetchFn");
   const configOverrideV=optsRead(o,"configOverride");if(configOverrideV===UNREADABLE)return unreadable("configOverride");
-  const r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},fetchFnV,configOverrideV);
+  let r;
+  await acquirePriceStockWriteSlot();
+  try{
+    r=await lotmiRequest(name,"/v2/products/stocks",{stocks:c.stocks},fetchFnV,configOverrideV);
+  }finally{
+    releasePriceStockWriteSlot();
+  }
   if(!r.ok)return r.unknown?{...writeUnknown("库存",stripSecret(String(r.message||""))),store:name,stocks:c.stocks}
     :{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
   const rawRes=r.data&&typeof r.data==="object"?safeGet(r.data,"result"):undefined;
@@ -3727,7 +3751,13 @@ async function updatePrices(storeName,raw,opts){
       message:"存在价格回写冲突，已拦截写入"};
   }
   const bad=readFetch();if(bad)return bad;
-  const r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},fetchFnV,configOverrideV);
+  let r;
+  await acquirePriceStockWriteSlot();
+  try{
+    r=await lotmiRequest(name,"/v1/product/import/prices",{prices:c.prices},fetchFnV,configOverrideV);
+  }finally{
+    releasePriceStockWriteSlot();
+  }
   if(!r.ok)return r.unknown?{...writeUnknown("价格",stripSecret(String(r.message||""))),store:name,prices:c.prices}
     :{ok:false,submitted:false,status:r.status,code:r.code,message:stripSecret(String(r.message||""))};
   const rawRes=r.data&&typeof r.data==="object"?safeGet(r.data,"result"):undefined;
