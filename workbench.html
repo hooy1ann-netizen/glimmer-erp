@@ -2272,8 +2272,8 @@ function render(items){
   else if(act==="pricing"){openPricing(it)}
   else if(act==="imageplan"){openImagePlan(it)}
   else if(act==="list"){openListing(it)}
-  else if(act==="note"){var v=await uiPrompt("备注",it.note||"");if(v===null)return;
-   api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({note:v})}).then(function(r){msg(r.j.message||"");load()}).catch(function(e){msg((e&&e.message)||"保存备注失败",true)})}
+  else if(act==="note"){if(b.disabled)return;var v=await uiPrompt("备注",it.note||"");if(v===null)return;
+   b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({note:v})}).then(function(r){b.disabled=false;msg(r.j.message||"");load()}).catch(function(e){b.disabled=false;msg((e&&e.message)||"保存备注失败",true)})}
   else{var inp=$("p-"+id),v=Number(inp&&inp.value);if(!isFinite(v)||v<=0){msg("采集价须为大于 0 的数字");return}
    b.disabled=true;api("/api/v1/inbox/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({price:v})}).then(function(r){if(r&&r.j&&r.j.ok===false){b.disabled=false;msg(r.j.message||"修改采集价失败",true);return}msg(r.j.message||"");load()}).catch(function(e){b.disabled=false;msg((e&&e.message)||"修改采集价失败",true)})}}});
  box.querySelectorAll(".priceedit input").forEach(function(inp){inp.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();var sb=inp.parentNode?inp.parentNode.querySelector('button[data-act="save"]'):null;if(sb&&!sb.disabled)sb.click()}})});
