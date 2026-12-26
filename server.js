@@ -10155,7 +10155,7 @@ const LOGIN_HTML=`<!doctype html>
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 48px 24px;
+        padding: max(48px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
       }
 
       .panel { width: 100%; max-width: 360px; }
