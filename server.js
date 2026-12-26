@@ -10206,7 +10206,7 @@ const LOGIN_HTML=`<!doctype html>
         caret-color: var(--amber);
       }
       ::selection { background: var(--amber-ring); }
-      input::placeholder { color: var(--ink-3); }
+      input::placeholder { color: var(--ink-3); opacity: 1; }
       input:focus {
         border-color: var(--amber);
         box-shadow: 0 0 0 4px var(--amber-ring);
