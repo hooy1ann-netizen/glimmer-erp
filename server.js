@@ -4514,6 +4514,24 @@ function normalizePromotionProducts_raw(data){
     items:list.slice(0,100).map(x=>({productId:cleanPromoId(x.id!=null?x.id:x.product_id),offerId:cleanPromoStr(x.offer_id,200),sku:cleanPromoId(x.sku),
       price:moneyText(x.price),actionPrice:moneyText(x.action_price),maxActionPrice:moneyText(x.max_action_price),
       minActionPrice:moneyText(x.min_action_price),currency:cleanPromoStr((x.price&&typeof x.price==="object"&&x.price.currency)||x.currency_code,16)}))},_st)}
+const PROMOTIONS_DISCOUNT_MAX_CONC=4;
+let promotionsDiscountInFlightCount=0;
+const promotionsDiscountWaiters=[];
+function acquirePromotionsDiscountSlot(){
+  if(promotionsDiscountInFlightCount<PROMOTIONS_DISCOUNT_MAX_CONC){
+    promotionsDiscountInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>promotionsDiscountWaiters.push(resolve));
+}
+function releasePromotionsDiscountSlot(){
+  if(promotionsDiscountWaiters.length){
+    const next=promotionsDiscountWaiters.shift();
+    next();
+    return;
+  }
+  if(promotionsDiscountInFlightCount>0)promotionsDiscountInFlightCount--;
+}
 async function fetchPromotions(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
   const snap=optsSnap(opts,["fetchFn","configOverride","useCache","cacheScope","now"]);
@@ -4530,7 +4548,13 @@ async function fetchPromotions(storeName,opts){
     if(promotionsInflight[key])return promotionsInflight[key];
   }
   const run=(async()=>{
-    const r=await lotmiRequest(storeName,"/v1/actions",{},snap.v.fetchFn,snap.v.configOverride,"GET");
+    await acquirePromotionsDiscountSlot();
+    let r;
+    try{
+      r=await lotmiRequest(storeName,"/v1/actions",{},snap.v.fetchFn,snap.v.configOverride,"GET");
+    }finally{
+      releasePromotionsDiscountSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:storeName,cached:false,generatedAt:new Date(now).toISOString()};
     const result={ok:true,store:storeName,readOnly:true,...normalizePromotions(r.data),generatedAt:new Date(now).toISOString()};
     if(useCache&&result.ok===true&&!result.truncated&&!result.shapeUnknown){
@@ -4559,9 +4583,15 @@ async function fetchPromotionProducts(storeName,actionId,limit,lastId,opts){
   const lim=Number.isFinite(limRaw)?Math.min(100,Math.max(1,limRaw)):50;
   const snap=optsSnap(opts,["fetchFn","configOverride"]);
   if(snap.bad)return optsBad("促销商品",snap.bad,{store:storeName,actionId:id});
-  const r=await lotmiRequest(storeName,"/v2/actions/products",
-    {action_id:id,limit:lim,last_id:cleanPromoStr(lastId,200)},
-    snap.v.fetchFn,snap.v.configOverride);
+  await acquirePromotionsDiscountSlot();
+  let r;
+  try{
+    r=await lotmiRequest(storeName,"/v2/actions/products",
+      {action_id:id,limit:lim,last_id:cleanPromoStr(lastId,200)},
+      snap.v.fetchFn,snap.v.configOverride);
+  }finally{
+    releasePromotionsDiscountSlot();
+  }
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:storeName,actionId:id};
   return{ok:true,store:storeName,actionId:id,readOnly:true,...normalizePromotionProducts(r.data)}}
 /* 促销活动商品全量只读分页拉取：按 last_id 翻页（每页最多 100），去重 productId/offerId，
@@ -4590,8 +4620,14 @@ async function fetchAllPromotionProducts(storeName,actionId,opts){
   let lastId="",pages=0,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
-    const r=await lotmiRequest(storeName,"/v2/actions/products",
-      {action_id:id,limit,last_id:lastId},snap.v.fetchFn,snap.v.configOverride);
+    await acquirePromotionsDiscountSlot();
+    let r;
+    try{
+      r=await lotmiRequest(storeName,"/v2/actions/products",
+        {action_id:id,limit,last_id:lastId},snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releasePromotionsDiscountSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,actionId:id,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const n=normalizePromotionProducts(r.data);
@@ -5550,7 +5586,13 @@ async function fetchDiscountTasks(storeName,opts){
     .includes(snap.v.status)?snap.v.status:"NEW";
   const body={status,limit:clampLimit(limV,50)};
   if(snap.v.lastId)body.last_id=safe(snap.v.lastId,200);
-  const r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
+  await acquirePromotionsDiscountSlot();
+  let r;
+  try{
+    r=await lotmiRequest(name,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
+  }finally{
+    releasePromotionsDiscountSlot();
+  }
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name};
   return{ok:true,store:name,status,readOnly:true,...normalizeDiscountTasks(r.data)}}
 /* 全量拉取买家议价申请：/v2/actions/discounts-task/list 按 last_id 翻页合并（每页最多 100），
@@ -5584,7 +5626,13 @@ async function fetchAllDiscountTasks(storeName,opts){
   while(pages<maxPages){
     const body={status,limit};
     if(lastId)body.last_id=lastId;
-    const r=await lotmiRequest(storeName,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
+    await acquirePromotionsDiscountSlot();
+    let r;
+    try{
+      r=await lotmiRequest(storeName,"/v2/actions/discounts-task/list",body,snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releasePromotionsDiscountSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,store:storeName,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const n=normalizeDiscountTasks(r.data);
