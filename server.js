@@ -839,6 +839,24 @@ function buildOzonImportItems(item){
 }
 const oralSubmitInFlight=new Set();
 let batchSubmitInFlight=false;
+const IMPORT_SUBMIT_MAX_CONC=4;
+let importSubmitInFlight=0;
+const importSubmitWaiters=[];
+function acquireImportSubmitSlot(){
+  if(importSubmitInFlight<IMPORT_SUBMIT_MAX_CONC){
+    importSubmitInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>importSubmitWaiters.push(resolve));
+}
+function releaseImportSubmitSlot(){
+  if(importSubmitWaiters.length){
+    const next=importSubmitWaiters.shift();
+    next();
+    return;
+  }
+  if(importSubmitInFlight>0)importSubmitInFlight--;
+}
 /* 默认 dry-run：confirm!==true 绝不调上游。confirm=true 才 import 并回 task_id 供轮询。 */
 async function submitListing(item,opts){
   const built=buildOzonImportItems(item);
@@ -876,8 +894,10 @@ async function submitListing(item,opts){
   const configOverrideV=read(o,"configOverride");
   if(configOverrideV===UNREADABLE)return unreadable("configOverride");
   let r;
+  await acquireImportSubmitSlot();
   try{r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},fetchFnV,configOverrideV)}
   catch(e){return unknown(excMsg(e))}
+  finally{releaseImportSubmitSlot()}
   const rOk=read(r,"ok");
   if(rOk===UNREADABLE)return unknown("上游响应不可读");
   if(!rOk){
@@ -1665,8 +1685,10 @@ async function submitListingBatch(items,body,opts){
   const byStore={};for(const e of ready)(byStore[e.store]=byStore[e.store]||[]).push(e);
   const results=await Promise.all(Object.entries(byStore).map(async([storeName,es])=>{
     let r=null,reqErr=null;
+    await acquireImportSubmitSlot();
     try{r=await lotmiRequest(storeName,"/v3/product/import",{items:es.map(e=>e.importItem)},fetchFnV,configOverrideV)}
     catch(e){reqErr=e}
+    finally{releaseImportSubmitSlot()}
     if(reqErr){
       invalidateOnlineProductsCache(storeName);
       invalidateContentRatingCache(storeName);
