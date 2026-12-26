@@ -1052,8 +1052,10 @@ function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!curr
  if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
+var adminSeq=0;
 function loadAdmin(){if(currentRole!=="superadmin")return;
- api("/api/v1/admin/invite-codes").then(function(r){if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
+ var seq=++adminSeq;
+ api("/api/v1/admin/invite-codes").then(function(r){if(seq!==adminSeq)return;if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
   var st={active:"可用",used:"已使用",expired:"已过期",revoked:"已作废"};
   var codes=(r.j.inviteCodes||[]).map(function(c){
    return '<div><span class="tag">'+esc(st[c.status]||c.status)+'</span>生成 '+esc(fmtDay(c.createdAt))+' · 到期 '+esc(fmtDay(c.expiresAt))+
@@ -1069,7 +1071,7 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
    api("/api/v1/admin/invite-codes/"+encodeURIComponent(b.getAttribute("data-revoke")),{method:"DELETE"})
     .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"作废失败",true);return}msg(rr.j.message||"");loadAdmin()})
     .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})})
- .catch(function(){$("adminMeta").textContent="连不上服务，稍后刷新"})}
+ .catch(function(){if(seq!==adminSeq)return;$("adminMeta").textContent="连不上服务，稍后刷新"})}
 function loadCreditRecords(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/credit-records").then(function(r){var box=$("creditRecords");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"额度记录加载失败";return}
