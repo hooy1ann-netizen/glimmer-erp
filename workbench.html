@@ -2270,7 +2270,9 @@ if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventD
  api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:em.value.trim(),password:pw.value})})
  .then(function(r){btn.disabled=false;em.readOnly=false;pw.readOnly=false;$("authForm").setAttribute("aria-busy","false");if(r.j.ok){location.reload()}else{em.setAttribute("aria-invalid","true");pw.setAttribute("aria-invalid","true");msg(r.j.message||"登录失败，请核对邮箱和密码");pw.focus();if(pw.select)pw.select()}})
  .catch(function(){btn.disabled=false;em.readOnly=false;pw.readOnly=false;$("authForm").setAttribute("aria-busy","false");msg("连不上服务（部署/休眠唤醒中，稍后重试）")})});
- ["authEmail","authPassword"].forEach(function(id){var el=$(id);if(el)el.addEventListener("input",function(){el.removeAttribute("aria-invalid")})});if($("authEmail"))$("authEmail").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();if($("authPassword"))$("authPassword").focus()}});}
+ ["authEmail","authPassword"].forEach(function(id){var el=$(id);if(el)el.addEventListener("input",function(){el.removeAttribute("aria-invalid")})});if($("authEmail"))$("authEmail").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();if($("authPassword"))$("authPassword").focus()}});
+ window.addEventListener("pageshow",function(e){if(!e.persisted)return;var btn=$("authLoginBtn"),em=$("authEmail"),pw=$("authPassword");if(btn)btn.disabled=false;if(em)em.readOnly=false;if(pw)pw.readOnly=false;$("authForm").setAttribute("aria-busy","false")});
+}
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("search"))$("search").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
