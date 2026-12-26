@@ -1072,14 +1072,16 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
     .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"作废失败",true);return}msg(rr.j.message||"");loadAdmin()})
     .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})})
  .catch(function(){if(seq!==adminSeq)return;$("adminMeta").textContent="连不上服务，稍后刷新"})}
+var creditRecordsSeq=0;
 function loadCreditRecords(){if(currentRole!=="superadmin")return;
- api("/api/v1/admin/credit-records").then(function(r){var box=$("creditRecords");if(!box)return;
+ var seq=++creditRecordsSeq;
+ api("/api/v1/admin/credit-records").then(function(r){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"额度记录加载失败";return}
   var inv=r.j.inviteCodes||{},sum=inv.summary||{},cr=r.j.credit||{};
   box.innerHTML="<b>邀请码 / 额度记录</b><div>邀请码共 "+esc(sum.total||0)+" 个：可用 "+esc(sum.active||0)+
    " · 已使用 "+esc(sum.used||0)+" · 已过期 "+esc(sum.expired||0)+" · 已作废 "+esc(sum.revoked||0)+"</div>"+
    "<div>"+esc(inv.message||"")+"</div><div>额度："+esc(cr.message||"无数据源")+"</div>"})
- .catch(function(){var box=$("creditRecords");if(box)box.textContent="额度记录连不上服务，稍后刷新"})}
+ .catch(function(){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(box)box.textContent="额度记录连不上服务，稍后刷新"})}
 var lotmiStoresSeq=0;
 function loadLotmiStores(){if(currentRole!=="superadmin")return;
  var seq=++lotmiStoresSeq;
