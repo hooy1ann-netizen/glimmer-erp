@@ -1113,7 +1113,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    if(!await uiConfirm(stLabel?"清除店铺「"+stLabel+"」的授权？":"清除该店铺授权？",{danger:true,okText:"清除"}))return;
    b.disabled=true;
    api("/api/v1/admin/lotmi-stores/"+stKey,{method:"DELETE"})
-    .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"清除失败",true);return}msg(rr.j.message||"已清除");loadLotmiStores()})
+    .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"清除失败",true);return}var curClient=$("lotmiClient-"+stKey),curKey=$("lotmiKey-"+stKey);msg(rr.j.message||"已清除");if(!curClient||!curKey||(curClient.value.trim()===""&&curKey.value.trim()===""))loadLotmiStores()})
     .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  }).catch(function(){if(seq!==lotmiStoresSeq)return;var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
 var onlineProductsSeq=0;
