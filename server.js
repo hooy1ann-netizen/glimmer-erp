@@ -4052,6 +4052,24 @@ function normalizeMarket_raw(data){
   if(_st.bad)shapeUnknown=true;
   return normFinish({rows,totals,truncated:Boolean(list.length>100||shapeUnknown||_st.bad),shapeUnknown:Boolean(shapeUnknown)},_st);
 }
+const MARKET_ACCRUAL_ONLINE_MAX_CONC=4;
+let marketAccrualOnlineInFlight=0;
+const marketAccrualOnlineWaiters=[];
+function acquireMarketAccrualOnlineSlot(){
+  if(marketAccrualOnlineInFlight<MARKET_ACCRUAL_ONLINE_MAX_CONC){
+    marketAccrualOnlineInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>marketAccrualOnlineWaiters.push(resolve));
+}
+function releaseMarketAccrualOnlineSlot(){
+  if(marketAccrualOnlineWaiters.length){
+    const next=marketAccrualOnlineWaiters.shift();
+    next();
+    return;
+  }
+  if(marketAccrualOnlineInFlight>0)marketAccrualOnlineInFlight--;
+}
 async function fetchMarket(storeName,days,opts){
   if(storeName!=="old"&&storeName!=="new")
     return{ok:false,status:400,code:"invalid_store",message:"store 必须为 old 或 new"};
@@ -4079,9 +4097,15 @@ async function fetchMarket(storeName,days,opts){
   const run=(async()=>{
     const toYmd=zonedYmd(new Date(now),"Europe/Moscow");
     const fromYmd=shiftYmd(toYmd,-(d-1));
-    const r=await lotmiRequest(name,"/v1/analytics/data",
-      {date_from:fromYmd,date_to:toYmd,metrics:["ordered_units","revenue","delivered_units"],
-       dimension:["day"],limit:100,offset:0},snap.v.fetchFn,cfgV);
+    let r;
+    await acquireMarketAccrualOnlineSlot();
+    try{
+      r=await lotmiRequest(name,"/v1/analytics/data",
+        {date_from:fromYmd,date_to:toYmd,metrics:["ordered_units","revenue","delivered_units"],
+         dimension:["day"],limit:100,offset:0},snap.v.fetchFn,cfgV);
+    }finally{
+      releaseMarketAccrualOnlineSlot();
+    }
     if(!r.ok){
       if(useCache&&(r.status===429||r.status>=500)){
         pruneMarketCache(now,key);
@@ -5784,7 +5808,13 @@ async function fetchAccrualTypes(storeName,opts){
     }
   }
   const run=(async()=>{
-    const tr=await lotmiRequest(storeName,"/v1/finance/accrual/types",{},snap.v.fetchFn,snap.v.configOverride);
+    let tr;
+    await acquireMarketAccrualOnlineSlot();
+    try{
+      tr=await lotmiRequest(storeName,"/v1/finance/accrual/types",{},snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseMarketAccrualOnlineSlot();
+    }
     const generatedAt=new Date(now).toISOString();
     if(!tr.ok){
       return{ok:false,status:tr.status,store:storeName,cached:false,generatedAt,
@@ -5883,7 +5913,13 @@ async function fetchDailyProfit(storeName,days,opts){
     const accruals=[],seenCursors=new Set();let lastId="",failed=null,dayTruncated=false;
     for(let page=0;page<50;page++){
       const body={date};if(lastId)body.last_id=lastId;
-      const r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,snap.v.fetchFn,snap.v.configOverride);
+      let r;
+      await acquireMarketAccrualOnlineSlot();
+      try{
+        r=await lotmiRequest(name,"/v1/finance/accrual/by-day",body,snap.v.fetchFn,snap.v.configOverride);
+      }finally{
+        releaseMarketAccrualOnlineSlot();
+      }
       if(!r.ok){failed=r;break}
       let batch=null,nextLid=null,cursorConflict=false;
       try{
@@ -6128,8 +6164,14 @@ async function fetchAllOnlineProducts(storeName,opts){
   let lastId="",pages=0,upstreamTotal=null,truncated=false,shapeUnknown=false;
   const seenLastIds=new Set(),seenKeys=new Set(),items=[];
   while(pages<maxPages){
-    const r=await lotmiRequest(name,"/v3/product/list",
-      {filter:{visibility},last_id:lastId,limit},snap.v.fetchFn,snap.v.configOverride);
+    let r;
+    await acquireMarketAccrualOnlineSlot();
+    try{
+      r=await lotmiRequest(name,"/v3/product/list",
+        {filter:{visibility},last_id:lastId,limit},snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseMarketAccrualOnlineSlot();
+    }
     if(!r.ok)return{ok:false,status:r.status||502,code:r.code,message:r.message,pages,total:0,cached:false,generatedAt:new Date(now).toISOString()};
     pages+=1;
     const rawRes=(r.data&&typeof r.data.result==="object"&&!Array.isArray(r.data.result))?r.data.result:null;
@@ -6171,8 +6213,13 @@ async function fetchAllOnlineProducts(storeName,opts){
       while(nextBatch<batches.length){
         const idx=nextBatch++;
         try{
-          results[idx]=await lotmiRequest(name,"/v3/product/info/list",
-            {offer_id:batches[idx],product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride);
+          await acquireMarketAccrualOnlineSlot();
+          try{
+            results[idx]=await lotmiRequest(name,"/v3/product/info/list",
+              {offer_id:batches[idx],product_id:[],sku:[]},snap.v.fetchFn,snap.v.configOverride);
+          }finally{
+            releaseMarketAccrualOnlineSlot();
+          }
         }catch(e){
           results[idx]={ok:false,message:(e&&e.message)||"上游错误"};
         }
