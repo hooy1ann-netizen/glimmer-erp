@@ -600,9 +600,9 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>库存写入 · 确认才写</h2>
 <p>填店铺、offer_id、仓库 ID 与库存数。先 预览（未执行），弹窗确认后才真正写入 Lotmi。</p>
 <div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="stockOffer" placeholder="offer_id" aria-label="offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="stockOffer" maxlength="200" placeholder="offer_id" aria-label="offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="stockWarehouse" inputmode="numeric" pattern="[0-9]{1,16}" maxlength="16" placeholder="仓库 ID" aria-label="仓库 ID" class="f-1-160">
-<input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" class="f-0-110">
+<input id="stockCount" inputmode="numeric" pattern="[0-9]{1,7}" maxlength="7" placeholder="库存数" aria-label="库存数" class="f-0-110">
 <button id="stockWriteBtn">预览并确认写入</button></div>
 <div class="meta" id="stockResult"></div>
 <hr class="divider">
@@ -619,7 +619,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2 id="pricePanel">价格维护 · 预览确认才写</h2>
 <p>填店铺、offer_id、最高价与划线价。先 预览（未执行），弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
 <div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="priceOffer" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="priceOffer" maxlength="200" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="priceHighest" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" class="f-0-120">
 <input id="priceOld" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" class="f-0-140">
 <button id="priceWriteBtn">预览并确认改价</button></div>
