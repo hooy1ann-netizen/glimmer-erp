@@ -684,7 +684,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>货号配置</h2>
 <p>默认 TimeLife Gear hooy1ann-YYYYMMDD-NN、口袋里的纽扣 G.ice.YYMMDD.NN，按 Asia/Shanghai 过 0 点序号从 01 重排。预览不消费，确认分配才推进序号。</p>
 <div class="row"><select id="offerStore" aria-label="货号店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="offerPrefix" placeholder="前缀" aria-label="货号前缀" class="f-1-140" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="offerPrefix" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,39}" maxlength="40" placeholder="前缀" aria-label="货号前缀" class="f-1-140" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
 <input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" class="f-0-90" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="offerSeqDigits" inputmode="numeric" placeholder="序号位数" aria-label="序号位数" class="f-0-110">
@@ -721,7 +721,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <input id="presetStock" inputmode="numeric" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
 <input id="presetProfit" inputmode="decimal" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
 <input id="presetMultiplier" inputmode="decimal" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
-<input id="presetOfferPrefix" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="presetOfferPrefix" maxlength="40" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
 <textarea id="presetSuffix" rows="2" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="presetSaveBtn" class="ghost">保存预设</button></div>
