@@ -717,8 +717,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>聊天上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。上架直接在聊天里告诉小胖娃儿，聊天里说了的覆盖预设。</p>
 <div class="row"><input id="presetName" maxlength="80" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
-<input id="presetWarehouse" inputmode="numeric" pattern="[0-9]{0,16}" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
-<input id="presetStock" inputmode="numeric" pattern="[0-9]{0,16}" maxlength="16" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
+<input id="presetWarehouse" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
+<input id="presetStock" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
 <input id="presetProfit" inputmode="decimal" pattern="((9[0-4]|[0-8]?[0-9])(\.[0-9]+)?|95(\.0+)?)" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
 <input id="presetMultiplier" inputmode="decimal" pattern="(0\.[0-9]*[1-9][0-9]*|[1-9][0-9]?(\.[0-9]+)?|100(\.0+)?)" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
 <input id="presetOfferPrefix" maxlength="40" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
