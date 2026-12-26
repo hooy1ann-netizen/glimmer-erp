@@ -7888,6 +7888,24 @@ function publicAiSettings(ops){
       ai.apiKeyEnc?"已保存密钥解密失败，请重新填写":"未配置，口头上架用规则模板生成"}}
 const DEEPSEEK_INFLIGHT_MAX=64;
 const deepseekInflight=new Map();
+const DEEPSEEK_MAX_CONC=2;
+let deepseekInFlightCount=0;
+const deepseekWaiters=[];
+function acquireDeepseekSlot(){
+  if(deepseekInFlightCount<DEEPSEEK_MAX_CONC){
+    deepseekInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>deepseekWaiters.push(resolve));
+}
+function releaseDeepseekSlot(){
+  if(deepseekWaiters.length){
+    const next=deepseekWaiters.shift();
+    next();
+    return;
+  }
+  if(deepseekInFlightCount>0)deepseekInFlightCount--;
+}
 async function deepseekCopy(item,copy,ops,fetchFn,opts){
   let useCache,cacheScope="";
   if(opts!==undefined&&opts!==null){
@@ -7914,12 +7932,18 @@ async function deepseekCopy(item,copy,ops,fetchFn,opts){
       title:item.title,attributes:item.attributes||[],ruleTitle:copy.titleRu,
       ruleHashtags:copy.hashtags,ruleDescription:copy.descriptionRu});
   const execute=async()=>{
-    const r=await fn("https://api.deepseek.com/chat/completions",{method:"POST",
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
-      body:JSON.stringify({model,temperature:0.3,
-        messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
-      signal:AbortSignal.timeout(30000),redirect:"manual"});
-    const parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
+    await acquireDeepseekSlot();
+    let r,parsed;
+    try{
+      r=await fn("https://api.deepseek.com/chat/completions",{method:"POST",
+        headers:{"Content-Type":"application/json","Authorization":"Bearer "+dec.value},
+        body:JSON.stringify({model,temperature:0.3,
+          messages:[{role:"user",content:prompt}],response_format:{type:"json_object"}}),
+        signal:AbortSignal.timeout(30000),redirect:"manual"});
+      parsed=await readUpstreamJson(r,DEEPSEEK_RESPONSE_MAX_BYTES);
+    }finally{
+      releaseDeepseekSlot();
+    }
     if(!r.ok)throw new Error("DeepSeek 返回 "+r.status);
     if(parsed.tooLarge)throw new Error("DeepSeek 返回体过大");
     const data=parsed.ok?parsed.data:null;
