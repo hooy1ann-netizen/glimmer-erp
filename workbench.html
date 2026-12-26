@@ -2207,13 +2207,15 @@ function filteredItems(){
   if(!q)return true;
   var hay=[it.title,it.shop,it.platform,platformLabel(it.platform),it.note,it.specs,sourceId(it)].join(" ").toLowerCase();
   return hay.indexOf(q)>=0})}
+var inboxSeq=0;
 function load(){if(!currentUser){msg("先登录");return}
+ var seq=++inboxSeq;
  msg("同步中…");
- api("/api/v1/inbox").then(function(r){if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
+ api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
   conn(true);loaded=true;allItems=r.j.items||[];
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   msg("已连接 · 共 "+r.j.total+" 件 · "+new Date().toLocaleTimeString());render()})
- .catch(function(){conn(false);msg("连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
+ .catch(function(){if(seq!==inboxSeq)return;conn(false);msg("连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
 function render(items){
  if(Array.isArray(items)){allItems=items;loaded=true}
  renderMediaPanel();
