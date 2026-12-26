@@ -1701,7 +1701,7 @@ function renderOpsConfig(){
   if(!await uiConfirm(lb?"删除水印模板「"+lb+"」？":"删除这个水印模板？",{danger:true,okText:"删除"}))return;
   b.disabled=true;
   api("/api/v1/ops-config/watermarks/"+encodeURIComponent(id),{method:"DELETE"})
-  .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
+  .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
   .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}});
  var sf=$("sfxList");
  sf.innerHTML=(opsConfigCache.descriptionSuffixes||[]).length?opsConfigCache.descriptionSuffixes.map(function(x){
