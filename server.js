@@ -10323,7 +10323,8 @@ const LOGIN_HTML=`<!doctype html>
             <label for="email">邮箱</label>
             <div class="control">
               <input id="email" name="email" type="email" autocomplete="email"
-                     inputmode="email" placeholder="name@example.com" />
+                     inputmode="email" autocapitalize="off" spellcheck="false"
+                     enterkeyhint="next" placeholder="name@example.com" />
             </div>
           </div>
 
@@ -10331,7 +10332,7 @@ const LOGIN_HTML=`<!doctype html>
             <label for="password">密码</label>
             <div class="control">
               <input id="password" name="password" type="password"
-                     autocomplete="current-password" placeholder="输入密码" />
+                     autocomplete="current-password" enterkeyhint="go" placeholder="输入密码" />
               <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码">
                 <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
@@ -10351,7 +10352,7 @@ const LOGIN_HTML=`<!doctype html>
             <div class="control">
               <input id="code" name="code" type="text" autocomplete="off"
                      autocapitalize="off" spellcheck="false"
-                     placeholder="注册时填写" aria-describedby="code-hint" />
+                     enterkeyhint="go" placeholder="注册时填写" aria-describedby="code-hint" />
             </div>
             <p class="hint" id="code-hint">仅注册新账号时需要。</p>
           </div>
