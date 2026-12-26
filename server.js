@@ -5021,6 +5021,25 @@ function normalizeChatHistory_raw(data){
       createdAt:strictOrigUpdatedAt(row.created_at)||null,
       authorType:[row.user&&typeof row.user==="object"&&!Array.isArray(row.user)?row.user.type:null,row.author_type].map(v=>typeof v==="string"?v.trim():"").find(v=>/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(v))||"",
       text:safe(textOf(row),1000)}))},_st)}
+const CHATS_LIST_MAX_CONC=4;
+let chatsListInFlightCount=0;
+const chatsListWaiters=[];
+function acquireChatsListSlot(){
+  if(chatsListInFlightCount<CHATS_LIST_MAX_CONC){
+    chatsListInFlightCount++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>chatsListWaiters.push(resolve));
+}
+function releaseChatsListSlot(){
+  if(chatsListWaiters.length){
+    const next=chatsListWaiters.shift();
+    next();
+    return;
+  }
+  if(chatsListInFlightCount>0)chatsListInFlightCount--;
+}
+
 async function fetchChats(storeName,opts){
   if(storeName!=="old"&&storeName!=="new")return{ok:false,status:400,code:"invalid_store",message:"store 须为 old 或 new"};
   const name=storeName,snap=optsSnap(opts,["limit","chatStatus","unreadOnly","cursor","fetchFn","configOverride"]);
@@ -5033,10 +5052,21 @@ async function fetchChats(storeName,opts){
     filter:{chat_status:({All:"ALL",Opened:"OPENED",Closed:"CLOSED",ALL:"ALL",OPENED:"OPENED",CLOSED:"CLOSED"})[snap.v.chatStatus]||"ALL"}};
   if(snap.v.unreadOnly===true)body.filter.unread_only=true;
   if(cursorV)body.cursor=cursorV;
-  let r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride),fallback=false;
+  await acquireChatsListSlot();
+  let r,fallback=false;
+  try{
+    r=await lotmiRequest(name,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+  }finally{
+    releaseChatsListSlot();
+  }
   if(!r.ok&&r.status===400&&body.filter.unread_only===true){
     const retryBody={...body,filter:{...body.filter}};delete retryBody.filter.unread_only;
-    r=await lotmiRequest(name,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+    await acquireChatsListSlot();
+    try{
+      r=await lotmiRequest(name,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseChatsListSlot();
+    }
     fallback=true;
   }
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,store:name,
@@ -5204,10 +5234,21 @@ async function fetchAllChats(storeName,opts){
     const body={limit,filter:{chat_status:chatStatus}};
     if(unreadOnly&&!fallback)body.filter.unread_only=true;
     if(cursor)body.cursor=cursor;
-    let r=await lotmiRequest(storeName,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+    await acquireChatsListSlot();
+    let r;
+    try{
+      r=await lotmiRequest(storeName,"/v3/chat/list",body,snap.v.fetchFn,snap.v.configOverride);
+    }finally{
+      releaseChatsListSlot();
+    }
     if(!r.ok&&r.status===400&&body.filter.unread_only===true){
       const retryBody={...body,filter:{...body.filter}};delete retryBody.filter.unread_only;
-      r=await lotmiRequest(storeName,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+      await acquireChatsListSlot();
+      try{
+        r=await lotmiRequest(storeName,"/v3/chat/list",retryBody,snap.v.fetchFn,snap.v.configOverride);
+      }finally{
+        releaseChatsListSlot();
+      }
       fallback=true;
       if(r.ok){
         for(let i=items.length-1;i>=0;i--)if(!(items[i].unreadCount>0)){
