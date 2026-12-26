@@ -10218,9 +10218,9 @@ const LOGIN_HTML=`<!doctype html>
       #password { padding-right: 52px; }
 
       .eye {
-        position: absolute; right: 6px; top: 50%;
+        position: absolute; right: 4px; top: 50%;
         transform: translateY(-50%);
-        width: 40px; height: 40px;
+        width: 44px; height: 44px;
         display: grid; place-items: center;
         background: none; border: none; border-radius: 10px;
         color: var(--ink-3); cursor: pointer;
