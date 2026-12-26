@@ -10435,6 +10435,7 @@ const LOGIN_HTML=`<!doctype html>
           if (form.getAttribute("aria-busy") === "true") return;
           if (!checkBase()) return;
           if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
+          if (navigator.onLine === false) { fail(null, "当前离线，请检查网络连接后重试"); return; }
           loginBtn.disabled = true; registerBtn.disabled = true; form.setAttribute("aria-busy", "true");
           error.classList.remove("show"); error.textContent = "";
           var AC = window.AbortController;
