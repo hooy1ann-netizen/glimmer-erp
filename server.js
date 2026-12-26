@@ -10430,19 +10430,26 @@ const LOGIN_HTML=`<!doctype html>
           if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
           loginBtn.disabled = true; registerBtn.disabled = true;
           error.classList.remove("show"); error.textContent = "";
+          var AC = window.AbortController;
+          var ctrl = typeof AC === "function" ? new AC() : null;
+          var timedOut = false;
+          var timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, 60000) : null;
+          function done() { if (timer !== null) { clearTimeout(timer); timer = null; } }
           var body = { email: email.value.trim().toLowerCase(), password: password.value };
           if (kind === "register") body.code = code.value;
           fetch("/api/v1/auth/" + kind, { method: "POST", credentials: "same-origin",
-            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+            headers: { "Content-Type": "application/json" }, signal: ctrl ? ctrl.signal : undefined, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function(){return{}}).then(function(j){return r.ok && j.ok;}); })
             .then(function (ok) {
+              done();
               if (ok) { location.reload(); return; }
               loginBtn.disabled = false; registerBtn.disabled = false;
               fail(null, kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
             })
             .catch(function () {
+              done();
               loginBtn.disabled = false; registerBtn.disabled = false;
-              fail(null, "连不上服务，稍后再试");
+              fail(null, timedOut ? (kind === "register" ? "请求超时，结果未知，请先试登录" : "请求超时，稍后再试") : "连不上服务，稍后再试");
             });
         }
         form.addEventListener("submit", function (e) { e.preventDefault(); go("login"); });
