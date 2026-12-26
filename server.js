@@ -10346,7 +10346,7 @@ const LOGIN_HTML=`<!doctype html>
             <label for="password">密码</label>
             <div class="control">
               <input id="password" name="password" type="password"
-                     autocomplete="current-password" required enterkeyhint="go" placeholder="输入密码" />
+                     autocomplete="current-password" required enterkeyhint="go" minlength="8" maxlength="128" aria-describedby="password-hint" placeholder="输入密码" />
               <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码">
                 <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
@@ -10359,6 +10359,7 @@ const LOGIN_HTML=`<!doctype html>
                 </svg>
               </button>
             </div>
+            <p class="hint" id="password-hint">密码至少 8 位。</p>
             <p class="hint caps-hint" id="caps-hint" role="status" hidden>大写锁定已开启，密码区分大小写。</p>
           </div>
 
@@ -10425,6 +10426,8 @@ const LOGIN_HTML=`<!doctype html>
           if (!email.value.trim()) { fail(email, "请填写邮箱。"); return false; }
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { fail(email, "邮箱格式不正确。"); return false; }
           if (!password.value) { fail(password, "请填写密码。"); return false; }
+          if (password.value.length < 8) { fail(password, "密码至少 8 位。"); return false; }
+          if (password.value.length > 128) { fail(password, "密码不能超过 128 位。"); return false; }
           return true;
         }
         function go(kind) {
