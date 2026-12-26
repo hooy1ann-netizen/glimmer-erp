@@ -210,6 +210,7 @@ input,textarea{caret-color:var(--sel-bg)}
 textarea{resize:vertical;min-height:64px;max-height:min(60vh,520px);max-height:min(60dvh,520px)}
 input::placeholder,textarea::placeholder{color:var(--text-quaternary);opacity:1}
 input::-ms-reveal,input::-ms-clear{display:none}
+input[type="search"]::-webkit-search-cancel-button{display:none}
 input:focus,select:focus,textarea:focus{border-color:var(--sel-bg);box-shadow:0 0 0 4px color-mix(in srgb,var(--sel-bg) 18%,transparent)}
 input[aria-invalid="true"]{border-color:var(--danger)}input[aria-invalid="true"]:focus,input[aria-invalid="true"]:focus-visible{border-color:var(--danger);box-shadow:0 0 0 4px color-mix(in srgb,var(--danger) 18%,transparent)}
 input:-webkit-autofill,input:-webkit-autofill:hover{-webkit-text-fill-color:var(--text-primary);box-shadow:0 0 0 1000px var(--bg-surface) inset;caret-color:var(--sel-bg);transition:background-color 9999s ease-out 0s}
