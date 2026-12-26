@@ -1087,7 +1087,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
    (st.apiKeyFp?'<span class="tag">密钥指纹 '+esc(st.apiKeyFp)+(st.apiKeyLen?'（长 '+esc(st.apiKeyLen)+'）':'')+'</span>':'')+
    (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
-   '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false">'+
+   '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" pattern="[0-9]{3,32}" minlength="3" maxlength="32" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false">'+
    '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" minlength="16" maxlength="512" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
    '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
    (st.clientIdMasked?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
