@@ -751,7 +751,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="modal" id="manualModal" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
 <div class="sheet"><h2 id="manualTitle">手动新建</h2><p>填货源链接和标题即可加入采集箱，价格、备注可后补。</p>
 <label for="mTitle">商品标题</label><input id="mTitle" maxlength="300" placeholder="商品标题">
-<label for="mUrl">货源链接</label><input id="mUrl" placeholder="https://detail.1688.com/offer/…" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="mUrl">货源链接</label><input id="mUrl" inputmode="url" placeholder="https://detail.1688.com/offer/…" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="mPrice">采集价（元，可选）</label><input id="mPrice" type="number" step="0.01" min="0" placeholder="例如 34.90" inputmode="decimal">
 <label for="mShop">店铺（可选）</label><input id="mShop" maxlength="120" placeholder="供应商店铺">
 <label for="mNote">备注（可选）</label><textarea id="mNote" rows="2" maxlength="500" placeholder="备注"></textarea>
@@ -786,7 +786,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <button type="button" data-imstatus="draft" aria-pressed="true" tabindex="0">草案</button><button type="button" data-imstatus="approved" aria-pressed="false" tabindex="-1">已批图</button><button type="button" data-imstatus="done" aria-pressed="false" tabindex="-1">已完成</button></div>
 <label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imAssets">网盘原图（每行17字段，旧6/15字段兼容；含|请写\|：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享yes/no | 干净底稿ID | 贴标badge,logo,watermark | 实物QC yes/no | 颜色QC yes/no | 期望元素数 | 实际元素数 | 参考来源 | 提示词版本 | QC备注 | 分镜类型 | 版本）</label><textarea id="imAssets" rows="3" placeholder="file1 | 主图-白色 | approved | desktop-gpt | https://… | yes | master1 | badge | yes | yes | 6 | 6 | ref-01 | v1 | 绣花6朵对齐 | 主图 | 1"></textarea>
-<label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" placeholder="https://…/video.mp4" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" inputmode="url" placeholder="https://…/video.mp4" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <div class="pgrid"><div><label for="imVideoDuration">视频时长（秒）</label><input id="imVideoDuration" type="number" min="0" step="0.1" placeholder="如 25" inputmode="decimal"></div>
 <div><label for="imVideoSize">视频大小（MB）</label><input id="imVideoSize" type="number" min="0" step="0.1" placeholder="如 12" inputmode="decimal"></div></div>
