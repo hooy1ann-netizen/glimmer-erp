@@ -687,8 +687,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <input id="offerPrefix" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,39}" maxlength="40" placeholder="前缀" aria-label="货号前缀" class="f-1-140" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="offerDateFormat" aria-label="日期格式"><option value="YYYYMMDD">YYYYMMDD</option><option value="YYMMDD">YYMMDD</option><option value="none">无日期</option></select>
 <input id="offerSeparator" maxlength="1" placeholder="分隔符" aria-label="分隔符" class="f-0-90" autocapitalize="off" autocorrect="off" spellcheck="false">
-<input id="offerSeqDigits" inputmode="numeric" placeholder="序号位数" aria-label="序号位数" class="f-0-110">
-<input id="offerNextSeq" inputmode="numeric" placeholder="下一序号" aria-label="下一序号" class="f-0-110">
+<input id="offerSeqDigits" inputmode="numeric" pattern="[1-6]" maxlength="1" placeholder="序号位数" aria-label="序号位数" class="f-0-110">
+<input id="offerNextSeq" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" placeholder="下一序号" aria-label="下一序号" class="f-0-110">
 <button id="offerSaveBtn" class="ghost">保存货号配置</button><button id="offerAllocBtn">预览/分配货号</button></div>
 <div class="meta" id="offerResult"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <hr class="divider">
