@@ -10214,6 +10214,7 @@ const LOGIN_HTML=`<!doctype html>
       input:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); border-color: var(--amber); box-shadow: 0 0 0 1000px var(--field-bg) inset, 0 0 0 4px var(--amber-ring); caret-color: var(--amber); }
       input[aria-invalid="true"] { border-color: var(--error); }
       input[aria-invalid="true"]:focus { border-color: var(--error); box-shadow: 0 0 0 4px var(--amber-ring); }
+      input:read-only { color: var(--ink-2); cursor: not-allowed; caret-color: transparent; }
       #password { padding-right: 52px; }
 
       .eye {
