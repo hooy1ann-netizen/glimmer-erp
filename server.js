@@ -9892,6 +9892,8 @@ function iconEtagFor(body){try{return'"'+crypto.createHash("sha256").update(body
 const FAVICON_LIGHT_ETAG=iconEtagFor(FAVICON_LIGHT);
 const FAVICON_DARK_ETAG=iconEtagFor(FAVICON_DARK);
 const TOUCH_ICON_ETAG=iconEtagFor(TOUCH_ICON_PNG);
+const ROBOTS_TXT="User-agent: *\nDisallow: /\n";
+const ROBOTS_TXT_ETAG=iconEtagFor(ROBOTS_TXT);
 function ifNoneMatchHits(headerVal,etag){
   try{
     if(!etag||typeof headerVal!=="string"||!headerVal||headerVal.length>8192)return false;
@@ -10851,6 +10853,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return res.end()}
     res.writeHead(200,{"Content-Type":"image/svg+xml","Content-Length":String(Buffer.byteLength(body)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":etag});
     return res.end(isHead?undefined:body)}
+  if(isPublicGet&&p==="/robots.txt"){
+    if(ifNoneMatchHits(req.headers["if-none-match"],ROBOTS_TXT_ETAG)){
+      res.writeHead(304,{"ETag":ROBOTS_TXT_ETAG,"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+      return res.end()}
+    res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8","Content-Length":String(Buffer.byteLength(ROBOTS_TXT)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":ROBOTS_TXT_ETAG});
+    return res.end(isHead?undefined:ROBOTS_TXT)}
   if(isPublicGet&&p==="/health"){const ok=await healthChecker();const code=ok?200:503,b=JSON.stringify({ok});
     res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox"});
     return res.end(isHead?undefined:b)}
