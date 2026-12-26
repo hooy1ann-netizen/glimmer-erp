@@ -2282,7 +2282,7 @@ if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventD
  if($("authEye")){$("authEye").addEventListener("click",function(){var pw=$("authPassword"),eye=$("authEye");if(!pw)return;var s=pw.selectionStart,e=pw.selectionEnd,d=pw.selectionDirection,show=pw.type==="password";pw.type=show?"text":"password";eye.setAttribute("aria-pressed",String(show));eye.setAttribute("aria-label",show?"隐藏密码":"显示密码");eye.textContent=show?"隐藏":"显示";pw.focus();if(s!==null&&e!==null){try{pw.setSelectionRange(s,e,d||"none")}catch(_){}}});function authEyeMask(){var pw=$("authPassword"),eye=$("authEye");if(pw)pw.type="password";if(eye){eye.setAttribute("aria-pressed","false");eye.setAttribute("aria-label","显示密码");eye.textContent="显示"}}document.addEventListener("visibilitychange",function(){if(document.hidden)authEyeMask()});window.addEventListener("blur",authEyeMask)}
 }
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
-if($("search"))$("search").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}});
+if($("search"))$("search").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}else if(e.key==="Escape"&&!e.isComposing&&this.value){e.preventDefault();this.value="";if(loaded)render()}});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
 if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
 if($("reset"))$("reset").onclick=function(){$("search").value="";$("platform").value="";if(loaded)render()};
