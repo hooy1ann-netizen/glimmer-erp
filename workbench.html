@@ -2508,11 +2508,13 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){msg((r&&r.j&&r.j.message)||"预设保存失败",true);return}msg(r.j.message||"预设已保存");loadPresets()})
   .catch(function(err){btn.disabled=false;msg((err&&err.message)||"预设保存失败，请稍后重试",true)})};
 /* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
+var aiSettingsSeq=0;
 function loadAiSettings(){if(currentRole!=="superadmin")return;
- api("/api/v1/admin/ai-settings").then(function(r){var el=$("aiStatus");
+ var seq=++aiSettingsSeq;
+ api("/api/v1/admin/ai-settings").then(function(r){if(seq!==aiSettingsSeq)return;var el=$("aiStatus");
   if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"AI 设置加载失败";if(el)el.textContent=m;msg(m,true);return}
   if(el)el.textContent=r.j.ai.message+" · 模型 "+r.j.ai.model})
- .catch(function(err){var el=$("aiStatus"),m=(err&&err.message)||"AI 设置连不上服务，稍后刷新";if(el)el.textContent=m;msg(m,true)})}
+ .catch(function(err){if(seq!==aiSettingsSeq)return;var el=$("aiStatus"),m=(err&&err.message)||"AI 设置连不上服务，稍后刷新";if(el)el.textContent=m;msg(m,true)})}
 if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
  var btn=$("aiSaveBtn");if(btn.disabled)return;
  var key=$("aiKey").value.trim();if(!key){msg("先填 DeepSeek 密钥");return}
