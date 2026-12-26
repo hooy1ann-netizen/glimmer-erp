@@ -620,8 +620,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>填店铺、offer_id、最高价与划线价。先 预览（未执行），弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
 <div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="priceOffer" maxlength="200" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
-<input id="priceHighest" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" class="f-0-120">
-<input id="priceOld" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" class="f-0-140">
+<input id="priceHighest" type="number" step="0.01" min="0.01" max="999999999.99" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" class="f-0-120">
+<input id="priceOld" type="number" step="0.01" min="0.01" max="999999999.99" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" class="f-0-140">
 <button id="priceWriteBtn">预览并确认改价</button></div>
 <div class="meta" id="priceResult"></div>
 <hr class="divider">
