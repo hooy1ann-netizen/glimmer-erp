@@ -10218,6 +10218,8 @@ const LOGIN_HTML=`<!doctype html>
       input:autofill:focus { color: var(--ink); border-color: var(--amber); box-shadow: 0 0 0 1000px var(--field-bg) inset, 0 0 0 4px var(--amber-ring); caret-color: var(--amber); }
       input[aria-invalid="true"] { border-color: var(--error); }
       input[aria-invalid="true"]:focus { border-color: var(--error); box-shadow: 0 0 0 4px var(--amber-ring); }
+      input:user-invalid { border-color: var(--error); }
+      input:user-invalid:focus { border-color: var(--error); box-shadow: 0 0 0 4px var(--amber-ring); }
       input:read-only { color: var(--ink-2); cursor: not-allowed; caret-color: transparent; }
       input::-ms-reveal, input::-ms-clear { display: none; }
       #password { padding-right: 52px; }
