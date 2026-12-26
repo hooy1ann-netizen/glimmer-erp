@@ -2532,7 +2532,7 @@ if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
  btn.disabled=true;
  api("/api/v1/admin/ai-settings",{method:"POST",
   body:JSON.stringify({apiKey:key,model:$("aiModel").value.trim()||"deepseek-chat"})})
-  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"保存失败",true);return}$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})
+  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"保存失败",true);return}if($("aiKey").value.trim()===key)$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})
   .catch(function(err){btn.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
  var btn=$("aiClearBtn");if(btn.disabled)return;
