@@ -2289,7 +2289,8 @@ function batchBody(){var b={instruction:$("batchInstruction").value.trim(),table
 function batchShow(t){$("batchResult").textContent=t}
 function batchFail(){batchShow("连不上服务（部署/休眠唤醒中），稍后再试")}
 function localDatetimeMin(){var d=new Date(),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
-function openBatch(){if($("batchRunAt"))$("batchRunAt").min=localDatetimeMin();$("batchModal").classList.add("open")}
+function localDatetimeMax(){var d=new Date(Date.now()+1830*86400000),p=function(n){return String(n).padStart(2,"0")};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())}
+function openBatch(){if($("batchRunAt")){$("batchRunAt").min=localDatetimeMin();$("batchRunAt").max=localDatetimeMax()}$("batchModal").classList.add("open")}
 if($("tableList"))$("tableList").onclick=openBatch;
 var batchListSeq=0;
 function loadSchedules(){var seq=++batchListSeq;api("/api/v1/listing-schedules").then(function(r){
