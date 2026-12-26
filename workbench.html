@@ -1792,7 +1792,9 @@ $("wmSaveBtn").onclick=function(){
   position:$("wmPosition").value};
  api("/api/v1/ops-config/watermarks",{method:"POST",body:JSON.stringify(payload)}).then(function(r){
   btn.disabled=false;
-  if(r.j.ok){msg(r.j.message||"");loadOpsConfig()}
+  if(r.j.ok){msg(r.j.message||"");
+   var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
+   if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
   else{var m=r.j.message||"保存失败";msg(m,true);$("wmList").textContent=m}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("wmList").textContent=m;msg(m,true)})};
 $("sfxSaveBtn").onclick=function(){
