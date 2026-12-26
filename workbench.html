@@ -2455,9 +2455,9 @@ $("priceCancel").onclick=closePricing;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closePricing();md=null})})($("priceModal"));
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){closePricing();closeManual()}});
 $("priceSave").onclick=function(){var r=renderPricing();if(!r||!priceItemId){msg("测算未完成，先补齐输入");return}
- $("priceSave").disabled=true;
- api("/api/v1/inbox/"+encodeURIComponent(priceItemId),{method:"PATCH",body:JSON.stringify({pricing:r.p})})
- .then(function(rr){$("priceSave").disabled=false;if(rr.j.ok){msg(rr.j.message||"");closePricing();load()}else{msg(rr.j.message||"",true)}})
+ var saveId=priceItemId;$("priceSave").disabled=true;
+ api("/api/v1/inbox/"+encodeURIComponent(saveId),{method:"PATCH",body:JSON.stringify({pricing:r.p})})
+ .then(function(rr){$("priceSave").disabled=false;if(rr.j.ok){msg(rr.j.message||"");if(priceItemId===saveId)closePricing();load()}else{msg(rr.j.message||"",true)}})
  .catch(function(err){$("priceSave").disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 var _offlineNotified=false;
 if(typeof navigator!=="undefined"&&navigator.onLine===false)conn(false);
