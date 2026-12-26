@@ -920,6 +920,24 @@ async function submitListing(item,opts){
   return{ok:true,submitted:true,dryRun:false,store:built.store,taskId,data:snap(data),
     message:"已提交 import，task_id="+taskId+"，用轮询查结果"};
 }
+const POLL_LISTING_IMPORT_MAX_CONC=4;
+let pollListingImportSlotsInFlight=0;
+const pollListingImportWaiters=[];
+function acquirePollListingImportSlot(){
+  if(pollListingImportSlotsInFlight<POLL_LISTING_IMPORT_MAX_CONC){
+    pollListingImportSlotsInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>pollListingImportWaiters.push(resolve));
+}
+function releasePollListingImportSlot(){
+  if(pollListingImportWaiters.length){
+    const next=pollListingImportWaiters.shift();
+    next();
+    return;
+  }
+  if(pollListingImportSlotsInFlight>0)pollListingImportSlotsInFlight--;
+}
 const POLL_LISTING_IMPORT_INFLIGHT_MAX=64;
 const pollListingImportInflight=new Map();
 async function pollListingImport(storeName,taskId,opts){
@@ -947,8 +965,10 @@ async function pollListingImport(storeName,taskId,opts){
   const useDedupe=useCacheV!==false&&(!fetchFnV||useCacheV===true);
   const execPoll=async()=>{
     let r;
+    await acquirePollListingImportSlot();
     try{r=await lotmiRequest(storeName,"/v1/product/import/info",{task_id:id},fetchFnV,configOverrideV)}
     catch(e){return unknown(excMsg(e))}
+    finally{releasePollListingImportSlot()}
     const rOk=read(r,"ok");
     if(rOk===UNREADABLE)return unknown("上游响应不可读");
     if(!rOk){
