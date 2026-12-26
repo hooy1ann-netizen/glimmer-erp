@@ -10472,11 +10472,13 @@ const LOGIN_HTML=`<!doctype html>
         email.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); password.focus(); } });
         var eye = document.getElementById("eye");
         eye.addEventListener("click", function () {
+          var selStart = password.selectionStart, selEnd = password.selectionEnd, selDir = password.selectionDirection;
           var show = password.type === "password";
           password.type = show ? "text" : "password";
           eye.setAttribute("aria-pressed", String(show));
           eye.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
           password.focus();
+          if (selStart !== null && selEnd !== null) { try { password.setSelectionRange(selStart, selEnd, selDir || "none"); } catch (e) {} }
         });
         window.addEventListener("pageshow", function (e) {
           if (!e.persisted) return;
