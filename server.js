@@ -10437,7 +10437,7 @@ const LOGIN_HTML=`<!doctype html>
           if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
           if (navigator.onLine === false) { fail(null, "当前离线，请检查网络连接后重试"); return; }
           var activeBtn = document.activeElement === registerBtn ? registerBtn : document.activeElement === loginBtn ? loginBtn : null;
-          loginBtn.disabled = true; registerBtn.disabled = true; form.setAttribute("aria-busy", "true");
+          loginBtn.disabled = true; registerBtn.disabled = true; eye.disabled = true; form.setAttribute("aria-busy", "true");
           error.classList.remove("show"); error.textContent = "";
           var AC = window.AbortController;
           var ctrl = typeof AC === "function" ? new AC() : null;
@@ -10452,13 +10452,13 @@ const LOGIN_HTML=`<!doctype html>
             .then(function (res) {
               done();
               if (res.ok) { location.reload(); return; }
-              loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
-              fail(null, res.status === 429 ? ("请求太频繁，请" + (Number.isInteger(res.retry) && res.retry >= 1 && res.retry <= 600 ? res.retry + " 秒后再试" : "稍后再试")) : res.status >= 500 ? "服务暂时不可用，稍后再试" : kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
+              loginBtn.disabled = false; registerBtn.disabled = false; eye.disabled = false; form.setAttribute("aria-busy", "false");
+              fail(null, res.status === 429 ? ("请求太频繁，请" + (Number.isInteger(res.retry) && res.retry >= 1 && res.retry <= 600 ? res.retry + " 秒后再试" : "稍后再试")) : res.status >= 500 ? "服务暂时不可用，稍后再试" : res.status === 403 ? "请求被拒绝，请刷新页面后重试" : kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
               if (activeBtn) activeBtn.focus();
             })
             .catch(function () {
               done();
-              loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
+              loginBtn.disabled = false; registerBtn.disabled = false; eye.disabled = false; form.setAttribute("aria-busy", "false");
               fail(null, timedOut ? (kind === "register" ? "请求超时，结果未知，请先试登录" : "请求超时，稍后再试") : "连不上服务，稍后再试");
               if (activeBtn) activeBtn.focus();
             });
@@ -10476,7 +10476,7 @@ const LOGIN_HTML=`<!doctype html>
         });
         window.addEventListener("pageshow", function (e) {
           if (!e.persisted) return;
-          loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
+          loginBtn.disabled = false; registerBtn.disabled = false; eye.disabled = false; form.setAttribute("aria-busy", "false");
           password.type = "password";
           eye.setAttribute("aria-pressed", "false");
           eye.setAttribute("aria-label", "显示密码");
