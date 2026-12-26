@@ -871,8 +871,8 @@ $("confirmModal").addEventListener("click",function(e){
 });
 document.addEventListener("keydown",function(e){
  var m=$("confirmModal");if(!m.classList.contains("open"))return;
- if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeConfirm($("confirmInput").classList.contains("is-hidden")?false:null)}
- else if(e.key==="Enter"&&document.activeElement===$("confirmInput")){e.preventDefault();$("confirmOk").click()}
+ if(e.key==="Escape"&&!e.isComposing){e.preventDefault();e.stopPropagation();closeConfirm($("confirmInput").classList.contains("is-hidden")?false:null)}
+ else if(e.key==="Enter"&&!e.isComposing&&document.activeElement===$("confirmInput")){e.preventDefault();$("confirmOk").click()}
  else if(e.key==="Tab"){
   var els=[$("confirmInput"),$("confirmCancel"),$("confirmOk")].filter(function(x){
    if(!x||x.disabled||x.tabIndex<0)return false;
@@ -1902,7 +1902,7 @@ function openListing(it){listingItemId=it.id;var d=it.listingDraft||{store:"old"
 function closeListing(){var m=$("listingModal");if(m&&m.classList)m.classList.remove("open")}
 $("listingCancel").onclick=closeListing;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeListing();md=null})})($("listingModal"));
-document.addEventListener("keydown",function(e){if(e.key==="Escape"){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("listingModal");if(m&&m.classList&&m.classList.contains("open"))closeListing()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("listingModal");if(m&&m.classList&&m.classList.contains("open"))closeListing()}});
 $("listingPreview").onclick=function(){api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-payload").then(function(r){$("listingPayload").textContent=(r.j.message||"")+"\n"+JSON.stringify(r.j.payload||r.j,null,2)}).catch(function(err){var m=(err&&err.message)||"预览失败，请稍后重试";$("listingPayload").textContent=m;msg(m,true)})};
 $("listingApply").onclick=function(){var t=$("listingInstruction").value.trim();if(!t){$("listingErrors").textContent="请先填写口头指令";return}api("/api/v1/inbox/"+encodeURIComponent(listingItemId),{method:"PATCH",body:JSON.stringify({listingInstruction:t})}).then(function(r){if(r.j.item){var d=r.j.item.listingDraft||{};var editable=Object.assign({},d);delete editable.errors;delete editable.status;delete editable.selectedSkus;$("listingJson").value=JSON.stringify(editable,null,2);listingStatus(d);$("listingErrors").textContent=(r.j.message||"口头指令已应用")+"；"+((d.errors||[]).map(function(e){return e.field+"："+e.message}).join("；")||"暂无校验错误");load()}else $("listingErrors").textContent=r.j.message||"应用失败"}).catch(function(err){var m=(err&&err.message)||"应用失败，请稍后重试";$("listingErrors").textContent=m;msg(m,true)})};
 $("listingAttrs").onclick=function(){var btn=$("listingAttrs");if(btn.disabled)return;btn.disabled=true;$("listingPayload").textContent="拉类目属性中…";api("/api/v1/inbox/"+encodeURIComponent(listingItemId)+"/listing-attributes",{method:"POST",body:JSON.stringify({})}).then(function(r){btn.disabled=false;var j=(r&&r.j)||{};$("listingPayload").textContent=(j.message||"拉取失败")+((j.missingRequired&&j.missingRequired.length)?"\n缺："+JSON.stringify(j.missingRequired,null,2):"");if(j.ok===false)msg(j.message||"拉取失败",true);if(j.item)openListing(j.item)}).catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";$("listingPayload").textContent=m;msg(m,true)})};
@@ -2346,7 +2346,7 @@ if($("batchTplSave"))$("batchTplSave").onclick=saveBatchTemplate;
 function closeBatch(){var m=$("batchModal");if(m&&m.classList)m.classList.remove("open")}
 if($("batchCancel"))$("batchCancel").onclick=closeBatch;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeBatch();md=null})})($("batchModal"));
-document.addEventListener("keydown",function(e){if(e.key==="Escape"){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("batchModal");if(m&&m.classList&&m.classList.contains("open"))closeBatch()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){var cm=$("confirmModal");if(cm&&cm.classList&&cm.classList.contains("open"))return;var m=$("batchModal");if(m&&m.classList&&m.classList.contains("open"))closeBatch()}});
 if($("batchPreview"))$("batchPreview").onclick=function(){batchShow("预览中…");api("/api/v1/listing-batch/preview",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow((r.j.message||"预览失败")+"\n"+(r.j.entries||[]).map(function(e){return (e.ready?"可提交 ":"未就绪 ")+e.offerId+" "+e.title+" "+(e.errors||[]).map(function(x){return x.field+":"+x.message}).join("；")}).join("\n"))}).catch(batchFail)};
 if($("batchDrafts"))$("batchDrafts").onclick=function(){var btn=$("batchDrafts");if(btn.disabled)return;btn.disabled=true;batchShow("保存中…");api("/api/v1/listing-table/drafts",{method:"POST",body:JSON.stringify(batchBody())}).then(function(r){batchShow(r.j.message||"保存失败");if(r.j.ok)load();btn.disabled=false}).catch(function(e){batchFail(e);btn.disabled=false})};
 if($("batchSubmit"))$("batchSubmit").onclick=async function(){var btn=$("batchSubmit");if(btn.disabled)return;btn.disabled=true;try{if(!await uiConfirm("确认批量真提交？先预览核对就绪件。",{okText:"真提交"}))return;var b=batchBody();b.confirm=true;batchShow("提交中…");var r=await api("/api/v1/listing-batch/submit",{method:"POST",body:JSON.stringify(b)});batchShow(r.j.message||"提交失败");if(r.j.submitted)loadRecords()}catch(e){batchFail(e)}finally{btn.disabled=false}};
@@ -2366,7 +2366,7 @@ function closeManual(){var m=$("manualModal");if(m&&m.classList)m.classList.remo
 if($("manualNew"))$("manualNew").onclick=function(){if(!requireLoaded())return;var m=$("manualModal");if(m&&m.classList)m.classList.add("open")};
 if($("manualCancel"))$("manualCancel").onclick=closeManual;
 if($("manualModal"))$("manualModal").addEventListener("click",function(e){if(e.target===$("manualModal"))closeManual()});
-document.addEventListener("keydown",function(e){if(e.key==="Escape"){var m=$("manualModal");if(m&&m.classList&&m.classList.contains("open"))closeManual()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){var m=$("manualModal");if(m&&m.classList&&m.classList.contains("open"))closeManual()}});
 document.querySelectorAll("button[data-imstatus]").forEach(function(b){b.onclick=function(){setImageStatus(b.getAttribute("data-imstatus"))}});
 document.querySelectorAll("button[data-evstatus]").forEach(function(b){b.onclick=function(){setEvidenceStatus(b.getAttribute("data-evstatus"))}});
 if($("imagePublicLinks"))$("imagePublicLinks").onclick=function(){var b=$("imagePublicLinks");if(b.disabled||!imageItemId)return;
@@ -2389,7 +2389,7 @@ if($("imageArchive"))$("imageArchive").onclick=async function(){var b=$("imageAr
  .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("imageCancel"))$("imageCancel").onclick=closeImagePlan;
 if($("imageModal"))$("imageModal").addEventListener("click",function(e){if(e.target===$("imageModal"))closeImagePlan()});
-document.addEventListener("keydown",function(e){if(e.key==="Escape"&&$("imageModal").classList.contains("open"))closeImagePlan()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing&&$("imageModal").classList.contains("open"))closeImagePlan()});
 if($("imageSave"))$("imageSave").onclick=function(){
  var shots=$("imShots").value.split("\n").map(function(line){var a=line.split("|").map(function(x){return x.trim()});
   return{kind:a[0]||"",title:a[1]||"",copyRu:a[2]||"",note:a[3]||""}})
@@ -2431,7 +2431,7 @@ $("prModeCard").onclick=function(){setPriceMode("card")};
 $("prModeRate").onclick=function(){setPriceMode("rate")};
 $("priceCancel").onclick=closePricing;
 $("priceModal").addEventListener("click",function(e){if(e.target===$("priceModal"))closePricing()});
-document.addEventListener("keydown",function(e){if(e.key==="Escape"){closePricing();closeManual()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing){closePricing();closeManual()}});
 $("priceSave").onclick=function(){var r=renderPricing();if(!r||!priceItemId){msg("测算未完成，先补齐输入");return}
  $("priceSave").disabled=true;
  api("/api/v1/inbox/"+encodeURIComponent(priceItemId),{method:"PATCH",body:JSON.stringify({pricing:r.p})})
