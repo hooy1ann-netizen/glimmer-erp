@@ -665,7 +665,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <hr class="divider">
 <h2>自动消息模板 · 仅预览不发送</h2>
 <p>存模板与触发条件，变量如 {{postingNumber}}、{{productName}}。未接发送前不自动发买家，真发送须口头确认。</p>
-<div class="row"><input id="msgName" placeholder="模板名" aria-label="自动消息模板名" class="f-1-130">
+<div class="row"><input id="msgName" maxlength="80" placeholder="模板名" aria-label="自动消息模板名" class="f-1-130">
 <select id="msgStore" aria-label="模板店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <select id="msgTrigger" aria-label="触发条件"><option value="manual">手动</option><option value="order_created">下单后</option><option value="order_shipped">发货后</option><option value="order_delivered">签收后</option><option value="return_created">退货后</option></select></div>
 <textarea id="msgContent" rows="3" placeholder="俄文模板，如：Здравствуйте! Ваш заказ {{postingNumber}} отправлен." aria-label="模板内容" class="w-full mt-8"></textarea>
@@ -694,8 +694,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <hr class="divider">
 <h2>水印管理</h2>
 <p>模板参数（文字 / 透明度 / 角度 / 位置），生图流水线按此打可见层水印；默认斜铺 -28°、不透明度 0.12。</p>
-<div class="row"><input id="wmName" placeholder="模板名" aria-label="水印模板名" class="f-1-130">
-<input id="wmText" placeholder="水印文字（如店铺名）" aria-label="水印文字" class="f-2-200">
+<div class="row"><input id="wmName" maxlength="80" placeholder="模板名" aria-label="水印模板名" class="f-1-130">
+<input id="wmText" maxlength="200" placeholder="水印文字（如店铺名）" aria-label="水印文字" class="f-2-200">
 <select id="wmStore" aria-label="水印店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="wmOpacity" inputmode="decimal" placeholder="不透明度 0.12" aria-label="不透明度" class="f-0-120">
 <input id="wmAngle" inputmode="numeric" placeholder="角度 -28" aria-label="角度" class="f-0-100">
@@ -705,7 +705,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <hr class="divider">
 <h2>简介后缀</h2>
 <p>上架时拼到俄文简介末尾（幂等，不重复拼）。</p>
-<div class="row"><input id="sfxName" placeholder="后缀名" aria-label="后缀名" class="f-1-130">
+<div class="row"><input id="sfxName" maxlength="80" placeholder="后缀名" aria-label="后缀名" class="f-1-130">
 <select id="sfxStore" aria-label="后缀店铺"><option value="all">两店</option><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select></div>
 <textarea id="sfxContent" rows="3" placeholder="俄文后缀内容，如：Доставка из Китая, срок около 30 дней." aria-label="后缀内容" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="sfxSaveBtn">保存简介后缀</button></div>
@@ -715,7 +715,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="panel" id="presetPanel">
 <h2>上架配置预设</h2>
 <p>聊天上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。上架直接在聊天里告诉小胖娃儿，聊天里说了的覆盖预设。</p>
-<div class="row"><input id="presetName" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
+<div class="row"><input id="presetName" maxlength="80" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
 <input id="presetWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
 <input id="presetStock" inputmode="numeric" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
