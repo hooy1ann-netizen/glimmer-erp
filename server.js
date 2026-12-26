@@ -10332,7 +10332,7 @@ const LOGIN_HTML=`<!doctype html>
 
         <noscript><div class="noscript-note" role="alert">微光Glimmer-ERP需要启用JavaScript才能登录和使用，请在浏览器设置中允许JavaScript后刷新。</div></noscript>
 
-        <form id="form" novalidate>
+        <form id="form" novalidate aria-busy="false">
           <div class="field rise d1">
             <label for="email">邮箱</label>
             <div class="control">
@@ -10430,7 +10430,7 @@ const LOGIN_HTML=`<!doctype html>
         function go(kind) {
           if (!checkBase()) return;
           if (kind === "register" && !code.value.trim()) { fail(code, "请填写注册验证码。"); return; }
-          loginBtn.disabled = true; registerBtn.disabled = true;
+          loginBtn.disabled = true; registerBtn.disabled = true; form.setAttribute("aria-busy", "true");
           error.classList.remove("show"); error.textContent = "";
           var AC = window.AbortController;
           var ctrl = typeof AC === "function" ? new AC() : null;
@@ -10445,12 +10445,12 @@ const LOGIN_HTML=`<!doctype html>
             .then(function (ok) {
               done();
               if (ok) { location.reload(); return; }
-              loginBtn.disabled = false; registerBtn.disabled = false;
+              loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
               fail(null, kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
             })
             .catch(function () {
               done();
-              loginBtn.disabled = false; registerBtn.disabled = false;
+              loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
               fail(null, timedOut ? (kind === "register" ? "请求超时，结果未知，请先试登录" : "请求超时，稍后再试") : "连不上服务，稍后再试");
             });
         }
@@ -10466,7 +10466,7 @@ const LOGIN_HTML=`<!doctype html>
         });
         window.addEventListener("pageshow", function (e) {
           if (!e.persisted) return;
-          loginBtn.disabled = false; registerBtn.disabled = false;
+          loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
           password.type = "password";
           eye.setAttribute("aria-pressed", "false");
           eye.setAttribute("aria-label", "显示密码");
