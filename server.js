@@ -10283,6 +10283,7 @@ const LOGIN_HTML=`<!doctype html>
       }
       .noscript-note { background: var(--field-bg); color: var(--ink); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; line-height: 1.5; }
       @media (forced-colors: active) { input:focus { outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none; } .btn:focus-visible, .eye:focus-visible { outline-color: Highlight; } input { caret-color: auto; } ::selection { background: Highlight; color: HighlightText; } }
+      @media (prefers-reduced-transparency: reduce) { .aurora { display: none; } .veil { display: none; } }
     </style>
   </head>
   <body>
