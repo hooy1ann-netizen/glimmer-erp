@@ -2404,13 +2404,15 @@ if($("imagePublicLinks"))$("imagePublicLinks").onclick=function(){var b=$("image
   .catch(function(err){b.disabled=false;if(imageItemId===linksId)msg((err&&err.message)||"连不上服务，稍后再试",true)})})
  .catch(function(err){b.disabled=false;if(imageItemId===linksId)msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("imageArchive"))$("imageArchive").onclick=async function(){var b=$("imageArchive");if(b.disabled||!imageItemId)return;
- var _cur=(allItems||[]).find(function(x){return x&&x.id===imageItemId});
+ var archiveId=imageItemId;
+ var _cur=(allItems||[]).find(function(x){return x&&x.id===archiveId});
  var _t=confirmLabel((_cur&&_cur.title)||imageItemTitle,60);
  if(!await uiConfirm(_t?"归档采集箱商品「"+_t+"」？":"归档这件商品？",{danger:true,okText:"归档"}))return;
+ if(imageItemId!==archiveId)return;
  b.disabled=true;
- api("/api/v1/inbox/"+encodeURIComponent(imageItemId),{method:"PATCH",body:JSON.stringify({archive:true})})
- .then(function(r){b.disabled=false;if(r.j.ok){msg(r.j.message||"");closeImagePlan();load()}else{msg(r.j.message||"归档失败",true)}})
- .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})};
+ api("/api/v1/inbox/"+encodeURIComponent(archiveId),{method:"PATCH",body:JSON.stringify({archive:true})})
+ .then(function(r){b.disabled=false;if(r.j.ok){if(imageItemId===archiveId)msg(r.j.message||"");if(imageItemId===archiveId)closeImagePlan();load()}else if(imageItemId===archiveId){msg(r.j.message||"归档失败",true)}})
+ .catch(function(err){b.disabled=false;if(imageItemId===archiveId)msg((err&&err.message)||"连不上服务，稍后再试",true)})};
 if($("imageCancel"))$("imageCancel").onclick=closeImagePlan;
 (function(m){if(!m)return;var md=null;m.addEventListener("mousedown",function(e){md=e.target});m.addEventListener("click",function(e){if(md===m&&e.target===m)closeImagePlan();md=null})})($("imageModal"));
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing&&$("imageModal").classList.contains("open"))closeImagePlan()});
