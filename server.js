@@ -10347,7 +10347,7 @@ const LOGIN_HTML=`<!doctype html>
             <div class="control">
               <input id="password" name="password" type="password"
                      autocomplete="current-password" required enterkeyhint="go" minlength="8" maxlength="128" aria-describedby="password-hint" placeholder="输入密码" />
-              <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码">
+              <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码" aria-controls="password">
                 <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
                   <circle cx="12" cy="12" r="3.2"/>
@@ -10448,12 +10448,12 @@ const LOGIN_HTML=`<!doctype html>
           if (kind === "register") body.code = code.value.trim();
           fetch("/api/v1/auth/" + kind, { method: "POST", credentials: "same-origin",
             headers: { "Content-Type": "application/json" }, signal: ctrl ? ctrl.signal : undefined, body: JSON.stringify(body) })
-            .then(function (r) { return r.json().catch(function(){return{}}).then(function(j){return r.ok && j.ok;}); })
-            .then(function (ok) {
+            .then(function (r) { return r.json().catch(function(){return{}}).then(function(j){return {ok: r.ok && j.ok, status: r.status, retry: j.retryAfterSeconds};}); })
+            .then(function (res) {
               done();
-              if (ok) { location.reload(); return; }
+              if (res.ok) { location.reload(); return; }
               loginBtn.disabled = false; registerBtn.disabled = false; form.setAttribute("aria-busy", "false");
-              fail(null, kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
+              fail(null, res.status === 429 ? ("请求太频繁，请" + (Number.isInteger(res.retry) && res.retry >= 1 && res.retry <= 600 ? res.retry + " 秒后再试" : "稍后再试")) : kind === "register" ? "注册失败，请核对邮箱、密码与验证码" : "邮箱或密码不正确");
               if (activeBtn) activeBtn.focus();
             })
             .catch(function () {
