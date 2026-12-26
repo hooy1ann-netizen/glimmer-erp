@@ -1742,11 +1742,13 @@ function renderOpsConfig(){
    api("/api/v1/ops-config/ogl-pack-tasks/"+encodeURIComponent(id),{method:"DELETE"})
    .then(function(rr){if(rr&&rr.j&&rr.j.ok){msg(rr.j.message||"已删除");loadOpsConfig()}else{b.disabled=false;msg((rr&&rr.j&&rr.j.message)||"删除失败",true)}})
    .catch(function(err){b.disabled=false;msg((err&&err.message)||"连不上服务，稍后再试",true)})}})}}
+var opsConfigSeq=0;
 function loadOpsConfig(){if(currentRole!=="superadmin")return;
- api("/api/v1/ops-config").then(function(r){
+ var seq=++opsConfigSeq;
+ api("/api/v1/ops-config").then(function(r){if(seq!==opsConfigSeq)return;
   if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"运营配置加载失败";if(!opsConfigCache&&$("offerResult"))$("offerResult").textContent=m;msg(m,true);return}
   opsConfigCache=r.j;renderOpsConfig()})
- .catch(function(err){var m=(err&&err.message)||"运营配置连不上服务，稍后刷新";if(!opsConfigCache&&$("offerResult"))$("offerResult").textContent=m;msg(m,true)})}
+ .catch(function(err){if(seq!==opsConfigSeq)return;var m=(err&&err.message)||"运营配置连不上服务，稍后刷新";if(!opsConfigCache&&$("offerResult"))$("offerResult").textContent=m;msg(m,true)})}
 $("offerStore").onchange=function(){offerStoreSel=$("offerStore").value;renderOpsConfig();
  if(!opsConfigCache)$("offerResult").textContent=storeNameZh(offerStoreSel)+"货号配置加载中…"};
 $("offerSaveBtn").onclick=function(){
