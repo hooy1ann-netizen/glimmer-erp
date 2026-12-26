@@ -753,7 +753,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="modal" id="manualModal" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
 <div class="sheet"><h2 id="manualTitle">手动新建</h2><p>填货源链接和标题即可加入采集箱，价格、备注可后补。</p>
 <label for="mTitle">商品标题</label><input id="mTitle" maxlength="300" placeholder="商品标题">
-<label for="mUrl">货源链接</label><input id="mUrl" maxlength="2048" inputmode="url" placeholder="https://detail.1688.com/offer/…" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="mUrl">货源链接</label><input id="mUrl" maxlength="2048" inputmode="url" pattern="https?://[^\s]+" placeholder="https://detail.1688.com/offer/…" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="mPrice">采集价（元，可选）</label><input id="mPrice" type="number" step="0.01" min="0.01" max="999999999.99" placeholder="例如 34.90" inputmode="decimal">
 <label for="mShop">店铺（可选）</label><input id="mShop" maxlength="120" placeholder="供应商店铺">
 <label for="mNote">备注（可选）</label><textarea id="mNote" rows="2" maxlength="500" placeholder="备注"></textarea>
