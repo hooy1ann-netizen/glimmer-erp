@@ -10226,6 +10226,7 @@ const LOGIN_HTML=`<!doctype html>
         transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
       }
       .eye:active { transform: translateY(-50%) scale(0.97); }
+      .eye:disabled { opacity: 0.38; cursor: not-allowed; }
       .eye svg { width: 20px; height: 20px; display: block; }
       .eye .icon-off { display: none; }
       .eye[aria-pressed="true"] .icon-on { display: none; }
