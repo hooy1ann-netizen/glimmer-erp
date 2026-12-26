@@ -2435,6 +2435,24 @@ function isStaleRunningSchedule(sch,at){
   if(!Number.isFinite(lastMs))return true;
   return at-lastMs>SCHEDULE_STALE_MS;
 }
+const SCHEDULE_SUBMIT_MAX_CONC=2;
+let scheduleSubmitInFlight=0;
+const scheduleSubmitWaiters=[];
+function acquireScheduleSubmitSlot(){
+  if(scheduleSubmitInFlight<SCHEDULE_SUBMIT_MAX_CONC){
+    scheduleSubmitInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve=>scheduleSubmitWaiters.push(resolve));
+}
+function releaseScheduleSubmitSlot(){
+  if(scheduleSubmitWaiters.length){
+    const next=scheduleSubmitWaiters.shift();
+    next();
+    return;
+  }
+  if(scheduleSubmitInFlight>0)scheduleSubmitInFlight--;
+}
 async function processDueSchedules(now,deps){
   let at;
   if(!now){at=Date.now()}
@@ -2512,12 +2530,15 @@ async function processDueSchedules(now,deps){
         let em="";try{em=typeof itemsErr.message==="string"?itemsErr.message:""}catch(_e){em=""}
         r={ok:false,submitted:false,results:[],message:"读取采集箱失败，定时未提交"+(em?"："+safe(em,200):"")};
       }else{
+        await acquireScheduleSubmitSlot();
         try{
           r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
             templates:ops.templates,fetchFn:snapFetchFn,configOverride:snapConfigOverride});
         }catch(e){
           let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
           r={ok:false,submitted:false,results:[],message:"定时提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
+        }finally{
+          releaseScheduleSubmitSlot();
         }
       }
       const rOk=r&&typeof r==="object"?safeGet(r,"ok")===true:false;
