@@ -208,6 +208,7 @@ main{max-width:1440px;margin:0 auto;padding:32px max(28px,env(safe-area-inset-ri
 input,select,textarea{font:inherit;font-size:14px;color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--border-default);border-radius:var(--r-ctrl);padding:10px 14px;min-height:44px;outline:none;transition:border-color .2s var(--ease-out),box-shadow .2s var(--ease-out)}
 input,textarea{caret-color:var(--sel-bg)}
 textarea{resize:vertical;min-height:64px;max-height:min(60vh,520px);max-height:min(60dvh,520px)}
+textarea{overscroll-behavior:contain}
 input::placeholder,textarea::placeholder{color:var(--text-quaternary);opacity:1}
 input::-ms-reveal,input::-ms-clear{display:none}
 input[type="search"]::-webkit-search-cancel-button{display:none}
