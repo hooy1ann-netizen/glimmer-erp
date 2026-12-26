@@ -601,7 +601,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>填店铺、offer_id、仓库 ID 与库存数。先 预览（未执行），弹窗确认后才真正写入 Lotmi。</p>
 <div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
 <input id="stockOffer" placeholder="offer_id" aria-label="offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
-<input id="stockWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="仓库 ID" class="f-1-160">
+<input id="stockWarehouse" inputmode="numeric" pattern="[0-9]{1,16}" maxlength="16" placeholder="仓库 ID" aria-label="仓库 ID" class="f-1-160">
 <input id="stockCount" inputmode="numeric" placeholder="库存数" aria-label="库存数" class="f-0-110">
 <button id="stockWriteBtn">预览并确认写入</button></div>
 <div class="meta" id="stockResult"></div>
@@ -675,7 +675,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <h2>OGL组包 · 本地任务入口</h2>
 <p>按订单号建组包任务（空格/逗号分隔，自动去重）。OGL 写接口未核实前只存本地，不提交物流、不改订单状态。</p>
 <div class="row"><select id="oglStore" aria-label="组包店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="oglWarehouse" inputmode="numeric" placeholder="仓库 ID（可选）" aria-label="组包仓库 ID" class="f-1-160">
+<input id="oglWarehouse" inputmode="numeric" pattern="[0-9]{0,40}" maxlength="40" placeholder="仓库 ID（可选）" aria-label="组包仓库 ID" class="f-1-160">
 <select id="oglStatus" aria-label="组包状态"><option value="draft">草稿</option><option value="ready">待组包</option><option value="done">已完成</option><option value="cancelled">已取消</option></select></div>
 <textarea id="oglPostings" rows="2" placeholder="订单号，如 99583665-1344-1" aria-label="组包订单号" class="w-full mt-8"></textarea>
 <div class="row mt-8" ><button id="oglSaveBtn">保存组包任务</button></div>
@@ -717,7 +717,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>聊天上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。上架直接在聊天里告诉小胖娃儿，聊天里说了的覆盖预设。</p>
 <div class="row"><input id="presetName" maxlength="80" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
-<input id="presetWarehouse" inputmode="numeric" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
+<input id="presetWarehouse" inputmode="numeric" pattern="[0-9]{0,16}" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
 <input id="presetStock" inputmode="numeric" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
 <input id="presetProfit" inputmode="decimal" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
 <input id="presetMultiplier" inputmode="decimal" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
