@@ -10209,6 +10209,8 @@ const LOGIN_HTML=`<!doctype html>
         border-color: var(--amber);
         box-shadow: 0 0 0 4px var(--amber-ring);
       }
+      input:-webkit-autofill, input:-webkit-autofill:hover { -webkit-text-fill-color: var(--ink); box-shadow: 0 0 0 1000px var(--field-bg) inset; caret-color: var(--amber); transition: background-color 9999s ease-out 0s; }
+      input:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); border-color: var(--amber); box-shadow: 0 0 0 1000px var(--field-bg) inset, 0 0 0 4px var(--amber-ring); caret-color: var(--amber); }
       input[aria-invalid="true"] { border-color: var(--error); }
       input[aria-invalid="true"]:focus { border-color: var(--error); box-shadow: 0 0 0 4px var(--amber-ring); }
       #password { padding-right: 52px; }
