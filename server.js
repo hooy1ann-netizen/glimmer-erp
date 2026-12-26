@@ -10336,7 +10336,7 @@ const LOGIN_HTML=`<!doctype html>
           <div class="field rise d1">
             <label for="email">邮箱</label>
             <div class="control">
-              <input id="email" name="email" type="email" autocomplete="email"
+              <input id="email" name="email" type="email" autocomplete="email" required
                      inputmode="email" autocapitalize="off" spellcheck="false"
                      enterkeyhint="next" placeholder="name@example.com" />
             </div>
@@ -10346,7 +10346,7 @@ const LOGIN_HTML=`<!doctype html>
             <label for="password">密码</label>
             <div class="control">
               <input id="password" name="password" type="password"
-                     autocomplete="current-password" enterkeyhint="go" placeholder="输入密码" />
+                     autocomplete="current-password" required enterkeyhint="go" placeholder="输入密码" />
               <button class="eye" id="eye" type="button" aria-pressed="false" aria-label="显示密码">
                 <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
