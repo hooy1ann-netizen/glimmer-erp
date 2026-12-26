@@ -792,7 +792,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <div class="pgrid"><div><label for="imVideoDuration">视频时长（秒）</label><input id="imVideoDuration" type="number" min="0" step="0.1" placeholder="如 25" inputmode="decimal"></div>
 <div><label for="imVideoSize">视频大小（MB）</label><input id="imVideoSize" type="number" min="0" step="0.1" placeholder="如 12" inputmode="decimal"></div></div>
-<label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" maxlength="80" placeholder="如 6694509375" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
 <button type="button" data-evstatus="pending" aria-pressed="true" tabindex="0">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false" tabindex="-1">证据就绪</button></div>
