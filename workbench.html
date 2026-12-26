@@ -576,8 +576,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <hr class="divider">
 <h2>AI 设置 · DeepSeek</h2>
 <p>聊天上架文案生成：配了密钥走 DeepSeek 改写，未配置用规则模板。密钥加密保存在服务端，保存后不回显。</p>
-<div class="row"><input id="aiKey" type="password" autocomplete="off" placeholder="DeepSeek 密钥" aria-label="DeepSeek 密钥" class="f-1-240">
-<input id="aiModel" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180" autocapitalize="off" autocorrect="off" spellcheck="false">
+<div class="row"><input id="aiKey" type="password" autocomplete="new-password" minlength="16" maxlength="512" placeholder="DeepSeek 密钥" aria-label="DeepSeek 密钥" class="f-1-240">
+<input id="aiModel" maxlength="80" placeholder="模型 deepseek-chat" aria-label="DeepSeek 模型" class="f-0-180" autocapitalize="off" autocorrect="off" spellcheck="false">
 <button id="aiSaveBtn">保存 AI 设置</button><button id="aiClearBtn" class="danger-ghost">清除密钥</button></div>
 <div class="meta" id="aiStatus"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <div class="row accent-row"><span class="meta">强调色</span><div class="accent-dots" id="accentPicker" role="radiogroup" aria-label="强调色"><button type="button" class="accent-dot" data-accent="blue" role="radio" aria-checked="true" tabindex="0" aria-label="系统蓝" title="系统蓝"></button><button type="button" class="accent-dot" data-accent="amber" role="radio" aria-checked="false" tabindex="-1" aria-label="琥珀" title="琥珀"></button><button type="button" class="accent-dot" data-accent="purple" role="radio" aria-checked="false" tabindex="-1" aria-label="薰衣草紫" title="薰衣草紫"></button><button type="button" class="accent-dot" data-accent="green" role="radio" aria-checked="false" tabindex="-1" aria-label="森林绿" title="森林绿"></button></div></div>
@@ -1088,7 +1088,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    (st.apiKeyFp?'<span class="tag">密钥指纹 '+esc(st.apiKeyFp)+(st.apiKeyLen?'（长 '+esc(st.apiKeyLen)+'）':'')+'</span>':'')+
    (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
    '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false">'+
-   '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
+   '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" minlength="16" maxlength="512" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key">'+
    '<button data-lotmi-save="'+st.store+'">保存授权</button>'+
    (st.clientIdMasked?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'">清除授权</button>':'')+'</div></div>'}).join("");
   box.querySelectorAll("button[data-lotmi-save]").forEach(function(b){b.onclick=function(){
