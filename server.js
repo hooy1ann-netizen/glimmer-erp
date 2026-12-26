@@ -4234,6 +4234,21 @@ function flattenCategoryTree(data,query,limit){
 function cloneCategoryData(data){
   try{return structuredClone(data);}catch(_e){return data;}
 }
+const META_READ_MAX_CONCURRENCY=6;
+let metaReadActive=0;
+const metaReadQueue=[];
+async function withMetaReadSlot(fn){
+  if(metaReadActive>=META_READ_MAX_CONCURRENCY||metaReadQueue.length>0){
+    await new Promise(resolve=>metaReadQueue.push(resolve));
+  }else{
+    metaReadActive++;
+  }
+  try{return await fn();}
+  finally{
+    if(metaReadQueue.length){const next=metaReadQueue.shift();next();}
+    else{metaReadActive--;}
+  }
+}
 async function fetchCategoryTree(name,snap,errLabel){
   const useCache=snap.v.useCache!==false&&(!snap.v.fetchFn||snap.v.useCache===true);
   const nowN=optsNum(snap.v.now);
@@ -4247,7 +4262,7 @@ async function fetchCategoryTree(name,snap,errLabel){
   }
   if(useCache&&categoryTreeInflight[key])return categoryTreeInflight[key];
   const run=(async()=>{
-    const r=await lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+    const r=await withMetaReadSlot(()=>lotmiRequest(name,"/v1/description-category/tree",{language:"RU"},snap.v.fetchFn,snap.v.configOverride));
     const generatedAt=new Date(now).toISOString();
     if(!r.ok){
       return{ok:false,status:r.status,store:name,cached:false,generatedAt,code:r.code,message:r.message,
@@ -7743,9 +7758,9 @@ async function fetchDictionaryValues(storeName,categoryId,typeId,attributeId,opt
   }
   const run=(async()=>{
   for(let page=0;page<maxPages;page++){
-    const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
+    const r=await withMetaReadSlot(()=>lotmiRequest(storeName,"/v1/description-category/attribute/values",
       {description_category_id:catId,type_id:typeIdN,attribute_id:attrId,
-       limit:100,last_value_id:last,language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+       limit:100,last_value_id:last,language:"RU"},snap.v.fetchFn,snap.v.configOverride));
     if(!r.ok)return{ok:false,message:r.message||r.code||"字典拉取失败",values:out,pages,truncated:true,cached:false,generatedAt:new Date(now).toISOString()};
     pages++;
     const d=r.data;
@@ -7824,8 +7839,8 @@ async function fetchCategoryAttributes(storeName,categoryId,typeId,opts){
     }
   }
   const run=(async()=>{
-    const r=await lotmiRequest(storeName,"/v1/description-category/attribute",
-      {description_category_id:catId,type_id:tId,language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+    const r=await withMetaReadSlot(()=>lotmiRequest(storeName,"/v1/description-category/attribute",
+      {description_category_id:catId,type_id:tId,language:"RU"},snap.v.fetchFn,snap.v.configOverride));
     const generatedAt=new Date(now).toISOString();
     if(!r.ok){
       return{ok:false,status:r.status,store:storeName,categoryId:catId,typeId:tId,cached:false,generatedAt,
@@ -7912,8 +7927,8 @@ async function fetchCategoryAttributeValues(storeName,categoryId,typeId,attribut
     }
   }
   const run=(async()=>{
-    const r=await lotmiRequest(storeName,"/v1/description-category/attribute/values",
-      {description_category_id:catId,type_id:tId,attribute_id:attrId,limit:lim,last_value_id:lastVal,language:"RU"},snap.v.fetchFn,snap.v.configOverride);
+    const r=await withMetaReadSlot(()=>lotmiRequest(storeName,"/v1/description-category/attribute/values",
+      {description_category_id:catId,type_id:tId,attribute_id:attrId,limit:lim,last_value_id:lastVal,language:"RU"},snap.v.fetchFn,snap.v.configOverride));
     const generatedAt=new Date(now).toISOString();
     if(!r.ok){
       return{ok:false,status:r.status,store:storeName,categoryId:catId,typeId:tId,attributeId:attrId,limit:lim,lastValueId:lastVal,cached:false,generatedAt,
@@ -7972,7 +7987,7 @@ async function fetchWarehouses(storeName,opts){
     }
   }
   const run=(async()=>{
-    const r=await lotmiRequest(storeName,"/v2/warehouse/list",{},snap.v.fetchFn,snap.v.configOverride);
+    const r=await withMetaReadSlot(()=>lotmiRequest(storeName,"/v2/warehouse/list",{},snap.v.fetchFn,snap.v.configOverride));
     const generatedAt=new Date(now).toISOString();
     if(!r.ok){
       return{ok:false,status:r.status,store:storeName,cached:false,generatedAt,
@@ -8230,7 +8245,7 @@ async function fetchContentRating(storeName,skus,opts){
   }
   const runGen=contentRatingCacheGen;
   const run=(async()=>{
-  const r=await lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},snap.v.fetchFn,snap.v.configOverride);
+  const r=await withMetaReadSlot(()=>lotmiRequest(storeName,"/v1/product/rating-by-sku",{skus:list},snap.v.fetchFn,snap.v.configOverride));
   const generatedAt=new Date(now).toISOString();
   if(!r.ok)return{ok:false,status:r.status,code:r.code,message:r.message,cached:false,generatedAt};
   const requested=list.length;
