@@ -1127,7 +1127,7 @@ function loadOnlineProducts(storeName){
    items.map(function(x){var img=(x.primaryImage&&/^https:\/\//.test(x.primaryImage))?'<img src="'+esc(x.primaryImage)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="44" height="44" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">':"";
     return '<div>'+img+'<span class="tag">'+(x.archived?"已归档":"在售")+'</span><b>'+esc(x.name||x.offerId||"—")+'</b>'+
     (x.price!=null?' · '+moneyCny(x.price,x.currency):'')+
-    ' · '+esc(x.offerId||"—")+' · SKU '+esc(x.sku||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");
+    ' · '+esc(x.offerId||"—")+' · SKU '+esc(x.sku||"—")+(x.hasFbsStocks?' · FBS有库存':'')+(x.hasFboStocks?' · FBO有库存':'')+'</div>'}).join("");box.querySelectorAll("img").forEach(function(im){im.onerror=function(){im.onerror=null;im.remove()}});
  }).catch(function(){
   if(seq!==onlineProductsSeq)return;
   btns.forEach(function(b){b.disabled=false});
