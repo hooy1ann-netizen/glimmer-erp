@@ -10150,7 +10150,7 @@ const LOGIN_HTML=`<!doctype html>
       main {
         position: relative;
         z-index: 1;
-        min-height: 100dvh;
+        min-height: 100vh; min-height: 100dvh;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -10337,7 +10337,7 @@ const LOGIN_HTML=`<!doctype html>
             <label for="email">邮箱</label>
             <div class="control">
               <input id="email" name="email" type="email" autocomplete="email" required maxlength="254"
-                     inputmode="email" autocapitalize="off" spellcheck="false"
+                     inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false"
                      enterkeyhint="next" placeholder="name@example.com" />
             </div>
           </div>
@@ -10367,7 +10367,7 @@ const LOGIN_HTML=`<!doctype html>
             <label for="code">注册验证码</label>
             <div class="control">
               <input id="code" name="code" type="text" autocomplete="off"
-                     autocapitalize="off" spellcheck="false"
+                     autocapitalize="off" autocorrect="off" spellcheck="false"
                      enterkeyhint="go" placeholder="注册时填写" aria-describedby="code-hint" />
             </div>
             <p class="hint" id="code-hint">仅注册新账号时需要。</p>
