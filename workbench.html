@@ -364,6 +364,7 @@ hr.divider{border:none;border-top:1px solid var(--border-hairline);margin:18px 0
 .shell{display:grid;grid-template-columns:252px minmax(0,1fr);gap:24px;align-items:start}
 .side{position:sticky;top:64px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 76px);max-height:calc(100dvh - 76px);overflow-y:auto;padding-right:2px;scrollbar-width:none}
 .side::-webkit-scrollbar{display:none}
+.side{overscroll-behavior:contain}
 .side .grp{background:var(--bg-glass);backdrop-filter:saturate(190%) blur(24px);-webkit-backdrop-filter:saturate(190%) blur(24px);border:1px solid var(--border-hairline);border-radius:var(--r-group);box-shadow:var(--glass-specular),var(--shadow-panel);padding:7px 8px}
 .side .grp h3{margin:0 4px 4px;font-size:12px;line-height:1.25;font-weight:600;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:6px;color:var(--text-secondary)}
 .side .grp h3 .ic{color:var(--accent);font-size:12px}
