@@ -551,7 +551,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <main id="mainContent" tabindex="-1">
 <div class="head"><div><h1>采集箱</h1><p>在 1688 点一下「采集到微光」，商品直达这里。</p></div>
 <div class="tokenbar authbar" id="authbar">
-<form id="authForm" class="is-hidden" autocomplete="on">
+<form id="authForm" class="is-hidden" autocomplete="on" aria-busy="false">
 <input id="authEmail" type="email" autocomplete="username" maxlength="254" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="邮箱" aria-label="邮箱" required>
 <input id="authPassword" type="password" autocomplete="current-password" minlength="8" maxlength="128" enterkeyhint="go" placeholder="密码" aria-label="密码" required>
 <button id="authLoginBtn" type="submit">登录</button></form>
@@ -785,13 +785,13 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <label>状态</label><div class="seg" role="group" aria-label="生图策划状态">
 <button type="button" data-imstatus="draft" aria-pressed="true" tabindex="0">草案</button><button type="button" data-imstatus="approved" aria-pressed="false" tabindex="-1">已批图</button><button type="button" data-imstatus="done" aria-pressed="false" tabindex="-1">已完成</button></div>
 <label for="imDriveFolder">Google 网盘文件夹 ID（原图存放，ERP 只存 ID 不存图片）</label><input id="imDriveFolder" maxlength="128" placeholder="网盘文件夹 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
-<label for="imAssets">网盘原图（每行17字段，旧6/15字段兼容；含|请写\|：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享yes/no | 干净底稿ID | 贴标badge,logo,watermark | 实物QC yes/no | 颜色QC yes/no | 期望元素数 | 实际元素数 | 参考来源 | 提示词版本 | QC备注 | 分镜类型 | 版本）</label><textarea id="imAssets" rows="3" placeholder="file1 | 主图-白色 | approved | desktop-gpt | https://… | yes | master1 | badge | yes | yes | 6 | 6 | ref-01 | v1 | 绣花6朵对齐 | 主图 | 1"></textarea>
+<label for="imAssets">网盘原图（每行17字段，旧6/15字段兼容；含|请写\|：文件ID | 名称 | 状态 | 来源 | 公开链接 | 分享yes/no | 干净底稿ID | 贴标badge,logo,watermark | 实物QC yes/no | 颜色QC yes/no | 期望元素数 | 实际元素数 | 参考来源 | 提示词版本 | QC备注 | 分镜类型 | 版本）</label><textarea id="imAssets" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="file1 | 主图-白色 | approved | desktop-gpt | https://… | yes | master1 | badge | yes | yes | 6 | 6 | ref-01 | v1 | 绣花6朵对齐 | 主图 | 1"></textarea>
 <label for="imVideoUrl">视频链接（https 公开链接，可选）</label><input id="imVideoUrl" maxlength="2048" inputmode="url" placeholder="https://…/video.mp4" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="imVideoCover">视频封面（https 链接或网盘文件 ID，可选）</label><input id="imVideoCover" maxlength="2048" placeholder="封面链接或网盘 ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <div class="pgrid"><div><label for="imVideoDuration">视频时长（秒）</label><input id="imVideoDuration" type="number" min="0" step="0.1" placeholder="如 25" inputmode="decimal"></div>
 <div><label for="imVideoSize">视频大小（MB）</label><input id="imVideoSize" type="number" min="0" step="0.1" placeholder="如 12" inputmode="decimal"></div></div>
 <label for="imEvidenceSku">证据 SKU（Yandex 路径 /evidence-sku/&lt;SKU&gt;/）</label><input id="imEvidenceSku" maxlength="80" placeholder="如 6694509375" autocapitalize="off" autocorrect="off" spellcheck="false">
-<label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" placeholder="PSD | evidence.psd"></textarea>
+<label for="imEvidence">Yandex 证据文件（每行：类型 | 文件名）</label><textarea id="imEvidence" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="PSD | evidence.psd"></textarea>
 <label>证据文件（上架前完成）</label><div class="seg" role="group" aria-label="证据状态">
 <button type="button" data-evstatus="pending" aria-pressed="true" tabindex="0">待做证据</button><button type="button" data-evstatus="ready" aria-pressed="false" tabindex="-1">证据就绪</button></div>
 <div id="imLifecycle" class="presult" aria-live="polite"></div>
@@ -2265,12 +2265,12 @@ function render(items){
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
 $("refresh").onclick=load;
 $("logoutBtn").onclick=function(){var btn=$("logoutBtn");if(btn.disabled)return;btn.disabled=true;api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(r){var j=(r&&r.j)||{};if(j.ok===false||(r&&typeof r.status==="number"&&r.status>=400)){btn.disabled=false;msg(j.message||"退出失败，仍未退出，请稍后重试",true);return}location.reload()}).catch(function(err){btn.disabled=false;var m=(err&&err.message)?(err.message+"（仍未退出）"):"退出失败，仍未退出，请稍后重试";msg(m,true)})};
-if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventDefault();
- var btn=$("authLoginBtn"),em=$("authEmail"),pw=$("authPassword");btn.disabled=true;
+if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventDefault();if($("authForm").getAttribute("aria-busy")==="true")return;
+ var btn=$("authLoginBtn"),em=$("authEmail"),pw=$("authPassword");btn.disabled=true;em.readOnly=true;pw.readOnly=true;$("authForm").setAttribute("aria-busy","true");
  api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:em.value.trim(),password:pw.value})})
- .then(function(r){btn.disabled=false;if(r.j.ok){location.reload()}else{em.setAttribute("aria-invalid","true");pw.setAttribute("aria-invalid","true");msg(r.j.message||"登录失败，请核对邮箱和密码");pw.focus();if(pw.select)pw.select()}})
- .catch(function(){btn.disabled=false;msg("连不上服务（部署/休眠唤醒中，稍后重试）")})});
- ["authEmail","authPassword"].forEach(function(id){var el=$(id);if(el)el.addEventListener("input",function(){el.removeAttribute("aria-invalid")})})}
+ .then(function(r){btn.disabled=false;em.readOnly=false;pw.readOnly=false;$("authForm").setAttribute("aria-busy","false");if(r.j.ok){location.reload()}else{em.setAttribute("aria-invalid","true");pw.setAttribute("aria-invalid","true");msg(r.j.message||"登录失败，请核对邮箱和密码");pw.focus();if(pw.select)pw.select()}})
+ .catch(function(){btn.disabled=false;em.readOnly=false;pw.readOnly=false;$("authForm").setAttribute("aria-busy","false");msg("连不上服务（部署/休眠唤醒中，稍后重试）")})});
+ ["authEmail","authPassword"].forEach(function(id){var el=$(id);if(el)el.addEventListener("input",function(){el.removeAttribute("aria-invalid")})});if($("authEmail"))$("authEmail").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();if($("authPassword"))$("authPassword").focus()}});}
 if($("search"))$("search").addEventListener("input",function(){if(loaded)render()});
 if($("search"))$("search").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}});
 if($("platform"))$("platform").addEventListener("change",function(){if(loaded)render()});
