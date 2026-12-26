@@ -10336,7 +10336,7 @@ const LOGIN_HTML=`<!doctype html>
           <div class="field rise d1">
             <label for="email">邮箱</label>
             <div class="control">
-              <input id="email" name="email" type="email" autocomplete="email" required
+              <input id="email" name="email" type="email" autocomplete="email" required maxlength="254"
                      inputmode="email" autocapitalize="off" spellcheck="false"
                      enterkeyhint="next" placeholder="name@example.com" />
             </div>
@@ -10425,6 +10425,7 @@ const LOGIN_HTML=`<!doctype html>
         function checkBase() {
           if (!email.value.trim()) { fail(email, "请填写邮箱。"); return false; }
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { fail(email, "邮箱格式不正确。"); return false; }
+          if (email.value.trim().length > 254) { fail(email, "邮箱不能超过 254 位。"); return false; }
           if (!password.value) { fail(password, "请填写密码。"); return false; }
           if (password.value.length < 8) { fail(password, "密码至少 8 位。"); return false; }
           if (password.value.length > 128) { fail(password, "密码不能超过 128 位。"); return false; }
