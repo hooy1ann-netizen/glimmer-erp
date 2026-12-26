@@ -9974,9 +9974,12 @@ const LOGIN_HTML=`<!doctype html>
         var h = new Date().getHours();
         var night = h >= 19 || h < 7;
         var sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.dataset.theme = sysDark || night ? "dark" : "light";
+        var dark = sysDark || night;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        var fl = document.getElementById("favicon-light"), fd = document.getElementById("favicon-dark");
+        if (fl && fd) { fl.media = dark ? "not all" : "(prefers-color-scheme: light)"; fd.media = dark ? "all" : "(prefers-color-scheme: dark)"; }
         var tc = document.getElementById("themeColor");
-        if (tc) tc.content = (sysDark || night) ? "${LOGIN_THEME_COLOR_DARK}" : "${LOGIN_THEME_COLOR_LIGHT}";
+        if (tc) tc.content = dark ? "${LOGIN_THEME_COLOR_DARK}" : "${LOGIN_THEME_COLOR_LIGHT}";
       })();
     </script>
     <style>
