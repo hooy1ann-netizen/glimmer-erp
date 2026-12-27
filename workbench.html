@@ -1119,7 +1119,7 @@ function loadLotmiStores(){if(currentRole!=="superadmin")return;
    var clearSnapshot=lotmiClearKey();
    b.disabled=true;
    api("/api/v1/admin/lotmi-stores/"+stKey,{method:"DELETE"})
-    .then(function(rr){b.disabled=false;if(!rr.j.ok){msg(rr.j.message||"清除失败",true);return}var curClient=$("lotmiClient-"+stKey),curKey=$("lotmiKey-"+stKey);msg(rr.j.message||"已清除");if(!curClient||!curKey||(curClient.value.trim()===""&&curKey.value.trim()===""))loadLotmiStores()})
+    .then(function(rr){b.disabled=false;if(!rr.j.ok){var fMsg=rr.j.message||"清除失败";if(lotmiClearKey()!==clearSnapshot){msg("清除失败，输入已改（"+fMsg+"），请核对后重试",true);return}msg(fMsg,true);return}var curClient=$("lotmiClient-"+stKey),curKey=$("lotmiKey-"+stKey);if(lotmiClearKey()!==clearSnapshot){msg("授权已清除，但输入已改，请核对后重新保存",true);return}msg(rr.j.message||"已清除");if(!curClient||!curKey||(curClient.value.trim()===""&&curKey.value.trim()===""))loadLotmiStores()})
     .catch(function(err){b.disabled=false;var errMsg=(err&&err.message)||"连不上服务，稍后再试";var curClient=$("lotmiClient-"+stKey),curKey=$("lotmiKey-"+stKey);if(curClient&&curKey&&lotmiClearKey()!==clearSnapshot){msg("清除失败，输入已改（"+errMsg+"），请核对后重试",true);return}msg(errMsg,true)})}});
  }).catch(function(){if(seq!==lotmiStoresSeq)return;var box=$("lotmiStores");if(box)box.textContent="连不上服务，稍后刷新"})}
 var onlineProductsSeq=0;
@@ -1792,7 +1792,7 @@ $("offerSaveBtn").onclick=function(){
   btn.disabled=false;
   if(r.j.ok){if(offerSaveKey()!==offerSnapshot){$("offerResult").textContent="刚才保存的是改动前版本，请重新保存货号配置"}else{$("offerResult").textContent="已保存，下一货号预览 "+r.j.preview}
    if(offerStoreSel===payload.store&&$("offerPrefix").value.trim()===payload.prefix&&$("offerDateFormat").value===payload.dateFormat&&$("offerSeparator").value===payload.separator&&Number($("offerSeqDigits").value)===payload.seqDigits&&Number($("offerNextSeq").value)===payload.nextSeq)loadOpsConfig()}
-  else{var m=r.j.message||"保存失败";$("offerResult").textContent=m;msg(m,true)}})
+  else{var m=r.j.message||"保存失败";var offerChanged=false;try{offerChanged=offerSaveKey()!==offerSnapshot}catch(_){}if(offerChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存货号配置";if($("offerResult"))$("offerResult").textContent=m;msg(m,true)}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";if(offerSaveKey()!==offerSnapshot){m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存货号配置"}$("offerResult").textContent=m;msg(m,true)})};
 $("offerAllocBtn").onclick=async function(){
  var btn=$("offerAllocBtn");if(btn.disabled)return;
@@ -1831,7 +1831,7 @@ $("wmSaveBtn").onclick=function(){
   if(r.j.ok){if(wmSaveKey()!==wmSnapshot){msg("刚才保存的是改动前版本，请重新保存水印")}else{msg(r.j.message||"")}
    var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
    if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
-  else{var m=r.j.message||"保存失败";msg(m,true);$("wmList").textContent=m}})
+  else{var m=r.j.message||"保存失败";var wmChanged=false;try{wmChanged=wmSaveKey()!==wmSnapshot}catch(_){}if(wmChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存水印";msg(m,true);if($("wmList"))$("wmList").textContent=m}})
  .catch(function(err){btn.disabled=false;var e=(err&&err.message)||"连不上服务，稍后再试";var m=wmSaveKey()!==wmSnapshot?"输入已改，刚才保存的是改动前版本（"+e+"），请核对并重新保存水印":e;$("wmList").textContent=m;msg(m,true)})};
 $("sfxSaveBtn").onclick=function(){
  var btn=$("sfxSaveBtn");if(btn.disabled)return;btn.disabled=true;
@@ -1844,7 +1844,7 @@ $("sfxSaveBtn").onclick=function(){
   if(r.j.ok){if(sfxSaveKey()!==sfxSnapshot){msg("刚才保存的是改动前版本，请重新保存描述后缀")}else{msg(r.j.message||"")}
    var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
    if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
-  else{var m=r.j.message||"保存失败";msg(m,true);$("sfxList").textContent=m}})
+  else{var m=r.j.message||"保存失败";var sfxChanged=false;try{sfxChanged=sfxSaveKey()!==sfxSnapshot}catch(_){}if(sfxChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存描述后缀";msg(m,true);if($("sfxList"))$("sfxList").textContent=m}})
  .catch(function(err){btn.disabled=false;var e=(err&&err.message)||"连不上服务，稍后再试";var m=sfxSaveKey()!==sfxSnapshot?"输入已改，刚才保存的是改动前版本（"+e+"），请核对并重新保存描述后缀":e;$("sfxList").textContent=m;msg(m,true)})};
 $("msgSaveBtn").onclick=function(){
  var btn=$("msgSaveBtn");if(btn.disabled)return;btn.disabled=true;
@@ -1858,7 +1858,7 @@ $("msgSaveBtn").onclick=function(){
   if(r.j.ok){if(msgSaveKey()!==msgSnapshot){msg("刚才保存的是改动前版本，请重新保存自动消息模板")}else{msg(r.j.message||"")}
    var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
    if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
-  else{var m=r.j.message||"保存失败";msg(m,true);$("msgList").textContent=m}})
+  else{var m=r.j.message||"保存失败";var msgChanged=false;try{msgChanged=msgSaveKey()!==msgSnapshot}catch(_){}if(msgChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存自动消息模板";msg(m,true);if($("msgList"))$("msgList").textContent=m}})
  .catch(function(err){btn.disabled=false;var e=(err&&err.message)||"连不上服务，稍后再试";var m=msgSaveKey()!==msgSnapshot?"输入已改，刚才保存的是改动前版本（"+e+"），请核对并重新保存自动消息模板":e;$("msgList").textContent=m;msg(m,true)})};
 $("msgPreviewBtn").onclick=function(){
  var btn=$("msgPreviewBtn");if(btn.disabled)return;btn.disabled=true;
@@ -1881,7 +1881,7 @@ $("oglSaveBtn").onclick=function(){
   if(r.j.ok){msg(oglSaveKey()!==oglSnapshot?"刚才保存的是改动前版本，请重新保存组包任务":(r.j.message||"已保存"));
    var cfg=opsConfigCache&&opsConfigCache.offerNoConfigs&&opsConfigCache.offerNoConfigs[offerStoreSel];
    if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
-  else{var m=r.j.message||"保存失败";msg(m,true);$("oglList").textContent=m}})
+  else{var m=r.j.message||"保存失败";var oglChanged=false;try{oglChanged=oglSaveKey()!==oglSnapshot}catch(_){}if(oglChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存组包任务";msg(m,true);if($("oglList"))$("oglList").textContent=m}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";if(oglSaveKey()!==oglSnapshot){var g="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存组包任务";$("oglList").textContent=g;msg(g,true);return}$("oglList").textContent=m;msg(m,true)})};
 function genInvite(){var btn=$("genInviteBtn");if(btn.disabled)return;btn.disabled=true;
  var days=Number($("inviteDays").value)||7;var genInviteKey=function(){return String(Number($("inviteDays").value)||7)};var inviteSnapshot=genInviteKey();
@@ -2511,7 +2511,7 @@ if($("imageSave"))$("imageSave").onclick=function(){
    evidenceSku:$("imEvidenceSku").value.trim(),
    evidenceFiles:$("imEvidence").value.split("\n").map(function(line){var a=line.split("|").map(function(x){return x.trim()});
     return{kind:a[0]||"",name:a[1]||""}}).filter(function(e){return e.kind||e.name}).slice(0,60)}})})
- .then(function(r){$("imageSave").disabled=false;if(r.j.ok){if(imageItemId===saveImageId&&imageSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存策划",true);load()}else{msg(r.j.message||r.j.error||"");if(imageItemId===saveImageId)closeImagePlan();load()}}else{msg(r.j.message||r.j.error||"",true)}})
+ .then(function(r){$("imageSave").disabled=false;if(r.j.ok){if(imageItemId===saveImageId&&imageSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存策划",true);load()}else{msg(r.j.message||r.j.error||"");if(imageItemId===saveImageId)closeImagePlan();load()}}else{msg(r.j.message||r.j.error?(function(em){var ch=false;try{ch=imageItemId===saveImageId&&imageSaveKey()!==saveKey}catch(_){}return ch?"输入已改，刚才保存的是改动前版本（"+em+"），请核对并重新保存策划":em})(r.j.message||r.j.error||""):(function(){var ch=false;try{ch=imageItemId===saveImageId&&imageSaveKey()!==saveKey}catch(_){}return ch?"输入已改，刚才保存的是改动前版本，请核对并重新保存策划":""})(),true)}})
  .catch(function(err){$("imageSave").disabled=false;var em=(err&&err.message)||"连不上服务，稍后再试";if(imageItemId===saveImageId&&imageSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本（"+em+"），请核对并重新保存策划",true)}else{msg(em,true)}})};
 if($("manualSave"))$("manualSave").onclick=function(){
  var title=$("mTitle").value.trim(),url=$("mUrl").value.trim();
@@ -2521,7 +2521,7 @@ if($("manualSave"))$("manualSave").onclick=function(){
  $("manualSave").disabled=true;
  var manualSaveKey=function(){return [$("mTitle").value,$("mUrl").value,$("mShop").value,$("mNote").value,$("mPrice").value].join("\u0001")};var saveKey=manualSaveKey();
  api("/api/v1/collect",{method:"POST",body:JSON.stringify(body)}).then(function(r){
-  $("manualSave").disabled=false;if(r.j.ok){if(manualSaveKey()!==saveKey){msg("输入已改，刚才新建的是改动前版本，如需按新内容再建请确认后重新保存",true);load()}else{msg(r.j.message||""); closeManual();load()}}else{msg(r.j.message||"",true);if(r.status===409)load()}})
+  $("manualSave").disabled=false;if(r.j.ok){if(manualSaveKey()!==saveKey){msg("输入已改，刚才新建的是改动前版本，如需按新内容再建请确认后重新保存",true);load()}else{msg(r.j.message||""); closeManual();load()}}else{msg(r.j.message!=null&&0?"":(function(){var em=r.j.message||"",ch=false;try{ch=manualSaveKey()!==saveKey}catch(_){}return ch?"输入已改，刚才新建的是改动前版本"+(em?"（"+em+"）":"")+"，请核对后重新保存":em})(),true);if(r.status===409)load()}})
  .catch(function(err){$("manualSave").disabled=false;var em=(err&&err.message)||"连不上服务，稍后再试";msg(manualSaveKey()!==saveKey?"输入已改，刚才新建的是改动前版本（"+em+"），请核对后重新保存":em,true)})};
 if($("genInviteBtn"))$("genInviteBtn").onclick=genInvite;
 if($("refreshAdminBtn"))$("refreshAdminBtn").onclick=loadAdmin;
@@ -2590,7 +2590,7 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   watermarkEnabled:$("presetWatermark").value==="on"};
  var presetSaveKey=function(){return [$("presetName").value,$("presetStore").value,$("presetWarehouse").value,$("presetStock").value,$("presetProfit").value,$("presetMultiplier").value,$("presetOfferPrefix").value,$("presetSuffix").value,$("presetWatermark").value].join("\u0001")};var saveKey=presetSaveKey();
  api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(payload)})
-  .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){msg((r&&r.j&&r.j.message)||"预设保存失败",true);return}if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存预设",true);loadPresets();return}msg(r.j.message||"预设已保存");loadPresets()})
+  .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"预设保存失败";var presetChanged=false;try{presetChanged=presetSaveKey()!==saveKey}catch(_){}if(presetChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设";msg(m,true);return}if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存预设",true);loadPresets();return}msg(r.j.message||"预设已保存");loadPresets()})
   .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"预设保存失败，请稍后重试";if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设",true);return}msg(m,true)})};
 /* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
 var aiSettingsSeq=0;
@@ -2607,7 +2607,7 @@ if($("aiSaveBtn"))$("aiSaveBtn").onclick=function(){
  btn.disabled=true;
  api("/api/v1/admin/ai-settings",{method:"POST",
   body:JSON.stringify({apiKey:key,model:model})})
-  .then(function(r){btn.disabled=false;if(!r.j.ok){msg(r.j.message||"保存失败",true);return}if(aiSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存 AI 设置",true);loadAiSettings();return}if($("aiKey").value.trim()===key)$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})
+  .then(function(r){btn.disabled=false;if(!r.j.ok){var m=r.j.message||"保存失败";var aiChanged=false;try{aiChanged=aiSaveKey()!==saveKey}catch(_){}if(aiChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存 AI 设置";msg(m,true);return}if(aiSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存 AI 设置",true);loadAiSettings();return}if($("aiKey").value.trim()===key)$("aiKey").value="";msg(r.j.message||"已保存");loadAiSettings()})
   .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";if(aiSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存 AI 设置",true);return}msg(m,true)})};
 if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
  var btn=$("aiClearBtn");if(btn.disabled)return;
