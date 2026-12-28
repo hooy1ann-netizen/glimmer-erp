@@ -2238,9 +2238,13 @@ function renderPricing(){var r=readPricingForm(),box=$("prResult");
  renderPricingTiersRow(calcPricingTiers(r.p),r.p.priceTier)+
  '<div class="basis">口径：到手=卡价−电子服务费−收单−佣金，纯利润=到手−采购价−运费，利润率÷到手；含2027增值税字段：vat2027=卡价×22/122，税后到手=到手−vat2027，税后纯利润=纯利润−vat2027，税后利润率=税后纯利润÷税后到手；不含广告、type122 中介费（基数未明）。卡价=最高价×'+(r.p.cardRatio*100).toFixed(0)+'% 为促销/助推假设，上架后以直读卡价与佣金率回填复核。</div>';
  return{p:r.p,c:c}}
-function pricingBadge(it){var p=it.pricing;if(!p)return'<span class="pricebadge"><span class="seg-i">定价：尚未定价</span></span>';
+function pricingBadge(it){var vs=it.autoChain&&it.autoChain.pricingVariants;
+ if(vs&&vs.length){var priced=vs.filter(function(v){return !v.error});
+  if(priced.length)return '<span class="pricebadge"><span class="seg-i">定价（扣2027税净¥25）</span>'+priced.map(function(v){return '<span class="seg-i">'+esc(v.specValue)+' 卡价 '+money(v.cardPrice)+' / 最高价 '+money(v.maxPrice)+' / 税后净 '+money(v.profitAfterVat)+'</span>'}).join("")+'</span>';
+  return '<span class="pricebadge"><span class="seg-i">定价：缺实测毛重，未编价</span></span>'}
+ var p=it.pricing;if(!p)return'<span class="pricebadge"><span class="seg-i">定价：尚未定价</span></span>';
  var c=calcPricing(p);if(!c)return"";
- return '<span class="pricebadge"><span class="seg-i">定价</span><span class="seg-i">最高价 '+money(c.maxPrice)+'</span><span class="seg-i">卡价 '+money(c.cardPrice)+'</span><span class="seg-i">纯利润率 '+(c.profitRate===null?'—（到手≤0）':(c.profitRate*100).toFixed(1)+'%')+'</span></span>'}
+ return '<span class="pricebadge"><span class="seg-i">定价</span><span class="seg-i">最高价 '+money(c.maxPrice)+'</span><span class="seg-i">卡价 '+money(c.cardPrice)+'</span></span>'}
 function openPricing(it){priceItemId=it.id;var p=it.pricing||{};
  $("priceSub").textContent=String(it.title||"").slice(0,60)+" · 按 2026-12-17 定版口径测算";
  function set(id,v){$(id).value=v===null||v===undefined?"":String(v)}
