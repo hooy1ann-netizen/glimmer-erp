@@ -1577,9 +1577,15 @@ function batchPreview(items,body,templates){
         if(seenUnread)return null}
       return null};
     selected=[];
+    const seenItemIds=new Set();
     for(const row of tableRows){
       const it=matchRow(row);
       if(!it)continue;
+      const itId=safeGet(it,"id");
+      if(itId!==UNREADABLE&&itId!==null&&itId!==undefined&&itId!==""){
+        const k=String(itId);
+        if(seenItemIds.has(k))continue;
+        seenItemIds.add(k)}
       const o=snapItem(it);
       o.listingDraft=cleanListingDraft(tableRowToDraft(row,tpl,it),it);
       o._tableRow=row;selected.push(o)}
@@ -1656,10 +1662,10 @@ function batchPreview(items,body,templates){
     const d=safeGet(it,"listingDraft");
     if(!d||d===UNREADABLE||typeof d!=="object")continue;
     const st=safeGet(d,"store");
-    const stKey=(typeof st==="string")?st:"";
+    const stKey=(typeof st==="string")?st.trim().toLowerCase():"";
     if(!boxByStore.has(stKey))boxByStore.set(stKey,new Map());
     const om=boxByStore.get(stKey);
-    const addBox=(oid)=>{if(typeof oid==="string"&&oid){if(!om.has(oid))om.set(oid,new Set());om.get(oid).add(itId)}};
+    const addBox=(oid)=>{if(typeof oid==="string"){const k=oid.trim();if(k){if(!om.has(k))om.set(k,new Set());om.get(k).add(itId)}}};
     const oid=safeGet(d,"offerId");
     if(oid!==UNREADABLE)addBox(oid);
     const vs=safeGet(d,"variants");
@@ -1671,18 +1677,20 @@ function batchPreview(items,body,templates){
   }
   const seenByStore=new Map();
   for(const e of entries){
-    const st=e.store||"";
+    const st=typeof e.store==="string"?e.store.trim().toLowerCase():"";
     if(!seenByStore.has(st))seenByStore.set(st,new Set());
     const seen=seenByStore.get(st);
     const om=boxByStore.get(st);
     const dups=e.offerIds.filter(id=>{
-      if(seen.has(id))return true;
-      const owners=om&&om.get(id);
+      const k=typeof id==="string"?id.trim():"";
+      if(!k)return false;
+      if(seen.has(k))return true;
+      const owners=om&&om.get(k);
       if(!owners)return false;
       for(const oid of owners)if(oid!==e.itemId)return true;
       return false;
     });
-    for(const id of e.offerIds)seen.add(id);
+    for(const id of e.offerIds){const k=typeof id==="string"?id.trim():"";if(k)seen.add(k)}
     if(dups.length){
       e.ready=false;
       e.errors=[...(e.errors||[]),{field:"offerId",message:"同店铺存在重复 offer_id: "+dups.join(", ")}]}}
@@ -1720,6 +1728,25 @@ async function submitListingBatch(items,body,opts){
       message:"共选中 "+prev.selectedTotal+" 件，仅支持单批最多 100 件（漏 "+prev.omittedCount+" 件），整批已拦截未提交；请分批提交，或明确 allowTruncated=true 仅提交前 100 件"};
   const ready=prev.entries.filter(e=>e.ready);
   if(!ready.length)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"没有可提交商品，先修草稿错误"};
+  const normId=v=>v===null||v===undefined?"":String(v).trim();
+  const itemById=new Map();
+  if(Array.isArray(items))for(const it of items){
+    if(!it||typeof it!=="object")continue;
+    const itId=safeGet(it,"id");
+    if(itId!==UNREADABLE){const k=normId(itId);if(k)itemById.set(k,it)}
+  }
+  for(const e of ready){
+    const it=itemById.get(normId(e.itemId));
+    if(!it)continue;
+    const subV=safeGet(it,"listingSubmission");
+    if(subV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
+    if(subV&&typeof subV==="object"){
+      const stV=safeGet(subV,"status");
+      if(stV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
+      const stNorm=typeof stV==="string"?stV.trim().toLowerCase():"";
+      if(stNorm==="submitted"||stNorm==="submitting")return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品已提交或提交中（"+(e.itemId||"")+"），整批已拦截未提交"};
+    }
+  }
   let allowPartialV;
   if(ready.length!==prev.entries.length){
     allowPartialV=safeGet(o,"allowPartial");
