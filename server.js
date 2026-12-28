@@ -6403,7 +6403,8 @@ async function fetchOverview(storeName,days,opts){
         Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
         if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
         const byStatus={},amounts={};let unknownAmounts=0;
-        for(const o of r.items){byStatus[o.status||"unknown"]=(byStatus[o.status||"unknown"]||0)+1;
+        for(const o of r.items){const st=o.status||"unknown";byStatus[st]=(byStatus[st]||0)+1;
+          if(st==="cancelled"||st==="returned")continue;
           for(const pr of o.products){
             if(pr.quantity===0)continue;
             const cur=typeof pr.currency==="string"?pr.currency.trim().toUpperCase():"";
