@@ -6973,13 +6973,13 @@ const r2=n=>Math.round(n*100)/100;
 function pricingNum(v){const n=parsePrice(v);return Number.isFinite(n)?n:null}
 function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
   const mp=pricingNum(maxPrice),wg=pricingNum(weightG);
-  if(mp===null||wg===null)return{error:"运费测算最高价/毛重须为有效数字"};
+  if(mp===null||mp<0.01||wg===null||wg<1||wg>200000)return{error:"运费测算最高价(>=0.01)/毛重(1–200000g)须为有效数字"};
   const dim=v=>(v===null||v===undefined||v==="")?null:pricingNum(v);
   const len=dim(lenCm),wid=dim(widCm),hei=dim(heiCm);
-  if((lenCm!==null&&lenCm!==undefined&&lenCm!==""&&len===null)||
-     (widCm!==null&&widCm!==undefined&&widCm!==""&&wid===null)||
-     (heiCm!==null&&heiCm!==undefined&&heiCm!==""&&hei===null))
-    return{error:"运费测算包装长宽高须为有效数字"};
+  if((lenCm!==null&&lenCm!==undefined&&lenCm!==""&&(len===null||len<=0))||
+     (widCm!==null&&widCm!==undefined&&widCm!==""&&(wid===null||wid<=0))||
+     (heiCm!==null&&heiCm!==undefined&&heiCm!==""&&(hei===null||hei<=0)))
+    return{error:"运费测算包装长宽高须为大于 0 的有效数字"};
   const valueRub=mp*FX_RUB;
   const band=valueRub<=1500?0:valueRub<=7000?1:2;
   const heavy=wg>(band===0?500:band===1?2000:5000);
@@ -6987,8 +6987,11 @@ function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
   // 体积重只在 Big/Premium Big 算(÷12 cm→g)，计费重取大
   let billG=wg,volG=null;
   if(heavy&&band>0&&len>0&&wid>0&&hei>0){volG=len*wid*hei/12;billG=Math.max(wg,volG)}
+  const freight=r2(t[1]+t[2]*billG/1000);
+  if(![valueRub,billG,freight].every(Number.isFinite)||(volG!==null&&!Number.isFinite(volG)))
+    return{error:"运费测算结果无效"};
   return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
-    freightP:t[1],freightQ:t[2],freight:r2(t[1]+t[2]*billG/1000)}}
+    freightP:t[1],freightQ:t[2],freight}}
 const ELASTIC_PRICE_BASIS="售价=弹性后卡价，最高价由系统反推";
 function elasticHighestForCard(targetCard,cardRatio=0.88){
   const tc=parsePrice(targetCard);
@@ -7017,16 +7020,16 @@ function pricingSnap(p){
   const cardRatio=(raw.cardRatio===null||raw.cardRatio===undefined)?0.88:pricingNum(raw.cardRatio);
   const weightG=pricingNum(raw.weightG),commissionRate=pricingNum(raw.commissionRate),
     purchasePrice=pricingNum(raw.purchasePrice);
-  if(cardRatio===null||weightG===null||commissionRate===null||purchasePrice===null)return null;
+  if(cardRatio===null||cardRatio<0.1||cardRatio>1||weightG===null||weightG<1||weightG>200000||commissionRate===null||commissionRate<0||commissionRate>0.9||purchasePrice===null||purchasePrice<0.01)return null;
   const dim=v=>(v===null||v===undefined||v==="")?null:pricingNum(v);
   const lenCm=dim(raw.lenCm),widCm=dim(raw.widCm),heiCm=dim(raw.heiCm);
-  if((raw.lenCm!==null&&raw.lenCm!==undefined&&raw.lenCm!==""&&lenCm===null)||
-     (raw.widCm!==null&&raw.widCm!==undefined&&raw.widCm!==""&&widCm===null)||
-     (raw.heiCm!==null&&raw.heiCm!==undefined&&raw.heiCm!==""&&heiCm===null))return null;
+  if((raw.lenCm!==null&&raw.lenCm!==undefined&&raw.lenCm!==""&&(lenCm===null||lenCm<=0))||
+     (raw.widCm!==null&&raw.widCm!==undefined&&raw.widCm!==""&&(widCm===null||widCm<=0))||
+     (raw.heiCm!==null&&raw.heiCm!==undefined&&raw.heiCm!==""&&(heiCm===null||heiCm<=0)))return null;
   return{cardRatio,weightG,lenCm,widCm,heiCm,commissionRate,purchasePrice}}
 function calcAtMax(p,maxPrice){
   const snap=pricingSnap(p),mp=pricingNum(maxPrice);
-  if(!snap||mp===null)return{error:"定价测算输入不可读或须为有效数字"};
+  if(!snap||mp===null||mp<0.01)return{error:"定价测算输入不可读或须为有效数字"};
   const{cardRatio,weightG,lenCm,widCm,heiCm,commissionRate,purchasePrice}=snap;
   const cardPrice=mp*cardRatio,discount=mp-cardPrice;
   const fr=freightTier(mp,weightG,lenCm,widCm,heiCm);
@@ -7088,7 +7091,7 @@ function calcPricing(p){ // p 已清洗；mode=card 按目标卡价(弹性后售
     if(tcRaw===null||tcRaw===undefined){tcRaw=safeGet(p,"elasticCardPrice");
       if(tcRaw===UNREADABLE)return{error:"定价测算输入不可读"}}
     const tc=pricingNum(tcRaw);
-    if(tc===null||snap.cardRatio===0)return{error:"目标卡价须为有效数字"};
+    if(tc===null||tc<0.01||snap.cardRatio===0)return{error:"目标卡价须为大于等于 0.01 的有效数字"};
     return calcAtMax(snap,tc/snap.cardRatio);
   }
   const trRaw=safeGet(p,"targetRate");
@@ -8508,21 +8511,66 @@ async function fetchContentRating(storeName,skus,opts){
    结果落 autoChain + pricing，缺项如实列 missing 不编造；包装/佣金假设明示。 */
 function parseSkuWeights(text,item){
   const out=new Map();if(typeof text!=="string"||!item||!Array.isArray(item.skus))return out;
-  const clauses=text.split(/[;；\n]+/);
+  let safeText=text.replace(/[\uFF10-\uFF19\uFF0E\uFF0D\uFF27\uFF47\uFF2B\uFF4B]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  const commaTokens=[],coreCount=new Map();
+  for(const sku of item.skus){
+    const v=String((sku&&sku.specValue)||"").trim();if(!v)continue;
+    const core=v.replace(/（[^）]*）|\([^)]*\)/g,"").trim();
+    const coreFlat=core.replace(/\s+/g,"");
+    if(coreFlat)coreCount.set(coreFlat,(coreCount.get(coreFlat)||0)+1);
+    if(/[,，]/.test(v))commaTokens.push(v);
+    if(core&&core!==v&&/[,，]/.test(core))commaTokens.push(core);
+  }
+  let p1="\uE001",p2="\uE002";
+  if(commaTokens.length){
+    while(safeText.includes(p1))p1+="\uE001";
+    while(safeText.includes(p2)||p2===p1)p2+="\uE002";
+    commaTokens.sort((a,b)=>b.length-a.length);
+    for(const tok of commaTokens){
+      const re=new RegExp(tok.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/,/g,"\\s*,\\s*").replace(/，/g,"\\s*，\\s*"),"g");
+      safeText=safeText.replace(re,m=>m.replace(/,/g,p1).replace(/，/g,p2));
+    }
+  }
+  safeText=safeText.replace(/(\d{1,3}(?:,\d{3})+)(?=(?:\.\d+)?\s*(?:kg|千克|公斤|斤|g|克))/gi,m=>m.replace(/,/g,""));
+  const clauses=safeText.split(/[;；,，\n]+/).map(c=>commaTokens.length?c.split(p1).join(",").split(p2).join("，"):c);
   for(const clause of clauses){
-    const wm=[...clause.matchAll(/(\d+(?:\.\d+)?)\s*(kg|千克|g|克)/gi)];
+    const flat=clause.replace(/\s+/g,"");
+    const wm=[...flat.matchAll(/(-?)(\d+(?:\.\d+)?)(?:(kg|千克|公斤)(?:(\d+(?:\.\d+)?)(g|克))?|(斤|g|克))/gi)]
+      .filter(m=>!m[1])
+      .map(m=>({
+        start:m.index,end:m.index+m[0].length,
+        g:m[3]?parseFloat(m[2])*1000+(m[4]?parseFloat(m[4]):0):(m[6]==="斤"?parseFloat(m[2])*500:parseFloat(m[2]))
+      }));
     if(!wm.length)continue;
+    const rawMatched=[];
     for(const sku of item.skus){
       const v=String((sku&&sku.specValue)||"");if(!v)continue;
+      const full=v.replace(/\s+/g,"");
       const core=v.replace(/（[^）]*）|\([^)]*\)/g,"").replace(/\s+/g,"");
-      const idx=clause.replace(/\s+/g,"").indexOf(core);
+      let idx=full?flat.indexOf(full):-1,len=full.length;
+      if(idx<0&&core&&(coreCount.get(core)||0)===1){idx=flat.indexOf(core);len=core.length}
       if(idx<0)continue;
-      // 取离规格名最近的重量
-      let best=null,bd=1e9;const flat=clause.replace(/\s+/g,"");
-      for(const m of wm){const mi=flat.indexOf(m[0].replace(/\s+/g,""));const d=Math.abs(mi-idx);if(d<bd){bd=d;best=m}}
+      rawMatched.push({v,start:idx,end:idx+len});
+    }
+    if(!rawMatched.length)continue;
+    rawMatched.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);
+    const matched=[];
+    for(const m of rawMatched){if(!matched.some(k=>m.start<k.end&&k.start<m.end))matched.push(m)}
+    matched.sort((a,b)=>a.start-b.start);
+    const weightFirst=wm[0].start<matched[0].start;
+    for(let i=0;i<matched.length;i++){
+      const s=matched[i];
+      const lo=weightFirst?(i>0?matched[i-1].end:0):s.end;
+      const hi=weightFirst?s.start:(i+1<matched.length?matched[i+1].start:flat.length);
+      const cands=wm.filter(w=>w.start>=lo&&w.end<=hi);
+      let best=null,bd=1e9;
+      for(const w of cands){
+        const d=w.end<=s.start?s.start-w.end:(w.start>=s.end?w.start-s.end:0);
+        if(d<bd){bd=d;best=w}
+      }
       if(!best)continue;
-      let g=parseFloat(best[1]);if(/kg|千克/i.test(best[2]))g*=1000;
-      if(g>=1&&g<=200000)out.set(v,Math.ceil(g));
+      const g=best.g;
+      if(g>=1&&g<=200000)out.set(s.v,Math.ceil(g));
     }
   }
   return out}
@@ -8538,26 +8586,55 @@ function applySkuWeights(item,texts){
   return{item:{...item,skus},assignments}}
 function autoCollectChain(rawItem,instruction){
   const missing=[],notes=[];
-  const wApplied=applySkuWeights(rawItem,[instruction,rawItem&&rawItem.note]);
+  const safeGet=(obj,key)=>{if(!obj||typeof obj!=="object")return undefined;try{return obj[key]}catch{return undefined}};
+  const wApplied=applySkuWeights(rawItem,[instruction,safeGet(rawItem,"note")]);
   const item=wApplied.item;const weightAssignments=wApplied.assignments;
   if(weightAssignments.length)notes.push("毛重已写入规格字段："+weightAssignments.map(a=>a.specValue+" "+a.weightG+"g").join("；"));
-  let specSelection=(item&&item.specSelection)||null;
+  let specSelection=safeGet(item,"specSelection")||null;
   if(typeof instruction==="string"&&/只保留|只留|只上|只上架|规格/.test(instruction)){
     const r=parseSpecInstruction(instruction,item);
     if(r.error)missing.push("规格筛选失败："+r.error);else specSelection=r.selection}
   const selSkus=selectedSkus(item,specSelection);
   const copy=generateListingCopy(item,selSkus,{});
   missing.push(...(copy.missing||[]));
-  const commissionRate=(item&&item.pricing&&item.pricing.commissionRate)!=null?item.pricing.commissionRate:0.20;
-  if(!(item&&item.pricing&&item.pricing.commissionRate!=null))missing.push("佣金率按 20% 假设测算，上架后直读真实佣金复核");
+  const v0=(copy.variants&&copy.variants[0])||{};
+  const titleErrs=validatePenguinTitle(copy.titleRu,copy.facts,ruColorOf(v0.color),v0.size);
+  const tagErrs=validatePenguinHashtags(copy.hashtags,copy.facts);
+  const curDraftRaw=safeGet(item,"listingDraft");
+  const curDraft=curDraftRaw&&typeof curDraftRaw==="object"&&!Array.isArray(curDraftRaw)?curDraftRaw:null;
+  const hasTitle=Boolean(curDraft&&typeof curDraft.titleRu==="string"&&curDraft.titleRu.trim());
+  const hasHashtags=Boolean(curDraft&&((Array.isArray(curDraft.hashtags)&&curDraft.hashtags.some(t=>typeof t==="string"&&t.trim()))||(typeof curDraft.hashtags==="string"&&curDraft.hashtags.trim())));
+  const hasDesc=Boolean(curDraft&&typeof curDraft.descriptionRu==="string"&&curDraft.descriptionRu.trim());
+  const curPriceObj=curDraft&&curDraft.price&&typeof curDraft.price==="object"&&!Array.isArray(curDraft.price)?curDraft.price:null;
+  const curHigh=curPriceObj?optPrice(curPriceObj.highest):null;
+  const curCard=curPriceObj?optPrice(curPriceObj.card):null;
+  const curOld=curPriceObj?optPrice(curPriceObj.old):null;
+  const hasFullPrice=curHigh!==null&&curCard!==null&&curOld!==null;
+  const draftFill={};
+  if(!hasTitle){
+    if(copy.titleRu&&!titleErrs.length)draftFill.titleRu=copy.titleRu;
+    else missing.push("自动标题未通过企鹅公式校验，未灌入草稿："+(titleErrs.length?titleErrs.join("；"):"标题为空"));
+  }
+  if(!hasHashtags){
+    if(Array.isArray(copy.hashtags)&&copy.hashtags.length&&!tagErrs.length)draftFill.hashtags=copy.hashtags.slice();
+    else missing.push("自动标签未通过企鹅公式校验，未灌入草稿："+(tagErrs.length?tagErrs.join("；"):"标签为空"));
+  }
+  if(!hasDesc){
+    const descRu=typeof copy.descriptionRu==="string"?copy.descriptionRu.trim():"";
+    if(descRu&&descRu.length<=5000)draftFill.descriptionRu=descRu;
+    else if(descRu.length>5000)missing.push("自动简介超过 5000 字（当前 "+descRu.length+" 字），未灌入草稿");
+  }
+  const itemPricing=safeGet(item,"pricing");
+  const commissionRate=(itemPricing&&itemPricing.commissionRate)!=null?itemPricing.commissionRate:0.20;
+  if(!(itemPricing&&itemPricing.commissionRate!=null))missing.push("佣金率按 20% 假设测算，上架后直读真实佣金复核");
   /* 定价口径：逐规格实测毛重（sku.weightG）+扣2027税净利润¥25（¥20–30中值）反推；
      无实测毛重不借用300g、不编价，如实列缺项。尺寸有则带，无则空（轻小件不算体积重）。 */
   const targetProfitAfterVat=25;
   const pricingVariants=selSkus.map((sku,i)=>{
     const specValue=(sku&&sku.specValue)||("规格"+(i+1));
-    const purchase=pricingNum(sku&&sku.price)??pricingNum(copy.variants[i]&&copy.variants[i].purchasePrice)??pricingNum(item&&item.price);
+    const purchase=pricingNum(sku&&sku.price)??pricingNum(copy.variants[i]&&copy.variants[i].purchasePrice)??pricingNum(safeGet(item,"price"));
     const weightG=pricingNum(sku&&sku.weightG);
-    if(!purchase){missing.push("规格「"+specValue+"」采购价缺失，无法定价");return{specValue,purchasePrice:null,weightG,error:"采购价缺失"}}
+    if(!Number.isFinite(purchase)||purchase<=0){missing.push("规格「"+specValue+"」采购价缺失，无法定价");return{specValue,purchasePrice:null,weightG,error:"采购价缺失"}}
     if(weightG===null||weightG<1){missing.push("规格「"+specValue+"」实测毛重缺失，未用借用300g定价，请补毛重(g)");return{specValue,purchasePrice:purchase,weightG:null,error:"实测毛重缺失"}}
     const tierInput={purchasePrice:purchase,weightG:Math.ceil(weightG),
       lenCm:pricingNum(sku.lenCm),widCm:pricingNum(sku.widCm),heiCm:pricingNum(sku.heiCm),
@@ -8578,9 +8655,93 @@ function autoCollectChain(rawItem,instruction){
     pricingTiers={vatProfit25:{maxPrice:pricingCalc.maxPrice,cardPrice:pricingCalc.cardPrice,
       listPrice:pricingCalc.listPrice,profitAfterVat:pricingCalc.profitAfterVat,
       profitRateAfterVat:pricingCalc.profitRateAfterVat,targetProfitAfterVat}};}
+  if(!hasFullPrice&&priced.length){
+    const allVariantsPriced=pricingVariants.length>0&&priced.length===pricingVariants.length;
+    const sameMultiPrice=priced.every(v=>v.maxPrice===priced[0].maxPrice&&v.cardPrice===priced[0].cardPrice&&v.listPrice===priced[0].listPrice);
+    if(!sameMultiPrice){
+      missing.push("多规格定价不一致，未自动灌入草稿顶层价，请按规格分别核价");
+    }else if(allVariantsPriced&&pricingCalc){
+      const nextHigh=curHigh!==null?curHigh:optPrice(pricingCalc.maxPrice);
+      const nextCard=curCard!==null?curCard:optPrice(pricingCalc.cardPrice);
+      const nextOld=curOld!==null?curOld:optPrice(pricingCalc.listPrice);
+      if(nextCard!==null&&nextHigh!==null&&nextOld!==null&&nextCard<=nextHigh&&nextHigh<=nextOld){
+        draftFill.price={highest:nextHigh,card:nextCard,old:nextOld};
+      }else{
+        missing.push("自动定价不满足卡价≤最高价≤划线价，未灌入草稿价格");
+      }
+    }
+  }
+  const listingDraft=Object.keys(draftFill).length?{...(curDraft||{}),...draftFill}:null;
+  let imagePlan=null;
+  const curPlanRaw=safeGet(item,"imagePlan");
+  const curPlan=curPlanRaw&&typeof curPlanRaw==="object"&&!Array.isArray(curPlanRaw)?curPlanRaw:null;
+  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)));
+  if(!hasExistingPlan){
+    const colors=[...new Set((copy.variants||[]).map(v=>v&&v.color).filter(Boolean))];
+    const itemImage=safeGet(item,"image");
+    const itemImages=safeGet(item,"images");
+    const hasImageSource=Boolean((typeof itemImage==="string"&&itemImage.trim())||(Array.isArray(itemImages)&&itemImages.some(u=>typeof u==="string"&&u.trim()))||selSkus.some(s=>s&&((typeof s.image==="string"&&s.image.trim())||(typeof s.img==="string"&&s.img.trim())||(typeof s.imageUrl==="string"&&s.imageUrl.trim()))));
+    if(!selSkus.length)missing.push("无变体规格，生图策划按单品草案生成，请补全规格后再细化");
+    if(!hasImageSource)missing.push("无原商品图源，生图前请先补齐原图参考，不得编造细节");
+    const itemCategory=safeGet(item,"category");
+    const itemTitle=safeGet(item,"title");
+    const badgeInfo=badgeForCategory({category:(copy.facts&&copy.facts.category)||itemCategory||"",title:itemTitle||""});
+    const badgeText=badgeInfo&&badgeInfo.badge?badgeInfo.badge:"";
+    const badgeNote=badgeText?("右上徽章「"+badgeText+"」"):"不加春季徽章";
+    const shots=[];
+    const variantLabels=colors.length>1?colors:(selSkus.length>1?[...new Set(selSkus.map((s,i)=>String((s&&s.specValue)||("规格"+(i+1))).trim()).filter(Boolean))]:[]);
+    if(variantLabels.length>1){
+      for(const vLabel of variantLabels.slice(0,6)){
+        shots.push({
+          kind:"main",
+          title:"白底主图（专属规格："+vLabel+"）",
+          copyRu:badgeText||((copy.facts&&copy.facts.category)||""),
+          note:"多变体每规格专属白底主图（"+vLabel+"），严禁串色；干净底稿后贴右下透明Logo、"+badgeNote+"，俄语标注柔和。"
+        });
+      }
+    }else{
+      const singleColor=colors[0]||"";
+      shots.push({
+        kind:"main",
+        title:"白底主图"+(singleColor?"（单色："+singleColor+"）":""),
+        copyRu:badgeText||((copy.facts&&copy.facts.category)||""),
+        note:"白底主图，单色全图同色不串色；干净底稿后贴右下透明Logo、"+badgeNote+"，俄语标注柔和。"
+      });
+    }
+    shots.push({
+      kind:"scene",
+      title:"生活场景图",
+      copyRu:"Удобно каждый день",
+      note:"日常自然生活场景，姿态放松不生硬；"+(colors.length===1?"全图保持「"+colors[0]+"」同色":"与实物一致不串色")+"，右下透明Logo，俄语标注柔和。"
+    });
+    const paramRu=[copy.facts&&copy.facts.material,copy.facts&&copy.facts.dimension].filter(Boolean).join(" · ")||"Детали и характеристики";
+    shots.push({
+      kind:"detail",
+      title:"参数/细节特写",
+      copyRu:paramRu,
+      note:"展示已有参数与实物细节，无证据不编造；右下透明Logo，俄语标注柔和。"
+    });
+    if(copy.facts&&copy.facts.craftKnown){
+      shots.push({
+        kind:"craft",
+        title:"工艺特写",
+        copyRu:copy.facts.craft||"Деталь отделки",
+        note:"有工艺证据才加：按原图特写参考生成，纹理针法与实物一致；右下透明Logo，俄语标注柔和。"
+      });
+    }
+    const designLanguage=[
+      colors.length===1?"单色全图同色（"+colors[0]+"）":(colors.length>1?"多变体分色专属主图（"+colors.join("、")+"）":"按原商品实物配色"),
+      badgeText?"右上角徽章："+badgeText:"无春季徽章",
+      "右下透明Logo",
+      "俄语标注柔和"
+    ].join("；");
+    const planRes=cleanImagePlan({status:"draft",designLanguage,instruction:typeof instruction==="string"?instruction:"",shots,colors},curPlan);
+    if(planRes.error)missing.push("生图策划草案校验未通过："+planRes.error);
+    else imagePlan=planRes.imagePlan;
+  }
   const priceTxt=priced.length?priced.map(v=>"「"+v.specValue+"」卡价 ¥"+v.cardPrice+" 最高价 ¥"+v.maxPrice+" 税后净 ¥"+v.profitAfterVat).join("；"):"定价未生成（缺实测毛重/采购价）";
   const summary="一条链：规格 "+selSkus.length+" 个 SKU · "+priceTxt+(copy.titleRu?" · 标题已生成":" · 标题未生成");
-  return{specSelection,selectedSkuCount:selSkus.length,pricing,pricingCalc,pricingTiers,pricingVariants,targetProfitAfterVat,weightAssignments,skus:item.skus,
+  return{specSelection,selectedSkuCount:selSkus.length,pricing,pricingCalc,pricingTiers,pricingVariants,targetProfitAfterVat,weightAssignments,skus:safeGet(item,"skus"),listingDraft,imagePlan,
     copy:{titleRu:copy.titleRu||"",hashtags:copy.hashtags||[],descriptionRu:copy.descriptionRu||"",variants:copy.variants||[],source:copy.source||"rule"},
     missing,notes,summary,ranAt:new Date().toISOString()}}
 async function buildOralListing(item,parsed,ops,opts){
@@ -11843,7 +12004,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(s.error)return send(res,400,{ok:false,status:"bad_request",message:s.error});
     const r=await store.add(s.item);
     let chain=null;try{chain=autoCollectChain(r.item,body&&body.instruction);
-      await store.patch(r.item.id,{autoChain:chain,...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{})})}catch(_e){chain=null}
+      await store.patch(r.item.id,{autoChain:chain,...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{}),...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),...(chain.imagePlan?{imagePlan:chain.imagePlan}:{})})}catch(_e){chain=null}
     if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,itemId:r.item.id,total:r.total,autoChain:chain,message:r.updated?"已在采集箱，已用新采集更新规格明细等数据":"已在采集箱，本次采集无新数据"});
     return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:r.total,autoChain:chain,message:"已直达微光 ERP 采集箱"+(chain?"，"+chain.summary:"")})}
   const m=p.match(/^\/api\/v1\/inbox\/([^/]+)$/);
@@ -11896,12 +12057,16 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         patch.autoChain=chain;if(chain.weightAssignments&&chain.weightAssignments.length)patch.skus=chain.skus;
         if(chain.pricing&&!Object.prototype.hasOwnProperty.call(body,"pricing"))patch.pricing=chain.pricing;
         if(chain.specSelection)patch.specSelection=chain.specSelection;
+        if(chain.listingDraft)patch.listingDraft=chain.listingDraft;
+        if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction"))patch.imagePlan=chain.imagePlan;
         listingMsg=(listingMsg?listingMsg+" · ":"口头指令已应用：")+chain.summary}catch(_e){}}
     if(Object.prototype.hasOwnProperty.call(body,"note")&&!Object.prototype.hasOwnProperty.call(body,"listingInstruction")){
       const cur=await getCur();
       if(cur){try{const chain=autoCollectChain({...cur,...patch},patch.note);
         if(chain.weightAssignments&&chain.weightAssignments.length){patch.skus=chain.skus;patch.autoChain=chain;
           if(chain.pricing&&!Object.prototype.hasOwnProperty.call(body,"pricing"))patch.pricing=chain.pricing;
+          if(chain.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))patch.listingDraft=chain.listingDraft;
+          if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")&&!Object.prototype.hasOwnProperty.call(patch,"imagePlan"))patch.imagePlan=chain.imagePlan;
           listingMsg="备注毛重已写入规格："+chain.weightAssignments.map(a=>a.specValue+" "+a.weightG+"g").join("；")+" · "+chain.summary}}catch(_e){}}}
     let videoMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"video")){
