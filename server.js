@@ -6835,6 +6835,8 @@ function parseSpecInstruction(text,item){
       const num=v.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);
       if(num)return new RegExp("(^|[^0-9])"+num[1].replace(".","\\.")+"(?![0-9])").test(specRaw);
       if(specRaw.includes(v))return true;
+      const core=v.replace(/（[^）]*）|\([^)]*\)/g,"").replace(/\s+/g,"").trim();
+      if(core.length>=3&&specRaw.replace(/\s+/g,"").includes(core))return true;
       const short=v.replace(/色$/,"");return short.length>=2&&specRaw.includes(short)});
     if(vals.length){input[axis]=vals;hit=true}}
   if(!hit)return{error:"指令里没找到该商品的颜色或尺码，请核对规格名称"};
@@ -11767,12 +11769,18 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const r=parseListingInstruction(body.listingInstruction);
-      if(r.error)return send(res,400,{ok:false,message:r.error});
+      const specPhrase=/只保留|只留|只上|只上架|规格/.test(String(body.listingInstruction||""));
+      let specR=null;
+      if(specPhrase||r.error){specR=parseSpecInstruction(body.listingInstruction,cur);
+        if(!specR.error){patch.specSelection=specR.selection;patch.specInstruction=String(body.listingInstruction)}}
+      if(r.error&&(!specR||specR.error))return send(res,400,{ok:false,message:specPhrase&&specR?specR.error:r.error});
+      if(specPhrase&&specR&&specR.error)return send(res,400,{ok:false,message:specR.error});
       const base=patch.listingDraft&&typeof patch.listingDraft==="object"?patch.listingDraft:(cur.listingDraft||{});
-      patch.listingDraft={...base,...r.patch};
-      listingMsg="口头指令已应用："+[r.patch.store?(r.patch.store==="new"?"口袋里的纽扣":"TimeLife Gear"):"",
-        r.patch.categoryId?"类目 "+r.patch.categoryId+(r.patch.categoryName?" "+r.patch.categoryName:""):"",
-        r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):""].filter(Boolean).join(" · ")}
+      if(!r.error)patch.listingDraft={...base,...r.patch};
+      listingMsg="口头指令已应用："+[!r.error&&r.patch.store?(r.patch.store==="new"?"口袋里的纽扣":"TimeLife Gear"):"",
+        !r.error&&r.patch.categoryId?"类目 "+r.patch.categoryId+(r.patch.categoryName?" "+r.patch.categoryName:""):"",
+        !r.error&&r.patch.warehouseId?"仓库 "+r.patch.warehouseId+(r.patch.warehouseName?" "+r.patch.warehouseName:""):"",
+        patch.specSelection?"规格筛选 "+specSelectionSummary(patch.specSelection):""].filter(Boolean).join(" · ")}
     let videoMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"video")){
       const cur=await getCur();
