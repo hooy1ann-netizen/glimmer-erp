@@ -1733,18 +1733,20 @@ async function submitListingBatch(items,body,opts){
   if(Array.isArray(items))for(const it of items){
     if(!it||typeof it!=="object")continue;
     const itId=safeGet(it,"id");
-    if(itId!==UNREADABLE){const k=normId(itId);if(k)itemById.set(k,it)}
+    if(itId!==UNREADABLE){const k=normId(itId);if(k){const arr=itemById.get(k);if(arr)arr.push(it);else itemById.set(k,[it])}}
   }
   for(const e of ready){
-    const it=itemById.get(normId(e.itemId));
-    if(!it)continue;
-    const subV=safeGet(it,"listingSubmission");
-    if(subV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
-    if(subV&&typeof subV==="object"){
-      const stV=safeGet(subV,"status");
-      if(stV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
-      const stNorm=typeof stV==="string"?stV.trim().toLowerCase():"";
-      if(stNorm==="submitted"||stNorm==="submitting")return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品已提交或提交中（"+(e.itemId||"")+"），整批已拦截未提交"};
+    const matched=itemById.get(normId(e.itemId));
+    if(!matched)continue;
+    for(const it of matched){
+      const subV=safeGet(it,"listingSubmission");
+      if(subV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
+      if(subV&&typeof subV==="object"){
+        const stV=safeGet(subV,"status");
+        if(stV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品提交状态不可读（"+(e.itemId||"")+"），整批已拦截未提交"};
+        const stNorm=typeof stV==="string"?stV.trim().toLowerCase():"";
+        if(stNorm==="submitted"||stNorm==="submitting")return{ok:false,submitted:false,status:422,entries:prev.entries,message:"商品已提交或提交中（"+(e.itemId||"")+"），整批已拦截未提交"};
+      }
     }
   }
   let allowPartialV;
