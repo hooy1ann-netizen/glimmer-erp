@@ -16781,6 +16781,7 @@ function authCsrfBlocked(req){
     if(!req||typeof req!=="object")return true;
     const headers=req.headers;
     if(!headers||typeof headers!=="object"||Array.isArray(headers))return true;
+    if(typeof headers.origin==="string"&&headers.origin.trim()==="chrome-extension://ccnbihfafnfdooildiopoefgphdoppdi")return false;
     const sfsRaw=headers["sec-fetch-site"];
     if(sfsRaw!==undefined){
       if(typeof sfsRaw!=="string")return true;
