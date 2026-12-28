@@ -1454,11 +1454,11 @@ function loadOverview(storeName,auto){
    line("退货",j.returns.ok?(esc(j.returns.total)+" 条"):"失败："+esc(errZh(j.returns.message)))+
    line("市场",j.market.ok?("订购 "+fmtMarketVal((j.market.totals||[])[0])+" 件 · 金额 "+moneyCny((j.market.totals||[])[1],"RUB")+
     " · 签收 "+fmtMarketVal((j.market.totals||[])[2])+" 件"):"失败："+esc(errZh(j.market.message)));
- }).catch(function(){
+ }).catch(function(err){
   if(seq!==overviewSeq)return;
   btns.forEach(function(b){b.disabled=false});
     if(auto)window.__overviewAutoLoaded=false;
-  box.textContent="连不上服务，稍后刷新"})}
+  box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-overview-store]").forEach(function(b){
  b.onclick=function(){loadOverview(b.getAttribute("data-overview-store"))}});
 var healthSeq=0;
@@ -1477,10 +1477,10 @@ function loadHealth(storeName){
    ((j.risks||[]).length?j.risks.map(function(x){
      return '<div><span class="tag">-'+esc(x.points)+'</span>'+esc(errZh(x.message))+'</div>'}).join("")
     :"<div>无扣分项</div>");
- }).catch(function(){
+ }).catch(function(err){
   if(seq!==healthSeq)return;
   btns.forEach(function(b){b.disabled=false});
-    box.textContent="连不上服务，稍后刷新"})}
+  box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-health-store]").forEach(function(b){
  b.onclick=function(){loadHealth(b.getAttribute("data-health-store"))}});
 var chatsSeq=0,discountSeq=0;
