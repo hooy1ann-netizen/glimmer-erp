@@ -537,6 +537,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   if(!["old","new"].includes(store))add("store","请选择店铺");
   if(!(store==="old"?/^hooy1ann-\d{8}-\d{2}$/:store==="new"?/^G\.ice\.\d{6}\.\d{2}$/:/a^/).test(offerId))add("offerId","商品编号格式与店铺不匹配");
   if(!titleRu||!/[Ѐ-ӿ]/.test(titleRu))add("titleRu","请填写俄文标题");
+  if(/\p{Script=Han}/u.test(titleRu))add("titleRu","俄文标题不能包含中文字符");
   if(titleRu.length>300)add("titleRu","俄文标题过长（最多 300 字，当前 "+titleRu.length+" 字），请精简");
   if(categoryName.length>120)add("categoryName","类目名称过长（最多 120 字，当前 "+categoryName.length+" 字），请精简");
   if(warehouseName.length>120)add("warehouseName","仓库名称过长（最多 120 字，当前 "+warehouseName.length+" 字），请精简");
@@ -581,7 +582,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const rawHashtags=Array.isArray(raw.hashtags)?raw.hashtags.map(x=>typeof x==="string"?x.trim():x):(typeof raw.hashtags==="string"?raw.hashtags.trim().split(/\s+/).filter(Boolean):(raw.hashtags!=null?[raw.hashtags]:[]));
   const hashtagOk=x=>typeof x==="string"&&/^#[A-Za-zА-Яа-яЁё0-9_]{1,30}$/.test(x);
   const hashtagsInvalid=rawHashtags.filter(x=>!hashtagOk(x)).length;
-  const validHashtags=rawHashtags.filter(hashtagOk);
+  const validHashtags=[...new Set(rawHashtags.filter(hashtagOk))];
   const hashtagsTruncated=validHashtags.length>30;
   const hashtags=validHashtags.slice(0,30);
   if(hashtagsInvalid>0)add("hashtags","有 "+hashtagsInvalid+" 个标签无效（须为 # 开头、仅俄英文字母数字下划线、# 后不超过 30 字符），已被丢弃，请修正后重新保存");
@@ -1647,16 +1648,44 @@ function batchPreview(items,body,templates){
       offerId:offerV&&offerV!==UNREADABLE?offerV:"",offerIds:[...new Set(offerIds)],
       ready:!!built.ok&&!unreadField,errors,
       importItem:built.ok&&!unreadField?(Array.isArray(built.items)?built.items[0]:null):null}});
+  const boxByStore=new Map();
+  if(Array.isArray(items))for(const it of items){
+    if(!it||typeof it!=="object")continue;
+    const itId=safeGet(it,"id");
+    if(itId===UNREADABLE||!itId)continue;
+    const d=safeGet(it,"listingDraft");
+    if(!d||d===UNREADABLE||typeof d!=="object")continue;
+    const st=safeGet(d,"store");
+    const stKey=(typeof st==="string")?st:"";
+    if(!boxByStore.has(stKey))boxByStore.set(stKey,new Map());
+    const om=boxByStore.get(stKey);
+    const addBox=(oid)=>{if(typeof oid==="string"&&oid){if(!om.has(oid))om.set(oid,new Set());om.get(oid).add(itId)}};
+    const oid=safeGet(d,"offerId");
+    if(oid!==UNREADABLE)addBox(oid);
+    const vs=safeGet(d,"variants");
+    if(Array.isArray(vs))for(const v of vs){
+      if(!v||typeof v!=="object")continue;
+      const voidId=safeGet(v,"offerId");
+      if(voidId!==UNREADABLE)addBox(voidId);
+    }
+  }
   const seenByStore=new Map();
   for(const e of entries){
     const st=e.store||"";
     if(!seenByStore.has(st))seenByStore.set(st,new Set());
     const seen=seenByStore.get(st);
-    const dups=e.offerIds.filter(id=>seen.has(id));
+    const om=boxByStore.get(st);
+    const dups=e.offerIds.filter(id=>{
+      if(seen.has(id))return true;
+      const owners=om&&om.get(id);
+      if(!owners)return false;
+      for(const oid of owners)if(oid!==e.itemId)return true;
+      return false;
+    });
     for(const id of e.offerIds)seen.add(id);
     if(dups.length){
       e.ready=false;
-      e.errors=[...(e.errors||[]),{field:"offerId",message:"同店铺批内存在重复 offer_id: "+dups.join(", ")}]}}
+      e.errors=[...(e.errors||[]),{field:"offerId",message:"同店铺存在重复 offer_id: "+dups.join(", ")}]}}
   const readyCount=entries.filter(e=>e.ready).length;
   let message;
   if(selectedTotal>100&&tableTruncated)
