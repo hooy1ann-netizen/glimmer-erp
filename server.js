@@ -6402,8 +6402,8 @@ async function fetchOverview(storeName,days,opts){
       overviewSection(async()=>{const r=await fetchAllOrders(name,
         Object.assign(Object.create(lazy),{since:from.toISOString(),to:to.toISOString()}));
         if(!r.ok)return{ok:false,code:r.code,message:r.message,pages:r.pages,truncated:true,shapeUnknown:false};
-        const byStatus={},amounts={};let unknownAmounts=0;
-        for(const o of r.items){const st=o.status||"unknown";byStatus[st]=(byStatus[st]||0)+1;
+        const byStatus=Object.create(null),amounts={};let unknownAmounts=0;
+        for(const o of r.items){const rawSt=typeof o.status==="string"?o.status.trim().toLowerCase():"";const st=(rawSt==="canceled"?"cancelled":rawSt)||"unknown";byStatus[st]=(byStatus[st]||0)+1;
           if(st==="cancelled"||st==="returned")continue;
           for(const pr of o.products){
             if(pr.quantity===0)continue;
