@@ -586,6 +586,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const hashtags=validHashtags.slice(0,30);
   if(hashtagsInvalid>0)add("hashtags","有 "+hashtagsInvalid+" 个标签无效（须为 # 开头、仅俄英文字母数字下划线、# 后不超过 30 字符），已被丢弃，请修正后重新保存");
   if(hashtagsTruncated)add("hashtags","标签一次最多 30 个（本次 "+validHashtags.length+" 个），请精简");
+  if(!hashtags.length)add("hashtags","标签 hashtags 不能为空，请至少提供 1 个有效标签（如 #пример）");
   const variantsTypeInvalid=raw.variants!=null&&!Array.isArray(raw.variants);
   if(variantsTypeInvalid)add("variants","变体 variants 须为数组，当前类型无效，已被忽略，请修正后重新保存");
   const rawVariants=Array.isArray(raw.variants)?raw.variants:[];
