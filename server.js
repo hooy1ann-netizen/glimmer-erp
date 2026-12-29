@@ -17875,7 +17875,7 @@ function cookieWriteCsrfBlocked(req){
 
 module.exports={server,store,NeonStore,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,MCP_READONLY_TOOLS,MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
 
-/* === INLINED MODULE START: parallel-2120/image/image-queue.js (md5 2823a955873943c2ae263ee7205d7608) === */
+/* === INLINED MODULE START: parallel-2120/image/image-queue.js (md5 04a98b8cc03662e97e83f5d272ad59e9) === */
 function __loadInlinedImageQueueModule(){
   "use strict";
   const module={exports:{}};
@@ -17961,14 +17961,53 @@ const CLOTHING_CATEGORY_RE = /服装|童装|开衫|连衣裙|半裙|裙子|卫�
 const TEACHING_CATEGORY_RE = /教学|玩具|实验|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|teaching|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/i;
 
 const FORBIDDEN_KEY_EXACT_RE = /^(?:data|binary|blob|token|password|passwd|passphrase|pwd|authorization|jwt|credentials?)$/i;
-const FORBIDDEN_KEY_PART_RE = /(?:base64|(?:local|file|disk|abs)[_-]?path|cookie|(?:api|private|master|signing|secret)[_-]?key|secret|token|passwd|password|passphrase|credential|authorization)/i;
+const FORBIDDEN_SINGLE_WORDS = new Set([
+  'base64', 'cookie', 'cookies', 'secret', 'secrets',
+  'passwd', 'password', 'passwords', 'passphrase',
+  'credential', 'credentials', 'authorization', 'jwt',
+]);
+const NON_SECRET_TOKEN_MODIFIERS = new Set([
+  'count', 'limit', 'max', 'min', 'usage', 'budget',
+  'length', 'size', 'num', 'total', 'used', 'remaining', 'per',
+]);
+
+function splitKeyWords(k) {
+  return String(k)
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
 
 function isForbiddenKey(k, val) {
   if (k === 'credentialsAttached' && typeof val === 'boolean') return false;
-  return FORBIDDEN_KEY_EXACT_RE.test(k) || FORBIDDEN_KEY_PART_RE.test(k);
+  if (FORBIDDEN_KEY_EXACT_RE.test(k)) return true;
+  if (/^(?:api|private|master|signing|secret|access|auth)key$/i.test(k)) return true;
+  if (/^(?:local|file|disk|abs)path$/i.test(k)) return true;
+  const words = splitKeyWords(k);
+  if (words.length === 0) return false;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (FORBIDDEN_SINGLE_WORDS.has(w)) return true;
+    if (w === 'token') {
+      const otherWords = words.filter((_, idx) => idx !== i);
+      if (otherWords.length === 0 || !otherWords.some((ow) => NON_SECRET_TOKEN_MODIFIERS.has(ow))) {
+        return true;
+      }
+    }
+    if (w === 'key' && i > 0 && /^(?:api|private|master|signing|secret|access|auth)$/.test(words[i - 1])) {
+      return true;
+    }
+    if (w === 'path' && i > 0 && /^(?:local|file|disk|abs)$/.test(words[i - 1])) {
+      return true;
+    }
+  }
+  return false;
 }
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const SENSITIVE_URL_PARAM_RE = /^(?:api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|session[_-]?token|bearer|auth|authorization|secret|client[_-]?secret|password|passwd|pwd|signature|sig|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential|credential|cookie|session[_-]?id|jwt)$/i;
+const SENSITIVE_URL_PARAM_RE = /^(?:api[_-]?key|apikey|access[_-]?key|accesskey|auth[_-]?key|authkey|secret[_-]?key|secretkey|key|token|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|session[_-]?token|bearer|auth|authorization|secret|client[_-]?secret|password|passwd|pwd|signature|sig|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential|credential|cookie|session|session[_-]?id|jwt)$/i;
+const SENSITIVE_HASH_PARAM_RE = /(?:^|[#&?])(?:api[_-]?key|apikey|access[_-]?key|accesskey|auth[_-]?key|authkey|secret[_-]?key|secretkey|key|token|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|session[_-]?token|secret|password|passwd|pwd|sig|signature|auth|authorization|bearer|credential|cookie|session|session[_-]?id|jwt)\s*=/i;
 const POLICY_OVERRIDE_KEYS = new Set([
   'strictWhitelist',
   'whitelist',
@@ -17980,7 +18019,8 @@ const POLICY_OVERRIDE_KEYS = new Set([
   'packagingEvidence',
   'category',
 ]);
-const NON_HUMAN_APPROVER_RE = /^(?:assistant|ai|bot|agent|llm|model|gemini|openai|gpt|claude|system|auto|mcp|worker)(?:[\s:@._-]|$)/i;
+const NON_HUMAN_APPROVER_RE = /^(?:assistant|ai|bot|agent|llm|model|gemini|openai|gpt|claude|system|auto|mcp|worker|service)(?:[\s:@._-\d]|s\b|$)/i;
+const HUMAN_ALLOWED_ROLES = new Set(['user', 'human', 'admin', 'superadmin', 'operator', 'editor', 'owner']);
 const MAX_CLONE_DEPTH = 16;
 
 const UNREADABLE = Symbol('UNREADABLE');
@@ -18016,20 +18056,44 @@ function isPlainObject(v) {
   }
 }
 
-function sanitizeText(raw) {
+function isSensitiveTextKey(k) {
+  if (isForbiddenKey(k)) return true;
+  const words = splitKeyWords(k);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 'pwd' || w === 'sig' || w === 'signature' || w === 'session') return true;
+  }
+  return false;
+}
+
+function sanitizePromptText(raw) {
   if (typeof raw !== 'string') return '';
   let out = raw;
   out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
   out = out.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi, '$1 [REDACTED]');
+  out = out.replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]');
+  out = out.replace(/\b(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}\b/g, '[REDACTED]');
+  out = out.replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})\b/g, '[REDACTED]');
+  return out;
+}
+
+function sanitizeText(raw) {
+  if (typeof raw !== 'string') return '';
+  let out = sanitizePromptText(raw);
   out = out.replace(
-    /("(?:[^"]*(?:api[_-]?key|private[_-]?key|master[_-]?key|signing[_-]?key|token|secret|password|passwd|passphrase|credential|authorization|cookie|(?:local|file|disk|abs)[_-]?path)[^"]*)"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"/gi,
+    /("(?:[^"\\]{0,64}(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|master[_-]?key|signing[_-]?key|token|secret|password|passwd|passphrase|credential|authorization|cookie|(?:local|file|disk|abs)[_-]?path)[^"\\]{0,64})"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"/gi,
     '$1"[REDACTED]"'
   );
   out = out.replace(
-    /((?:[a-z0-9_-]*[_-])?(?:api[_-]?key|private[_-]?key|master[_-]?key|signing[_-]?key|token|secret|password|passwd|passphrase|pwd|signature|sig|cookie|credential|authorization)\s*[=:]\s*)([^\s&;,"'}\]]+)/gi,
-    '$1[REDACTED]'
+    /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{2,64})(\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[REDACTED\]|[^\s&;,"'}\]]+)/g,
+    (match, key, sep, val) => {
+      if (!isSensitiveTextKey(key)) return match;
+      if (val === '[REDACTED]') return `${key}${sep}[REDACTED]`;
+      if (val.startsWith('"') && val.endsWith('"')) return `${key}${sep}"[REDACTED]"`;
+      if (val.startsWith("'") && val.endsWith("'")) return `${key}${sep}'[REDACTED]'`;
+      return `${key}${sep}[REDACTED]`;
+    }
   );
-  out = out.replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})\b/g, '[REDACTED]');
   return out;
 }
 
@@ -18104,7 +18168,9 @@ function stripSecrets(val, depth = 0) {
       });
       continue;
     }
-    const cleaned = stripSecrets(rawChild, depth + 1);
+    const cleaned = (k === 'prompt' && typeof rawChild === 'string')
+      ? sanitizePromptText(rawChild)
+      : stripSecrets(rawChild, depth + 1);
     if (cleaned !== undefined) {
       Object.defineProperty(out, k, {
         value: cleaned,
@@ -18223,14 +18289,14 @@ function cleanHttpsUrl(raw) {
   // 剥离 URL 查询参数中的密钥/令牌/签名凭据，避免凭证回显与持久化
   const keysToDelete = [];
   for (const [k] of parsed.searchParams.entries()) {
-    if (SENSITIVE_URL_PARAM_RE.test(k) || FORBIDDEN_KEY_PART_RE.test(k)) {
+    if (SENSITIVE_URL_PARAM_RE.test(k) || isForbiddenKey(k)) {
       keysToDelete.push(k);
     }
   }
   for (const k of keysToDelete) {
     parsed.searchParams.delete(k);
   }
-  if (parsed.hash && /(?:token|api[_-]?key|secret|password|passwd|sig|signature|auth|bearer|credential)=/i.test(parsed.hash)) {
+  if (parsed.hash && SENSITIVE_HASH_PARAM_RE.test(parsed.hash)) {
     parsed.hash = '';
   }
   return parsed.toString();
@@ -18577,7 +18643,7 @@ function validateCommonProviderParams(params, limits = {}) {
     code: 'OK',
     errors: [],
     normalized: {
-      prompt: sanitizeText(prompt),
+      prompt: sanitizePromptText(prompt),
       shotKind,
       referenceImages: cleanRefs,
       annotations: validAnnotations,
@@ -19051,6 +19117,33 @@ function createImageQueue(options = {}) {
   }
 
   function resolveCallerOwner(inputObj, ctxOrOwner) {
+    if (requireOwner) {
+      // requireOwner 模式：租户归属只能取自受信对象 ctx，严禁取自不可信入参 owner 或裸字符串
+      if (!isPlainObject(ctxOrOwner)) {
+        return { ok: false, code: 'OWNER_REQUIRED', owner: '' };
+      }
+      const ctxInfo = extractOwnerFromContext(ctxOrOwner);
+      if (!ctxInfo.valid) {
+        return { ok: false, code: 'INVALID_OWNER', owner: '' };
+      }
+      if (!ctxInfo.owner) {
+        return { ok: false, code: 'OWNER_REQUIRED', owner: '' };
+      }
+      const inpInfo = isPlainObject(inputObj)
+        ? extractOwnerFromContext({
+          ...(getOwnEnumerable(inputObj, 'userId') !== undefined ? { userId: getOwnEnumerable(inputObj, 'userId') } : {}),
+          ...(getOwnEnumerable(inputObj, 'owner') !== undefined ? { owner: getOwnEnumerable(inputObj, 'owner') } : {}),
+        })
+        : { provided: false, owner: '', valid: true };
+      if (!inpInfo.valid) {
+        return { ok: false, code: 'INVALID_OWNER', owner: '' };
+      }
+      if (inpInfo.owner && inpInfo.owner !== ctxInfo.owner) {
+        return { ok: false, code: 'OWNER_MISMATCH', owner: '' };
+      }
+      return { ok: true, owner: ctxInfo.owner, explicit: true };
+    }
+
     const ctxInfo = extractOwnerFromContext(ctxOrOwner);
     if (!ctxInfo.valid) {
       return { ok: false, code: 'INVALID_OWNER', owner: '' };
@@ -19068,10 +19161,12 @@ function createImageQueue(options = {}) {
       return { ok: false, code: 'OWNER_MISMATCH', owner: '' };
     }
     const owner = ctxInfo.owner || inpInfo.owner || defaultOwner || '';
-    if (requireOwner && !owner) {
-      return { ok: false, code: 'OWNER_REQUIRED', owner: '' };
-    }
     return { ok: true, owner, explicit: Boolean(ctxInfo.provided || inpInfo.provided) };
+  }
+
+  function safeDisplayId(id) {
+    const s = String(id === undefined || id === null ? '' : id);
+    return s.length > 120 ? `${s.slice(0, 120)}…` : s;
   }
 
   function lookupOwnedTask(taskId, inputObj, ctxOrOwner) {
@@ -19401,7 +19496,7 @@ function createImageQueue(options = {}) {
     }
 
     const found = lookupOwnedTask(taskId, approvalInput, ctxOrOwner);
-    if (!found.ok) return failResult('TASK_NOT_FOUND', `未找到任务: ${taskId}`);
+    if (!found.ok) return failResult('TASK_NOT_FOUND', `未找到任务: ${safeDisplayId(taskId)}`);
     const task = found.task;
     if (task.status !== 'sample_ready') {
       return failResult('INVALID_TRANSITION', `仅 sample_ready 状态可批图，当前为 ${task.status}`);
@@ -19416,23 +19511,32 @@ function createImageQueue(options = {}) {
     if (!approvedBy) {
       return failResult('APPROVER_REQUIRED', '批图须填写 approvedBy（确认人）');
     }
+    const normalizedApprover = approvedBy.normalize('NFKC');
 
-    // 禁止 AI / 助手 / 自动角色代批样张
-    const ctxObj = isPlainObject(ctxOrOwner) ? ctxOrOwner : {};
-    const ctxActorType = typeof ctxObj.actorType === 'string' ? ctxObj.actorType.trim().toLowerCase() : '';
-    const ctxRole = typeof ctxObj.role === 'string' ? ctxObj.role.trim().toLowerCase() : '';
+    // 禁止 AI / 助手 / 自动角色代批样张（采用角色/actorType 白名单 + NFKC 归一化校验）
+    const ctxObj = isPlainObject(ctxOrOwner) ? ctxOrOwner : null;
+    const ctxActorType = ctxObj && typeof ctxObj.actorType === 'string' ? ctxObj.actorType.trim().toLowerCase() : '';
+    const ctxRole = ctxObj && typeof ctxObj.role === 'string' ? ctxObj.role.trim().toLowerCase() : '';
     const inpActorType = typeof inp.actorType === 'string' ? inp.actorType.trim().toLowerCase() : '';
+    const hasCtxActor = ctxObj !== null && ctxObj.actorType !== undefined;
+    const hasCtxRole = ctxObj !== null && ctxObj.role !== undefined;
+    const ctxActorValid = !hasCtxActor || (ctxActorType === 'user' || ctxActorType === 'human');
+    const ctxRoleValid = !hasCtxRole || HUMAN_ALLOWED_ROLES.has(ctxRole);
+    const missingTrustedHumanClaim = requireOwner && (!hasCtxActor && !hasCtxRole);
+
     if (
-      (ctxActorType && ctxActorType !== 'user' && ctxActorType !== 'human') ||
+      !ctxActorValid ||
+      !ctxRoleValid ||
+      missingTrustedHumanClaim ||
       (inpActorType && inpActorType !== 'user' && inpActorType !== 'human') ||
-      (ctxRole && NON_HUMAN_APPROVER_RE.test(ctxRole)) ||
-      NON_HUMAN_APPROVER_RE.test(approvedBy)
+      NON_HUMAN_APPROVER_RE.test(normalizedApprover)
     ) {
       return failResult('HUMAN_APPROVAL_REQUIRED', '禁止 AI/助手/系统自动代批样张，须由人工确认');
     }
 
     const cleanNote = typeof inp.note === 'string' ? sanitizeText(inp.note.trim().slice(0, 300)) : '';
-    const cleanApprover = sanitizeText(approvedBy);
+    const ctxUserId = ctxObj ? cleanOwnerValue(getOwnEnumerable(ctxObj, 'userId')) : '';
+    const cleanApprover = sanitizeText(ctxUserId || approvedBy);
     task.sampleApproved = true;
     const ts = recordTransition(task, 'approved', cleanNote || 'sample approved', cleanApprover);
     task.approval = {
@@ -19795,7 +19899,7 @@ module.exports = {
 }
 /* === INLINED MODULE END: parallel-2120/image/image-queue.js === */
 
-/* === INLINED MODULE START: parallel-2120/mcp/mcp-write-draft.js (md5 4a21e68244aec3297a5eaa2b9865e4d7) === */
+/* === INLINED MODULE START: parallel-2120/mcp/mcp-write-draft.js (md5 e632a2ed4b30cb1a81faad8d99cc5987) === */
 function __loadInlinedMcpWriteDraftModule(){
   "use strict";
   const module={exports:{}};
@@ -19837,9 +19941,14 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SECRET_KEY_RE = /(secret|token|password|passwd|(?:api|private|master)[_-]?key|credential|cookie|authorization|raw[_-]?html|signature)/i;
 const PUBLIC_ALLOW_KEYS = new Set(['confirmationToken']);
 const WRITE_ALLOWED_ROLES = new Set(['user', 'admin', 'superadmin', 'operator', 'editor', 'assistant']);
+const HUMAN_APPROVE_ROLES = new Set(['user', 'human', 'admin', 'superadmin', 'operator', 'editor']);
 const HIGH_RISK_WRITE_ALLOWED_ROLES = new Set(['user', 'admin', 'superadmin']);
-const DIRECT_READ_SOURCE_RE = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*-)?(?:direct|live)-read$/;
-const FAKE_SOURCE_RE = /(?:^|-)(?:mock|fake|self-report|cache|cached)(?:-|$)/;
+const DIRECT_READ_SOURCE_RE = /^(?:[a-z0-9]+(?:[-_][a-z0-9]+)*[-_])?(?:direct|live)[-_]read$/;
+const FAKE_SOURCE_RE = /(?:^|[-_])(?:mock|fake|self[-_]report|cache|cached)(?:$|[-_])/;
+const TRACKING_QUERY_PARAMS = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+  'fbclid', 'gclid', 'spm', 'from', '_', 't', 'ts', 'timestamp', 'v', 'cb', 'cachebust',
+]);
 
 // ---------------------------------------------------------------------------
 // Tool Inventory & Contracts (JSON Schema)
@@ -20191,8 +20300,27 @@ function canonicalImageKey(raw) {
   if (!u) return '';
   try {
     const parsed = new URL(u);
-    const normPath = parsed.pathname.replace(/\/{2,}/g, '/');
-    return `${parsed.hostname.toLowerCase()}${normPath}`;
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    let normPath = parsed.pathname;
+    try {
+      normPath = decodeURIComponent(normPath);
+    } catch (_e) {
+      // Keep raw pathname if percent-encoding is malformed
+    }
+    normPath = normPath
+      .split('/')
+      .map((seg) => seg.split(';')[0])
+      .join('/');
+    const keptParams = [];
+    for (const [k, v] of parsed.searchParams.entries()) {
+      if (TRACKING_QUERY_PARAMS.has(k.toLowerCase())) continue;
+      keptParams.push([k, v]);
+    }
+    keptParams.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : (a[0] < b[0] ? -1 : 1)));
+    const qs = keptParams.length > 0
+      ? '?' + keptParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+      : '';
+    return `${host}${normPath}${qs}`;
   } catch (_e) {
     return '';
   }
@@ -20962,12 +21090,16 @@ function createMcpWriteDraftRuntime(options = {}) {
     return cp;
   }
 
-  function restoreCheckpoint(itemId, cp) {
+  function restoreCheckpoint(itemId, cp, opts = {}) {
     itemsById.set(itemId, deepCloneSafe(cp.itemSnapshot));
     const wf = workflowsByItemId.get(itemId);
     if (wf) {
-      wf.stage = cp.workflowSnapshot.stage;
-      wf.submission = deepCloneSafe(cp.workflowSnapshot.submission);
+      const preserveSettled = opts.preserveSubmissionIfSettled === true &&
+        (wf.submission.status === 'submitted' || wf.submission.status === 'verified_live');
+      if (!preserveSettled) {
+        wf.stage = cp.workflowSnapshot.stage;
+        wf.submission = deepCloneSafe(cp.workflowSnapshot.submission);
+      }
       wf.mutationSeq = (wf.mutationSeq || 0) + 1;
     }
   }
@@ -21448,8 +21580,10 @@ function createMcpWriteDraftRuntime(options = {}) {
     }
 
     if (action === 'approve_sample') {
-      // RV-04：严禁省略 actorType 默认当成 user，且受信 ctx 与入参任一非 user 即拒绝
-      if (auth.actorType !== 'user' || argActorType !== 'user') {
+      // RV-04 / XC-06：严禁省略 actorType 默认当成 user；role 须为人类角色白名单且 ctx/入参 actorType 规范化后均须为 user/human
+      const normalizedArgActor = typeof argActorType === 'string' ? argActorType.trim().toLowerCase() : '';
+      const isHumanActor = (v) => v === 'user' || v === 'human';
+      if (!HUMAN_APPROVE_ROLES.has(auth.role) || !isHumanActor(auth.actorType) || !isHumanActor(normalizedArgActor)) {
         return { err: [-32013, '禁止 AI/助手自动代批样张，必须由用户本人确认（actorType=user）'] };
       }
       if (curState.status !== 'sample_ready' || !curState.sampleUrl) {
@@ -21579,6 +21713,12 @@ function createMcpWriteDraftRuntime(options = {}) {
     }
 
     const wf = getOrCreateWorkflow(item);
+    if (wf.submission.status === 'submitting') {
+      return {
+        err: [-32014, '该商品正在提交上架中（submitting），禁止并发预览或签发新确认令牌'],
+        data: { code: 'PREVIEW_BLOCKED_SUBMITTING', submissionStatus: 'submitting' },
+      };
+    }
     const evalRes = evaluateSubmitGates(item, storeName);
     let confirmationToken = null;
     let expiresAt = null;
@@ -21674,6 +21814,14 @@ function createMcpWriteDraftRuntime(options = {}) {
 
     const wf = getOrCreateWorkflow(item);
 
+    // 在途提交锁（XC-08）：严禁并发二次提交
+    if (wf.submission.status === 'submitting') {
+      return {
+        err: [-32014, '该商品正在提交上架中（submitting），禁止并发重复提交'],
+        data: { code: 'SUBMIT_IN_FLIGHT', submitted: false, duplicate: true },
+      };
+    }
+
     // 不确定态严禁盲重试
     if (wf.submission.status === 'unknown_pending_verify') {
       return {
@@ -21705,11 +21853,21 @@ function createMcpWriteDraftRuntime(options = {}) {
       };
     }
 
-    // 消费令牌并建立提交前检查点（用于确定失败时自动回滚）
+    // 消费令牌、建立提交前检查点，并同步进入 submitting 锁定态（XC-08：关闭 await 在途窗口）
     tokRec.used = true;
     const preSubmitCp = recordCheckpoint(item, wf, 'pre_submit', args.idempotencyKey);
     const submittedAtMs = nowFn();
     const submittedAtIso = new Date(submittedAtMs).toISOString();
+    wf.stage = 'submitting';
+    wf.submission = {
+      status: 'submitting',
+      taskId: null,
+      store: evalRes.store,
+      submittedAt: submittedAtIso,
+      expectedOfferIds: evalRes.expectedOfferIds,
+      expectedModelCount: evalRes.expectedModelCount,
+      verification: null,
+    };
 
     let adapterRes;
     try {
@@ -21792,8 +21950,8 @@ function createMcpWriteDraftRuntime(options = {}) {
         };
       }
 
-      // 确定性失败（上游明确拒收未落库）：自动回滚到提交前检查点
-      restoreCheckpoint(item.id, preSubmitCp);
+      // 确定性失败（上游明确拒收未落库）：自动回滚到提交前检查点（不覆盖已落定的 submission）
+      restoreCheckpoint(item.id, preSubmitCp, { preserveSubmissionIfSettled: true });
       wf.auditLog.push({
         step: 'submit_listing_auto_rollback',
         at: new Date(nowFn()).toISOString(),
@@ -21910,6 +22068,12 @@ function createMcpWriteDraftRuntime(options = {}) {
     if (wf.submission.status === 'not_submitted') {
       return { err: [-32012, '该商品尚未进入提交流程，无需直读 SKU 核验'] };
     }
+    if (wf.submission.status === 'submitting') {
+      return {
+        err: [-32014, '该商品正在提交中（submitting），请等待提交完成后再直读核验'],
+        data: { code: 'SUBMIT_IN_FLIGHT' },
+      };
+    }
 
     const readRes = await directReadAdapter({
       userId: auth.userId,
@@ -21933,14 +22097,16 @@ function createMcpWriteDraftRuntime(options = {}) {
       wf.stage = 'verified_live';
       wf.submission.status = 'verified_live';
     } else if (
-      wf.submission.status === 'unknown_pending_verify' &&
+      (wf.submission.status === 'unknown_pending_verify' || wf.submission.status === 'submitted') &&
       readRes &&
       readRes.ok === true &&
+      readRes.useCache !== true &&
+      readRes.fromCache !== true &&
       readRes.truncated !== true &&
       isDirectEvidenceSource(readRes.source) &&
       verification.missingOfferIds.length === wf.submission.expectedOfferIds.length
     ) {
-      // 直读确认线上完全没有落库且非截断 -> 解除不确定态，允许重新走流程或回滚
+      // 直读确认线上完全没有落库且非截断 -> 解除不确定/已提交锁定态，允许重新走流程或回滚（XC-09）
       wf.stage = 'submit_confirmed_absent';
       wf.submission.status = 'confirmed_absent';
     }
@@ -21977,6 +22143,12 @@ function createMcpWriteDraftRuntime(options = {}) {
     }
 
     const wf = getOrCreateWorkflow(item);
+    if (wf.submission.status === 'submitting') {
+      return {
+        err: [-32014, '该商品正在提交上架中（submitting），禁止在途回滚草稿'],
+        data: { code: 'ROLLBACK_BLOCKED_SUBMITTING' },
+      };
+    }
     if (wf.submission.status === 'submitted') {
       return {
         err: [-32014, '上游已接收提交（submitted，已有 taskId），禁止本地回滚抹除 taskId，请先 glimmer_verify_submitted_sku 直读核验'],
@@ -22055,7 +22227,7 @@ function createMcpWriteDraftRuntime(options = {}) {
       const targetItemId = resolveTargetItemId(args, auth);
       const wf = targetItemId ? workflowsByItemId.get(targetItemId) : null;
       const st = wf && wf.submission && wf.submission.status;
-      if ((st === 'unknown_pending_verify' || st === 'verified_live' || st === 'submitted') && getOwnedItem(targetItemId, auth.userId)) {
+      if ((st === 'submitting' || st === 'unknown_pending_verify' || st === 'verified_live' || st === 'submitted') && getOwnedItem(targetItemId, auth.userId)) {
         return {
           err: [-32014, `提交状态为 ${st}，草稿已锁定，禁止修改（请先直读核验）`],
           data: { code: 'DRAFT_LOCKED_BY_SUBMISSION', submissionStatus: st },
