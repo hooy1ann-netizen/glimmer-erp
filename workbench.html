@@ -239,6 +239,8 @@ button.link{background:transparent;color:var(--accent);padding:4px 6px;border-ra
 .filters #search{flex:1 1 280px;max-width:380px}
 .filters select{min-width:190px}
 .filters .sp{flex:1}.vsep{width:1px;height:24px;background:var(--border-subtle)}
+.collect-url-bar{flex:1 0 100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:12px;margin-top:4px;border-top:1px solid var(--border-subtle)}
+.collect-url-bar input{flex:1 1 320px;min-width:220px}
 .tablewrap{overflow-x:auto;min-width:0;max-width:100%}main,.panel{min-width:0}.filters{min-width:0}.filters>*{min-width:0}.filters button{flex:0 1 auto}
 table{width:100%;min-width:1040px;border-collapse:collapse;font-size:14px}
 thead th{text-align:left;color:var(--text-tertiary);font-weight:600;font-size:13px;padding:14px 18px;border-bottom:1px solid var(--border-subtle);background:var(--bg-thead);white-space:nowrap}
@@ -250,6 +252,8 @@ tbody tr:last-child td{border-bottom:0}tbody tr{transition:background-color .15s
 .gtitle{font-size:15px;font-weight:600;line-height:1.45;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .badge{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;font-size:12px;line-height:1.45;color:var(--text-secondary);background:var(--bg-surface-muted);border:1px solid var(--border-hairline);border-radius:980px;padding:4px 11px;max-width:100%}
 .badge i{width:7px;height:7px;border-radius:50%;background:var(--accent-bright);display:inline-block}
+.badge.badge-pending{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-border)}
+.badge.badge-pending i{background:var(--accent)}
 .pricecell{min-width:130px}.price{font-size:17px;font-weight:700;letter-spacing:-.01em}
 .priceedit{display:flex;align-items:center;gap:5px;margin-top:7px;color:var(--text-tertiary);font-size:13px}
 .priceedit input{width:82px;padding:6px 10px;border-radius:var(--r-ctrl);font-size:13px}
@@ -737,6 +741,10 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <span class="muted">选规格/上架直接口头告诉小胖娃儿</span>
 <div class="vsep"></div>
 <button id="tableList" class="ghost">批量/表格上架</button><button id="scheduleList" class="ghost">定时上架</button><button id="recordList" class="ghost">上架记录</button><button id="templateList" class="ghost">配置模板</button><button id="manualNew" class="ghost">手动新建</button><button id="refresh" class="ghost">刷新同步</button>
+<div class="collect-url-bar" id="collectUrlBar">
+<input id="collectUrlInput" type="text" aria-label="贴货源链接直采" placeholder="贴 1688 / 拼多多 / 淘宝 / 天猫 商品链接直采占位（或直接口头给小胖娃儿发链接）" autocapitalize="off" autocorrect="off">
+<button id="collectUrlBtn" type="button" class="dark">贴链接直采</button>
+</div>
 </div>
 
 <div class="panel tablewrap" tabindex="0" role="region" aria-label="采集箱商品列表，可横向滚动"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
@@ -2310,12 +2318,17 @@ function render(items){
    if(cands.indexOf(u)<0)cands.push(u)}
   cands.sort(function(a,b){var pa=/\/img\/ibank\/|imgextra|mms-material-img/i.test(a)?0:1,pb=/\/img\/ibank\/|imgextra|mms-material-img/i.test(b)?0:1;return pa-pb});
   if(!cands.length&&Array.isArray(it.skus))for(var si2=0;si2<it.skus.length;si2++){var su=safeUrl(it.skus[si2]&&it.skus[si2].image);if(su!=="#"){cands.push(su);break}}
-  var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" fetchpriority="'+(idx<6?'high':'low')+'" decoding="async" width="56" height="56" alt="'+esc(String(it.title||"").slice(0,60))+'">':'<div class="noimg">✦</div>';
-  var priceNum=typeof it.price==="number"&&isFinite(it.price)?it.price:null;
+  var pending=!!(it&&(it.status==="pending_scrape"||it.pendingScrape));
   var sid=sourceId(it),t=fmtTime(it),note=String(it.note||""),meta=metaSummary(it);
+  var rawTitle=String(it.title||"").trim();
+  var rawLink=String(it.canonicalUrl||it.url||"").replace(/^https?:\/\//i,"").slice(0,48);
+  var dispTitle=rawTitle||(platformLabel(it.platform)+(sid?" · #"+sid:(rawLink?" · "+rawLink:""))+"（待补全标题）");
+  var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" fetchpriority="'+(idx<6?'high':'low')+'" decoding="async" width="56" height="56" alt="'+esc(dispTitle.slice(0,60))+'">':'<div class="noimg">✦</div>';
+  var priceNum=typeof it.price==="number"&&isFinite(it.price)?it.price:null;
   return '<tr>'+
-  '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(it.title)+'">'+esc(it.title)+' <button class="link" data-act="title" data-id="'+esc(it.id)+'" aria-label="编辑标题">✎</button></div>'+
+  '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(dispTitle)+'">'+esc(dispTitle)+' <button class="link" data-act="title" data-id="'+esc(it.id)+'" aria-label="编辑标题">✎</button></div>'+
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
+  (pending?' <span class="badge badge-pending"><i></i>待补全明细</span>':'')+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
   '<div class="priceedit">¥<input aria-label="采集价" id="p-'+esc(it.id)+'" type="number" step="0.01" min="0.01" max="999999999.99" value="'+(priceNum!=null?esc(r2(priceNum).toFixed(2)):"")+'" placeholder="改价" inputmode="decimal" enterkeyhint="done">'+
@@ -2350,6 +2363,27 @@ function render(items){
  box.querySelectorAll(".priceedit input").forEach(function(inp){inp.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();var sb=inp.parentNode?inp.parentNode.querySelector('button[data-act="save"]'):null;if(sb&&!sb.disabled)sb.click()}})});
 }
 function requireLoaded(){if(!loaded){msg("先登录加载采集箱");return false}return true}
+function submitCollectUrl(){
+ if(!requireLoaded())return;
+ var inp=$("collectUrlInput"),btn=$("collectUrlBtn");
+ if(!inp||!btn||btn.disabled)return;
+ var url=String(inp.value||"").trim();
+ if(!url){msg("请先粘贴 1688 / 拼多多 / 淘宝 / 天猫 商品链接",true);inp.focus();return}
+ btn.disabled=true;btn.textContent="采集中…";
+ api("/api/v1/collect/url",{method:"POST",body:JSON.stringify({url:url})}).then(function(r){
+  btn.disabled=false;btn.textContent="贴链接直采";
+  var j=(r&&r.j)||{};
+  if(r&&r.status===201||j.ok){inp.value="";msg(j.message||"已占位入库，待补全商品明细");load();return}
+  if(r&&r.status===409){msg(j.message||"该链接已在采集箱");return}
+  if(r&&r.status===400){msg(j.message||"链接格式或域名不支持",true);return}
+  msg(j.message||"贴链接直采失败，请稍后重试",true);
+ }).catch(function(e){
+  btn.disabled=false;btn.textContent="贴链接直采";
+  msg("贴链接直采失败："+((e&&e.message)||"网络异常")+"，请稍后重试",true);
+ });
+}
+if($("collectUrlBtn"))$("collectUrlBtn").onclick=submitCollectUrl;
+if($("collectUrlInput"))$("collectUrlInput").onkeydown=function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();submitCollectUrl()}};
 $("refresh").onclick=load;
 $("logoutBtn").onclick=function(){var btn=$("logoutBtn");if(btn.disabled)return;btn.disabled=true;api("/api/v1/auth/logout",{method:"POST",body:"{}"}).then(function(r){var j=(r&&r.j)||{};if(j.ok===false||(r&&typeof r.status==="number"&&r.status>=400)){btn.disabled=false;msg(j.message||"退出失败，仍未退出，请稍后重试",true);return}location.reload()}).catch(function(err){btn.disabled=false;var m=(err&&err.message)?(err.message+"（仍未退出）"):"退出失败，仍未退出，请稍后重试";msg(m,true)})};
 if($("authForm")){$("authForm").addEventListener("submit",function(e){e.preventDefault();if($("authForm").getAttribute("aria-busy")==="true")return;if(typeof navigator!=="undefined"&&navigator.onLine===false){msg("当前离线，请检查网络连接后重试",true);return}
