@@ -11956,6 +11956,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   if(req.method==="POST"&&p==="/api/v1/mcp"){
     const body=await readBody(req);
     const rpcRes=await handleMcpJsonRpc(body,store);
+    if(rpcRes===null){res.writeHead(204);return res.end()}
     return send(res,200,rpcRes);
   }
   const ms=p.match(/^\/api\/v1\/inbox\/([^/]+)\/(listing-submit|listing-import-info|listing-attributes|image-public-links)$/);
@@ -14848,6 +14849,18 @@ const MCP_READONLY_TOOLS=[
       required:["id"],
       additionalProperties:false
     }
+  },
+  {
+    name:"glimmer_get_listing_draft",
+    description:"只读获取微光单件商品上架草案摘要（id、标题、标签、简介是否存在与长度、类目、内容评级、imagePlan 状态、pricing 卡价与最高价）",
+    inputSchema:{
+      type:"object",
+      properties:{
+        id:{type:"string",minLength:1,description:"商品 id（非空字符串）"}
+      },
+      required:["id"],
+      additionalProperties:false
+    }
   }
 ];
 function mcpError(id,code,message){
@@ -14859,6 +14872,12 @@ async function handleMcpJsonRpc(body,store){
   if(body.jsonrpc!==undefined&&body.jsonrpc!=="2.0")return mcpError(id,-32600,"Invalid Request");
   if(typeof body.method!=="string"||!body.method.trim())return mcpError(id,-32600,"Invalid Request: missing method");
   const method=body.method.trim();
+  if(method==="ping"){
+    return{jsonrpc:"2.0",id,result:{}};
+  }
+  if(method==="notifications/initialized"){
+    return Object.prototype.hasOwnProperty.call(body,"id")?{jsonrpc:"2.0",id,result:{}}:null;
+  }
   if(method==="initialize"){
     return{
       jsonrpc:"2.0",
@@ -14924,9 +14943,9 @@ async function handleMcpJsonRpc(body,store){
         return mcpError(id,-32004,"Item not found");
       }
       const it=publicInboxItem(rawItem);
-      const pr=it&&it.pricing&&typeof it.pricing==="object"&&!Array.isArray(it.pricing)?it.pricing:null;
-      const ld=it&&it.listingDraft&&typeof it.listingDraft==="object"&&!Array.isArray(it.listingDraft)?it.listingDraft:null;
-      const ip=it&&it.imagePlan&&typeof it.imagePlan==="object"&&!Array.isArray(it.imagePlan)?it.imagePlan:null;
+      const pr=(rawItem&&rawItem.pricing&&typeof rawItem.pricing==="object"&&!Array.isArray(rawItem.pricing))?rawItem.pricing:(it&&it.pricing&&typeof it.pricing==="object"&&!Array.isArray(it.pricing)?it.pricing:null);
+      const ld=(rawItem&&rawItem.listingDraft&&typeof rawItem.listingDraft==="object"&&!Array.isArray(rawItem.listingDraft))?rawItem.listingDraft:(it&&it.listingDraft&&typeof it.listingDraft==="object"&&!Array.isArray(it.listingDraft)?it.listingDraft:null);
+      const ip=(rawItem&&rawItem.imagePlan&&typeof rawItem.imagePlan==="object"&&!Array.isArray(rawItem.imagePlan))?rawItem.imagePlan:(it&&it.imagePlan&&typeof it.imagePlan==="object"&&!Array.isArray(it.imagePlan)?it.imagePlan:null);
       const summary={
         id:it&&it.id?String(it.id):itemId,
         title:it&&it.title?String(it.title):"",
@@ -14942,6 +14961,55 @@ async function handleMcpJsonRpc(body,store){
         }:null,
         imagePlan:ip?{
           status:ip.status!==undefined?ip.status:null
+        }:null
+      };
+      return{
+        jsonrpc:"2.0",
+        id,
+        result:{
+          content:[{type:"text",text:JSON.stringify(summary)}],
+          structuredContent:summary
+        }
+      };
+    }
+    if(params.name.trim()==="glimmer_get_listing_draft"){
+      if(!args||typeof args!=="object"||Array.isArray(args)||typeof args.id!=="string"||!args.id.trim()){
+        return mcpError(id,-32602,"Invalid params: id must be a non-empty string");
+      }
+      const itemId=args.id.trim();
+      let rawItem=null;
+      if(store&&typeof store.get==="function"){
+        try{rawItem=await Promise.resolve(store.get(itemId));}catch(_e){rawItem=null;}
+      }
+      if(!rawItem){
+        const payload=await inboxListPayload(store);
+        const list=Array.isArray(payload.items)?payload.items:[];
+        rawItem=list.find(x=>x&&String(x.id)===itemId)||null;
+      }
+      if(!rawItem||typeof rawItem!=="object"){
+        return mcpError(id,-32004,"Item not found");
+      }
+      const it=publicInboxItem(rawItem);
+      const pr=(rawItem&&rawItem.pricing&&typeof rawItem.pricing==="object"&&!Array.isArray(rawItem.pricing))?rawItem.pricing:(it&&it.pricing&&typeof it.pricing==="object"&&!Array.isArray(it.pricing)?it.pricing:null);
+      const ld=(rawItem&&rawItem.listingDraft&&typeof rawItem.listingDraft==="object"&&!Array.isArray(rawItem.listingDraft))?rawItem.listingDraft:(it&&it.listingDraft&&typeof it.listingDraft==="object"&&!Array.isArray(it.listingDraft)?it.listingDraft:null);
+      const ip=(rawItem&&rawItem.imagePlan&&typeof rawItem.imagePlan==="object"&&!Array.isArray(rawItem.imagePlan))?rawItem.imagePlan:(it&&it.imagePlan&&typeof it.imagePlan==="object"&&!Array.isArray(it.imagePlan)?it.imagePlan:null);
+      const descText=ld&&typeof ld.description==="string"?ld.description:(ld&&typeof ld.summary==="string"?ld.summary:(it&&typeof it.description==="string"?it.description:""));
+      const summary={
+        id:it&&it.id?String(it.id):itemId,
+        title:(ld&&typeof ld.title==="string"&&ld.title)||(it&&typeof it.title==="string"?it.title:""),
+        tags:ld&&Array.isArray(ld.tags)?ld.tags.filter(t=>typeof t==="string"):(it&&Array.isArray(it.tags)?it.tags.filter(t=>typeof t==="string"):[]),
+        description:{
+          exists:descText.length>0,
+          length:descText.length
+        },
+        category:ld&&ld.category!==undefined&&ld.category!==null?String(ld.category):(it&&it.category!==undefined&&it.category!==null?String(it.category):null),
+        contentRating:ld&&ld.contentRating!==undefined?ld.contentRating:(ld&&ld.rating!==undefined?ld.rating:null),
+        imagePlan:ip?{
+          status:ip.status!==undefined?ip.status:null
+        }:null,
+        pricing:pr?{
+          cardPrice:pr.cardPrice!==undefined?pr.cardPrice:(pr.price!==undefined?pr.price:null),
+          highestPrice:pr.highestPrice!==undefined?pr.highestPrice:(pr.maxPrice!==undefined?pr.maxPrice:null)
         }:null
       };
       return{
