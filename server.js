@@ -14861,6 +14861,19 @@ const MCP_READONLY_TOOLS=[
       required:["id"],
       additionalProperties:false
     }
+  },
+  {
+    name:"glimmer_trigger_auto_chain",
+    description:"【写草案工具】按商品 id 重新触发服务端 autoCollectChain 并将生成的 listingDraft/pricing/imagePlan/autoChain 草案写回采集箱（不提交上架、不改价改库存）",
+    inputSchema:{
+      type:"object",
+      properties:{
+        id:{type:"string",minLength:1,description:"商品 id（非空字符串）"},
+        instruction:{type:"string",description:"可选口头指令（如类目/仓库/毛重/规格等）"}
+      },
+      required:["id"],
+      additionalProperties:false
+    }
   }
 ];
 function mcpError(id,code,message){
@@ -14915,6 +14928,57 @@ async function handleMcpJsonRpc(body,store){
           title:it&&it.title?String(it.title):"",
           skuCount:skuCountOf(it)
         }))
+      };
+      return{
+        jsonrpc:"2.0",
+        id,
+        result:{
+          content:[{type:"text",text:JSON.stringify(summary)}],
+          structuredContent:summary
+        }
+      };
+    }
+    if(params.name.trim()==="glimmer_trigger_auto_chain"){
+      if(!args||typeof args!=="object"||Array.isArray(args)||typeof args.id!=="string"||!args.id.trim()){
+        return mcpError(id,-32602,"Invalid params: id must be a non-empty string");
+      }
+      if(args.instruction!==undefined&&typeof args.instruction!=="string"){
+        return mcpError(id,-32602,"Invalid params: instruction must be a string");
+      }
+      const itemId=args.id.trim();
+      let rawItem=null;
+      if(store&&typeof store.get==="function"){
+        try{rawItem=await Promise.resolve(store.get(itemId));}catch(_e){rawItem=null;}
+      }
+      if(!rawItem){
+        const payload=await inboxListPayload(store);
+        const list=Array.isArray(payload.items)?payload.items:[];
+        rawItem=list.find(x=>x&&String(x.id)===itemId)||null;
+      }
+      if(!rawItem||typeof rawItem!=="object"){
+        return mcpError(id,-32004,"Item not found");
+      }
+      const instruction=typeof args.instruction==="string"?args.instruction:undefined;
+      const chain=autoCollectChain(rawItem,instruction);
+      const hasUserEdited=Boolean(rawItem.userEdited||(Array.isArray(rawItem.editedFields)&&rawItem.editedFields.length>0));
+      const patch={
+        autoChain:chain,
+        ...(chain.weightAssignments&&chain.weightAssignments.length?{skus:chain.skus}:{}),
+        ...(chain.pricing&&!(hasUserEdited&&rawItem.pricing)?{pricing:chain.pricing}:{}),
+        ...(chain.specSelection?{specSelection:chain.specSelection}:{}),
+        ...(chain.listingDraft&&!(hasUserEdited&&rawItem.listingDraft)?{listingDraft:chain.listingDraft}:{}),
+        ...(chain.imagePlan?{imagePlan:chain.imagePlan}:{})
+      };
+      const saved=await store.patch(itemId,patch);
+      const summary={
+        id:itemId,
+        ok:true,
+        summary:chain.summary||"",
+        missing:Array.isArray(chain.missing)?chain.missing:[],
+        pricing:saved&&saved.pricing?saved.pricing:(chain.pricing||null),
+        listingDraft:saved&&saved.listingDraft?saved.listingDraft:(chain.listingDraft||null),
+        imagePlan:saved&&saved.imagePlan?saved.imagePlan:(chain.imagePlan||null),
+        autoChain:saved&&saved.autoChain?saved.autoChain:chain
       };
       return{
         jsonrpc:"2.0",
