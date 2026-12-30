@@ -6677,9 +6677,17 @@ function skuAxisValuesFrom(nameRaw,valueRaw){
     if(axis==="颜色"&&isSizeVal(v))axis="尺码";
     else if(axis==="尺码"&&!isSizeVal(v)&&/色$/.test(v))axis="颜色";
     if(!(axis in out))out[axis]=v};
-  if(values.length===1&&/\s/.test(values[0])&&names.length<=1){
-    values[0].split(/\s+/).forEach(t=>put(isSizeVal(t)?"尺码":(names[0]||"颜色"),t));
-  }else values.forEach((v,i)=>put(names[i]||names[0]||(isSizeVal(v)?"尺码":"规格"),v));
+  let splitDone=false;
+  if(values.length===1&&/\s/.test(values[0])){
+    const toks=values[0].split(/\s+/).filter(Boolean);
+    const sizeToks=toks.filter(isSizeVal),restToks=toks.filter(t=>!isSizeVal(t));
+    if(sizeToks.length===1&&restToks.length>0){
+      put("尺码",sizeToks[0]);
+      put(names.find(n=>n&&n!=="尺码")||"颜色",restToks.join(" "));
+      splitDone=true;
+    }
+  }
+  if(!splitDone)values.forEach((v,i)=>put(names[i]||names[0]||(isSizeVal(v)?"尺码":"规格"),v));
   return out}
 function skuAxisValues(sku){
   if(!sku||(typeof sku!=="object"&&typeof sku!=="function"))return{};
@@ -6844,8 +6852,112 @@ function parseSpecInstruction(text,item){
   if(snap.bad)return{error:"规格筛选不可读"};
   const avail=snap.axes,order=snap.order;
   if(!order.length)return{error:"该商品暂无可筛选规格"};
-  /* 价格短语里的数字是价格不是尺码：「价格上150，卡130」不得选出150/130码 */
-  const specRaw=raw.replace(/(?:最高价|价格上|价格|划线价|卡价|售价|卖价|卡)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ");
+  /* 价格短语里的数字是价格不是尺码：「价格上150，卡130」「只要150元」不得选出150/130码 */
+  const specRaw=raw
+    .replace(/(?:最高价|价格上|价格|划线价|划线|卡价|售价|卖价|卡)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ")
+    .replace(/只要\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽)/gi," ")
+    /* 数量/库存短语里的数字不是尺码：「库存100只上粉色」不得选100码，「只上110库存100」不得误报未命中 */
+    .replace(/(?:每件库存|每款库存|总库存|库存|数量|备货|发货|件数|现货)\s*\d+(?:\.\d+)?\s*(?:件|个|套)?/g," ")
+    /* 毛重/净重/包装短语里的数字不是尺码：「毛重110g只上粉色」不得选110码，「只上110毛重500g」不得误报未命中 */
+    .replace(/(?:毛重|净重|重量|包装尺寸|包装)\s*\d+(?:\.\d+)?(?:\s*[x×*]\s*\d+(?:\.\d+)?){0,2}\s*(?:kg|千克|克|g|cm|厘米|mm|毫米)?/gi," ")
+    /* 采购价/成本/进价/拿货价短语里的数字不是尺码：「采购价110只上粉色」不得选110码，「只上110采购价36」不得误报未命中 */
+    .replace(/(?:采购价|采购成本|采购|成本价|成本|进货价|进价|拿货价|拿货|底价|批发价|出厂价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 运费/物流/头程/尾程/配送费短语里的数字不是尺码：「运费110只上粉色」不得选110码，「只上110运费36」不得误报未命中 */
+    .replace(/(?:头程运费|尾程运费|头程费|尾程费|国际运费|国内运费|跨境运费|快递费|物流费|配送费|派送费|运费|邮费|头程|尾程|物流)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 佣金/税费/服务费/收单短语里的数字不是尺码：「佣金110只上粉色」不得选110码，「只上110佣金36」不得误报未命中 */
+    .replace(/(?:电子服务费|服务费|收单费|收单|佣金率|佣金|平台佣金|增值税率|增值税|税率|税费|税金|中介费)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:%|元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 利润/利润率短语里的数字不是尺码：「利润110只上粉色」不得选110码，「只上110利润36」不得误报未命中 */
+    .replace(/(?:净利润率|毛利率|利润率|净利润|纯利润|毛利|利润|盈利)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:%|元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 折扣/助推/弹性短语里的数字不是尺码：「折扣110只上粉色」不得选110码，「只上110折扣36」不得误报未命中 */
+    .replace(/(?:折扣率|弹性提升|弹性|助推|折扣|优惠|提升)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:%|元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 广告/推广/活动/促销/预算短语里的数字不是尺码：「广告110只上粉色」不得选110码，「只上110广告36」不得误报未命中 */
+    .replace(/(?:星星推广|广告费|推广费|活动费|促销费|广告|推广|活动|促销|预算|星星)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:%|元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    /* 汇率/货币短语里的数字不是尺码：「只上110汇率10.4」「只上110，卖120卢布」「140元」不得选出货币数字码 */
+    .replace(/(?:汇率|兑换率|汇价)\s*\d+(?:\.\d+)?/g," ")
+    .replace(/(?:卖|售)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽)?/gi," ")
+    .replace(/(?:人民币|卢布|rmb|rub|₽|¥|￥)\s*\d+(?:\.\d+)?/gi," ")
+    .replace(/\d+(?:\.\d+)?\s*(?:人民币|卢布|元|块钱|₽|rmb|rub)/gi," ")
+    /* 流量/曝光/点击/加购/访客短语里的数字不是尺码（须在日期时间清洗前，防「120点击」被「120点」吃掉） */
+    .replace(/(?:曝光量|曝光|点击量|点击率|点击|加购数|加购率|加购|访客数|访客量|访客|浏览量|浏览|访问量|访问|流量|转化率|转化)\s*\d+(?:\.\d+)?\s*(?:%|次|人|个)?/g," ")
+    /* 日期/时间短语里的数字不是尺码：「只上110，120天后」「只上1101月20日停售」不得选出日期数字码 */
+    .replace(/\d{4}\s*年(?:\s*(?:1[0-2]|[1-9])\s*月)?(?:\s*(?:3[01]|[12]\d|[1-9])\s*[日号])?/g," ")
+    .replace(/(?:1[0-2]|[1-9])\s*月\s*(?:3[01]|[12]\d|[1-9])\s*[日号](?:停售|上架|发货|截止|开始)?/g," ")
+    .replace(/\d+(?:\.\d+)?\s*(?:个月|天后|天|周后|周|小时后|小时|分钟后|分钟|点钟|点)(?:停售|上架|发货|截止|开始)?/g," ")
+    /* 评分/评价/销量短语里的数字不是尺码：「只上110评分120」「销量130只上粉色」不得选出评分销量数字码 */
+    .replace(/(?:好评率|差评率|中评率|评分|星级|评价数|评价|好评|差评|中评|月销量|月销|年销量|年销|周销量|周销|日销量|日销|销量|销售量)\s*\d+(?:\.\d+)?\s*(?:%|条|单|件|分|个)?/g," ")
+    /* 退货/退款/订单/取消/售后短语里的数字不是尺码：「只上110，退货120」「取消订单100只上130」不得选出退货订单数字码 */
+    .replace(/(?:取消订单|退货率|退款率|取消率|退货数|退款额|订单量|订单数|退货|退款|订单|取消|售后)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:%|单|笔|件|元|块|个)?/g," ")
+    /* 条码/货号/SKU/offer编号里的数字不是尺码：「只上110，条码120」「货号：110，只上白色120」不得选出编号数字码 */
+    .replace(/(?:条形码|条码|货号|商品编号|sku编号|sku编码|offer编号|offer\s*id|编号|编码)\s*[:：]?\s*\d+(?:[-.]\d+)*/gi," ")
+    /* 年龄/身高/体重短语里的数字不是尺码：「只上110，适合120身高」「身高130只上粉色」不得选出年龄身高体重数字码 */
+    .replace(/适合\s*\d+(?:\.\d+)?\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?\s*(?:cm|厘米)?\s*(?:身高|身长)/gi," ")
+    .replace(/适合\s*\d+(?:\.\d+)?\s*(?:cm|厘米)?\s*(?:身高|身长)/gi," ")
+    .replace(/(?:适合)?\s*(?:身高|身长|年龄|岁数|月龄|体重)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:cm|厘米|kg|千克|斤|岁|个月|月)?/gi," ")
+    /* 温度/气温短语里的数字不是尺码：「只上110，温度120度」「气温110°F只上白色120」不得选出温度数字码 */
+    .replace(/(?:适合)?\s*(?:洗涤温度|温度|气温|耐温|水温|室温|体温)\s*[:：]?\s*-?\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*-?\d+(?:\.\d+)?)?\s*(?:摄氏度|华氏度|℃|℉|°C|°F|度)?/gi," ")
+    /* 湿度/含水率短语里的数字不是尺码：「只上110，湿度120%」「相对湿度100只上120」不得选出湿度数字码 */
+    .replace(/(?:适合)?\s*(?:相对湿度|环境湿度|空气湿度|湿度|含水率|含水量|回潮率)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:%\s*rh|%|rh)?/gi," ")
+    /* 紫外线/防晒指数短语里的数字不是尺码：「只上110，UPF120」「防晒指数100」不得选出防晒数字码 */
+    .replace(/(?:UPF|SPF|UV|防晒指数|紫外线指数|防晒值|防晒系数|防紫外线|紫外线防护|紫外线)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*\+?/gi," ")
+    /* 噪音/分贝短语里的数字不是尺码：「只上110，噪音120分贝」「只上120分贝100」不得选出噪音数字码 */
+    .replace(/\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:分贝|dB[A-C]?)/gi," ")
+    .replace(/(?:运行噪音|工作噪音|环境噪音|背景噪音|噪音值|噪声值|噪音|噪声|降噪|静音|音量|声压级|声压|分贝值|分贝数|分贝)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:分贝|dB[A-C]?)?/gi," ")
+    /* 频率/赫兹短语里的数字不是尺码：「只上110，频率120Hz」「只上120赫兹100」不得选出频率数字码 */
+    .replace(/\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:赫兹|[kKmMgG]?Hz)/gi," ")
+    .replace(/(?:工作频率|刷新率|采样率|频响范围|频响|频率范围|频率值|频率|赫兹数|赫兹)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:赫兹|[kKmMgG]?Hz)?/gi," ")
+    /* 转速/rpm/转每分短语里的数字不是尺码：「只上110，转速120rpm」「只上120转每分100」不得选出转速数字码 */
+    .replace(/(?:最高转速|最大转速|额定转速|空载转速|工作转速|电机转速|马达转速|风扇转速|主轴转速|转速范围|转速值|转速)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:转每分钟|转每分|转\/分钟|转\/分|rpm|r\/min|转)?/gi," ")
+    .replace(/\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:转每分钟|转每分|转\/分钟|转\/分|rpm|r\/min)/gi," ")
+    /* 电压/功率/伏/瓦/V/W短语里的数字不是尺码：「只上110，电压120V」「只上120功率100W」不得选出电压功率数字码 */
+    .replace(/(?:输入电压|输出电压|额定电压|工作电压|充电电压|电源电压|交流电压|直流电压|电压范围|电压值|电压|额定功率|输入功率|输出功率|工作功率|最大功率|最高功率|峰值功率|消耗功率|耗电功率|功率范围|功率值|功率|电功率)\s*[:：]?\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:千瓦|瓦特|瓦|千伏|毫伏|伏特|伏|[kKmM]?[wWvV])?/gi," ")
+    .replace(/\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:千瓦|瓦特|瓦|千伏|毫伏|伏特|伏|[kKmM]?[wWvV])(?![a-zA-Z0-9])/gi," ");
+  const availNums=new Set();
+  const availAll=[];
+  for(const axis of order){for(const v of avail[axis]){availAll.push(v);const num=v.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);if(num)availNums.add(num[1])}}
+  const tokenMatchesAvail=tok=>{
+    const t=tok.trim();if(!t)return true;
+    const numM=t.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);
+    if(numM)return availNums.has(numM[1]);
+    const tLow=t.toLowerCase();
+    return availAll.some(v=>{
+      const vLow=v.toLowerCase();
+      if(vLow===tLow||vLow.includes(tLow)||tLow.includes(vLow))return true;
+      const core=v.replace(/（[^）]*）|\([^)]*\)/g,"").replace(/\s+/g,"").trim().toLowerCase();
+      if(core&&(core===tLow||core.includes(tLow)||tLow.includes(core)))return true;
+      const short=v.replace(/色$/,"").toLowerCase();
+      return short.length>=2&&(short===tLow||tLow===short)});
+  };
+  /* 否定/排除说法不能自动选补集：绝不能把「不要110」反选成只上110，明确拦截请改说只上需要的规格 */
+  const specTokens=[...availNums,...availAll,...availAll.map(v=>v.replace(/色$/,""))].filter((v,i,a)=>v&&v.length>=2&&a.indexOf(v)===i).sort((a,b)=>b.length-a.length).map(v=>v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+  if(specTokens.length){
+    const tok="(?:"+specTokens.join("|")+")";
+    const negRe=new RegExp("(?:不要上|不要|别要|别上|不上|排除|去掉|剔除)\\s*(?:上|要)?\\s*"+tok+"|"+tok+"\\s*(?:不要|别要|不上|去掉|排除)|除(?:了)?\\s*"+tok+"(?:外|之外)?\\s*(?:都|全|其他|其余)|除了\\s*"+tok);
+    const negM=specRaw.match(negRe);
+    if(negM)return{error:"口头规格未命中：否定/排除说法「"+negM[0]+"」暂不能自动选补集，请改说只上需要的规格（如只上100和120）"};
+  }
+  /* 范围说法跳过中间规格或端点不在可选规格时明确拦截，避免静默少选 */
+  for(const rm of specRaw.matchAll(/(\d+(?:\.\d+)?)\s*(?:-|~|到|至)\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?\s*(?:都上|都|上)/gi)){
+    const lo=Math.min(+rm[1],+rm[2]),hi=Math.max(+rm[1],+rm[2]);
+    const between=[...availNums].map(Number).filter(n=>n>lo&&n<hi);
+    if(!availNums.has(rm[1])||!availNums.has(rm[2])||between.length)return{error:"口头规格未命中：范围说法「"+rm[0]+"」不能确认包含的全部规格，请逐个说清（如只上100、110和120）"};
+  }
+  /* 明确口头全选规格（在否定/排除与范围拦截之后执行，且避免把商品名含「全部」或价格短语误判为全选） */
+  const allSpecRe=/(?:(?:全部|所有)\s*规格(?:\s*(?:都上|全上|都上架|全上架|上架))?|(?:全部|所有)\s*(?:都上|上架|都上架)|规格\s*(?:全上|都上|全部|所有|全上架|都上架)|(?:只保留|只留|只上架|只上|只要)\s*(?:全部|所有)(?:\s*规格)?|(?:^|[，,。；;！!？?\s])(?:全上|都上|全上架|都上架)(?=$|[，,。；;！!？?\s]))/;
+  if(allSpecRe.test(specRaw)){
+    if(/(?:只保留|只留|只上架|只上|只要)\s*(?!(?:全部|所有))[^,，。；;！!？?\n]*(?:\d|色)/.test(specRaw.replace(/(?:只保留|只留|只上架|只上|只要)\s*(?:全部|所有)(?:\s*规格)?/g," ")))return{error:"口头规格未命中：全选与只上具体规格矛盾，请说清是全部都上还是只上需要的规格"};
+    const allInput={};
+    for(const axis of order)allInput[axis]=avail[axis].slice();
+    return cleanSpecSelectionInner(allInput,snap,"chat",raw);
+  }
+  const missedTokens=[];
+  const specPrefixRe=/(?:只保留|只留|只上架|只上|只要|规格\s*(?:只保留|只留|只选|只要|只上架|只上|选|要|为|是|[:：]))\s*([^,，。；;！!？?\n]+)/gi;
+  for(const m of specRaw.matchAll(specPrefixRe)){
+    for(const tok of m[1].split(/[、\/和与及\s]+/)){
+      const t=tok.trim().replace(/(?:全部|所有)(?:颜色|尺码)|(?:颜色|尺码)全上/g,"");
+      if(t&&!tokenMatchesAvail(t)&&!missedTokens.includes(t))missedTokens.push(t);
+    }
+  }
+  if(missedTokens.length)return{error:"口头规格未命中：指令中的规格「"+missedTokens.join("、")+"」不在该商品可选规格中，请核对规格"};
   const input={};let hit=false;
   for(const axis of order){const vals=avail[axis].filter(v=>{
       const num=v.match(/^(\d+(?:\.\d+)?)\s*(?:cm|码)?$/i);
@@ -8626,7 +8738,7 @@ function autoCollectChain(rawItem,instruction,opts){
   const item=wApplied.item;const weightAssignments=wApplied.assignments;
   if(weightAssignments.length)notes.push("毛重已写入规格字段："+weightAssignments.map(a=>a.specValue+" "+a.weightG+"g").join("；"));
   let specSelection=safeGet(item,"specSelection")||null;
-  if(typeof instruction==="string"&&/只保留|只留|只上|只上架|规格/.test(instruction)){
+  if(typeof instruction==="string"&&/只保留|只留|只上|只上架|只要(?!\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽))|规格\s*(?:只|选|要|为|是|:|：)/i.test(instruction)){
     const r=parseSpecInstruction(instruction,item);
     if(r.error)missing.push("规格筛选失败："+r.error);else specSelection=r.selection}
   const selSkus=selectedSkus(item,specSelection);
@@ -8806,7 +8918,11 @@ async function buildOralListing(item,parsed,ops,opts){
   // 变体筛选：口头颜色/尺码
   let specSelection=item.specSelection||null;
   const specR=parseSpecInstruction(parsed.raw,item);
+  const specPhrase=/只保留|只留|只上|只上架|只要(?!\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽))|规格\s*(?:只|选|要|为|是|:|：)/i.test(String(parsed.raw||""));
+  let specMismatch=false;
   if(!specR.error)specSelection=specR.selection;
+  else if(specPhrase){specMismatch=true;
+    missing.push("口头规格未命中："+specR.error+"，未沿用旧筛选，请按采集规格重说（如只上110）")}
   const selSkus=selectedSkus(item,specSelection);
   const copy=generateListingCopy(item,selSkus,{descriptionSuffix:(tpl&&tpl.descriptionSuffix)||""});
   missing.push(...copy.missing);
@@ -9201,6 +9317,7 @@ async function buildOralListing(item,parsed,ops,opts){
   if(missingRequired.length)blockers.push("类目必填属性缺 "+missingRequired.length+" 项");
   if(!contentRating.pass)blockers.push("内容评级估算 "+contentRating.rating+" 分 ≤80");
   if(storeUnclear)blockers.push("店铺未说清");
+  if(specMismatch)blockers.push("口头规格未命中，未沿用旧筛选");
   if(!purchaseConfirmed)blockers.push("采购价未经确认");
   if(minProfitBlocked)blockers.push("每件净利润低于口头底线");
   if(profitRateBlocked)blockers.push("纯利润率低于25%底线");
@@ -12248,7 +12365,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const cur=await getCur();
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const r=parseListingInstruction(body.listingInstruction);
-      const specPhrase=/只保留|只留|只上|只上架|规格/.test(String(body.listingInstruction||""));
+      const specPhrase=/只保留|只留|只上|只上架|只要(?!\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽))|规格\s*(?:只|选|要|为|是|:|：)/i.test(String(body.listingInstruction||""));
       let specR=null;
       if(specPhrase||r.error){specR=parseSpecInstruction(body.listingInstruction,cur);
         if(!specR.error){patch.specSelection=specR.selection;patch.specInstruction=String(body.listingInstruction)}}
