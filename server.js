@@ -4480,6 +4480,14 @@ function flattenCategoryTree(data,query,limit){
   let bad=resolved.bad,shapeUnknown=!resolved.found;
   const roots=resolved.roots;
   const q=safe(query,120).toLowerCase();
+  /* parallel-0205 next8 类目索引：旧版整串子串匹配，多词俄文短语（如 детские игрушки）
+     与路径词序/词形不一致即 0 条，且 limit 截断在扫完整树前、靠前无关类目挤掉相关叶子。
+     改 token 索引：ё→е、去标点分词、俄文词尾轻词干（игрушки/игрушка→игрушк），
+     全 token 命中（任意词序）才入选，按短语/typeName/路径打分排序后才截 limit。 */
+  const catNorm=v=>String(v||"").toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9]+/g," ").trim();
+  const catStem=t=>{const ends=["иями","иям","иях","ого","его","ому","ему","ыми","ией","ые","ая","ое","ый","ых","ым","ую","ию","ия","ие","ий","ой","ей","ом","ов","ев","ам","ям","ах","ях","а","я","у","ю","е","и","о","ы"];
+    for(const e of ends){if(t.length-e.length>=4&&t.endsWith(e))return t.slice(0,-e.length)}return t};
+  const qNorm=catNorm(q),qTokens=qNorm?qNorm.split(" ").filter(Boolean):[],qStems=qTokens.map(catStem);
   let max=50;
   if(typeof limit==="number"){
     if(Number.isFinite(limit)&&limit>0)max=Math.min(100,Math.max(1,Math.trunc(limit)||50));
@@ -4487,7 +4495,7 @@ function flattenCategoryTree(data,query,limit){
     const t=limit.trim();
     if(/^\d+$/.test(t)){const n=Number(t);if(Number.isSafeInteger(n)&&n>0)max=Math.min(100,Math.max(1,n))}
   }
-  const out=[];let scanned=0,truncatedReason=shapeUnknown?"shape_unknown":null;
+  const matches=[];let out=[];let scanned=0,truncatedReason=shapeUnknown?"shape_unknown":null;
   const mark=(reason)=>{if(!truncatedReason)truncatedReason=reason};
   const parsePosId=(v)=>{let vIsArr=false;try{vIsArr=Array.isArray(v)}catch(_e){bad=true;return null}
     if(typeof v==="boolean"||vIsArr||(v&&typeof v==="object"))return null;
@@ -4501,11 +4509,9 @@ function flattenCategoryTree(data,query,limit){
     let llen=0;try{llen=list.length}catch(_e){bad=true}
     if(!Number.isInteger(llen)||llen<0){bad=true;llen=0}
     if(!llen)return;
-    if(out.length>=max){mark("limit");return}
     if(scanned>=200000){mark("scanned");return}
     if(depth>32){mark("depth");return}
     for(let idx=0;idx<llen;idx++){
-      if(out.length>=max){mark("limit");return}
       if(scanned>=200000){mark("scanned");return}
       scanned++;
       let n;try{n=list[idx]}catch(_e){bad=true;continue}
@@ -4533,10 +4539,28 @@ function flattenCategoryTree(data,query,limit){
         else{
           const entry={categoryId:myCat,categoryName:myCatName||"",typeId:tid,
             typeName:name,path:safe(myPath.join(" / "),500)};
-          if(!q||entry.path.toLowerCase().includes(q)||entry.categoryId===q||entry.typeId===q)out.push(entry)}}
+          if(entry.categoryId===q||entry.typeId===q){matches.push({entry,score:1000,ord:matches.length})}
+          else if(!qTokens.length){matches.push({entry,score:0,ord:matches.length})}
+          else{
+            const pathNorm=catNorm(entry.path),typeNorm=catNorm(entry.typeName);
+            const pathStems=pathNorm?pathNorm.split(" ").map(catStem):[];
+            const typeStems=typeNorm?typeNorm.split(" ").map(catStem):[];
+            const hit=(stems,qs)=>stems.some(es=>es===qs||(qs.length>=4&&es.startsWith(qs))||(es.length>=4&&qs.startsWith(es)));
+            let score=0,all=true;
+            for(const qs of qStems){
+              if(hit(typeStems,qs))score+=30;
+              else if(hit(pathStems,qs))score+=10;
+              else if(qTokens.length===1&&pathNorm.includes(qNorm))score+=5;
+              else{all=false;break}}
+            if(all){if(qNorm&&pathNorm.includes(qNorm))score+=100;
+              if(qNorm&&typeNorm===qNorm)score+=50;
+              matches.push({entry,score,ord:matches.length})}}}}
       let klen=0;try{klen=kids.length}catch(_e){bad=true}
       if(klen>0)walk(kids,myPath,myCat,myCatName,depth+1)}};
   if(resolved.found)walk(roots,[],"","",0);
+  matches.sort((a,b)=>b.score-a.score||a.ord-b.ord);
+  if(matches.length>max)mark("limit");
+  out=matches.slice(0,max).map(m=>m.entry);
   if(bad)mark("unreadable");
   const truncated=Boolean(truncatedReason);
   const message=!resolved.found
@@ -4548,7 +4572,7 @@ function flattenCategoryTree(data,query,limit){
     :(truncated
     ?(out.length?"结果已截断，可能不全，请缩小关键词或改用类目/类型 ID 再搜":"类目树扫描截断未搜完，请缩小关键词或改用类目/类型 ID 再搜")
     :(out.length?"选一条类目，categoryId 与 typeId 自动成对填入草稿":"类目树里没搜到，换俄文关键词或类目/类型 ID 再搜"))));
-  const res={ok:(!bad&&!shapeUnknown)||out.length>0,total:out.length,entries:out,truncated,truncatedReason,scanned,limit:max,shapeUnknown,message};
+  const res={ok:(!bad&&!shapeUnknown)||out.length>0,total:out.length,matchedTotal:matches.length,entries:out,truncated,truncatedReason,scanned,limit:max,shapeUnknown,message};
   if(bad)res.inputUnreadable=true;
   return res}
 function cloneCategoryData(data){
