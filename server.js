@@ -9720,6 +9720,11 @@ function autoCollectChain(rawItem,instruction,opts){
      仍是定价前全集版，被剔规格颜色尺码会挂到剩余规格卡上。定价丢弃时按 priced 子集重生成
      顶层文案并覆盖自动灌入的 draftFill（用户已有标题/简介/标签不覆盖）；全失败 fail-closed
      不灌自动文案。 */
+  /* next26 next25 残留面：已有自动草稿重跑（无口头指令，如重复采集/pricing 清除/MCP 无指令）
+     时 hasTitle/hasAttrs/旧 variants 使 draftFill 为空、listingDraft=null，调用方只在非空时
+     patch，旧全集草稿（含被剔规格）整份保留可提交。自动草稿非用户文案，定价丢弃时强制收窄
+     覆盖；用户完整草稿不覆盖、只警告。 */
+  const narrowAutoDraft=Boolean(hasPricingDrop&&isAutoDraft);
   let effectiveCopy=copy;
   if(hasPricingDrop){
     try{
@@ -9733,8 +9738,19 @@ function autoCollectChain(rawItem,instruction,opts){
       if(draftFill.titleRu&&effectiveCopy.titleRu&&!nTitleErrs.length)draftFill.titleRu=effectiveCopy.titleRu;
       if(draftFill.descriptionRu&&effectiveCopy.descriptionRu&&effectiveCopy.descriptionRu.length<=5000)draftFill.descriptionRu=effectiveCopy.descriptionRu;
       if(draftFill.hashtags&&Array.isArray(effectiveCopy.hashtags)&&effectiveCopy.hashtags.length&&!nTagErrs.length)draftFill.hashtags=effectiveCopy.hashtags.slice();
+      if(narrowAutoDraft){
+        if(effectiveCopy.titleRu&&!nTitleErrs.length)draftFill.titleRu=effectiveCopy.titleRu;
+        if(effectiveCopy.descriptionRu&&effectiveCopy.descriptionRu.length<=5000)draftFill.descriptionRu=effectiveCopy.descriptionRu;
+        if(Array.isArray(effectiveCopy.hashtags)&&effectiveCopy.hashtags.length&&!nTagErrs.length)draftFill.hashtags=effectiveCopy.hashtags.slice();
+      }
       notes.push("定价失败规格已剔除，顶层标题/简介/标签已按剩余规格收窄重生成");
     }catch(_e){effectiveCopy={...copy,variants:pricedCopyVariants}}
+    if(hasUserCompleteDraft){
+      const droppedSpecs=pricingVariants.filter(v=>v.error).map(v=>v.specValue).filter(Boolean);
+      const curVarSpecs=(curDraft&&Array.isArray(curDraft.variants))?curDraft.variants.map(v=>v&&v.spec).filter(Boolean):[];
+      const staleSpecs=droppedSpecs.filter(sp=>curVarSpecs.includes(sp));
+      if(staleSpecs.length)missing.push("定价失败规格「"+staleSpecs.join("、")+"」仍在现有非自动草稿变体中，未自动覆盖用户草稿，提交前须剔除该规格或补齐采购价/毛重后重新自动链");
+    }
   }else if(pricingVariants.length&&!priced.length){
     /* 全失败不删自动文案：标题生成与定价独立（0630 回归契约），missing 已明示定价失败，
        提交门禁按定价拦截；只在部分丢弃时收窄，防剩余规格挂被剔规格文案 */
@@ -9758,10 +9774,10 @@ function autoCollectChain(rawItem,instruction,opts){
     draftFill.price={highest:curHigh,card:curCard,old:r2(curHigh*2)};
     notes.push("划线价已按2×最高价修复：¥"+curOld+"→¥"+r2(curHigh*2));
   }
-  if((!hasFullPrice||strikeStale)&&priced.length&&pricingCalc){
+  if((!hasFullPrice||strikeStale||narrowAutoDraft)&&priced.length&&pricingCalc){
     const sameMultiPrice=priced.every(v=>v.maxPrice===priced[0].maxPrice&&v.cardPrice===priced[0].cardPrice&&v.listPrice===priced[0].listPrice);
-    const nextHigh=curHigh!==null?curHigh:optPrice(pricingCalc.maxPrice);
-    const nextCard=curCard!==null?curCard:optPrice(pricingCalc.cardPrice);
+    const nextHigh=(!narrowAutoDraft&&curHigh!==null)?curHigh:optPrice(pricingCalc.maxPrice);
+    const nextCard=(!narrowAutoDraft&&curCard!==null)?curCard:optPrice(pricingCalc.cardPrice);
     const nextOld=nextHigh!==null?r2(nextHigh*2):optPrice(pricingCalc.listPrice);
     if(nextCard!==null&&nextHigh!==null&&nextOld!==null&&nextCard<=nextHigh&&nextHigh<=nextOld){
       draftFill.price={highest:nextHigh,card:nextCard,old:nextOld};
@@ -9780,7 +9796,7 @@ function autoCollectChain(rawItem,instruction,opts){
   const hasExtractedDims=Boolean(threeNums&&threeNums.packaging&&threeNums.packaging.status==="extracted"&&!threeNums.packaging.isBorrowed);
   const hasExtractedPkg=Boolean(hasExtractedWeight&&hasExtractedDims);
   const pkgTypeVal=(threeNums&&threeNums.packaging&&threeNums.packaging.packageType)||(rawPkgInfo&&rawPkgInfo.packageType)||(curPkgObj&&curPkgObj.packageType)||"";
-  const shouldUpgradePkg=Boolean((!hasCurPkg&&(hasExtractedWeight||hasExtractedDims||!curPkgObj||!optPrice(curPkgObj&&curPkgObj.weight)))||(curPkgWeightEst&&hasExtractedWeight)||(curPkgDimsEst&&hasExtractedDims));
+  const shouldUpgradePkg=Boolean((!hasCurPkg&&(hasExtractedWeight||hasExtractedDims||!curPkgObj||!optPrice(curPkgObj&&curPkgObj.weight)))||(curPkgWeightEst&&hasExtractedWeight)||(curPkgDimsEst&&hasExtractedDims)||(narrowAutoDraft&&(!primaryWeightInfo.weightEstimated||curPkgWeightEst)));
   if(shouldUpgradePkg){
     const effLen=hasExtractedDims?threeNums.packaging.lenCm:(pricingNum(priced[0]&&priced[0].lenCm)||optPrice(curPkgObj&&curPkgObj.length)||30);
     const effWid=hasExtractedDims?threeNums.packaging.widCm:(pricingNum(priced[0]&&priced[0].widCm)||optPrice(curPkgObj&&curPkgObj.width)||25);
@@ -9802,13 +9818,13 @@ function autoCollectChain(rawItem,instruction,opts){
   const autoAttributes=autoExtractAttributes(item,hasPricingDrop?pricedSelSkus:selSkus,effectiveCopy,category,primaryWeightInfo);
   const curAttrLen=(curDraft&&Array.isArray(curDraft.attributes))?curDraft.attributes.length:0;
   const hasAttrs=Boolean(!allowAutoRefresh&&curAttrLen>0);
-  if(!hasAttrs&&autoAttributes.length){
+  if((!hasAttrs||narrowAutoDraft)&&autoAttributes.length){
     draftFill.attributes=autoAttributes;
     notes.push("属性已从采集数据自动填充 "+autoAttributes.length+" 项");
   }
   const curVariantsArr=(curDraft&&Array.isArray(curDraft.variants))?curDraft.variants:[];
   const staleVariantsNeedRepair=Boolean(curVariantsArr.length&&((isNonClothing&&curVariantsArr.some(v=>v&&typeof v.titleRu==="string"&&NON_CLOTHING_FORBIDDEN_TITLE_RE.test(v.titleRu)))||(hasExtractedWeight&&curVariantsArr.some(v=>v&&v.weightEstimated===true))));
-  if(priced.length&&(allowAutoRefresh||staleVariantsNeedRepair||(!curVariantsArr.length))){
+  if(priced.length&&(allowAutoRefresh||staleVariantsNeedRepair||narrowAutoDraft||(!curVariantsArr.length))){
     draftFill.variants=priced.map(pv=>({
       titleRu:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].titleRu)||effectiveCopy.titleRu||"",
       color:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].color)||"",
@@ -9827,7 +9843,15 @@ function autoCollectChain(rawItem,instruction,opts){
   let imagePlan=null;
   const curPlanRaw=safeGet(item,"imagePlan");
   const curPlan=curPlanRaw&&typeof curPlanRaw==="object"&&!Array.isArray(curPlanRaw)?curPlanRaw:null;
-  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)));
+  const planIsDraft=Boolean(!curPlan||!curPlan.status||curPlan.status==="draft");
+  const narrowDraftPlan=Boolean(hasPricingDrop&&planIsDraft&&curPlan&&Array.isArray(curPlan.shots)&&curPlan.shots.length>0);
+  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)))&&!narrowDraftPlan;
+  if(hasExistingPlan&&hasPricingDrop){
+    const droppedLabels=pricingVariants.filter(v=>v.error).flatMap(v=>[v.specValue,(copy.variants&&copy.variants[v.sourceIndex]&&copy.variants[v.sourceIndex].color)||""]).filter(Boolean);
+    const planText=JSON.stringify({shots:curPlan.shots||[],colors:curPlan.colors||[]});
+    if(droppedLabels.some(l=>planText.includes(l)))missing.push("现有生图策划（"+(curPlan.status||"draft")+"）仍含定价失败规格/颜色，未自动覆盖已批策划，提交前须按剩余规格重新批图");
+  }
+  if(narrowDraftPlan)notes.push("定价失败规格已剔除，草案生图策划已按剩余规格收窄重生成");
   if(!hasExistingPlan){
     const colors=[...new Set((hasPricingDrop?pricedCopyVariants:(copy.variants||[])).map(v=>v&&v.color).filter(Boolean))];
     const itemImage=safeGet(item,"image");
