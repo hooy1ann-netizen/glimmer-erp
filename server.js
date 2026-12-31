@@ -177,6 +177,36 @@ function normalizedSubmissionStatus(raw){
   /* next40 fail-closed：裸 unknown/processing/任意未知上游词一律锁定待直读，不盲重提 */
   return "unknown_pending_verify"}
 const SUBMISSION_BLOCKED_STATUSES=["submitted","submitting","unknown_pending_verify","verified_live"];
+/* next42 claim lease：claim 落 submitting 带 claimId+10 分钟 lease，终局以 claimId
+   CAS 落盘收回 submitListing 本体；lease 过期 submitting 可回收再 claim，
+   未过期仍拦截。明确失败释放 failed、unknown 转 unknown_pending_verify、
+   成功落 submitted+taskId，不再靠调用方 patch 补终局（崩溃窗口死锁）。 */
+const CLAIM_LEASE_MS=10*60*1000;
+function newClaimFields(nowMs){
+  const now=Number.isFinite(nowMs)?nowMs:Date.now();
+  return{claimId:crypto.randomUUID(),claimedAt:new Date(now).toISOString(),
+    claimExpiresAt:new Date(now+CLAIM_LEASE_MS).toISOString()}}
+function submissionClaimExpired(sub,nowMs){
+  if(!sub||typeof sub!=="object")return false;
+  if(normalizedSubmissionStatus(sub)!=="submitting")return false;
+  const exp=typeof sub.claimExpiresAt==="string"?Date.parse(sub.claimExpiresAt):NaN;
+  if(Number.isFinite(exp))return exp<=(Number.isFinite(nowMs)?nowMs:Date.now());
+  /* 存量无 lease 的 submitting：以 submittedAt+lease 判过期，无时间戳不回收 */
+  const at=typeof sub.submittedAt==="string"?Date.parse(sub.submittedAt):NaN;
+  return Number.isFinite(at)&&at+CLAIM_LEASE_MS<=(Number.isFinite(nowMs)?nowMs:Date.now())}
+function withPrevSubmissionHistory(next,prev){
+  const out={...(next||{})};
+  const prevClean=prev&&typeof prev==="object"?cleanListingSubmission(prev):null;
+  const hist=[...((prevClean&&prevClean.history)||[])];
+  if(prevClean&&prevClean.taskId
+      &&!hist.some(h=>h&&h.taskId===prevClean.taskId))
+    hist.push({taskId:prevClean.taskId,status:prevClean.status||"",
+      at:prevClean.submittedAt||null});
+  if(hist.length)out.history=hist.slice(-10);
+  if(prevClean&&prevClean.taskId&&!out.prevTaskId)out.prevTaskId=prevClean.taskId;
+  else if(prevClean&&prevClean.prevTaskId&&!out.prevTaskId)
+    out.prevTaskId=prevClean.prevTaskId;
+  return out}
 function resubmitEvidenceOk(opts){
   try{
     const o=opts&&typeof opts==="object"?opts:{};
@@ -825,14 +855,17 @@ function cleanListingDraft_raw(rawIn,itemIn){
   const descriptionRu=cleanNoTrunc(raw.descriptionRu).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").replace(/<\/?script[^>]*>/gi,"");
   if(descriptionRu.length>5000)add("descriptionRu","俄文描述过长（最多 5000 字，当前 "+descriptionRu.length+" 字），请精简");
   const rawHashtags=Array.isArray(raw.hashtags)?raw.hashtags.map(x=>typeof x==="string"?x.trim():x):(typeof raw.hashtags==="string"?raw.hashtags.trim().split(/\s+/).filter(Boolean):(raw.hashtags!=null?[raw.hashtags]:[]));
-  const hashtagOk=x=>typeof x==="string"&&/^#[A-Za-zА-Яа-яЁё0-9_]{1,30}$/.test(x);
+  /* next42 hashtags 单一口径：生成/草稿/MCP/校验统一 4-8 个、全小写俄文
+     下划线连词、单条 ≤30 字符（企鹅口径），不再四套标准 */
+  const hashtagOk=x=>typeof x==="string"
+    &&/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(x)&&x.length-1<=30;
   const hashtagsInvalid=rawHashtags.filter(x=>!hashtagOk(x)).length;
   const validHashtags=[...new Set(rawHashtags.filter(hashtagOk))];
-  const hashtagsTruncated=validHashtags.length>30;
-  const hashtags=validHashtags.slice(0,30);
-  if(hashtagsInvalid>0)add("hashtags","有 "+hashtagsInvalid+" 个标签无效（须为 # 开头、仅俄英文字母数字下划线、# 后不超过 30 字符），已被丢弃，请修正后重新保存");
-  if(hashtagsTruncated)add("hashtags","标签一次最多 30 个（本次 "+validHashtags.length+" 个），请精简");
-  if(!hashtags.length)add("hashtags","标签 hashtags 不能为空，请至少提供 1 个有效标签（如 #пример）");
+  const hashtagsTruncated=validHashtags.length>8;
+  const hashtags=validHashtags.slice(0,8);
+  if(hashtagsInvalid>0)add("hashtags","有 "+hashtagsInvalid+" 个标签无效（须为全小写俄文下划线连词、单条不超过 30 字符，如 #детская_игрушка），已被丢弃，请修正后重新保存");
+  if(hashtagsTruncated)add("hashtags","标签须 4-8 个（本次有效 "+validHashtags.length+" 个），请精简到 8 个以内");
+  if(hashtags.length<4)add("hashtags","标签须 4-8 个（现有效 "+hashtags.length+" 个），请补齐俄文下划线连词标签");
   const variantsTypeInvalid=raw.variants!=null&&!Array.isArray(raw.variants);
   if(variantsTypeInvalid)add("variants","变体 variants 须为数组，当前类型无效，已被忽略，请修正后重新保存");
   const rawVariants=Array.isArray(raw.variants)?raw.variants:[];
@@ -1979,13 +2012,25 @@ async function submitListingInner(item,opts){
   /* next41 原子 claim：store 单语句/同步 check-and-set 落盘 submitting 后才调
      上游；件不在库/owner 不符/已 claim 明示 409 拒绝，不裸奔不调上游。
      单件/batch/MCP/inbox/定时全走此原语（batch 逐件 claim）。 */
+  let claimItemId="",claimId42="";
+  const finalizeClaim=async(status,extra)=>{
+    if(!claimItemId||!claimId42||typeof store.finalizeSubmission!=="function")
+      return{ok:false,code:"finalize_unavailable"};
+    try{return await store.finalizeSubmission(claimItemId,claimId42,
+      cleanListingSubmission({status,store:built.store,claimId:claimId42,
+        claimExpiresAt:null,submittedAt:new Date().toISOString(),
+        submittedBy:"submit-lock",
+        offerIds:built.items.map(x=>x.offer_id).filter(Boolean),
+        expectedModelCount:built.items.length,...(extra||{})}))}
+    catch(e){return{ok:false,code:"finalize_persist_failed",message:excMsg(e)}}};
   try{
     const itemId=item&&typeof item.id==="string"?item.id:"";
     if(!itemId||typeof store==="undefined"||!store||typeof store.claimSubmission!=="function")
       return{ok:false,submitted:false,status:409,code:"claim_not_found",
         message:"商品不在采集箱库内（无 id 或 store 无原子 claim 原语），明示拒绝未调上游；先采集入库再提交"};
+    const claimFields=newClaimFields();
     const claim=await store.claimSubmission(itemId,cleanListingSubmission({
-      taskId:null,store:built.store,status:"submitting",
+      taskId:null,store:built.store,status:"submitting",...claimFields,
       submittedAt:new Date().toISOString(),submittedBy:"submit-lock",
       offerIds:built.items.map(x=>x.offer_id).filter(Boolean),
       expectedModelCount:built.items.length}),
@@ -2000,6 +2045,7 @@ async function submitListingInner(item,opts){
           :"落盘提交状态为 "+((claim&&claim.currentStatus)||"submitting")
             +"（他通道/实例已 claim 在途或已提交），重复提交已拦截、未再调上游；须先直读核验，确需重提须附 confirmed_absent 直读证据"};
     }
+    claimItemId=itemId;claimId42=claim.claimId||claimFields.claimId;
   }catch(e){
     return{ok:false,submitted:false,unknown:true,status:502,code:"submit_lock_persist_failed",
       message:"提交在途状态原子 claim 落盘失败，未调上游（防跨实例重复建卡），请核对后重试："+excMsg(e)};
@@ -2007,28 +2053,49 @@ async function submitListingInner(item,opts){
   let r;
   await acquireImportSubmitSlot();
   try{r=await lotmiRequest(built.store,"/v3/product/import",{items:built.items},fetchFnV,configOverrideV)}
-  catch(e){return unknown(excMsg(e))}
+  catch(e){const fin=await finalizeClaim("unknown_pending_verify",{lastError:excMsg(e)});
+    return{...unknown(excMsg(e)),submissionPersisted:fin.ok===true}}
   finally{releaseImportSubmitSlot()}
   const rOk=read(r,"ok");
-  if(rOk===UNREADABLE)return unknown("上游响应不可读");
+  if(rOk===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
+      {lastError:"上游响应不可读"});
+    return{...unknown("上游响应不可读"),submissionPersisted:fin.ok===true}}
   if(!rOk){
     const st=read(r,"status"),cd=read(r,"code"),ms=read(r,"message");
-    if(read(r,"unknown")===true)return unknown(safeMsg(ms===UNREADABLE?"":ms));
+    const msg=safeMsg(ms===UNREADABLE?"":ms);
+    if(read(r,"unknown")===true){
+      const fin=await finalizeClaim("unknown_pending_verify",{lastError:msg});
+      return{...unknown(msg),submissionPersisted:fin.ok===true}}
+    /* next42 上游明确拒收：终局 failed 释放 claim，修好草稿可直接重提 */
+    const fin=await finalizeClaim("failed",{lastError:msg});
     return{ok:false,submitted:false,status:typeof st==="number"&&Number.isFinite(st)?st:null,
-      code:typeof cd==="string"?cd:undefined,message:safeMsg(ms===UNREADABLE?"":ms)};
+      code:typeof cd==="string"?cd:undefined,message:msg,
+      submissionStatus:"failed",submissionPersisted:fin.ok===true};
   }
   const rawData=read(r,"data");
-  if(rawData===UNREADABLE)return unknown("上游响应 data 不可读");
+  if(rawData===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
+      {lastError:"上游响应 data 不可读"});
+    return{...unknown("上游响应 data 不可读"),submissionPersisted:fin.ok===true}}
   const data=rawData;
   const result=read(data,"result");
-  if(result===UNREADABLE)return unknown("上游响应 result 不可读");
+  if(result===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
+      {lastError:"上游响应 result 不可读"});
+    return{...unknown("上游响应 result 不可读"),submissionPersisted:fin.ok===true}}
   const rawTaskId=read(result,"task_id");
-  if(rawTaskId===UNREADABLE)return unknown("上游响应 task_id 不可读");
+  if(rawTaskId===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
+      {lastError:"上游响应 task_id 不可读"});
+    return{...unknown("上游响应 task_id 不可读"),submissionPersisted:fin.ok===true}}
   const taskId=posSafeInt(rawTaskId);
-  if(taskId===null)return{...unknown("上游未返回有效 task_id"),dryRun:false,store:built.store,taskId:null,data:snap(data)};
+  if(taskId===null){const fin=await finalizeClaim("unknown_pending_verify",
+      {lastError:"上游未返回有效 task_id"});
+    return{...unknown("上游未返回有效 task_id"),dryRun:false,store:built.store,
+      taskId:null,data:snap(data),submissionPersisted:fin.ok===true}}
   invalidateOnlineProductsCache(built.store);
   invalidateContentRatingCache(built.store);
+  /* next42 成功终局落 submitted+taskId（本体落盘，调用方 patch 只补充） */
+  const finOk=await finalizeClaim("submitted",{taskId});
   return{ok:true,submitted:true,dryRun:false,store:built.store,taskId,data:snap(data),
+    submissionStatus:"submitted",submissionPersisted:finOk.ok===true,
     warnings:submitWarnings,
     message:"已提交 import，task_id="+taskId+"，用轮询查结果"};
 }
@@ -3484,31 +3551,48 @@ async function submitListingBatchInner(items,body,opts){
      逐片聚合 taskId/失败/unknown，单片失败不拖垮其余片。 */
   /* next41 原子 claim：ready 逐件 claim（不再 list 扫窗，窗外件不静默裸奔）；
      任一失败整批拦截不调上游，已 claim 件停 submitting fail-closed 须直读。 */
+  const claimedBatch=[];
+  const releaseClaimedBatch=async(reason)=>{
+    /* next42 部分 claim 失败：已 claim 件确定未调上游，CAS 释放回 not_submitted */
+    for(const c of claimedBatch){
+      try{await store.finalizeSubmission(c.itemId,c.claimId,
+        cleanListingSubmission({status:"not_submitted",store:c.store,
+          claimId:c.claimId,claimExpiresAt:null,lastError:reason,
+          offerIds:c.offerIds,expectedModelCount:c.offerIds.length,
+          submittedAt:new Date().toISOString(),submittedBy:"submit-lock"}))}
+      catch(_e){}}};
   try{
     if(typeof store==="undefined"||!store||typeof store.claimSubmission!=="function")
       throw new Error("store 无原子 claim 原语");
     for(const e of ready){
       const snapIt=(Array.isArray(items)?items:[]).find(x=>x&&String(x.id)===String(e.itemId));
+      const claimFields=newClaimFields();
       const claim=await store.claimSubmission(String(e.itemId),cleanListingSubmission({
-        taskId:null,store:e.store||"",status:"submitting",
+        taskId:null,store:e.store||"",status:"submitting",...claimFields,
         submittedAt:new Date().toISOString(),submittedBy:"submit-lock",
         offerIds:Array.isArray(e.offerIds)?e.offerIds:[],
         expectedModelCount:Array.isArray(e.offerIds)?e.offerIds.length:0}),
         {owner:snapIt&&typeof snapIt.owner==="string"?snapIt.owner:"",
          force:safeGet(o,"allowResubmit")===true&&resubmitEvidenceOk(o)});
       if(!claim||claim.ok!==true){
+        await releaseClaimedBatch("batch_claim_aborted_not_sent");
         if(reserveResult&&typeof reserveResult.release==="function")reserveResult.release();
         const code=(claim&&claim.code)||"already_submitted";
         return{ok:false,submitted:false,status:409,code,entries:prev.entries,
+          releasedClaimCount:claimedBatch.length,
           message:"商品原子 claim 拒绝（"+e.itemId+"，"+code
             +(claim&&claim.currentStatus?"，落盘状态 "+claim.currentStatus:"")
-            +"），整批拦截未调上游；件不在库/owner 不符/已 claim 均明示不裸奔，已 claim 件停 submitting 须直读核验后处理"};
+            +"），整批拦截未调上游；已 claim 未发送件已释放回 not_submitted，可修好后重提"};
       }
+      claimedBatch.push({itemId:String(e.itemId),
+        claimId:claim.claimId||claimFields.claimId,store:e.store||"",
+        offerIds:Array.isArray(e.offerIds)?e.offerIds:[]});
     }
   }catch(e){
+    await releaseClaimedBatch("batch_claim_persist_failed_not_sent");
     if(reserveResult&&typeof reserveResult.release==="function")reserveResult.release();
     return{ok:false,submitted:false,unknown:true,status:502,code:"submit_lock_persist_failed",entries:prev.entries,
-      message:"提交在途状态原子 claim 落盘失败，整批未调上游（防跨实例重复建卡），请核对后重试"};
+      message:"提交在途状态原子 claim 落盘失败，整批未调上游（防跨实例重复建卡），已 claim 未发送件已释放，请核对后重试"};
   }
   const shards=packImportShards(ready);
   let results;
@@ -3550,6 +3634,19 @@ async function submitListingBatchInner(items,body,opts){
   }finally{
     if(reserveResult&&typeof reserveResult.release==="function")reserveResult.release();
   }
+  /* next42 batch 终局落盘：逐件按所属片结果 CAS 落 submitted/unknown/failed */
+  for(const c of claimedBatch){
+    const shard=results.find(r=>Array.isArray(r.itemIds)
+      &&r.itemIds.map(String).includes(c.itemId));
+    const status=!shard?"unknown_pending_verify"
+      :shard.ok?"submitted":shard.unknown?"unknown_pending_verify":"failed";
+    try{await store.finalizeSubmission(c.itemId,c.claimId,
+      cleanListingSubmission({status,store:c.store,claimId:c.claimId,
+        claimExpiresAt:null,taskId:shard&&shard.ok?shard.taskId:null,
+        lastError:shard&&!shard.ok?String(shard.message||"").slice(0,300):"",
+        offerIds:c.offerIds,expectedModelCount:c.offerIds.length,
+        submittedAt:new Date().toISOString(),submittedBy:"submit-lock"}))}
+    catch(_e){}}
   return{ok:results.every(r=>r.ok),dryRun:false,submitted:results.some(r=>r.ok),
     ...(results.some(r=>r.unknown)?{unknown:true}:{}),
     total:prev.total,selectedTotal:prev.selectedTotal,truncated:prev.truncated,
@@ -3871,6 +3968,11 @@ function cleanListingSubmission_raw(raw){
     const t=loc-(m[9]?((m[9]==="+"?1:-1)*(oh*60+om)*60000):0);
     return t>=1577836800000&&t<=Date.now()+300000?new Date(t).toISOString():null;
   };
+  /* next42 lease 到期在未来（10 分钟），cleanDate 的 +5 分钟上限会剥掉，单独放宽到 +7 天 */
+  const cleanLeaseDate=v=>{if(typeof v!=="string")return null;
+    const t=Date.parse(v.trim());
+    return Number.isFinite(t)&&t>=1577836800000&&t<=Date.now()+7*86400000
+      ?new Date(t).toISOString():null};
   const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
   const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
   const cleanStatus=v=>{const s=typeof v==="string"?safe(v,40):"";return s&&/^[a-z0-9_-]+$/i.test(s)?s:"";};
@@ -3878,7 +3980,10 @@ function cleanListingSubmission_raw(raw){
   const rawOfferIds=top.g("offerIds"),rawExpectedModelCount=top.g("expectedModelCount");
   const rawTaskId=top.g("taskId"),rawStore=top.g("store"),rawStatus=top.g("status"),
     rawSubmittedAt=top.g("submittedAt"),rawPolledAt=top.g("polledAt"),rawSubmittedBy=top.g("submittedBy"),
-    rawItems=top.g("items"),rawVerification=top.g("verification"),rawPriceWatch=top.g("priceWatch");
+    rawItems=top.g("items"),rawVerification=top.g("verification"),rawPriceWatch=top.g("priceWatch"),
+    rawClaimId=top.g("claimId"),rawClaimedAt=top.g("claimedAt"),
+    rawClaimExpiresAt=top.g("claimExpiresAt"),rawPrevTaskId=top.g("prevTaskId"),
+    rawHistory=top.g("history"),rawLastError=top.g("lastError");
   if(top.allFailed())return null;
   const storeTrim=typeof rawStore==="string"?rawStore.trim():"";
   const store=storeTrim==="old"||storeTrim==="new"?storeTrim:"";
@@ -3981,6 +4086,16 @@ function cleanListingSubmission_raw(raw){
     submittedAt:cleanDate(rawSubmittedAt),
     polledAt:cleanDate(rawPolledAt),
     submittedBy:typeof rawSubmittedBy==="string"?safe(rawSubmittedBy,120):"",
+    /* next42 claim lease：claimId CAS 终局落盘 + 过期回收，force 保 prevTaskId/history */
+    claimId:typeof rawClaimId==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId.trim())
+      ?rawClaimId.trim():"",
+    claimedAt:cleanDate(rawClaimedAt),
+    claimExpiresAt:cleanLeaseDate(rawClaimExpiresAt),
+    prevTaskId:posSafeInt(rawPrevTaskId),
+    history:cleanObjEntries(rawHistory,10,["taskId","status","at"],x=>({
+      taskId:posSafeInt(x.taskId),status:cleanStatus(x.status),
+      at:cleanDate(x.at)})),
+    lastError:typeof rawLastError==="string"?safe(rawLastError,300):"",
     items:cleanListingItems(rawItems),
     verification,
     priceWatch
@@ -4126,8 +4241,15 @@ function buildImagePlanPromptWithRules(plan,rules){
   const shots=(Array.isArray(plan.shots)?plan.shots:[]).filter(s=>s&&typeof s==="object"&&!Array.isArray(s)).map((s,i)=>(i+1)+". "+[s.kind,s.title,s.copyRu,s.note].filter(Boolean).join(" | ")).join("\n");
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
     rules.map((r,i)=>(i+1)+") "+r).join("\n")+
-    (plan.designLanguage?"\n原商品设计语言（按原图读懂后填写）："+plan.designLanguage:"")+
-    (plan.instruction?"\n口头指令（与默认规则冲突时以默认规则为准）："+plan.instruction:"")+
+    (sanitizeImageInstruction(plan.designLanguage||"").text
+      ?"\n原商品设计语言（按原图读懂后填写）："
+        +sanitizeImageInstruction(plan.designLanguage||"").text:"")+
+    (sanitizeImageInstruction(plan.instruction||"").text
+      ?"\n口头指令（与默认规则冲突时以默认规则为准）："
+        +sanitizeImageInstruction(plan.instruction||"").text:"")+
+    ((sanitizeImageInstruction(plan.designLanguage||"").blocked
+      +sanitizeImageInstruction(plan.instruction||"").blocked)
+      ?"\n冲突口头指令已拦截未进提示词（冲突原文不进提示词）":"")+
     (shots?"\n分镜：\n"+shots:"");
 }
 function isValidStoredImagePlanRules(rules){
@@ -4217,7 +4339,8 @@ function cleanPricingCalcForRead(pricing){
   const r=cleanPricing(pricing);
   return r&&!r.error&&r.calc?r.calc:null;
 }
-function publicInboxItem_raw(item){
+function publicInboxItem_raw(item,opts){
+  const summary=Boolean(opts&&opts.summary===true);
   if(!item||typeof item!=="object"||Array.isArray(item))return item;
   const out={};
   let keys=[];try{keys=Object.keys(item)}catch(_e){return{}}
@@ -4291,6 +4414,23 @@ function publicInboxItem_raw(item){
     try{out.listingDraft=d&&typeof d==="object"&&!Array.isArray(d)?cleanListingDraft_raw(d,out):null;}
     catch{out.listingDraft=null;}
     }
+  }
+  if(summary){
+    /* next42 摘要投影：大文本截断 600 字并明示原长，export 走全量不截 */
+    const truncFields=[];
+    const truncStr=(obj,k,label)=>{
+      if(obj&&typeof obj[k]==="string"&&obj[k].length>600){
+        truncFields.push({field:label,originalLength:obj[k].length});
+        obj[k]=obj[k].slice(0,600)}};
+    truncStr(out,"fullPageText","fullPageText");
+    truncStr(out,"detailText","detailText");
+    if(out.pageSections&&typeof out.pageSections==="object"
+        &&!Array.isArray(out.pageSections)){
+      out.pageSections={...out.pageSections};
+      for(const k of Object.keys(out.pageSections))
+        truncStr(out.pageSections,k,"pageSections."+k)}
+    if(typeof out.captureMeta==="string")truncStr(out,"captureMeta","captureMeta");
+    if(truncFields.length)out.summaryTruncatedFields=truncFields;
   }
   return out;
 }
@@ -4962,6 +5102,8 @@ async function updateStocksInner(storeName,raw,opts){
   const unreadable=n=>({ok:false,status:422,submitted:false,message:"库存写入选项 "+n+" 不可读，未写库存"});
   const confirmV=optsRead(o,"confirm");if(confirmV===UNREADABLE)return unreadable("confirm");
   const verifyV=optsRead(o,"verify");if(verifyV===UNREADABLE)return unreadable("verify");
+  const requireVerifiedV=optsRead(o,"requireVerified");
+  if(requireVerifiedV===UNREADABLE)return unreadable("requireVerified");
   const expectedV=optsRead(o,"expectedCurrent");if(expectedV===UNREADABLE)return unreadable("expectedCurrent");
   const verifyAsked=verifyV===true||(expectedV!==undefined&&expectedV!==null);
   const mixedKeys=c.stocks.some(x=>x.offer_id)&&c.stocks.some(x=>x.product_id!=null);
@@ -4977,7 +5119,71 @@ async function updateStocksInner(storeName,raw,opts){
   }
   if(confirmV!==true)return{ok:true,dryRun:true,submitted:false,store:name,stocks:c.stocks,
     ...(mixedKeys?{identityResolved:true}:{}),
+    ...(requireVerifiedV===true?{requireVerifiedUnsupported:true}:{}),
     message:"dry-run 预览，未写库存；确认写入须 confirm=true"};
+  /* next42 requireVerified 写前 422：逐仓库存直读契约未核实，要求核实
+     时拒绝照写，不静默忽略 */
+  if(requireVerifiedV===true)
+    return{ok:false,status:422,code:"stock_verification_unsupported",
+      submitted:false,store:name,stocks:c.stocks,requireVerified:true,
+      verified:false,verificationLevel:"upstream-ack-only",
+      message:"逐仓库存直读接口未核实，requireVerified 无法满足，写前拒绝未写库存；去掉 requireVerified 后写入仅上游回执确认（verified=false）"};
+  /* next42 expectedCurrent 冲突判定：写前按 offer 直读总库存
+     （/v3/product/info/list stocks.present），与 expectedCurrent
+     （单仓行比总库存、多仓行比总和）不符 409 未写；直读失败/缺件
+     fail-closed 422，不静默覆盖他通道改动。逐仓真值仍未核实。 */
+  if(Array.isArray(expectedV)&&expectedV.length){
+    const offerIds=[...new Set(c.stocks.map(x=>x.offer_id).filter(Boolean))];
+    const productIds=[...new Set(c.stocks.map(x=>x.product_id).filter(v=>v!=null))];
+    let infoR=null;
+    try{infoR=await lotmiRequest(name,"/v3/product/info/list",
+      {offer_id:offerIds,product_id:productIds,sku:[]},fetchFnV,configOverrideV)}
+    catch(e){infoR={ok:false,message:String(e&&e.message||e)}}
+    if(!infoR||!infoR.ok)
+      return{ok:false,status:422,code:"expected_current_unreadable",
+        submitted:false,store:name,stocks:c.stocks,
+        message:"expectedCurrent 写前总库存直读失败，整批未写："
+          +stripSecret(String((infoR&&infoR.message)||"直读失败"))};
+    const infoItems=(infoR.data&&Array.isArray(infoR.data.items))?infoR.data.items:[];
+    const totalByOffer=new Map(),totalByProduct=new Map();
+    for(const it of infoItems){
+      if(!it||typeof it!=="object")continue;
+      const present=it.stocks&&typeof it.stocks==="object"?it.stocks.present
+        :(typeof it.stock==="number"?it.stock:null);
+      if(!Number.isSafeInteger(present)||present<0)continue;
+      if(it.offer_id)totalByOffer.set(String(it.offer_id),present);
+      const pid=it.id!=null?it.id:it.product_id;
+      if(pid!=null)totalByProduct.set(String(pid),present);}
+    const expByKey=new Map();
+    for(const e of expectedV){
+      if(!e||typeof e!=="object")continue;
+      const key=e.offer_id?("o:"+e.offer_id)
+        :(e.product_id!=null?("p:"+e.product_id):"");
+      const stock=Number.isSafeInteger(e.stock)?e.stock
+        :(Number.isSafeInteger(e.currentStock)?e.currentStock:null);
+      if(!key||stock===null)continue;
+      expByKey.set(key,(expByKey.get(key)||0)+stock)}
+    const conflicts=[];
+    for(const[key,expected]of expByKey){
+      const actual=key.startsWith("o:")?totalByOffer.get(key.slice(2))
+        :totalByProduct.get(key.slice(2));
+      if(actual===undefined)
+        return{ok:false,status:422,code:"expected_current_unreadable",
+          submitted:false,store:name,stocks:c.stocks,
+          message:"expectedCurrent 写前直读找不到商品 "+key.slice(2)
+            +" 总库存，整批未写"};
+      if(actual!==expected)
+        conflicts.push({offer_id:key.startsWith("o:")?key.slice(2):null,
+          product_id:key.startsWith("p:")?key.slice(2):null,
+          expectedCurrent:expected,actualTotal:actual})}
+    if(conflicts.length)
+      return{ok:false,status:409,code:"stock_expected_current_conflict",
+        submitted:false,store:name,stocks:c.stocks,conflicts,
+        message:"库存 expectedCurrent 与直读总库存冲突（"
+          +conflicts.map(x=>(x.offer_id||x.product_id)+" 期望 "+x.expectedCurrent
+            +" 实际总库存 "+x.actualTotal).join("；")
+          +"），整批未写，请直读核对后重试"};
+  }
   let r;
   await acquirePriceStockWriteSlot();
   try{
@@ -4999,11 +5205,12 @@ async function updateStocksInner(storeName,raw,opts){
     const tail=ev.unverifiedCount>0?"（上游未逐条确认，需直读核实）":"";
     return{ok:false,status:502,code:"write_result_incomplete",dryRun:false,submitted:true,
       store:name,stocks:c.stocks,...stats,result:res,data:r.data,verified:false,unverified:true,
+      verificationLevel:"upstream-ack-only",
       message:`库存写入未完全确认：成功 ${ev.updatedCount} 条，失败 ${ev.failedCount} 条，未核实 ${ev.unverifiedCount} 条${tail}`};
   }
   invalidateOnlineProductsCache(name);
   return{ok:true,dryRun:false,submitted:true,store:name,stocks:c.stocks,...stats,result:res,data:r.data,
-    verified:false,unverified:true,
+    verified:false,unverified:true,verificationLevel:"upstream-ack-only",
     ...(verifyAsked?{verificationUnsupported:true}:{}),
     message:"库存上游已确认 "+c.stocks.length+" 条，未直读核实逐仓库存（逐仓库存直读接口未核实，verified=false）"
       +(verifyAsked?"；verify/expectedCurrent 逐仓核验不支持，已明示未核实不静默忽略":"")};
@@ -9226,12 +9433,26 @@ const splitSpecParts=v=>{const s=typeof v==="string"?v:(typeof v==="number"&&Num
 const SPEC_JUNK=/^(?:[¥￥]\s*[\d.]+|[\d.]+\s*元|库存\s*\d+\s*件?|\d+\s*件|已售罄|售罄|展开.*|收起.*|颜色分类|颜色|尺码|尺寸|适合身高|身高|规格组合|规格|请选择.*|价格|库存|\.\.\.|…)$/;
 const isSizeVal=v=>/^\d{2,3}(?:\.\d+)?\s*(?:cm|码)$/i.test(v)||/^\d{2,3}(?:\.\d+)?$/.test(v)||/^(?:XS|S|M|L|XL|XXL|XXXL|\d+XL)$/i.test(v);
 const canonAxis=a=>{a=safe(a,40);if(/颜色/.test(a))return"颜色";if(/适合身高|身高|尺码|尺寸/.test(a))return"尺码";return a||"规格"};
+/* next42 纯色名/款式含色颜色解析不靠轴名：值命中已知色名（RU_COLORS 键，
+   长键优先）即认颜色轴；款式/规格原值保留，颜色轴另记提取的色名。
+   RU_COLORS 定义在后，运行时调用时已初始化。 */
+function detectColorCn(v){
+  const t=typeof v==="string"?v.trim():"";if(!t)return"";
+  try{
+    if(Object.prototype.hasOwnProperty.call(RU_COLORS,t))return t;
+    const hit=Object.keys(RU_COLORS).sort((a,b)=>b.length-a.length)
+      .find(k=>k.length>=2&&t.includes(k));
+    if(hit)return hit;
+  }catch(_e){}
+  return""}
 function skuAxisValuesFrom(nameRaw,valueRaw){
   const names=splitSpecParts(nameRaw).map(canonAxis),values=splitSpecParts(valueRaw),out={};
   const put=(axis,v)=>{v=safe(v,80);if(!v||SPEC_JUNK.test(v))return;
     if(axis==="颜色"&&isSizeVal(v))axis="尺码";
     else if(axis==="尺码"&&!isSizeVal(v)&&/色$/.test(v))axis="颜色";
-    if(!(axis in out))out[axis]=v};
+    if(!(axis in out))out[axis]=v;
+    const colorCn=detectColorCn(v);
+    if(colorCn&&!("颜色" in out))out["颜色"]=colorCn};
   let splitDone=false;
   if(values.length===1&&/\s/.test(values[0])){
     const toks=values[0].split(/\s+/).filter(Boolean);
@@ -9664,11 +9885,11 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.19";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.20";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
-function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，低于 0.7.14 时整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失），低于 0.7.15 时采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱，低于 0.7.16 时净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重），低于 0.7.17 时多规格借顶层净重/商品尺寸/体积未标借用，低于 0.7.18 时队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢，请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
+function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，低于 0.7.14 时整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失），低于 0.7.15 时采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱，低于 0.7.16 时净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重），低于 0.7.17 时多规格借顶层净重/商品尺寸/体积未标借用，低于 0.7.18 时队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢，低于 0.7.19 时重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After，请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
 function payloadTooLargeMessage(limit){const n=typeof limit==="number"&&Number.isFinite(limit)&&limit>0?Math.round(limit/1024):0;return "采集数据过大，超过服务端上限"+(n?"（"+n+"KB）":"")+"，请覆盖更新微光插件到 "+PLUGIN_LATEST_VERSION+" 后重新采集"}
 function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"1688.com"))return"";
   const m=u.pathname.replace(/\/+$/,"").match(/\/offer\/(\d+)\.html$/i);if(m)return normNumId(m[1]);/* next16: 锚定 .html 结尾，/offer/<id>.html/extra、.htmlx 非商品页不串站，与插件一致 */
@@ -10387,6 +10608,44 @@ function itemFacts(item){
   return out}
 /* 企鹅标题/标签命名逻辑（15款样本提炼，见 custom-skills/penguin-title-tags）：
    按类目选模板：服装/童装用服装模板，玩具用玩具模板，教学礼物用教学模板，美术画材用画材模板，其余用通用模板——玩具严禁用服装词。 */
+/* next42 品类名词性：人群词/颜色词/标签形容词按品类性别变格（игрушка/платье
+   等阴/中性不再写死 детский/белый），生成与校验共用同一张表。 */
+const RU_CATEGORY_GENDER={
+  "Микроскоп":"m","Металлоискатель":"m","Набор для выращивания кристаллов":"m",
+  "Проектор звёздного неба":"m","Фонарь-проектор":"m","Магнитный конструктор":"m",
+  "Конструктор домик":"m","Набор для опытов":"m","Телескоп":"m","Конструктор":"m",
+  "Пазл":"m","Мягкая игрушка":"f","Кукла":"f","Игрушечная машинка":"f",
+  "Игровой набор":"m","Пусковая игрушка":"f","Игрушка":"f","Развивающая игрушка":"f",
+  "Проектор":"m","Палитра":"f","Краски акварельные":"pl","Краски акриловые":"pl",
+  "Краски":"pl","Кисти для рисования":"pl","Мольберт":"m","Кардиган":"m",
+  "Платье":"n","Пижама":"f","Халат":"m","Толстовка":"f","Куртка":"f",
+  "Рубашка":"f","Свитер":"m","Джемпер":"m","Футболка":"f","Брюки":"pl",
+  "Шорты":"pl","Юбка":"f","Костюм":"m","Обувь":"f","Шапка":"f","Рюкзак":"m",
+  "Сумка":"f","Бутылка":"f","Товар":"m"};
+function ruCategoryGender(category){
+  const c=typeof category==="string"?category.trim():"";
+  if(RU_CATEGORY_GENDER[c])return RU_CATEGORY_GENDER[c];
+  const head=c.split(/\s+/).filter(Boolean).pop()||"";
+  if(/(?:а|я)$/i.test(head))return"f";
+  if(/(?:о|е)$/i.test(head))return"n";
+  if(/(?:ы|и)$/i.test(head))return"pl";
+  return"m"}
+function inflectRuAdj(adj,gender){
+  const a=typeof adj==="string"?adj.trim():"";
+  if(!a||gender==="m"||!gender)return a;
+  /* 复合色 тёмно-синий 只变尾词；белый с чёрным 只变首词 */
+  if(a.includes(" с "))return inflectRuAdj(a.split(" с ")[0],gender)
+    +" с "+a.split(" с ").slice(1).join(" с ");
+  if(a.includes("-")){const parts=a.split("-");
+    parts[parts.length-1]=inflectRuAdj(parts[parts.length-1],gender);
+    return parts.join("-")}
+  const end={f:"ая",n:"ое",pl:"ые"}[gender];
+  if(!end)return a;
+  if(/(?:ский|цкий)$/.test(a))return a.slice(0,-2)+(gender==="f"?"ая":gender==="n"?"ое":"ие");
+  if(/ий$/.test(a))return a.slice(0,-2)+(gender==="f"?"яя":gender==="n"?"ее":"ие");
+  if(/(?:ый|ой)$/.test(a))return a.slice(0,-2)+end;
+  if(/ая$/.test(a)||/ое$/.test(a)||/ые$/.test(a))return a;
+  return a}
 function penguinSpec(f,size){
   const snap=factsSnap(f,["dimension","templateKind"],["kids","teachingGift","isToy"]).s;
   const isClothing=snap.templateKind==="clothing"||(!snap.templateKind&&!snap.teachingGift&&!snap.isToy);
@@ -10408,8 +10667,10 @@ function penguinTitle(f,colorRu,size,specRu){
   if(kind==="teaching"&&snap.category){
     /* 教学礼物标题：品类+人群+(便携)+颜色，逗号串只用教学/赠礼话术，禁服装填充词；
        赠礼字样仅礼盒证据时写«в подарочной упаковке»，无证据不写（防误解另送赠品） */
-    const head=[snap.category,snap.audience,snap.portable?"портативный":"",scalarText(colorRu)]
-      .filter(Boolean).join(" ");
+    const gT=ruCategoryGender(snap.category);
+    const head=[snap.category,inflectRuAdj(snap.audience,gT),
+      snap.portable?inflectRuAdj("портативный",gT):"",
+      inflectRuAdj(scalarText(colorRu),gT)].filter(Boolean).join(" ");
     const specSeg=scalarText(specRu).trim().toLowerCase();
     const pads=["обучающий подарок","для опытов и исследований","для юных исследователей"];
     let segs=[...(specSeg?[specSeg]:[]),
@@ -10425,7 +10686,9 @@ function penguinTitle(f,colorRu,size,specRu){
     return buildT().slice(0,300)}
   if(kind==="toy"){
     /* 玩具类目专用标题模板：严禁使用服装词（удобный крой / повседневный / детская одежда / рост） */
-    const head=[snap.category||"Игрушка",snap.audience,scalarText(colorRu)].filter(Boolean).join(" ");
+    const gToy=ruCategoryGender(snap.category||"Игрушка");
+    const head=[snap.category||"Игрушка",inflectRuAdj(snap.audience,gToy),
+      inflectRuAdj(scalarText(colorRu),gToy)].filter(Boolean).join(" ");
     const specSeg=scalarText(specRu).trim().toLowerCase();
     const matSeg=snap.materialKnown&&snap.material?snap.material:"";
     const spec=penguinSpec(snap,size);
@@ -10438,7 +10701,9 @@ function penguinTitle(f,colorRu,size,specRu){
       const idx=segs.findIndex(x=>pads.includes(x));if(idx<0)break;segs.splice(idx,1)}
     return buildToy().slice(0,300)}
   if(kind==="art"||/^(Палитра|Краски|Кисти|Мольберт)/.test(snap.category)){
-    const head=[snap.category||"Набор для творчества",snap.audience,scalarText(colorRu)].filter(Boolean).join(" ");
+    const gArt=ruCategoryGender(snap.category||"Набор для творчества");
+    const head=[snap.category||"Набор для творчества",inflectRuAdj(snap.audience,gArt),
+      inflectRuAdj(scalarText(colorRu),gArt)].filter(Boolean).join(" ");
     const matSeg=snap.materialKnown&&snap.material?snap.material:"";
     const spec=penguinSpec(snap,size);
     let segs=[matSeg].filter(Boolean);
@@ -10448,31 +10713,45 @@ function penguinTitle(f,colorRu,size,specRu){
       if(buildArt().length>=48)break;if(!segs.includes(pad))segs.push(pad)}
     return buildArt().slice(0,300)}
   if(kind==="general"){
-    const head=[snap.category||"Товар",snap.audience,scalarText(colorRu)].filter(Boolean).join(" ");
+    const gGen=ruCategoryGender(snap.category||"Товар");
+    const head=[snap.category||"Товар",inflectRuAdj(snap.audience,gGen),
+      inflectRuAdj(scalarText(colorRu),gGen)].filter(Boolean).join(" ");
+    const genPads=["практичный и удобный","для дома и работы","удобный в использовании"]
+      .map(x=>x==="практичный и удобный"
+        ?inflectRuAdj("практичный",gGen)+" и "+inflectRuAdj("удобный",gGen):x);
     const matSeg=snap.materialKnown&&snap.material?snap.material:"";
     const spec=penguinSpec(snap,size);
     let segs=[matSeg,snap.giftPackaging?"в подарочной упаковке":""].filter(Boolean);
     const buildGen=()=>{const t=[head,...segs,spec].filter(Boolean).join(", ").toLowerCase();
       return t.charAt(0).toUpperCase()+t.slice(1)};
-    for(const pad of["практичный и удобный","для дома и работы","удобный в использовании"]){
+    for(const pad of genPads){
       if(buildGen().length>=48)break;if(!segs.includes(pad))segs.push(pad)}
     return buildGen().slice(0,300)}
-  const craftAdj=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
-  const head=[snap.category||"Товар",snap.audience,craftAdj,scalarText(colorRu)].filter(Boolean).join(" ");
+  const gCloth=ruCategoryGender(snap.category||"Товар");
+  const craftAdjRaw=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
+  const craftAdj=inflectRuAdj(craftAdjRaw,gCloth);
+  const head=[snap.category||"Товар",inflectRuAdj(snap.audience,gCloth),craftAdj,
+    inflectRuAdj(scalarText(colorRu),gCloth)].filter(Boolean).join(" ");
   const materialSeg=snap.materialKnown&&snap.material?(snap.pureCotton?"100% хлопок":snap.material):"";
   const craftSeg=[snap.craft&&snap.craft.startsWith("с ")?snap.craft:"",snap.buttons?"на пуговицах":""].filter(Boolean).join(" ");
-  const seasonSeg=snap.spring?"весна 2027":snap.season;
+  const seasonSeg=snap.spring?"весна 2027":inflectRuAdj(snap.season,gCloth);
   const spec=penguinSpec(snap,size);
   let segs=[materialSeg,craftSeg,seasonSeg].filter(Boolean);
   const build=()=>{const t=[head,...segs,spec].filter(Boolean).join(", ").toLowerCase();
     return t.charAt(0).toUpperCase()+t.slice(1)};
-  if(snap.kids){for(const pad of["повседневный","на каждый день","мягкий и удобный","удобный крой"]){
+  const clothPads=[inflectRuAdj("повседневный",gCloth),"на каждый день",
+    inflectRuAdj("мягкий",gCloth)+" и "+inflectRuAdj("удобный",gCloth),"удобный крой"];
+  if(snap.kids){for(const pad of clothPads){
     if(build().length>=85)break;if(!segs.includes(pad))segs.push(pad)}
     /* 超长先删填充/季节段，有证据的工艺段保留 */
-    for(const drop of["удобный крой","мягкий и удобный","на каждый день","повседневный",seasonSeg,materialSeg]){
+    for(const drop of[...clothPads].reverse().concat([seasonSeg,materialSeg])){
       if(build().length<=112)break;if(drop&&segs.includes(drop))segs=segs.filter(x=>x!==drop)}}
+  else{/* next42 成人服装逗号串填充（Платье женское 不再 14 字无逗号） */
+    for(const pad of clothPads){
+      if(build().length>=48&&build().includes(","))break;
+      if(!segs.includes(pad))segs.push(pad)}}
   return build().slice(0,300)}
-function penguinHashtags(f){
+function penguinHashtagsRaw(f){
   let snap=factsSnap(f,["category","audience","material","craft","templateKind"],
     ["knit","kids","buttons","spring","inputUnreadable","teachingGift","isToy","portable"]).s;
   if(snap.inputUnreadable)snap={category:"",audience:"",material:"",craft:"",templateKind:"general",
@@ -10515,6 +10794,50 @@ function penguinHashtags(f){
     root+"_на_каждый_день",
     "модный_"+root];
   return cleanHashtags(list.filter(Boolean))}
+function penguinHashtags(f){
+  const snap=factsSnap(f,["category","audience","templateKind"],
+    ["kids","inputUnreadable","teachingGift","isToy"]).s;
+  let list=penguinHashtagsRaw(f);
+  const category=snap.category||"";
+  const gender=ruCategoryGender(category);
+  const root=category.toLowerCase().replace(/\s+/g,"_");
+  const MASC_ADJ=new Set(["детский","женский","мужской","модный","повседневный",
+    "вязаный","хлопковый","шерстяной","льняной","шифоновый","шёлковый",
+    "кружевной","махровый","джинсовый","полезный","обучающий","портативный",
+    "развивающий"]);
+  if(gender!=="m"&&root){
+    list=list.map(tag=>{
+      const body=tag.replace(/^#/,"");
+      if(body.startsWith(root+"_")){
+        const tail=body.slice(root.length+1);
+        if(MASC_ADJ.has(tail))return"#"+root+"_"+inflectRuAdj(tail,gender);
+      }
+      const idx=body.indexOf("_"+root);
+      if(idx>0){
+        const headAdj=body.slice(0,idx);
+        if(MASC_ADJ.has(headAdj))
+          return"#"+inflectRuAdj(headAdj,gender)+body.slice(idx);
+      }
+      return tag})}
+  list=cleanHashtags(list);
+  /* next42 自产过自校验：人群词必带 + 4-8 个，不足补通用人群标签 */
+  const needAudience=Boolean(snap.audience||snap.kids);
+  const hasAudience=list.some(t=>/(?:девоч|мальч|детск|детей|ребён|малыш|женск|мужск)/.test(t));
+  const pool=snap.audience==="для девочки"
+      ?["одежда_для_девочек","подарок_ребёнку","детские_товары","товары_для_детей"]
+    :snap.audience==="для мальчика"
+      ?["одежда_для_мальчиков","подарок_ребёнку","детские_товары","товары_для_детей"]
+    :snap.audience==="женский"?["женская_одежда","повседневный_стиль","товары_для_дома","практичный_выбор"]
+    :snap.audience==="мужской"?["мужская_одежда","повседневный_стиль","товары_для_дома","практичный_выбор"]
+    :["подарок_ребёнку","игрушки_для_детей","детские_товары","товары_для_детей",
+      "практичный_выбор","товары_для_дома"];
+  if(needAudience&&!hasAudience){
+    const add=pool.find(t=>!list.includes("#"+t));
+    if(add){if(list.length>=8)list=list.slice(0,7);list.push("#"+add)}}
+  for(const t of pool){
+    if(list.length>=4)break;
+    if(!list.includes("#"+t))list.push("#"+t)}
+  return cleanHashtags(list)}
 const NON_CLOTHING_FORBIDDEN_TITLE_RE=/(?:удобный крой|мягкий и удобный|детская одежда|одежда для|повседневн(?:ый|ая|ое|ые)|на каждый день|рост\s+\d+\s*см)/i;
 const NON_CLOTHING_FORBIDDEN_TAG_RE=/(?:детская_одежда|одежда_для|повседневн(?:ый|ая|ое|ые)|на_каждый_день|модный_)/i;
 function validatePenguinTitle(title,f,colorRu,size){
@@ -10541,8 +10864,19 @@ function validatePenguinTitle(title,f,colorRu,size){
     errs.push("非服装类目标题不得包含服装模板词");
   const head=t.split(",")[0].toLowerCase();
   if(snap.category&&!head.startsWith(snap.category.toLowerCase()))errs.push("标题须品类开头");
-  if(snap.audience&&!head.includes(snap.audience))errs.push("标题须带人群");
-  if(colorRu&&!head.endsWith(colorRu.toLowerCase()))errs.push("颜色须紧跟品类工艺在逗号前末尾");
+  /* next42 性别一致性：人群/颜色须按品类名词性变格，阳性写死拦截 */
+  const gender42=ruCategoryGender(snap.category||"");
+  const audExpected=snap.audience?inflectRuAdj(snap.audience,gender42):"";
+  if(snap.audience&&!head.includes(audExpected)){
+    if(gender42!=="m"&&head.includes(snap.audience))
+      errs.push("标题性别不一致：品类「"+snap.category+"」人群词须「"+audExpected+"」");
+    else errs.push("标题须带人群")}
+  if(colorRu){
+    const colorExpected=inflectRuAdj(colorRu.toLowerCase(),gender42);
+    if(!head.endsWith(colorExpected)){
+      if(gender42!=="m"&&head.endsWith(colorRu.toLowerCase()))
+        errs.push("标题性别不一致：品类「"+snap.category+"」颜色词须「"+colorExpected+"」");
+      else errs.push("颜色须紧跟品类工艺在逗号前末尾")}}
   const spec=f?penguinSpec(snap,size):"";
   if(spec&&!t.toLowerCase().endsWith(spec))errs.push("尺码规格须最末："+spec);
   if(((t.match(/рост\s+\d/gi)||[]).length+(t.match(/размер\s+\d/gi)||[]).length)>1)errs.push("尺码只写单码");
@@ -10550,7 +10884,7 @@ function validatePenguinTitle(title,f,colorRu,size){
     errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标题");
   return errs}
 function validatePenguinHashtags(tags,f){
-  const snapR=factsSnap(f,["audience"],["craftKnown","kids","inputUnreadable"]);
+  const snapR=factsSnap(f,["audience","category"],["craftKnown","kids","inputUnreadable"]);
   const snap=snapR.s,errs=[];
   let isA=false;try{isA=Array.isArray(tags)}catch(_e){return["标签输入不可读"]}
   const list=[];let len=0,tagsUnread=false;
@@ -10570,8 +10904,23 @@ function validatePenguinHashtags(tags,f){
     if(typeof t!=="string"||!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length-1>30)
       errs.push("标签须全小写下划线连词且单条≤30字符："+
         (typeof t==="string"||typeof t==="number"||typeof t==="boolean"?t:"[非字符串]"))}
-  if(f&&(snap.audience||snap.kids)&&!strTags.some(t=>/(?:девоч|мальч|детск|малыш|женск|мужск)/.test(t)))
+  if(f&&(snap.audience||snap.kids)&&!strTags.some(t=>/(?:девоч|мальч|детск|детей|ребён|малыш|женск|мужск)/.test(t)))
     errs.push("标签须必带人群词");
+  /* next42 标签性别一致性：形容词+品类根须变格（детский_платье 拦截） */
+  if(f&&snap.category){
+    const gender42=ruCategoryGender(snap.category);
+    const root42=snap.category.toLowerCase().replace(/\s+/g,"_");
+    if(gender42!=="m"&&root42){
+      const MASC42=new Set(["детский","женский","мужской","модный","повседневный",
+        "вязаный","хлопковый","шерстяной","льняной","шифоновый","шёлковый",
+        "кружевной","махровый","джинсовый","полезный","обучающий","портативный"]);
+      for(const t of strTags){
+        const body=t.replace(/^#/,"");
+        const tail=body.startsWith(root42+"_")?body.slice(root42.length+1):"";
+        const idx=body.indexOf("_"+root42);
+        const headAdj=idx>0?body.slice(0,idx):"";
+        if(MASC42.has(tail)||MASC42.has(headAdj))
+          errs.push("标签性别不一致：品类「"+snap.category+"」形容词须变格："+t)}}} 
   return errs}
 function cleanHashtags_raw(list){
   const items=typeof list==="string"?list.split(/[\s,;]+/).filter(Boolean):Array.isArray(list)?safeArrayItems(list):[];
@@ -10602,11 +10951,15 @@ function generateListingCopy_raw(item,selSkus,opts){
       purchasePrice:sku?optPrice(sku.price):null,
       stock:null /* 变体库存默认100，不用采集源库存，口头指定才覆盖 */}});
   const hashtags=penguinHashtags(f);
+  /* next42 多变体标题未区分全分支拦截（原仅 teaching） */
+  if(variants.length>1&&new Set(variants.map(v=>v.titleRu)).size<variants.length
+      &&!missing.some(m=>/未区分/.test(m)))
+    missing.push("多变体标题未区分（规格/款式名未俄化或颜色未识别），确认前补变体区分段，不机译款式名");
   const descriptionSuffix=opts.descriptionSuffix;
-  const base=[f.category||"Товар",f.audience].filter(Boolean).join(" ");
+  const base=[f.category||"Товар",inflectRuAdj(f.audience,ruCategoryGender(f.category||"Товар"))].filter(Boolean).join(" ");
   if(f.teachingGift&&f.category){
     const colorList=[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))];
-    let desc=[base+(f.portable?" портативный":"")+
+    let desc=[base+(f.portable?" "+inflectRuAdj("портативный",ruCategoryGender(f.category||"Товар")):"")+
         " поможет ребёнку внимательнее рассматривать окружающий мир и задавать вопросы о том, как всё устроено.",
       "Подойдёт для первых опытов и школьных проектов дома и в школе.",
       colorList.length?"Цвет: "+colorList.join(", ")+".":"",
@@ -10616,8 +10969,6 @@ function generateListingCopy_raw(item,selSkus,opts){
       "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
     if(descriptionSuffix)desc=appendDescriptionSuffix(desc,{content:descriptionSuffix});
     if(!f.craftKnown)desc=stripCraftDescription(desc);
-    if(variants.length>1&&new Set(variants.map(v=>v.titleRu)).size<variants.length)
-      missing.push("多变体标题未区分（规格/款式名未俄化或颜色未识别），确认前补变体区分段，不机译款式名");
     return{titleRu:variants[0].titleRu,hashtags,descriptionRu:desc,variants,facts:f,missing,source:"rule"}}
   if(f.templateKind==="toy"||f.isToy){
     const colorList=[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))];
@@ -10680,6 +11031,48 @@ function stripCraftDescription(text){
   return raw.split(/\r?\n/).map(line=>line.split(/(?<=[.!?。！？])\s*/)
     .map(s=>s.trim()).filter(s=>s&&!DECOR_CRAFT_RE.test(s)).join(" ").replace(/\s+/g," ").trim())
     .filter(Boolean).join("\n").trim()}
+/* next42 口头冲突前置拦截：双店/否定上架/只上∩不要同规格/卡价>最高价，
+   解析层回 error 请说清，不进 autoChain/生图 prompt 静默取首或反着执行。 */
+function oralInstructionConflicts(raw,overrides){
+  const t=typeof raw==="string"?raw:"";
+  const conflicts=[];
+  const hasNew=/口袋里的纽扣|Пуговка|新店/.test(t);
+  const hasOld=/TimeLife|老店/i.test(t);
+  if(hasNew&&hasOld)
+    conflicts.push("双店冲突：同时提到口袋里的纽扣与 TimeLife Gear，请说清只上哪个店");
+  if(/(?:不要|别|取消|停止|暂不|先不|不用)\s*(?:上架|上到|发到)/.test(t)
+      ||/不上架/.test(t))
+    conflicts.push("否定上架指令：含不要/取消上架，未当上架执行，请确认是否不上架");
+  const specTokens=seg=>{
+    const toks=new Set();
+    for(const c of Object.keys(RU_COLORS))if(seg.includes(c))toks.add(c);
+    for(const m of seg.matchAll(/\b(\d{2,3})\s*(?:cm|码)?\b/gi))toks.add(m[1]);
+    return toks};
+  const onlyM=t.match(/只上(?:架)?([^，。；]*)/);
+  const notM=t.match(/(?:不要|别要|排除|去掉)([^，。；]*)/);
+  if(onlyM&&notM&&!/上架/.test(notM[1].slice(0,2))){
+    const only=specTokens(onlyM[1]),not=specTokens(notM[1]);
+    const both=[...only].filter(x=>not.has(x));
+    if(both.length)
+      conflicts.push("规格冲突：只上与不要同含「"+both.join("、")+"」，请说清到底上不上该规格");}
+  const ov=overrides&&typeof overrides==="object"?overrides:{};
+  if(Number.isFinite(ov.targetCard)&&Number.isFinite(ov.highest)
+      &&ov.targetCard>ov.highest)
+    conflicts.push("价格冲突：卡价 ¥"+ov.targetCard+" 高于最高价 ¥"+ov.highest
+      +"，卡价须不高于最高价，请改价后重说");
+  return conflicts}
+/* next42 生图 prompt 冲突拦截：与默认规则冲突的口头/设计语言分句整句剔除，
+   原文不进 prompt，只明示拦截条数（徽章/Logo/混色由默认规则决定）。 */
+function sanitizeImageInstruction(text){
+  const t=typeof text==="string"?text:"";
+  if(!t)return{text:"",blocked:0};
+  const BAD=/春季徽章|НОВИНКА\s*2027|贴[^，。；]*徽章|不要\s*徽章|不要\s*Logo|不要\s*logo|混[^，。；]*色|全部混|不要上架|取消上架/i;
+  const parts=t.split(/(?<=[，。；;])/);
+  const kept=[];let blocked=0;
+  for(const part of parts){
+    if(BAD.test(part)){blocked++;continue}
+    kept.push(part)}
+  return{text:kept.join("").replace(/^[，。；;\s]+/,"").trim(),blocked}}
 function parseOralListInstruction(text,items){
   const cleaned=cleanInstructionText(text,"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”");
   if(cleaned.error)return{error:cleaned.error};
@@ -10714,6 +11107,11 @@ function parseOralListInstruction(text,items){
   m=raw.match(/(\d+(?:\.\d+)?)\s*倍/);if(m)out.overrides.priceMultiplier=Number(m[1]);
   m=raw.match(/库存\s*(\d+)/);if(m)out.overrides.stock=Number(m[1]);
   m=raw.match(/模板\s*[「『"]?([^\s」』"，,]+)/);if(m)out.templateName=m[1];
+  const conflicts42=oralInstructionConflicts(raw,out.overrides);
+  if(conflicts42.length)
+    return{...out,keyword:"",itemId:"",candidates:[],
+      conflicts:conflicts42,
+      error:"口头指令冲突，未执行："+conflicts42.join("；")};
   let kw=raw.replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
     .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的|包装(?:借用|假设|尺寸)?(?:已|已经)?(?:确认|接受|认可)|佣金(?:率)?(?:假设)?(?:已|已经)?(?:确认|接受|认可)|主图|图片/g," ")
     .replace(/含\s*2027\s*(?:增值)?税|含税\s*20%|含增值税|现在\s*25%|不含税|税后净(?:利润)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|每件(?:纯?净利润|利润)?(?:不低于|不少于|至少赚?|>=|≥)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ")
@@ -10827,11 +11225,17 @@ function buildImagePlanPrompt(plan,colors){
   const shots=shotLines.join("\n");
   const dl=planOk?pureField(plan,"designLanguage"):undefined;
   const ins=planOk?pureField(plan,"instruction"):undefined;
-  const dlT=dl===UNREADABLE||!dl?null:pureStr(dl),insT=ins===UNREADABLE||!ins?null:pureStr(ins);
+  const dlRaw=dl===UNREADABLE||!dl?null:pureStr(dl);
+  const insRaw=ins===UNREADABLE||!ins?null:pureStr(ins);
+  const dlS=sanitizeImageInstruction(dlRaw||"");
+  const insS=sanitizeImageInstruction(insRaw||"");
+  const blocked42=dlS.blocked+insS.blocked;
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
     imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r).join("\n")+
-    (dlT?"\n原商品设计语言（按原图读懂后填写）："+dlT:"")+
-    (insT?"\n口头指令（与默认规则冲突时以默认规则为准）："+insT:"")+
+    (dlS.text?"\n原商品设计语言（按原图读懂后填写）："+dlS.text:"")+
+    (insS.text?"\n口头指令（与默认规则冲突时以默认规则为准）："+insS.text:"")+
+    (blocked42?"\n冲突口头指令已拦截未进提示词："+blocked42
+      +" 条（徽章/Logo/混色以默认规则为准，冲突原文不进提示词）":"")+
     (shots?"\n分镜：\n"+shots:"")}
 /* 合并键：属性 8292「Название модели」同值变体并成一卡（实测已合并开衫
    G.ice.261216.01 含 8292=GIRLS-COTTON-CARDIGAN-795912748663、model count=12；
@@ -11973,7 +12377,8 @@ function estimateContentRating_raw(input){
   else if(!descQuality)improve.push("简介须为真实俄文（西里尔字母与不同词不足，灌水/非俄文不计文本分）");
   else if(annLen>500&&!hasRich)improve.push("简介超500字须补Rich内容，或缩到100-500字（文本组满分）");
   if(fillRate<0.7)improve.push("其他属性填充率提到70%以上（现"+Math.round(fillRate*100)+"% "+filled+"/"+total+"，其他组"+other+"→100）；至少50%得50分");
-  if(!(Array.isArray(input.hashtags)&&input.hashtags.some(t=>typeof t==="string"&&t.trim().length>0)))improve.push("补#Хештеги标签属性23171（计入其他属性填充）");
+  if(cleanHashtags(input.hashtags).length<4)
+    improve.push("补#Хештеги标签属性23171（须4-8个俄文下划线连词标签，计入其他属性填充一格）");
   return{rating,pass:rating>80,threshold:80,
     groups:{media:{rating:media,weight:45,imageCount,hasVideo},
       text:{rating:text,weight:25,annotationLength:annLen,hasRich,quality:descQuality},
@@ -12025,7 +12430,12 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
   const perCard=vs.length?vs.map(v=>filledOf([...attrs,
       ...(v&&Array.isArray(v.attributes)?v.attributes:[])]))
     :[filledOf(attrs)];
-  const filled=Math.min(...perCard);
+  /* next42 hashtags 计分对齐：合格标签（4-8 俄文连词）计 23171 一格，
+     与 attributes 里 23171 不双计；schema 已知且不含 23171 时不计 */
+  const hashtagFilled=cleanHashtags(d.hashtags).length>=4
+    &&(!schemaIds.size||schemaIds.has(23171))
+    &&!allAttrs.some(a=>Number(a&&a.id)===23171&&hasVal(a))?1:0;
+  const filled=Math.min(...perCard)+hashtagFilled;
   const annAttr=attrs.find(a=>Number(a&&a.id)===4191&&typeof a.value==="string"&&a.value.trim());
   /* next37 空图变体计入图数（min 含 0），不被过滤抬分 */
   const galleryCounts=vs.map(v=>v&&Array.isArray(v.images)
@@ -13122,6 +13532,8 @@ function autoCollectChain(rawItem,instruction,opts){
     const badgeNote=badgeText?("右上徽章「"+badgeText+"」"):"不加春季徽章";
     if(badgeInfo&&badgeInfo.blocker)
       missing.push("徽章待确认："+badgeInfo.blocker+"（策划暂不加徽章，确认类目徽章口径后再批图）");
+    if(badgeInfo&&badgeInfo.decisionNote)
+      missing.push("徽章待拍板："+badgeInfo.decisionNote);
     const shots=[];
     const labelSkus=(hasPricingDrop||variantSetChanged)?pricedSelSkus:selSkus;
     const variantLabels=colors.length>1?colors:(labelSkus.length>1?[...new Set(labelSkus.map((s,i)=>String((s&&s.specValue)||("规格"+(i+1))).trim()).filter(Boolean))]:[]);
@@ -14440,6 +14852,48 @@ function cleanFileState_raw(raw){
   const lotmiStores=get("lotmiStores");if(lotmiStores!==undefined)out.lotmiStores=cleanLotmiStoresContainer(lotmiStores);
   const listingOps=get("listingOps");if(listingOps!==undefined)out.listingOps=normalizeListingOps(listingOps);
   return out}
+/* next42 glimmer_state CAS 防 lost update：put 以本实例上次 get/put 的 base
+   做三方合并（mine 删的删、mine 改的改、theirs 并发改的保留；offerNo
+   nextSeq 取 max 不回退防货号复用；带 id 数组按 id 并集），Neon 以
+   WHERE v=旧值 CAS、冲突重读合并重试，File 先 reload 再合并。 */
+function stateDeepEqual(a,b){
+  if(a===b)return true;
+  try{return JSON.stringify(a)===JSON.stringify(b)}catch(_e){return false}}
+function threeWayMergeState(base,mine,theirs,keyName){
+  if(stateDeepEqual(mine,base))return theirs;
+  if(stateDeepEqual(theirs,base))return mine;
+  if(stateDeepEqual(mine,theirs))return mine;
+  const isObj=v=>v&&typeof v==="object"&&!Array.isArray(v);
+  if(isObj(mine)&&isObj(theirs)){
+    const b=isObj(base)?base:{};
+    const out={};
+    const keys=new Set([...Object.keys(b),...Object.keys(mine),...Object.keys(theirs)]);
+    for(const k of keys){
+      const inMine=Object.prototype.hasOwnProperty.call(mine,k);
+      const inBase=Object.prototype.hasOwnProperty.call(b,k);
+      if(inBase&&!inMine)continue; /* mine 删除 */
+      if(!inMine){out[k]=theirs[k];continue}
+      out[k]=threeWayMergeState(b[k],mine[k],theirs[k],k)}
+    return out}
+  if(Array.isArray(mine)&&Array.isArray(theirs)){
+    const hasId=a=>a.every(x=>x&&typeof x==="object"&&typeof x.id==="string");
+    if(hasId(mine)&&hasId(theirs)){
+      const b=Array.isArray(base)?base:[];
+      const baseIds=new Set(b.map(x=>x&&x.id));
+      const mineById=new Map(mine.map(x=>[x.id,x]));
+      const out=[];
+      for(const t of theirs){
+        if(baseIds.has(t.id)&&!mineById.has(t.id))continue;
+        out.push(mineById.has(t.id)
+          ?threeWayMergeState(b.find(x=>x&&x.id===t.id),mineById.get(t.id),t,keyName)
+          :t)}
+      for(const mm of mine)
+        if(!theirs.some(t=>t.id===mm.id))out.push(mm);
+      return out}
+    return mine}
+  if(keyName==="nextSeq"&&Number.isFinite(mine)&&Number.isFinite(theirs))
+    return Math.max(mine,theirs);
+  return mine}
 class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.state=cleanFileState(null);this.corruptUnquarantined=false;this._cleanDirty=false;
     let raw;try{raw=fs.readFileSync(this.file,"utf8")}catch(e){if(e&&e.code==="ENOENT")return;this._quarantine("read_error");return}
     let parsed;try{parsed=JSON.parse(raw)}catch(_e){this._quarantine("parse_error");return}
@@ -14479,18 +14933,44 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     fs.renameSync(t,this.file);
     try{const dfd=fs.openSync(DATA_DIR,"r");try{fs.fsyncSync(dfd)}finally{fs.closeSync(dfd)}}catch(_e){}
     this._fileSig=this._fileSigNow();}
-  async getAuth(){if(this.state.auth!==undefined&&this.state.auth!==null)return cleanAuthContainer(this.state.auth);
+  _stateBaseOf(k){if(!this._stateBase)this._stateBase={};return this._stateBase[k]}
+  _setStateBase(k,v){if(!this._stateBase)this._stateBase={};
+    try{this._stateBase[k]=structuredClone(v)}catch(_e){this._stateBase[k]=v}}
+  _putStateMerged(k,field,mine,cleanFn){
+    return this._withRollback(()=>{
+      this._reloadIfChanged();
+      const theirs=cleanFn(this.state[field]);
+      const merged=cleanFn(threeWayMergeState(this._stateBaseOf(k),mine,theirs));
+      this.state[field]=merged;this.save();this._setStateBase(k,merged);
+      return merged})}
+  async getAuth(){this._reloadIfChanged();
+    if(this.state.auth!==undefined&&this.state.auth!==null){
+      const v=cleanAuthContainer(this.state.auth);this._setStateBase("auth",v);return v}
     const auth={accounts:{},inviteCodes:{}};
     const migrated=migrateLegacyAccount(this.state.account);
     if(migrated)auth.accounts[migrated.username]=migrated;
-    return auth}
-  async putAuth(auth){return this._withRollback(()=>{this.state.auth=cleanAuthContainer(auth);delete this.state.account;this.save();invalidateAuthInfoCache()})}
-  async getLotmiStores(){return cleanLotmiStoresContainer(this.state.lotmiStores)}
-  async putLotmiStores(v){return this._withRollback(()=>{this.state.lotmiStores=cleanLotmiStoresContainer(v);this.save();invalidateLotmiConfigCache()})}
-  async getListingOps(){return normalizeListingOps(this.state.listingOps)}
-  async putListingOps(v){return this._withRollback(()=>{this.state.listingOps=normalizeListingOps(v);this.save()})}
-  async getSessions(){return cleanSessionsContainer(this.state.sessions)}
-  async putSessions(v){return this._withRollback(()=>{this.state.sessions=cleanSessionsContainer(v);this.save();invalidateAuthInfoCache()})}
+    this._setStateBase("auth",auth);return auth}
+  async putAuth(auth){const r=this._putStateMerged("auth","auth",
+      cleanAuthContainer(auth),cleanAuthContainer);
+    if(this.state.account!==undefined){delete this.state.account;this.save()}
+    invalidateAuthInfoCache();return r}
+  async getLotmiStores(){this._reloadIfChanged();
+    const v=cleanLotmiStoresContainer(this.state.lotmiStores);
+    this._setStateBase("lotmi_stores",v);return v}
+  async putLotmiStores(v){const r=this._putStateMerged("lotmi_stores","lotmiStores",
+      cleanLotmiStoresContainer(v),cleanLotmiStoresContainer);
+    invalidateLotmiConfigCache();return r}
+  async getListingOps(){this._reloadIfChanged();
+    const v=normalizeListingOps(this.state.listingOps);
+    this._setStateBase("listing_ops",v);return v}
+  async putListingOps(v){return this._putStateMerged("listing_ops","listingOps",
+      normalizeListingOps(v),normalizeListingOps)}
+  async getSessions(){this._reloadIfChanged();
+    const v=cleanSessionsContainer(this.state.sessions);
+    this._setStateBase("sessions",v);return v}
+  async putSessions(v){const r=this._putStateMerged("sessions","sessions",
+      cleanSessionsContainer(v),cleanSessionsContainer);
+    invalidateAuthInfoCache();return r}
   _cleanPersist(){const bi=this.state.items.length,bd=this.state.deletedKeys.length;
     this.state.items=cleanItemsContainer(this.state.items);
     this.state.deletedKeys=cleanDeletedKeysContainer(this.state.deletedKeys);
@@ -14510,7 +14990,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
   async listDeleted(){this._cleanPersist();return this.state.deletedKeys.slice(-1000).reverse()}
   async countDeleted(){this._cleanPersist();return this.state.deletedKeys.length}
   async deletedMeta(){this._cleanPersist();const t=this.state.deletedKeys.length;
-    return{total:t,rawTotal:t,hiddenCount:0}}
+    return{total:t,rawTotal:t,hiddenCount:0,
+      deletedTtlNote:"deleted 记录无 TTL 只增不减，保留期待用户拍板，未自动删除"}}
   async add(item){return this._withRollback(()=>this._addInner(item))}
   _addInner(item){this._cleanPersist();
     if(item&&typeof item==="object"){if(!item._gen)item._gen=crypto.randomUUID();
@@ -14549,15 +15030,36 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
       const it=this.state.items.find(i=>i.id===id);
       if(!it)return{ok:false,status:409,code:"not_found"};
       const owner=opts&&typeof opts.owner==="string"?opts.owner:"";
-      if(owner&&it.owner&&it.owner!==owner)
+      /* next42 owner 空不绕过：库内有 owner 而 claim owner 为空 fail-closed */
+      if(it.owner&&it.owner!==owner)
         return{ok:false,status:409,code:"owner_mismatch"};
       const curNorm=normalizedSubmissionStatus(it.listingSubmission);
       if(curNorm===null)return{ok:false,status:409,code:"submission_status_unreadable"};
-      if(SUBMISSION_BLOCKED_STATUSES.includes(curNorm)&&!(opts&&opts.force===true))
+      const leaseExpired=submissionClaimExpired(it.listingSubmission);
+      if(SUBMISSION_BLOCKED_STATUSES.includes(curNorm)&&!(opts&&opts.force===true)
+          &&!leaseExpired)
         return{ok:false,status:409,code:"already_submitted",currentStatus:curNorm};
-      it.listingSubmission=submission;
+      it.listingSubmission=cleanListingSubmission(
+        withPrevSubmissionHistory(submission,it.listingSubmission));
       it._rev=crypto.randomUUID();this.save();
-      return{ok:true,status:200,code:"claimed"}})}}
+      return{ok:true,status:200,code:"claimed",
+        claimId:it.listingSubmission.claimId||"",
+        ...(leaseExpired?{reclaimedExpiredClaim:true}:{})}})}
+  /* next42 终局落盘 CAS：只认本 claimId 且仍 submitting，他通道已终局/回收不覆盖 */
+  async finalizeSubmission(id,claimId,submission){
+    return this._withRollback(()=>{
+      this._reloadIfChanged();this._cleanPersist();
+      const it=this.state.items.find(i=>i.id===id);
+      if(!it)return{ok:false,status:409,code:"not_found"};
+      const cur=cleanListingSubmission(it.listingSubmission);
+      if(!claimId||!cur||cur.claimId!==claimId||cur.status!=="submitting")
+        return{ok:false,status:409,code:"claim_cas_conflict",
+          currentStatus:cur?cur.status:""};
+      it.listingSubmission=cleanListingSubmission(
+        withPrevSubmissionHistory({...cur,...submission,claimId},cur));
+      it._rev=crypto.randomUUID();this.save();
+      return{ok:true,status:200,code:"finalized",
+        submission:it.listingSubmission}})}}
 function stripSecret(s,conn){
   let m;try{m=String(s||"")}catch(_e){return"[redacted]"}
   if(conn&&typeof conn!=="string")return"[redacted]";
@@ -14636,18 +15138,55 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     ]).then(()=>{});p._glimmerInit=true;this.ready=p;p.catch(()=>{if(this.ready===p)this.ready=null})}
     return this.ready}
   async getAuth(){await this.init();const s=neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='auth'"));
-    if(s.present)return cleanAuthContainer(s.value);
+    if(s.present){const v=cleanAuthContainer(s.value);this._setStateBase("auth",v);return v}
     const o=neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='account'"));const auth={accounts:{},inviteCodes:{}};const a=o.value;
     const migrated=migrateLegacyAccount(a);
     if(migrated)auth.accounts[migrated.username]=migrated;
     return auth}
-  async putAuth(auth){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('auth',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanAuthContainer(auth))]);invalidateAuthInfoCache()}
-  async getLotmiStores(){await this.init();return cleanLotmiStoresContainer(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='lotmi_stores'")).value)}
-  async putLotmiStores(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('lotmi_stores',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanLotmiStoresContainer(v))]);invalidateLotmiConfigCache()}
-  async getListingOps(){await this.init();return normalizeListingOps(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='listing_ops'")).value)}
-  async putListingOps(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('listing_ops',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(normalizeListingOps(v))])}
-  async getSessions(){await this.init();return cleanSessionsContainer(neonStateValue(await this.sql("SELECT v FROM glimmer_state WHERE k='sessions'")).value)}
-  async putSessions(v){await this.init();await this.sql("INSERT INTO glimmer_state(k,v) VALUES('sessions',$1) ON CONFLICT(k) DO UPDATE SET v=$1",[JSON.stringify(cleanSessionsContainer(v))]);invalidateAuthInfoCache()}
+  _setStateBase(k,v){if(!this._stateBase)this._stateBase={};
+    try{this._stateBase[k]=structuredClone(v)}catch(_e){this._stateBase[k]=v}}
+  async _getState(k,cleanFn){
+    await this.init();
+    const v=cleanFn(neonStateValue(
+      await this.sql("SELECT v FROM glimmer_state WHERE k='"+k+"'")).value);
+    this._setStateBase(k,v);return v}
+  async _putStateCas(k,mine,cleanFn){
+    await this.init();
+    let toWrite=mine;
+    for(let attempt=0;attempt<5;attempt++){
+      const curRows=await this.sql("SELECT v FROM glimmer_state WHERE k='"+k+"'");
+      const curRow=neonRows(curRows)[0];
+      const curRaw=curRow&&typeof curRow.v==="string"?curRow.v:null;
+      const theirs=cleanFn(neonStateValue(curRows).value);
+      const base=this._stateBase?this._stateBase[k]:undefined;
+      toWrite=cleanFn(threeWayMergeState(base,toWrite,theirs));
+      const payload=JSON.stringify(toWrite);
+      let hit;
+      if(curRaw===null){
+        hit=await this.sql("INSERT INTO glimmer_state(k,v) VALUES('"+k+"',$1) ON CONFLICT(k) DO NOTHING RETURNING k",[payload]);
+      }else{
+        hit=await this.sql("UPDATE glimmer_state SET v=$1 WHERE k='"+k+"' AND v=$2 RETURNING k",[payload,curRaw]);
+      }
+      if(neonRows(hit)[0]){this._setStateBase(k,toWrite);return toWrite}
+      /* CAS 冲突：base 前移到 theirs 后重合并重试 */
+      this._setStateBase(k,theirs);
+    }
+    const err=new Error("glimmer_state CAS 冲突重试耗尽（"+k+"），未覆盖他实例更新");
+    err.code="state_cas_conflict";throw err}
+  async putAuth(auth){const r=await this._putStateCas("auth",
+      cleanAuthContainer(auth),cleanAuthContainer);
+    invalidateAuthInfoCache();return r}
+  async getLotmiStores(){return this._getState("lotmi_stores",cleanLotmiStoresContainer)}
+  async putLotmiStores(v){const r=await this._putStateCas("lotmi_stores",
+      cleanLotmiStoresContainer(v),cleanLotmiStoresContainer);
+    invalidateLotmiConfigCache();return r}
+  async getListingOps(){return this._getState("listing_ops",normalizeListingOps)}
+  async putListingOps(v){return this._putStateCas("listing_ops",
+      normalizeListingOps(v),normalizeListingOps)}
+  async getSessions(){return this._getState("sessions",cleanSessionsContainer)}
+  async putSessions(v){const r=await this._putStateCas("sessions",
+      cleanSessionsContainer(v),cleanSessionsContainer);
+    invalidateAuthInfoCache();return r}
   _repairSig(row){
     if(!row||typeof row!=="object"||!row.data||typeof row.data!=="object")return null;
     const did=row.data.id,dk=row.data.dedupeKey;
@@ -14718,8 +15257,18 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     const it=neonItem(r);
     return it&&(it.id===id||(row&&row.id===id))?it:null}
   async countMeta(){await this.init();
-    /* next36 count 可见口径：只拉 id/dedupeKey 短字段按 list 同序喂同一清洗
-       （顺序贪心，不能 SQL DISTINCT 近似）；不可见行不删库只计数明示 */
+    /* next42 零迁移精确快路径：一条聚合算 raw/distinct_id/distinct_key/
+       suspicious，三者相等且无可疑行时贪心可见数恒等于 raw（全有效+双唯一
+       无行被丢），一行返回不全拉（治 16MB 悬崖）；可疑判定保守宽于 JS
+       （非 ASCII/空白/控制符/超长一律可疑），脏行存在才回落全拉贪心，
+       口径逐字不变。 */
+    const agg=await this.sql("SELECT COUNT(*)::int AS raw,COUNT(DISTINCT did)::int AS distinct_id,COUNT(DISTINCT dkey)::int AS distinct_key,COUNT(*) FILTER (WHERE did IS NULL OR did !~ '^[A-Za-z0-9_-]{1,80}$' OR dkey IS NULL OR dkey !~ '^[!-~]{1,4096}$')::int AS suspicious FROM (SELECT CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END AS did,CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END AS dkey FROM glimmer_items) s");
+    const arow=neonRows(agg)[0]||{};
+    const rawN=Number.isSafeInteger(arow.raw)?arow.raw:null;
+    if(rawN!==null&&arow.distinct_id===rawN&&arow.distinct_key===rawN
+        &&arow.suspicious===0)
+      return{total:rawN,rawTotal:rawN,hiddenCount:0};
+    /* 回落：只拉 id/dedupeKey 短字段按 list 同序喂同一清洗（顺序贪心） */
     const r=await this.sql("SELECT CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END AS did,CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END AS dkey FROM glimmer_items ORDER BY created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC");
     const rows=neonRows(r);
     const visible=cleanItemsContainer(rows.map(x=>x&&typeof x==="object"
@@ -14864,15 +15413,46 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     await this.init();
     const owner=opts&&typeof opts.owner==="string"?opts.owner:"";
     const force=Boolean(opts&&opts.force===true);
-    const hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(data,'{listingSubmission}',$2::jsonb) FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND ($3='' OR COALESCE(data->>'owner','')='' OR data->>'owner'=$3) AND ($4 OR COALESCE(data->'listingSubmission'->>'status','') NOT IN ('submitted','submitting','unknown_pending_verify','verified_live')) RETURNING glimmer_items.id",
-      [id,JSON.stringify(submission||{}),owner,force]);
-    if(neonRows(hit)[0])return{ok:true,status:200,code:"claimed"};
-    const cur=await this.sql("SELECT data->>'owner' AS owner,COALESCE(data->'listingSubmission'->>'status','') AS status FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1",[id]);
+    /* next42 先读当前行组 prevTaskId/history 与 owner/lease 判定，再单语句
+       CAS（status+claimId 未变才写）防跨实例双 claim；owner 空不绕过、
+       lease 过期 submitting 可回收。 */
+    const cur=await this.sql("SELECT data->>'owner' AS owner,COALESCE(data->'listingSubmission'->>'status','') AS status,COALESCE(data->'listingSubmission'->>'claimId','') AS claim_id,data->'listingSubmission' AS submission FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1",[id]);
     const row=neonRows(cur)[0];
     if(!row)return{ok:false,status:409,code:"not_found"};
-    if(owner&&row.owner&&row.owner!==owner)
+    if(row.owner&&row.owner!==owner)
       return{ok:false,status:409,code:"owner_mismatch",currentStatus:row.status||""};
-    return{ok:false,status:409,code:"already_submitted",currentStatus:row.status||""};
+    const curSub=row.submission&&typeof row.submission==="object"?row.submission:null;
+    const curNorm=normalizedSubmissionStatus(curSub||row.status||"");
+    if(curNorm===null)
+      return{ok:false,status:409,code:"submission_status_unreadable"};
+    const leaseExpired=submissionClaimExpired(curSub);
+    if(SUBMISSION_BLOCKED_STATUSES.includes(curNorm)&&!force&&!leaseExpired)
+      return{ok:false,status:409,code:"already_submitted",currentStatus:curNorm};
+    const merged=cleanListingSubmission(
+      withPrevSubmissionHistory(submission,curSub));
+    const hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(data,'{listingSubmission}',$2::jsonb) FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND COALESCE(data->'listingSubmission'->>'status','')=$3 AND COALESCE(data->'listingSubmission'->>'claimId','')=$4 RETURNING glimmer_items.id",
+      [id,JSON.stringify(merged),row.status||"",row.claim_id||""]);
+    if(neonRows(hit)[0])return{ok:true,status:200,code:"claimed",
+      claimId:merged.claimId||"",
+      ...(leaseExpired?{reclaimedExpiredClaim:true}:{})};
+    return{ok:false,status:409,code:"already_submitted",currentStatus:curNorm};
+  }
+  async finalizeSubmission(id,claimId,submission){
+    await this.init();
+    if(!claimId)return{ok:false,status:409,code:"claim_cas_conflict"};
+    const cur=await this.sql("SELECT data->'listingSubmission' AS submission FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1",[id]);
+    const row=neonRows(cur)[0];
+    if(!row)return{ok:false,status:409,code:"not_found"};
+    const curSub=cleanListingSubmission(row.submission);
+    if(!curSub||curSub.claimId!==claimId||curSub.status!=="submitting")
+      return{ok:false,status:409,code:"claim_cas_conflict",
+        currentStatus:curSub?curSub.status:""};
+    const merged=cleanListingSubmission(
+      withPrevSubmissionHistory({...curSub,...submission,claimId},curSub));
+    const hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(data,'{listingSubmission}',$2::jsonb) FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND COALESCE(data->'listingSubmission'->>'status','')='submitting' AND COALESCE(data->'listingSubmission'->>'claimId','')=$3 RETURNING glimmer_items.id",
+      [id,JSON.stringify(merged),claimId]);
+    if(neonRows(hit)[0])return{ok:true,status:200,code:"finalized",submission:merged};
+    return{ok:false,status:409,code:"claim_cas_conflict",currentStatus:"submitting"};
   }}
 if(!DB_URL&&(process.env.RENDER||process.env.RENDER_SERVICE_ID||process.env.RENDER_EXTERNAL_URL||process.env.REQUIRE_DB==="1"||process.env.REQUIRE_DB==="true")){console.error("[glimmer-erp] 云端必须配置 DATABASE_URL，拒绝以临时文件存储启动（防休眠丢数据）");process.exit(1)}
 const store=DB_URL?new NeonStore(DB_URL):new FileStore();
@@ -17314,7 +17894,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         return send(res,r.ok?200:(r.status||422),r)
       }finally{if(isConfirmSubmit)batchSubmitInFlight=false}}
     return deny(res)}
-  if(req.method==="GET"&&p==="/api/v1/inbox"){const payload=await inboxListPayload(store);return send(res,200,{ok:true,...payload})}
+  if(req.method==="GET"&&p==="/api/v1/inbox"){const payload=await inboxListPayload(store,{summary:true});return send(res,200,{ok:true,...payload})}
   if(req.method==="GET"&&p==="/api/v1/image-providers"){
     return send(res,200,{ok:true,providers:imageQueue.registry.list(),states:[...IMAGE_QUEUE_STATES]});
   }
@@ -17646,7 +18226,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(!it)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     const payload=buildListingPayload(it);
     return send(res,payload.ok?200:422,{ok:payload.ok,dryRun:true,payload,message:payload.ok?"提交包预览已生成（dry-run，未真上架）":"草稿未就绪，不能生成提交包"})}
-  if(req.method==="GET"&&p==="/api/v1/export"){const payload=await inboxListPayload(store);return send(res,200,{ok:true,exportedAt:new Date().toISOString(),...payload})}
+  if(req.method==="GET"&&p==="/api/v1/export"){const payload=await inboxListPayload(store,{summary:false});return send(res,200,{ok:true,exportedAt:new Date().toISOString(),...payload})}
   if(req.method==="POST"&&p==="/api/v1/collect/push-page-html"){ /* 企鹅push1688OfferHtml对齐：开页2秒单独异步推整页，采集只带结构化小数据 */
     const body=await readBody(req,{maxBody:MAX_BODY_PAGE_HTML,timeoutMs:60000});
     if(!body||typeof body!=="object"||Array.isArray(body))return send(res,400,{ok:false,message:"请求体必须为 JSON 对象"});
@@ -18741,11 +19321,17 @@ function badgeForCategory_raw(input){
     return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认"};
   const text=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")).toLowerCase();
   const clothing=/服装|童装|开衫|连衣裙|半裙|裙子|卫衣|睡衣|睡袍|衬衫|毛衣|针织衫|夹克|棒球服|长裤|短裤|裤子|t恤|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат/.test(text);
-  const teaching=/教学|玩具|实验|水彩|颜料|绘画|画材|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
+  /* next42 中俄词表对齐：判定不随输入语言漂移（粘球枪=игрушка 同判） */
+  const teaching=/教学|玩具|实验|水彩|颜料|绘画|画材|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь|пазл|кукл|краск/.test(text);
+  const ordinaryToy=/粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|玩具|水彩|颜料|игрушк|пазл|кукл|краск/.test(text)
+    &&!/显微镜|实验|教学|микроскоп|эксперимент|обучающ|металлоискатель|кристалл/.test(text);
   if(clothing&&teaching)
     return{badge:null,kind:"ambiguous",position:"top-right",blocker:"类目同时命中服装与教学礼物，徽章待用户确认，不静默取一"};
   if(clothing)return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};
-  if(teaching)return{badge:BADGE_TEACHING_GIFT_2027,kind:"teaching-gift",position:"top-right",blocker:null};
+  if(teaching)return{badge:BADGE_TEACHING_GIFT_2027,kind:"teaching-gift",position:"top-right",blocker:null,
+    /* 普通玩具/画材徽章拍板项不替用户定：保持现状贴教学徽章，missing 明示待拍板 */
+    ...(ordinaryToy?{pendingDecision:true,
+      decisionNote:"普通玩具/画材是否贴教学礼物徽章待用户拍板（现按现状贴«ЛУЧШИЙ ОБУЧАЮЩИЙ ПОДАРОК 2027»，用户拍板后改口径）"}:{})};
   return{badge:null,kind:"undecided",position:"top-right",blocker:"类目徽章未定，不乱贴春季徽章，待用户确认"}}
 function badgeForCategory(input){try{return badgeForCategory_raw(input)}catch(_e){
   return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认",inputUnreadable:true}}}
@@ -20641,7 +21227,7 @@ function findListingRecordForPoll(records,store,taskId){
 function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
 function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a)}catch(_e){try{return cleanListingSubmission_raw(null,...a.slice(1))}catch(_e2){return cleanListingSubmission_raw({})}}}
 function publicInboxItem(...a){try{return publicInboxItem_raw(...a)}catch(_e){return{}}}
-async function inboxListPayload(store){
+async function inboxListPayload(store,opts){
   const s=store&&typeof store==="object"?store:null;
   const safeCount=(method)=>Promise.resolve().then(()=>(s&&typeof s[method]==="function"?s[method]():NaN)).catch(()=>NaN);
   /* next35 先 list 并快照 lastDedupeDrop，后续 count 清洗不得抹掉本轮记录 */
@@ -20667,7 +21253,9 @@ async function inboxListPayload(store){
   const rawDeleted=deletedRes.value,meta=metaRes.meta,deletedMeta=deletedMetaRes.meta;
   /* parallel-0137 采集箱序号：与 MCP inboxIndex（listOwnedItems 顺序）同口径 1-based，
      UI 显示「第 N 件」用户口头说第几个即对上，不靠数行。 */
-  const items=(Array.isArray(rawItems)?rawItems:[]).map((it,i)=>({...publicInboxItem(it),inboxIndex:i+1}));
+  const summary42=Boolean(opts&&opts.summary===true);
+  const items=(Array.isArray(rawItems)?rawItems:[])
+    .map((it,i)=>({...publicInboxItem(it,{summary:summary42}),inboxIndex:i+1}));
   let lastTableNotice=null;
   try{
     if(s&&typeof s.getListingOps==="function")
@@ -20682,7 +21270,9 @@ async function inboxListPayload(store){
     const metaTotal=m&&Number.isFinite(m.total)&&m.total>=0?Math.floor(m.total):null;
     const total=metaTotal===null?fallbackLen:Math.max(metaTotal,fallbackLen);
     let rawTotal=m&&Number.isFinite(m.rawTotal)?Math.floor(m.rawTotal):total;
+    /* next42 drift 双向标：list 后新增 meta>list 且 list 未达 LIMIT 也标 */
     const metaDrift=Boolean((metaTotal!==null&&metaTotal<fallbackLen)
+      ||(metaTotal!==null&&metaTotal>fallbackLen&&fallbackLen<1000)
       ||rawTotal<total);
     if(rawTotal<total)rawTotal=total;
     const hiddenCount=rawTotal-total;
@@ -27951,7 +28541,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         idempotencyKey: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$' },
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
         titleRu: { type: 'string', minLength: 5, maxLength: 255 },
-        hashtags: { type: 'array', items: { type: 'string', minLength: 2, maxLength: 60 }, minItems: 3, maxItems: 30 },
+        hashtags: { type: 'array', items: { type: 'string', minLength: 2, maxLength: 31, pattern: '^#[а-яё0-9]+(_[а-яё0-9]+)+$' }, minItems: 4, maxItems: 8 },
         descriptionRu: { type: 'string', maxLength: 5000 },
         categoryId: { type: 'integer', minimum: 1 },
         typeId: { type: 'integer', minimum: 1 },
@@ -28365,11 +28955,14 @@ function validateTitleAndTags(titleRu, hashtags, descriptionRu) {
       seenTag.add(key);
       cleanTags.push(t);
     }
-    if (cleanTags.length < 3) {
-      errors.push('有效去重标签不足 3 个');
+    if (cleanTags.length < 4) {
+      errors.push('有效去重标签不足 4 个（统一口径 4-8 个俄文下划线连词）');
     }
-    if (cleanTags.length > 30) {
-      errors.push('标签数量超出上限（最多 30 个）');
+    if (cleanTags.length > 8) {
+      errors.push('标签数量超出上限（统一口径最多 8 个）');
+    }
+    if (cleanTags.some((t) => !/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t) || t.length - 1 > 30)) {
+      errors.push('标签须全小写俄文下划线连词且单条≤30字符');
     }
   }
 
@@ -28423,6 +29016,8 @@ function estimateContentRating(input) {
   else if (!descQuality) improve.push('简介须为真实俄文（西里尔字母与不同词不足，灌水/非俄文不计文本分）');
   else if (annLen > 500 && !hasRich) improve.push('简介超500字须补Rich内容，或缩到100-500字（文本组满分）');
   if (fillRate < 0.7) improve.push(`其他属性填充率提到70%以上（现${Math.round(fillRate * 100)}% ${filled}/${total}，其他组${other}→100）；至少50%得50分`);
+  if (cleanHashtags(inp.hashtags).length < 4)
+    improve.push('补#Хештеги标签属性23171（须4-8个俄文下划线连词标签，计入其他属性填充一格）');
   return {
     rating,
     threshold: CONTENT_RATING_THRESHOLD,
@@ -28472,7 +29067,10 @@ function ratingInputsForItem(item) {
     return set.size; };
   const perCard = variants.length ? variants.map((v) => filledOf([...attrs,
       ...(v && Array.isArray(v.attributes) ? v.attributes : [])])) : [filledOf(attrs)];
-  const filledCount = Math.min(...perCard);
+  const hashtagFilled = cleanHashtags(draft.hashtags).length >= 4
+    && (!schemaIds.size || schemaIds.has(23171))
+    && !allAttrs.some((a) => Number(a && a.id) === 23171 && hasVal(a)) ? 1 : 0;
+  const filledCount = Math.min(...perCard) + hashtagFilled;
   const attrTotalRaw = (Number.isInteger(draft.attributeTotal) && draft.attributeTotal > 0)
     ? draft.attributeTotal : 0;
   const schemaCount = new Set((Array.isArray(draft.schemaAttributeIds) ? draft.schemaAttributeIds : [])
@@ -28489,6 +29087,7 @@ function ratingInputsForItem(item) {
     descriptionRu: (typeof draft.descriptionRu === 'string' && draft.descriptionRu.trim())
       ? draft.descriptionRu : (annAttr ? annAttr.value : ''),
     hasRichContent: allAttrs.some((a) => Number(a && a.id) === 11254 && isRichVal(a)),
+    hashtags: draft.hashtags,
     filledAttributes: Math.min(filledCount, attrTotal),
     totalAttributes: attrTotal,
   };
@@ -29214,7 +29813,9 @@ function createMcpWriteDraftRuntime(options = {}) {
       ? sub.offerIds.filter((v) => typeof v === 'string' && v.trim()) : [];
     const offerIds = subOfferIds.length ? subOfferIds : draftOfferIds;
     const statusRaw = sub && typeof sub.status === 'string' ? sub.status.trim().toLowerCase() : '';
-    const status = statusRaw === 'submitting' ? 'unknown_pending_verify' : statusRaw;
+    const status = statusRaw === 'submitting'
+      ? (submissionClaimExpired(sub) ? 'unknown_pending_verify' : 'submitting')
+      : statusRaw;
     const known = ['submitted', 'verified_live', 'unknown_pending_verify', 'confirmed_absent', 'submitting'];
     if (sub && known.includes(status)) {
       wf.submission = {
@@ -29227,6 +29828,8 @@ function createMcpWriteDraftRuntime(options = {}) {
         expectedModelCount: Number.isSafeInteger(sub.expectedModelCount) && sub.expectedModelCount > 0
           ? sub.expectedModelCount : offerIds.length,
         verification: isPlainObject(sub.verification) ? deepCloneSafe(sub.verification) : null,
+        claimId: typeof sub.claimId === 'string' ? sub.claimId : '',
+        claimExpiresAt: typeof sub.claimExpiresAt === 'string' ? sub.claimExpiresAt : null,
         restoredFromPersisted: true,
       };
       wf.stage = status === 'verified_live' ? 'verified_live'
@@ -30519,12 +31122,13 @@ function createMcpWriteDraftRuntime(options = {}) {
       probeOfferIds = offerIds;
       probeCount = offerIds.length;
     }
-    if (wf.submission.status === 'submitting') {
-      return {
-        err: [-32014, '该商品正在提交中（submitting），请等待提交完成后再直读核验'],
-        data: { code: 'SUBMIT_IN_FLIGHT' },
-      };
-    }
+    /* next42 verify 放行 submitting 直读（只读不拦）：在途标注，lease 未过期
+       且直读 absent 不转 confirmed_absent（可能尚未落库），过期才解除锁定 */
+    const submitInFlight = wf.submission.status === 'submitting';
+    const claimLeaseExpired = submitInFlight
+      && submissionClaimExpired({status:'submitting',
+        claimExpiresAt:wf.submission.claimExpiresAt,
+        submittedAt:wf.submission.submittedAt});
 
     const readRes = await directReadAdapter({
       userId: auth.userId,
@@ -30549,7 +31153,8 @@ function createMcpWriteDraftRuntime(options = {}) {
       wf.submission = { ...wf.submission, status: 'verified_live', store: probeStore,
         expectedOfferIds: probeOfferIds, expectedModelCount: probeCount, verification };
     } else if (
-      (priorStatus === 'unknown_pending_verify' || priorStatus === 'submitted') &&
+      (priorStatus === 'unknown_pending_verify' || priorStatus === 'submitted'
+        || (priorStatus === 'submitting' && claimLeaseExpired)) &&
       readRes &&
       readRes.ok === true &&
       readRes.useCache !== true &&
@@ -30580,6 +31185,7 @@ function createMcpWriteDraftRuntime(options = {}) {
         store: probeStore,
         submissionStatus: wf.submission.status,
         stage: wf.stage,
+        ...(submitInFlight ? { submitInFlight: true, claimLeaseExpired } : {}),
         verification,
       },
     };
