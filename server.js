@@ -901,7 +901,8 @@ function buildOzonImportItems(item){
       if(highest===UNREADABLE)return fail("variants["+i+"].price.highest","变体定价不可读");
       if(old===UNREADABLE)return fail("variants["+i+"].price.old","变体定价不可读");
       let priceStr,oldStr;
-      try{priceStr=String(highest);oldStr=String(old)}catch(_e){return fail("variants["+i+"].price","变体定价不可读")}
+      /* parallel-0157 提交态划线派生=2×最高价，不透传草案旧划线 */
+      try{const hNum=optPrice(highest);priceStr=String(highest);oldStr=hNum!==null?String(r2(hNum*2)):String(old)}catch(_e){return fail("variants["+i+"].price","变体定价不可读")}
       let primaryImage;
       if(vUrls&&vUrls.length){const prim=read(v,"primaryImage");
         if(prim===UNREADABLE)return fail("variants["+i+"].primaryImage","变体主图不可读");
@@ -925,7 +926,7 @@ function buildOzonImportItems(item){
   const attrs=snapAttrs(it.attributes,"attributes");if(attrs.error)return attrs.error;
   return{dryRun:false,ok:true,store:p.store,items:[{offer_id:it.offer_id,name:it.name,
     description_category_id:it.description_category_id,type_id:it.type_id,
-    price:String(it.price),old_price:String(it.old_price),currency_code:"CNY",vat:"0",
+    price:String(it.price),old_price:String(optPrice(it.price)!==null?r2(optPrice(it.price)*2):it.old_price),currency_code:"CNY",vat:"0",
     dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
     height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs.value.map(a=>a.mapped)}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
 }
@@ -9657,11 +9658,18 @@ function autoCollectChain(rawItem,instruction,opts){
       listPrice:pricingCalc.listPrice,profitAfterVat:pricingCalc.profitAfterVat,
       profitRateAfterVat:pricingCalc.profitRateAfterVat,targetProfitAfterVat,
       weightEstimated:Boolean(p0.weightEstimated),weightSource:p0.weightSource}};}
-  if(!hasFullPrice&&priced.length&&pricingCalc){
+  /* parallel-0157 划线价是派生字段=2×最高价：旧草案划线（如140）与新最高价
+     （111.22）混搭时不得保留，hasFullPrice 也须核划线精确2倍（按分） */
+  const strikeStale=hasFullPrice&&Math.round(curOld*100)!==Math.round(curHigh*100)*2;
+  if(strikeStale&&!(priced.length&&pricingCalc)){
+    draftFill.price={highest:curHigh,card:curCard,old:r2(curHigh*2)};
+    notes.push("划线价已按2×最高价修复：¥"+curOld+"→¥"+r2(curHigh*2));
+  }
+  if((!hasFullPrice||strikeStale)&&priced.length&&pricingCalc){
     const sameMultiPrice=priced.every(v=>v.maxPrice===priced[0].maxPrice&&v.cardPrice===priced[0].cardPrice&&v.listPrice===priced[0].listPrice);
     const nextHigh=curHigh!==null?curHigh:optPrice(pricingCalc.maxPrice);
     const nextCard=curCard!==null?curCard:optPrice(pricingCalc.cardPrice);
-    const nextOld=curOld!==null?curOld:optPrice(pricingCalc.listPrice);
+    const nextOld=nextHigh!==null?r2(nextHigh*2):optPrice(pricingCalc.listPrice);
     if(nextCard!==null&&nextHigh!==null&&nextOld!==null&&nextCard<=nextHigh&&nextHigh<=nextOld){
       draftFill.price={highest:nextHigh,card:nextCard,old:nextOld};
       if(!sameMultiPrice)notes.push("多规格定价存在差异：草稿顶层价取首规格，各变体独立价格已写入 variants");
@@ -16726,6 +16734,14 @@ function mcpMergeDrafts(baseDraft,rtDraft){
     if(evidence.status==="ready"||evReady(base)||evReady(rt))draft.evidenceStatus="ready";
   }else if(evReady(base)||evReady(rt))draft.evidenceStatus="ready";
   /* 变体逐规格合并：采集箱变体（货号/颜色/规格/图）与运行时变体并集，不整表覆盖丢弃 */
+  /* parallel-0157 合并态划线归一：顶层与变体 old 一律=2×highest（按分），
+     防旧草案划线140与新最高价111.22混搭进 preview/submit */
+  const normStrike=pr=>{
+    if(!pr||typeof pr!=="object"||Array.isArray(pr))return pr;
+    const h=optPrice(pr.highest);
+    return h!==null?{...pr,old:r2(h*2)}:pr;
+  };
+  if(draft.price)draft.price=normStrike(draft.price);
   const baseVars=Array.isArray(base.variants)?base.variants:[];
   const rtVars=Array.isArray(rt.variants)?rt.variants:[];
   if(baseVars.length||rtVars.length){
@@ -16740,6 +16756,7 @@ function mcpMergeDrafts(baseDraft,rtDraft){
         if((val===undefined||val===null||val===""||(Array.isArray(val)&&!val.length))&&bv[k]!==undefined)v[k]=bv[k];
       }
       v.attributes=mcpMergeAttributes(bv.attributes,rv.attributes);
+      if(v.price)v.price=normStrike(v.price);
       return v;
     });
   }
@@ -23418,7 +23435,7 @@ function calcPricingByProfitAfterVatMcpLegacy(input, targetProfitAfterVat = 25) 
   const { tier, freight } = calcFreightRmb(weightG);
   const cardPrice = round2((purchasePrice + freight + targetProfitAfterVat) / (1 - totalRate));
   const maxPrice = round2(Math.max(cardPrice, cardPrice / cardRatio));
-  const listPrice = round2(Math.max(maxPrice, Math.ceil(maxPrice * 1.25)));
+  const listPrice = round2(maxPrice * 2); /* parallel-0157 划线价=2×最高价（旧1.25倍取整致粘球枪111.22→140） */
   const commission = round2(cardPrice * commissionRate);
   const eService = round2(cardPrice * eServiceRate);
   const acquiring = round2(cardPrice * acquiringRate);
@@ -23756,6 +23773,8 @@ function validatePurchaseWeightGate(item, selectedSkus) {
     }
     if (!(typeof pv.cardPrice === 'number' && typeof pv.maxPrice === 'number' && typeof pv.listPrice === 'number' && pv.cardPrice > 0 && pv.cardPrice <= pv.maxPrice && pv.maxPrice <= pv.listPrice)) {
       reasons.push(`已选规格 ${sku.skuId} 价格守线无效（须卡价 <= 最高价 <= 划线价）`);
+    } else if (Math.round(pv.listPrice * 100) !== Math.round(pv.maxPrice * 100) * 2) {
+      reasons.push(`已选规格 ${sku.skuId} 划线价须精确等于最高价2倍（最高价 ${pv.maxPrice}，划线价 ${pv.listPrice}，应为 ${round2(pv.maxPrice * 2)}）`);
     }
   }
 
