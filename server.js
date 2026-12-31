@@ -27,6 +27,10 @@ const {
 }=__loadInlinedMcpWriteDraftModule();
 const PORT=Number(process.env.PORT||10000), HOST=process.env.HOST||"0.0.0.0";
 const DATA_DIR=process.env.DATA_DIR||path.join(__dirname,"data");
+/* next34 store 清洗丢重复件可观测：cleanItemsContainer 丢件时记录
+   lastDedupeDrop（id/时间/数量），inbox payload 带出；去重行为不变。
+   声明须在 store 实例化前，避免 TDZ。 */
+let lastDedupeDrop=null;
 const DB_URL=(process.env.DATABASE_URL||"").trim();
 const REG_CODE=String(process.env.GLIMMER_REGISTRATION_CODE||"");
 const MAX_BODY=512*1024;
@@ -522,7 +526,7 @@ function cleanListingDraft_raw(rawIn,itemIn){
   if(Array.isArray(raw.hashtags))raw.hashtags=snapArr(raw.hashtags,"hashtags","标签");
   if(Array.isArray(raw.attributes))raw.attributes=snapArr(raw.attributes,"attributes","属性").map(a=>snapEntry(a,"attributes","属性条目"));
   if(Array.isArray(raw.requiredAttributes))raw.requiredAttributes=snapArr(raw.requiredAttributes,"requiredAttributes","必填属性清单").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"requiredAttributes","必填属性条目"):a);
-  if(Array.isArray(raw.missingRequired))raw.missingRequired=snapArr(raw.missingRequired,"missingRequired","缺失必填属性").map(a=>isObj(a)?snapObj(a,["id","name","dictionary"],"missingRequired","缺失必填条目"):a);
+  if(Array.isArray(raw.missingRequired))raw.missingRequired=snapArr(raw.missingRequired,"missingRequired","缺失必填属性").map(a=>isObj(a)?snapObj(a,["id","name","dictionary","message"],"missingRequired","缺失必填条目"):a);
   if(Array.isArray(raw.variants))raw.variants=snapArr(raw.variants,"variants","变体").map(v=>{
     if(!isObj(v))return v;const out=snapObj(v,["offerId","skuId","titleRu","color","size","spec","price","stock","images","primaryImage","attributes","package","weightG","lenCm","widCm","heiCm","weightSource","weightEstimated","packageBorrowed"],"variants","变体");
     if(isObj(out.price))out.price=snapObj(out.price,["highest","card","old"],"variants","变体价格");
@@ -760,8 +764,17 @@ function cleanListingDraft_raw(rawIn,itemIn){
             &&Math.abs(declared[k]-known[k])/known[k]>0.2)
           deviatedFields.push(k+" 申报 "+declared[k]+"cm vs 已知规格 "+known[k]+"cm");
       }
+      /* next34 表格行 applyToVariants 显式应用：用户明示整件统一包，
+         与已知规格偏差降 warning 明示，不按陈旧/串规格 error 拦截 */
+      const tableAppliedMark=vp.weightSource==="table_row_apply_to_variants"
+        ||vp.dimsSource==="table_row_apply_to_variants"
+        ||v.weightSource==="table_row_apply_to_variants";
       if(deviatedFields.length){
-        if(borrowedMark){
+        if(tableAppliedMark){
+          draftWarnings.push({field:"variants.package",message:"变体「"+label
+            +"」包装已按表格行 applyToVariants 显式应用，与已知规格件重尺偏差（"
+            +deviatedFields.join("；")+"），请确认整件统一包无误"});
+        }else if(borrowedMark){
           v.packageBorrowed=true;
           draftWarnings.push({field:"variants.package",message:"变体「"+label
             +"」逐规格包装含借用/估算字段且与已知规格件重尺偏差（"
@@ -2203,7 +2216,8 @@ const TABLE_ALIASES={itemId:["itemid","item_id","商品id","id"],title:["title",
   offerId:["offerid","offer_id","货号","商品编号"],titleRu:["titleru","title_ru","俄文标题","俄语标题","俄文名称","名称","name","название"],
   categoryId:["categoryid","category_id","类目id","类目"],typeId:["typeid","type_id","类型id","类型"],warehouseId:["warehouseid","warehouse_id","仓库id","仓库"],
   highest:["highest","最高价","售价"],card:["card","卡价"],old:["old","划线价"],stock:["stock","库存"],
-  length:["length","长"],width:["width","宽"],height:["height","高"],weight:["weight","重量","毛重"],images:["images","图片"]};
+  length:["length","长"],width:["width","宽"],height:["height","高"],weight:["weight","重量","毛重"],images:["images","图片"],
+  applyToVariants:["applytovariants","apply_to_variants","应用到变体","同步变体","变体同步","应用到全部变体"]};
 /* CSV/TSV 解析：引号内分隔符与换行不切字段（俄文标题常带逗号），"" 转义引号；
    空单元格保留占位不跳字段。分隔符按表头判定：制表符 > 分号 > 逗号。 */
 function splitDelimited(text,delim){
@@ -2320,6 +2334,70 @@ function tableRowToDraft(row,template,item){
   if(draftHighest!==null){
     if(!subUnread.price.has("card")&&!has(priceVal("card")))d.price.card=Math.round(draftHighest*0.88*100)/100;
     if(!subUnread.price.has("old")&&!has(priceVal("old")))d.price.old=draftHighest*2}
+  /* next34 表格行 package/price 只改顶层：有 variants 时默认不作用于
+     变体卡（逐规格价/包不被整件行冲掉），明示 entryWarnings；
+     显式 applyToVariants=true 才把行 package/price 应用到全部变体
+     （price 按最高价口径同步 highest/card/old，package 同步并标来源
+     table_row_apply_to_variants）。无 variants 行为不变。 */
+  {
+    const rowPkgFields=["length","width","height","weight"].filter(k=>has(pkgRow[k])&&pkgRow[k]!==UNREADABLE);
+    const rowPriceFields=["highest","card","old"].filter(k=>has(priceRow[k])&&priceRow[k]!==UNREADABLE);
+    const variants=Array.isArray(d.variants)?d.variants.filter(v=>v&&typeof v==="object"&&!Array.isArray(v)):[];
+    if(variants.length&&(rowPkgFields.length||rowPriceFields.length)){
+      const applyRaw=rv("applyToVariants");
+      const applyToVariants=applyRaw===true||(typeof applyRaw==="string"
+        &&/^(true|1|yes|是|应用|同步)$/i.test(applyRaw.trim()));
+      const numOf=v=>{const n=optPrice(v);return n};
+      if(applyToVariants){
+        d.variants=d.variants.map(v=>{
+          if(!v||typeof v!=="object"||Array.isArray(v))return v;
+          const nv={...v};
+          if(rowPriceFields.length){
+            const highest=numOf(d.price.highest);
+            if(highest!==null)nv.price={highest,
+              card:numOf(d.price.card)??Math.round(highest*0.88*100)/100,
+              old:numOf(d.price.old)??highest*2};
+          }
+          if(rowPkgFields.length){
+            const pk={...(v.package&&typeof v.package==="object"&&!Array.isArray(v.package)?v.package:{})};
+            for(const k of rowPkgFields){const n=numOf(pkgRow[k]);if(n!==null)pk[k]=n}
+            if(rowPkgFields.includes("weight")){pk.weightSource="table_row_apply_to_variants";
+              pk.weightEstimated=false;nv.weightG=pk.weight;nv.weightSource="table_row_apply_to_variants";
+              nv.weightEstimated=false}
+            if(rowPkgFields.some(k=>["length","width","height"].includes(k))){
+              pk.dimsSource="table_row_apply_to_variants";pk.dimsEstimated=false;
+              if(pk.length)nv.lenCm=pk.length;if(pk.width)nv.widCm=pk.width;if(pk.height)nv.heiCm=pk.height}
+            nv.package=pk;
+            /* 包已显式改到变体，4382/4383 属性同步新包不留旧值串规格 */
+            nv.attributes=fillVariantPackageAttrs(
+              Array.isArray(v.attributes)?v.attributes:[],pk,true);
+          }
+          return nv});
+        d.tableRowAppliedToVariants=true;
+      }else{
+        const differs=variants.some(v=>{
+          if(rowPriceFields.length){
+            const vp=v.price&&typeof v.price==="object"?v.price:{};
+            if(numOf(vp.highest)!==numOf(d.price.highest)
+              ||numOf(vp.card)!==numOf(d.price.card)
+              ||numOf(vp.old)!==numOf(d.price.old))return true}
+          if(rowPkgFields.length){
+            const pk=v.package&&typeof v.package==="object"?v.package:{};
+            const cur={length:pk.length??v.lenCm,width:pk.width??v.widCm,
+              height:pk.height??v.heiCm,weight:pk.weight??v.weightG};
+            if(rowPkgFields.some(k=>numOf(cur[k])!==numOf(pkgRow[k])))return true}
+          return false});
+        if(differs){
+          const parts=[];
+          if(rowPkgFields.length)parts.push("package（"+rowPkgFields.join("/")+"）");
+          if(rowPriceFields.length)parts.push("price（"+rowPriceFields.join("/")+"）");
+          d.entryWarnings=[{field:"tableRow",message:"表格行 "+parts.join("、")
+            +" 只改顶层，不作用于 "+variants.length+" 个变体卡（变体逐规格价/包保持原样）；"
+            +"要整件统一请在行加 applyToVariants=true，或逐变体修改"}];
+        }
+      }
+    }
+  }
   return d}
 /* next30 batch 分片：上限按 import items 计（保守 100 items/片，与既有
    「100 件」心智对齐；上游真实上限本地无依据不编），以 entry 为单位不拆
@@ -2560,11 +2638,17 @@ function batchPreview(items,body,templates){
           return;
         }
         seenMatched.set(key,rowIndex);
+        const rowDraft=tableRowToDraft(row,tpl,r.item);
+        const rowEntryWarnings=Array.isArray(rowDraft.entryWarnings)?rowDraft.entryWarnings:[];
         tableRowResults.push({rowIndex,status:"matched",itemId:r.itemId,
-          ...(r.warnings?{warnings:r.warnings}:{})});
+          ...((r.warnings||rowEntryWarnings.length)
+            ?{warnings:[...(r.warnings||[]),...rowEntryWarnings.map(x=>x.message)]}:{})});
         const o=snapItem(r.item);
-        o.listingDraft=cleanListingDraft(tableRowToDraft(row,tpl,r.item),r.item);
-        o._tableRow=row;o._tableRowIndex=rowIndex;selected.push(o);
+        o.listingDraft=cleanListingDraft(rowDraft,r.item);
+        o._tableRow=row;o._tableRowIndex=rowIndex;
+        if(rowEntryWarnings.length)o._tableEntryWarnings=rowEntryWarnings;
+        if(rowDraft.tableRowAppliedToVariants)o._tableAppliedToVariants=true;
+        selected.push(o);
       }else{
         const {item:_omit,...rest}=r;
         tableRowResults.push(rest);
@@ -2609,6 +2693,8 @@ function batchPreview(items,body,templates){
     const o=snapItem(it);
     if(it&&it._tableRowIndex!==undefined)o._tableRowIndex=it._tableRowIndex;
     if(it&&it._tableRow!==undefined)o._tableRow=it._tableRow;
+    if(it&&it._tableEntryWarnings!==undefined)o._tableEntryWarnings=it._tableEntryWarnings;
+    if(it&&it._tableAppliedToVariants!==undefined)o._tableAppliedToVariants=it._tableAppliedToVariants;
     const dv=safeGet(o,"listingDraft");
     if(batchClassify(dv)==="obj"){
       const r=snapOwn(dv,null);
@@ -2718,6 +2804,10 @@ function batchPreview(items,body,templates){
       ?(tableMeta.tableRowResults[it._tableRowIndex]||{}).warnings:null;
     if(Array.isArray(rowWarn)&&rowWarn.length)
       entry.warnings=[...(entry.warnings||[]),...rowWarn.map(m=>({field:"tableRow",message:m}))];
+    /* next34 entryWarnings 透传（与 entry.warnings 同源，preview 明示） */
+    if(it&&Array.isArray(it._tableEntryWarnings)&&it._tableEntryWarnings.length)
+      entry.entryWarnings=it._tableEntryWarnings;
+    if(it&&it._tableAppliedToVariants)entry.tableRowAppliedToVariants=true;
     try{Object.defineProperty(entry,"_draft",{value:it.listingDraft,enumerable:false,writable:true})}catch(_e){}
     return entry});
   const boxByStore=new Map();
@@ -3789,6 +3879,7 @@ function normalizeListingOps(raw){
     autoMessageTemplates:cleanList(get(o,"autoMessageTemplates"),50,x=>cleanAutoMessageTemplate(x,x).template),
     oglPackTasks:cleanList(get(o,"oglPackTasks"),100,x=>cleanOglPackTask(x,x).task),
     lastTableNotice:cleanLastTableNotice(get(o,"lastTableNotice")),
+    lastDedupeDrop:cleanLastDedupeDrop(get(o,"lastDedupeDrop")),
     aiSettings:cleanAiSettings(rawAi)}}
 const SCHEDULE_STALE_MS=30*60*1000;
 const SCHEDULE_STALE_MSG="定时执行中断（进程重启或超时），提交结果未知，请核对后再重新武装，未自动重提";
@@ -9052,8 +9143,13 @@ function freightTier(maxPrice,weightG,lenCm,widCm,heiCm){
   const freight=r2(t[1]+t[2]*billG/1000);
   if(![valueRub,billG,freight].every(Number.isFinite)||(volG!==null&&!Number.isFinite(volG)))
     return{error:"运费测算结果无效"};
+  /* next34 Big/Premium Big 尺寸不全：体积重未计明示（档位公式不改，
+     定版口径体积重只在 Big/Premium Big 算）；尺寸齐全不加 note。 */
+  const volWeightSkipped=(t[0]==="Big"||t[0]==="Premium Big")
+    &&!(len>0&&wid>0&&hei>0);
   return{tier:t[0],valueRub:r2(valueRub),billWeightG:Math.round(billG),volWeightG:volG===null?null:Math.round(volG),
-    freightP:t[1],freightQ:t[2],freight}}
+    freightP:t[1],freightQ:t[2],freight,volWeightSkipped,
+    ...(volWeightSkipped?{note:"包装尺寸缺失/不全，体积重未计，运费可能低估，补齐长宽高后重算"}:{})}}
 const ELASTIC_PRICE_BASIS="售价=弹性后卡价，最高价由系统反推";
 function elasticHighestForCard(targetCard,cardRatio=0.88){
   const tc=parsePrice(targetCard);
@@ -9109,6 +9205,8 @@ function calcAtMax(p,maxPrice){
   const cardPriceR2=r2(cardPrice);
   return{maxPrice:r2(mp),cardPrice:cardPriceR2,salePrice:cardPriceR2,elasticCardPrice:cardPriceR2,listPrice:r2(mp*2),
     tier:fr.tier,valueRub:fr.valueRub,billWeightG:fr.billWeightG,volWeightG:fr.volWeightG,
+    volWeightSkipped:Boolean(fr.volWeightSkipped),
+    ...(fr.volWeightSkipped&&fr.note?{note:fr.note}:{}),
     freight:fr.freight,freightP:fr.freightP,freightQ:fr.freightQ,
     eService:r2(eService),eServiceRub:r2(eServiceRub),eServiceRawRub:r2(mp*FX_RUB*0.02),
     acquiring:r2(acquiring),commission:r2(commission),
@@ -9229,7 +9327,8 @@ function cleanPricing_raw(raw){
       cardPrice:calc.cardPrice,maxPrice:calc.maxPrice,listPrice:calc.listPrice,
       ...(typeof rawWs==="string"&&rawWs.trim()?{weightSource:safe(rawWs,60)}:{}),
       ...(typeof rawWe==="boolean"?{weightEstimated:rawWe}:{})};
-    return{pricing,calc};
+    return{pricing,calc,volWeightSkipped:Boolean(calc.volWeightSkipped),
+      ...(calc.volWeightSkipped&&calc.note?{note:calc.note}:{})};
   }
   let rawTargetCard=safeGet(raw,"targetCard");if(rawTargetCard===UNREADABLE)return unreadable;
   if(rawTargetCard===undefined||rawTargetCard===""){
@@ -9247,7 +9346,8 @@ function cleanPricing_raw(raw){
     commissionRate,cardRatio,mode,targetCard,targetRate};
   const calc=calcPricing(pricing);
   if(calc.error)return{error:calc.error};
-  return{pricing,calc}}
+  return{pricing,calc,volWeightSkipped:Boolean(calc.volWeightSkipped),
+    ...(calc.volWeightSkipped&&calc.note?{note:calc.note}:{})}}
 
 
 /* ---------- 口头上架主流程（照搬企鹅：采集后口头说上架什么，直接补齐预览确认） ----------
@@ -10011,7 +10111,47 @@ function mergeModelKey(item){
   const idT=pureStr(idRaw);if(idRaw&&idT===null)return null;
   const id=(idT||"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
   return "GLIMMER-"+(id||"MODEL").toUpperCase()}
-function desiredAttrValue(name,copy,vals){
+
+/* next34 生成层逐变体包装属性：包装/重量类按本变体 package 生成，
+   不再顶层单值串规格。体积类无真实 schema（id/名/单位待核）不编造：
+   回空进 missingRequired 明示，绝不误落包装类型分支。 */
+const VOLUME_ATTR_NAME_RE=/объ[её]м|вместимост|ёмкост|емкост|体积|容积/i;
+const PACKAGE_ATTR_NAME_RE=/размер упаковки|габарит|размеры товара|размер товара|вес с упаковкой|вес товара|包装尺寸|含包装重量|商品重量|尺寸，毫米|размер.*мм/i;
+function isVolumeAttrName(name){return VOLUME_ATTR_NAME_RE.test(String(name||""))}
+function isPackageAttrName(name,id){
+  return Number(id)===4382||Number(id)===4383||PACKAGE_ATTR_NAME_RE.test(String(name||""))}
+function variantPackageOf(src){
+  const pos=v=>{const n=typeof v==="number"?v:(typeof v==="string"&&v.trim()!==""?Number(v):NaN);
+    return Number.isFinite(n)&&n>0?n:null};
+  const get=(o,k)=>{try{return o&&typeof o==="object"?o[k]:undefined}catch(_e){return undefined}};
+  let o=src&&typeof src==="object"?src:null;
+  const nested=get(o,"package");
+  if(nested&&typeof nested==="object"&&!Array.isArray(nested)
+    &&(pos(get(nested,"length"))||pos(get(nested,"weight"))))o=nested;
+  if(!o)return{length:null,width:null,height:null,weight:null};
+  return{length:pos(get(o,"length"))??pos(get(o,"lenCm")),
+    width:pos(get(o,"width"))??pos(get(o,"widCm")),
+    height:pos(get(o,"height"))??pos(get(o,"heiCm")),
+    weight:pos(get(o,"weight"))??pos(get(o,"weightG"))}}
+function variantPackageAttrs(pkg){
+  const p=variantPackageOf(pkg),out=[];
+  if(p.length&&p.width&&p.height)
+    out.push({id:4382,name:"Размеры",value:p.length+"×"+p.width+"×"+p.height+" см"});
+  if(p.weight)
+    out.push({id:4383,name:"Вес товара, г",value:String(Math.round(p.weight))});
+  return out}
+/* 变体 attributes 为空/缺 4382/4383 时按本规格 package 补齐；
+   已有同 id 不覆盖（overwrite=true 仅显式改包时同步新值）。 */
+function fillVariantPackageAttrs(attrs,pkg,overwrite){
+  const list=(Array.isArray(attrs)?attrs:[]).filter(a=>a&&typeof a==="object")
+    .map(a=>({...a}));
+  for(const gen of variantPackageAttrs(pkg)){
+    const ix=list.findIndex(a=>Number(a.id)===gen.id);
+    if(ix<0)list.push(gen);
+    else if(overwrite)list[ix]={...list[ix],value:gen.value};
+  }
+  return list}
+function desiredAttrValue(name,copy,vals,variantPkgOrOpts){
   const nameT=pureStr(name);if(nameT===null)return "";
   name=nameT;
   /* 懒读缓存：仅命中分支才读对应字段，未采用不读；不可读回空待补不编造 */
@@ -10031,8 +10171,33 @@ function desiredAttrValue(name,copy,vals){
     return ""};
   if(/бренд|品牌/i.test(name))return "Нет бренда";
   if(/^(название|名称)$/i.test(name.trim()))return copyStr("titleRu");
-  if(/包装尺寸|размер упаковки/i.test(name))return copyStr("packageDims");
-  if(/尺寸，毫米|размер.*мм/i.test(name))return copyStr("packageDimsMm");
+  /* next34 体积类：无真实 schema 不编造，回空待核（必填进
+     missingRequired），堵误落包装类型分支生成 Подарочная коробка */
+  if(isVolumeAttrName(name))return "";
+  /* next34 逐变体 package 入参：{package,attrId} 或 package 本体；
+     传了逐变体包就只用本规格值，缺字段回空不借顶层串规格；
+     未传保持旧顶层单值口径（单品/mapRequired 首规格）。 */
+  const vpOpts=variantPkgOrOpts&&typeof variantPkgOrOpts==="object"?variantPkgOrOpts:null;
+  const vpAttrId=vpOpts?Number(vpOpts.attrId??vpOpts.id):NaN;
+  const hasVp=Boolean(vpOpts&&(vpOpts.package!==undefined
+    ||vpOpts.length!==undefined||vpOpts.width!==undefined||vpOpts.height!==undefined
+    ||vpOpts.weight!==undefined||vpOpts.lenCm!==undefined||vpOpts.weightG!==undefined));
+  const vp=hasVp?variantPackageOf(vpOpts.package!==undefined?vpOpts.package:vpOpts):null;
+  const vpDims=vp&&(vp.length&&vp.width&&vp.height)
+    ?vp.length+"x"+vp.width+"x"+vp.height:null;
+  const vpDimsMm=vp&&(vp.length&&vp.width&&vp.height)
+    ?Math.round(vp.length*10)+"x"+Math.round(vp.width*10)+"x"+Math.round(vp.height*10):null;
+  const vpWeight=vp&&vp.weight&&vp.weight<=100000?String(Math.round(vp.weight)):null;
+  /* 4382 id 优先包装尺寸：schema 名 Размеры 时不生成尺码串；
+     4383 id 优先本规格重量。 */
+  if(vpAttrId===4382)return hasVp?(vpDims||""):copyStr("packageDims");
+  if(vpAttrId===4383){
+    if(hasVp)return vpWeight||"";
+    const w=get(copy,"packageWeightG");
+    return typeof w==="number"&&Number.isFinite(w)&&w>0&&w<=100000?String(Math.round(w)):""}
+  if(/包装尺寸|размер упаковки/i.test(name))return hasVp?(vpDims||""):copyStr("packageDims");
+  if(/尺寸，毫米|размер.*мм/i.test(name))return hasVp?(vpDimsMm||""):copyStr("packageDimsMm");
+  if(/габарит|размер товара|размеры товара/i.test(name))return hasVp?(vpDims||""):copyStr("packageDims");
   if(/元件数量|количество деталей/i.test(name)){
     const sp=valStr("规格")||valStr("款式");if(sp===null)return "";
     const mm=sp.match(/(\d+)\s*颗(?!装)/);return mm?mm[1]:""}
@@ -10048,6 +10213,7 @@ function desiredAttrValue(name,copy,vals){
     const aud=srcVal(/适用人群|适用对象|适用年龄/);
     return /儿童|孩子|宝宝|幼儿/.test(aud)?"Дети":/成人|大人/.test(aud)?"Взрослые":""}
   if(/вес с упаковкой|含包装重量/i.test(name)){
+    if(hasVp)return vpWeight||"";
     const w=get(copy,"packageWeightG");
     return typeof w==="number"&&Number.isFinite(w)&&w>0&&w<=100000?String(Math.round(w)):""}
   if(/название модели|型号名称/i.test(name))return copyStr("modelName");
@@ -10109,14 +10275,14 @@ function desiredAttrValue(name,copy,vals){
     if(!nums.length)return "";
     if(/максимальн|макс/.test(name.toLowerCase()))return nums.length>1?String(nums[1]):"";
     return String(nums[0])}
-  if(/упаковк/i.test(name)&&!/размер|количество/i.test(name)){
+  if(/упаковк/i.test(name)&&!/размер|количество/i.test(name)&&!isVolumeAttrName(name)){
     const pv=srcVal(/包装方式|包装类型|^包装$/);
     return /礼盒|彩盒/.test(pv)?"Подарочная коробка":/纸盒|纸箱|瓦楞/.test(pv)?"Картонная коробка":
       /塑料袋|opp袋|自封袋/i.test(pv)?"Пакет":""}
   if(/вес товара|商品重量/i.test(name)){
+    if(hasVp)return vpWeight||"";
     const w=get(copy,"packageWeightG");
     return typeof w==="number"&&Number.isFinite(w)&&w>0&&w<=100000?String(Math.round(w)):""}
-  if(/габарит|размер товара|размеры товара/i.test(name))return copyStr("packageDims");
   if(/артикул/i.test(name)){
     const av=srcVal(/货号|型号/);
     return /^[A-Za-z0-9._\- ]+$/.test(av)?av:""}
@@ -10603,11 +10769,16 @@ function mapRequiredAttributes(schema,item,copy,selSkus){
       missing.push({id:null,name:"",message:"必填属性 schema 项不可读，未编造，待补"});continue}
     const id=(typeof idRaw==="number"||typeof idRaw==="string"||typeof idRaw==="boolean")?Number(idRaw):NaN;
     const name=safe(nameRaw,120);if(!Number.isInteger(id)||id<=0)continue;
-    const value=desiredAttrValue(name,copy,vals0);
+    const firstPkg=firstSku&&firstSku!==UNREADABLE?variantPackageOf(firstSku):null;
+    const hasFirstPkg=Boolean(firstPkg&&(firstPkg.length||firstPkg.weight));
+    const value=desiredAttrValue(name,copy,vals0,
+      hasFirstPkg?{package:firstPkg,attrId:id}:{attrId:id});
     if(value){const dictRaw=pureField(a,"dictionary_id");
       if(dictRaw===UNREADABLE)missing.push({id,name,message:"必填属性「"+name+"」字典标记不可读，未编造，待补"});
       else attrs.push({id,name,value,...(dictRaw?{dictionaryPending:true,dictionaryId:dictRaw}:{})})}
-    else missing.push({id,name,message:"必填属性「"+name+"」无法从采集推断，未编造，待补"})}
+    else missing.push({id,name,message:isVolumeAttrName(name)
+      ?"必填属性「"+name+"」为体积类，真实 schema（id/名/单位）待核，未编造，待补"
+      :"必填属性「"+name+"」无法从采集推断，未编造，待补"})}
   return{attributes:attrs.map(({dictionaryPending,dictionaryId,...a})=>a),missing,
     dictionaryPending:attrs.filter(a=>a.dictionaryPending)
       .map(a=>({id:a.id,name:a.name,value:a.value,dictionaryId:a.dictionaryId}))}}
@@ -11313,7 +11484,12 @@ function autoCollectChain(rawItem,instruction,opts){
       commissionRate,cardRatio:0.88};
     const calc=calcPricingByProfitAfterVat(tierInput,targetProfitAfterVat);
     if(calc.error){missing.push("规格「"+specValue+"」定价失败："+calc.error);return{specValue,sourceIndex:i,purchasePrice:purchase,weightG:tierInput.weightG,weightSource,weightEstimated,error:calc.error}}
+    /* next34 Big 尺寸不全体积重未计：自动链 notes 明示，不静默低估 */
+    if(calc.volWeightSkipped)
+      notes.push("规格「"+specValue+"」"+(calc.note||"包装尺寸缺失/不全，体积重未计，运费可能低估，补齐长宽高后重算"));
     return{specValue,sourceIndex:i,purchasePrice:purchase,weightG:tierInput.weightG,weightSource,weightEstimated,
+      volWeightSkipped:Boolean(calc.volWeightSkipped),
+      ...(calc.volWeightSkipped&&calc.note?{note:calc.note}:{}),
       ...(weightEstimateNote?{weightEstimateNote}:{}),
       lenCm:tierInput.lenCm,widCm:tierInput.widCm,heiCm:tierInput.heiCm,
       ...((sku&&sku.dimsSource)?{dimsSource:sku.dimsSource}:{}),
@@ -11481,6 +11657,8 @@ function autoCollectChain(rawItem,instruction,opts){
       size:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].size)||"",
       spec:pv.specValue,
       price:{highest:pv.maxPrice,card:pv.cardPrice,old:pv.listPrice},
+      /* next34 自动链逐规格 attributes：4382/4383 按本规格 package 生成 */
+      attributes:variantPackageAttrs(vPkg),
       ...(Object.keys(vPkg).length?{package:vPkg}:{}),
       weightG:pv.weightG,weightSource:pv.weightSource,weightEstimated:Boolean(pv.weightEstimated),
       ...(pricingNum(pv.lenCm)?{lenCm:pricingNum(pv.lenCm)}:{}),
@@ -11797,11 +11975,25 @@ async function buildOralListing(item,parsed,ops,opts){
           if(!Number.isInteger(id)||id<=0||seenAttrIds.has(id))continue;
           seenAttrIds.add(id);
           const isReq=Boolean(a.is_required||a.required);
-          const perVariant=/цвет|размер|颜色|尺码/i.test(name);
+          /* next34 perVariant 扩包装尺寸/重量类（4382/4383 及白名单名）：
+             逐变体写入，不再 desiredList[0] 顶层单值串规格 */
+          const perVariant=/цвет|размер|颜色|尺码/i.test(name)||isPackageAttrName(name,id);
           const desiredList=copy.variants.map((v,i)=>{const ax=selSkus[i]?skuAxisValues(selSkus[i]):{};
             if(!ax["颜色"]&&v.color)ax["颜色"]=v.color;
             if(!ax["尺码"]&&v.size)ax["尺码"]=v.size;
-            return desiredAttrValue(name,copy,ax)});
+            const sku=(selSkus||[]).find(x=>x&&v&&x.color===v.color&&(!v.size||x.size===v.size))
+              ||(selSkus||[])[i]||null;
+            const own=variantPackageOf(sku);
+            const topPkg=pkgEarly?variantPackageOf(pkgEarly):null;
+            /* 本规格字段优先；本规格缺字段回落顶层借用（与定价
+               variantPkgs 借用口径一致，packageSource 另行标记） */
+            const effPkg={length:own.length??(topPkg&&topPkg.length),
+              width:own.width??(topPkg&&topPkg.width),
+              height:own.height??(topPkg&&topPkg.height),
+              weight:own.weight??(topPkg&&topPkg.weight)};
+            const hasEff=Boolean(effPkg.length||effPkg.weight);
+            return desiredAttrValue(name,copy,ax,
+              hasEff?{package:effPkg,attrId:id}:{attrId:id})});
           if(!desiredList.some(Boolean)){
             attrPlan.push({kind:"empty",id,name,isReq});
             continue}
@@ -11827,7 +12019,9 @@ async function buildOralListing(item,parsed,ops,opts){
           const{id,name,isReq}=p;
           if(p.kind==="empty"){
             if(isReq)missingRequired.push({id,name,
-              message:"必填属性「"+name+"」无法从采集推断，未编造，待补"});
+              message:isVolumeAttrName(name)
+                ?"必填属性「"+name+"」为体积类，真实 schema（id/名/单位）待核，未编造，待补"
+                :"必填属性「"+name+"」无法从采集推断，未编造，待补"});
             else optionalSkipped++;
             continue}
           if(p.kind==="dict"){
@@ -11983,6 +12177,8 @@ async function buildOralListing(item,parsed,ops,opts){
         selectedPriceTier==="vat20"?"口头显式含2027税20%档(vat20)":"口头显式现在25%档(now25)")+
         "）：首规格卡价 ¥"+calc.cardPrice+"，最高价系统反推 ¥"+calc.maxPrice+
         "（划线价 ¥"+calc.listPrice+"，税后净 ¥"+calc.profitAfterVat+"）");
+      for(const x of variantPricing)if(x.calc&&x.calc.volWeightSkipped)
+        notes.push("变体"+(x.index+1)+" "+(x.calc.note||"包装尺寸缺失/不全，体积重未计，运费可能低估，补齐长宽高后重算"));
       if(variantPricing.length>1)notes.push("逐规格定价："+variantPricing.map(x=>
         "变体"+(x.index+1)+" 采购价 ¥"+x.purchasePrice+"（"+x.purchaseSource+"）卡价 ¥"+x.calc.cardPrice+
         "/最高 ¥"+x.calc.maxPrice+"/税后净 ¥"+x.calc.profitAfterVat).join("；"));
@@ -12161,7 +12357,7 @@ async function buildOralListing(item,parsed,ops,opts){
   for(const a of attributes)addDetail(a,"global");
   variantAttributes.forEach(list=>list.forEach(a=>addDetail(a,"variant")));
   for(const r of requiredAttributes)if(!attrDetailMap.has(Number(r.id)))
-    attrDetailMap.set(Number(r.id),{id:Number(r.id),name:r.name,values:[],scope:/цвет|размер/i.test(r.name)?"variant":"global",dictionaryValueIds:[]});
+    attrDetailMap.set(Number(r.id),{id:Number(r.id),name:r.name,values:[],scope:(/цвет|размер/i.test(r.name)||isPackageAttrName(r.name,r.id))?"variant":"global",dictionaryValueIds:[]});
   const attributeDetails=[...attrDetailMap.values()].map(d=>{const m=missById.get(d.id);
     return{id:d.id,name:d.name,value:d.values.join(" / "),values:d.values,scope:d.scope,
       dictionaryValueIds:d.dictionaryValueIds,required:requiredAttributes.some(r=>Number(r.id)===d.id),
@@ -13452,16 +13648,47 @@ function bound1688CookieHeaderFromAuth(auth){
 async function bound1688CookieHeader(){try{return bound1688CookieHeaderFromAuth(await store.getAuth())}catch(_e){return ""}}
 function isValidDedupeKey(k){
   return typeof k==="string"&&k.length>0&&k.length<=4096&&k.trim()===k&&!/[\u0000-\u001f\u007f]/.test(k)}
+function cleanLastDedupeDrop(raw){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+  const get=k=>{try{return raw[k]}catch(_e){return undefined}};
+  const ids=(Array.isArray(get("ids"))?get("ids"):[])
+    .filter(x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(x)).slice(0,20);
+  const count=Number.isInteger(get("count"))&&get("count")>0?get("count"):ids.length;
+  if(!count)return null;
+  const at=typeof get("at")==="string"&&get("at")?get("at"):new Date().toISOString();
+  const reason=["duplicate_id","duplicate_dedupe_key","duplicate_mixed"].includes(get("reason"))
+    ?get("reason"):"duplicate_mixed";
+  return{ids,count,at,reason}}
 function cleanItemsContainer_raw(raw){
   if(!Array.isArray(raw))return[];
   const out=[],seenIds=new Set(),seenKeys=new Set(),len=raw.length;
+  const droppedIds=[];let droppedCount=0,dropById=0,dropByKey=0;
   for(let i=0;i<len;i++){try{const it=raw[i];
     if(!it||typeof it!=="object"||Array.isArray(it))continue;
     const proto=Object.getPrototypeOf(it);if(proto!==Object.prototype&&proto!==null)continue;
     const id=it.id,dk=it.dedupeKey;
     if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(id))continue;
-    if(!isValidDedupeKey(dk)||seenIds.has(id)||seenKeys.has(dk))continue;
+    if(!isValidDedupeKey(dk))continue;
+    if(seenIds.has(id)||seenKeys.has(dk)){
+      /* next34 丢重复件可观测：只记录不改去重行为（留首件不变） */
+      droppedCount++;
+      if(seenIds.has(id))dropById++;else dropByKey++;
+      if(droppedIds.length<20&&!droppedIds.includes(id))droppedIds.push(id);
+      continue}
     seenIds.add(id);seenKeys.add(dk);out.push(it)}catch(_e){}}
+  if(droppedCount){
+    const reason=dropById&&dropByKey?"duplicate_mixed"
+      :dropById?"duplicate_id":"duplicate_dedupe_key";
+    const sig=droppedIds.join(",")+"|"+droppedCount+"|"+reason;
+    const prevSig=lastDedupeDrop
+      ?(lastDedupeDrop.ids||[]).join(",")+"|"+lastDedupeDrop.count+"|"+lastDedupeDrop.reason:"";
+    if(sig!==prevSig){
+      lastDedupeDrop={ids:droppedIds,count:droppedCount,
+        at:new Date().toISOString(),reason};
+      try{console.error("[glimmer-store] dedupe drop duplicate items:",
+        JSON.stringify(lastDedupeDrop))}catch(_e){}
+    }
+  }
   return out}
 function cleanDeletedKeysContainer_raw(raw){
   if(!Array.isArray(raw))return[];
@@ -18642,7 +18869,8 @@ async function inboxListPayload(store){
   const truncated=total>items.length;
   const deletedTotal=normCount(rawDeletedCount,deletedKeys.length);
   const deletedTruncated=deletedTotal>deletedKeys.length;
-  return{total,truncated,items,deletedKeys,deletedTotal,deletedTruncated,lastTableNotice};
+  return{total,truncated,items,deletedKeys,deletedTotal,deletedTruncated,lastTableNotice,
+    lastDedupeDrop:cleanLastDedupeDrop(lastDedupeDrop)};
 }
 /* parallel-0150 客服翻译服务端修复：此前每开一次会话整批重发 DeepSeek（重复消息/空串也发），
    且未配密钥、上游失败、返回形状坏全回同一句「中文翻译待接入」，用户无从判断是没填 key
@@ -18972,14 +19200,22 @@ function mcpMergeDrafts(baseDraft,rtDraft){
     const len=Math.max(baseVars.length,rtVars.length);
     draft.variants=Array.from({length:len},(_,i)=>{
       const bv=baseVars[i]&&typeof baseVars[i]==="object"?baseVars[i]:{};
-      const rv=rtVars.find(v=>v&&typeof v==="object"&&
-        ((bv.skuId&&v.skuId===bv.skuId)||(bv.offerId&&v.offerId===bv.offerId)))||rtVars[i]||{};
+      /* next34 带 skuId 只按身份匹配：bv 有 skuId 且按位候选 skuId
+         不同 → 不按位串 offerId/标题/包/stock，回落 bv 自身；
+         bv 无身份（rt 独有变体）或候选无 skuId 才允许按位。 */
+      const rvById=rtVars.find(v=>v&&typeof v==="object"&&
+        ((bv.skuId&&v.skuId===bv.skuId)||(bv.offerId&&v.offerId===bv.offerId)));
+      const rvPos=rtVars[i]&&typeof rtVars[i]==="object"?rtVars[i]:null;
+      const rv=rvById||(rvPos&&!(bv.skuId&&rvPos.skuId&&String(rvPos.skuId)!==String(bv.skuId))
+        ?rvPos:{});
       const v={...bv,...rv};
       for(const k of["offerId","skuId","titleRu","color","size","spec","price","stock","images","primaryImage","package","weightG","lenCm","widCm","heiCm","weightSource","weightEstimated"]){
         const val=v[k];
         if((val===undefined||val===null||val===""||(Array.isArray(val)&&!val.length))&&bv[k]!==undefined)v[k]=bv[k];
       }
-      v.attributes=mcpMergeAttributes(bv.attributes,rv.attributes);
+      /* next34 merged 变体 attributes 为空/缺项时按本规格 package 补 4382/4383 */
+      v.attributes=fillVariantPackageAttrs(
+        mcpMergeAttributes(bv.attributes,rv.attributes),v);
       if(v.price)v.price=normStrike(v.price);
       return v;
     });
@@ -19285,10 +19521,32 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
      只认显式 sharedImages/detailImages 登记。unknown 留顶层池，
      由未知图门禁在有被筛/多色时拦截，单色全集顶层保留不误伤。 */
   const batchShared=explicitShared.filter(u=>!allVariantKeys.has(imgKey(u)));
+  /* next34 MCP 下标兜底收紧：带 skuId 的 pricingVariants/draftVariants
+     只按身份匹配，无命中不按位取（回落自身定价/包 + identityWarnings
+     明示）；无 skuId 才允许按位。堵串 offerId/标题/包/stock/价。 */
+  const identityWarnings=[];
   const variants=selected.map((sku,i)=>{
-    const pv=pricingBySku.get(sku.skuId)||pricingVariants[i]||{};
-    const bv=draftVariants.find(v=>v&&((v.skuId&&v.skuId===sku.skuId)
-      ||(v.offerId&&v.offerId===(sku.offerId||expectedOfferIds[i]))))||draftVariants[i]||{};
+    const pvById=pricingBySku.get(sku.skuId);
+    const pvPos=pricingVariants[i]&&typeof pricingVariants[i]==="object"?pricingVariants[i]:null;
+    let pv=pvById||{};
+    if(!pvById&&pvPos){
+      if(pvPos.skuId&&String(pvPos.skuId)!==String(sku.skuId))
+        identityWarnings.push({field:"pricingVariants",skuId:sku.skuId,
+          message:"规格 "+sku.skuId+" 定价身份不匹配（按位候选 skuId="+pvPos.skuId
+            +"），未按位串价/串包，已回落自身草稿定价/包，缺定价请重新定价"});
+      else pv=pvPos;
+    }
+    const bvById=draftVariants.find(v=>v&&((v.skuId&&v.skuId===sku.skuId)
+      ||(v.offerId&&v.offerId===(sku.offerId||expectedOfferIds[i]))));
+    const bvPos=draftVariants[i]&&typeof draftVariants[i]==="object"?draftVariants[i]:null;
+    let bv=bvById||{};
+    if(!bvById&&bvPos){
+      if(bvPos.skuId&&String(bvPos.skuId)!==String(sku.skuId))
+        identityWarnings.push({field:"draftVariants",skuId:sku.skuId,
+          message:"规格 "+sku.skuId+" 草稿变体身份不匹配（按位候选 skuId="+bvPos.skuId
+            +"），未按位串 offerId/标题/包/stock，已回落自身规格/顶层草稿"});
+      else bv=bvPos;
+    }
     let offerId=[bv.offerId,sku.offerId,expectedOfferIds[i]]
       .find(v=>typeof v==="string"&&offerRe.test(v))||"";
     if(!offerId&&allocatedIds[i]&&!usedOfferIds.has(allocatedIds[i]))offerId=allocatedIds[i];
@@ -19338,7 +19596,9 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
       ...(Object.keys(vPackage).length?{package:vPackage}:{}),
       ...(vWgt?{weightG:vWgt}:{}),
       ...(vLen?{lenCm:vLen}:{}),...(vWid?{widCm:vWid}:{}),...(vHei?{heiCm:vHei}:{}),
-      attributes:Array.isArray(bv.attributes)?bv.attributes:[]};
+      /* next34 merged 变体 attributes 为空/缺项按本规格 package 补 4382/4383，不覆盖已有 */
+      attributes:fillVariantPackageAttrs(
+        Array.isArray(bv.attributes)?bv.attributes:[],vPackage)};
   });
   const attributes=mcpMergeAttributes(draft.attributes,[]);
   /* 视频自动（parallel-0037）：采集 videos/item.video 自动进草稿 video；
@@ -19372,7 +19632,9 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
   const missingRequired=[...new Set(requiredIds.map(v=>Number(v)).filter(id=>Number.isInteger(id)&&id>0&&!filledIds.has(id)))]
     .map(id=>({id}));
   const pkgInfo=item.packageInfo&&typeof item.packageInfo==="object"?item.packageInfo:{};
-  const pv0=pricingVariants[0]||{};
+  const pv0Raw=pricingVariants[0]||{};
+  const pv0=(pv0Raw.skuId&&selected[0]&&String(pv0Raw.skuId)!==String(selected[0].skuId))
+    ?{}:pv0Raw;
   const pkg=(draft.package&&draft.package.weight)?draft.package:
     (pkgInfo.weightG&&pkgInfo.lenCm&&pkgInfo.widCm&&pkgInfo.heiCm)
       ?{length:pkgInfo.lenCm,width:pkgInfo.widCm,height:pkgInfo.heiCm,weight:pkgInfo.weightG}
@@ -19417,7 +19679,10 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
     ...(cleanSrcVideo?{video:cleanSrcVideo}:{}),
     imageGate,imageApproved:imageGate.imageApproved,cleanMasterSaved:imageGate.cleanMasterSaved,
     sourceImages:uniqSourceImages,
-    missingRequired,variants:variants.length?variants:draftVariants,
+    missingRequired,
+    variants:variants.length?variants:draftVariants.map(v=>v&&typeof v==="object"
+      ?{...v,attributes:fillVariantPackageAttrs(
+          Array.isArray(v.attributes)?v.attributes:[],v)}:v),
     contentRating:{rating:mainRating.rating,pass:mainRating.pass,threshold:80,
       groups:mainRating.groups,improve:mainRating.improve}};
   /* 证据同步进草案（parallel-2343）：lc 已 ready（含自动生成）时草案 evidence 同步，
@@ -19446,7 +19711,9 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
   const merged={...item,skus:selected,
     specSelection:{selectedSkuIds:selected.map(s=>s.skuId),matchedSkuCount:selected.length,axes:(item.specSelection&&item.specSelection.axes)||{}},
     listingDraft:mergedDraft};
-  return{merged,selected,allSkus:Array.isArray(item.skus)?item.skus:[],expectedOfferIds:mergedDraft.variants.map(v=>v.offerId).filter(Boolean)};
+  return{merged,selected,allSkus:Array.isArray(item.skus)?item.skus:[],
+    identityWarnings,
+    expectedOfferIds:mergedDraft.variants.map(v=>v.offerId).filter(Boolean)};
 }
 /* preview 与 submit 共用真提交预检：评级>80 + 店铺凭证/防串店 + import 组装可达。
    只读本地配置与草案，不调上游写接口。 */
@@ -19454,7 +19721,7 @@ async function mcpSubmitPreflight(itemId,userId,storeName,payload){
   const blockers=[];
   const cfgCheck=await mcpStoreConfigCheck(storeName);
   if(!cfgCheck.ok)blockers.push({code:cfgCheck.code||"LOTMI_NOT_CONFIGURED",message:cfgCheck.message});
-  const {merged,selected,allSkus,expectedOfferIds}=await mcpMergedSubmitItem(itemId,userId,storeName,payload);
+  const {merged,selected,allSkus,expectedOfferIds,identityWarnings}=await mcpMergedSubmitItem(itemId,userId,storeName,payload);
   if(!selected.length)blockers.push({code:"NO_SELECTED_SKU",message:"未选择任何有效规格 SKU"});
   /* next30 真提交 preflight 补图门禁（此前比 preview 弱）：与 preview 同一
      validateImageSubmissionGates，扩单规格 + 被筛规格已知图不得进顶层/图组。
@@ -19494,9 +19761,10 @@ async function mcpSubmitPreflight(itemId,userId,storeName,payload){
     const used=scanUsedOfferIds(Array.isArray(allItems)?allItems:[],[],storeName,[itemId]);
     offerIdCollision=expectedOfferIds.filter(id=>used.has(id));
   }catch(_e){}
-  const warnings=offerIdCollision.length?[{field:"offerId",
+  const warnings=[...(Array.isArray(identityWarnings)?identityWarnings:[]),
+    ...(offerIdCollision.length?[{field:"offerId",
     message:"同店铺其他商品已占用预览货号 "+offerIdCollision.join("、")
-      +"，提交时将自动顺延重新分配，以提交回执为准"}]:[];
+      +"，提交时将自动顺延重新分配，以提交回执为准"}]:[])];
   return{ok:blockers.length===0,blockers,merged,cleaned,importItems,expectedOfferIds,contentRating:rating,
     offerIdsProvisional:true,offerIdsProvisionalNote:offerIdsProvisionalNote(),
     ...(offerIdCollision.length?{offerIdCollision}:{}),warnings};
@@ -22636,7 +22904,7 @@ function cookieWriteCsrfBlocked(req){
   }
 }
 
-module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,imagePlanStale,cleanImagePlanForRead,reserveBatchOfferIdsLocal,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_READONLY_TOOLS,MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,cleanLastTableNotice,tableNoticeFromPreview,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,findUniqueByBodyId,resolveWriteIdentities,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
+module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,imagePlanStale,cleanImagePlanForRead,reserveBatchOfferIdsLocal,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,mcpMergeDrafts,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_READONLY_TOOLS,MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,cleanLastTableNotice,tableNoticeFromPreview,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,variantPackageOf,variantPackageAttrs,fillVariantPackageAttrs,isVolumeAttrName,isPackageAttrName,cleanLastDedupeDrop,getLastDedupeDrop:()=>cleanLastDedupeDrop(lastDedupeDrop),matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,findUniqueByBodyId,resolveWriteIdentities,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
 
 /* === INLINED MODULE START: parallel-2213/image-fidelity/image-queue.js (md5 6972810a425c3a83611fcb4eee101e06) === */
 function __loadInlinedImageQueueModule(){

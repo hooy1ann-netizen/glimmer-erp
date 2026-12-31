@@ -1946,7 +1946,9 @@ function imagePlanStateText(it){var p=it.imagePlan;if(!p)return"";
  if(p.stale)return"生图策划已失效 · 须按当前规格重新批图"+(p.previousStatus==="approved"?"（原已批）":"");
  if(it.imageState&&it.imageState.sampleApproved===false&&p.status==="approved")return"样张批准已撤销";
  return{draft:"待批样张",approved:"已批样张",done:"已完成"}[p.status]||p.status}
-function variantPackageText(it){
+/* next34 逐变体包装行数据/渲染拆分：>4 异质变体折叠（details 展开，
+   纯展示无手动入口）；逐行 esc 防 XSS，same 合并行不折叠。 */
+function variantPackageRows(it){
  var d=it.listingDraft||{},vs=Array.isArray(d.variants)?d.variants:[];
  function suffix(v,pk){
   if(v.packageBorrowed||pk.weightSource==="borrowed_top_level"||pk.dimsSource==="borrowed_top_level"
@@ -1955,23 +1957,39 @@ function variantPackageText(it){
   if(pk.weightEstimated||pk.dimsEstimated||v.weightEstimated)return"（借估）";
   return"（实采）"}
  if(vs.length){
-  var rows=vs.map(function(v){var pk=v.package||{};
+  return vs.map(function(v){var pk=v.package||{};
    var w=pk.weight||v.weightG||null,L=pk.length||v.lenCm||null,
        W=pk.width||v.widCm||null,H=pk.height||v.heiCm||null;
    var label=String(v.spec||((v.color||"")+" "+(v.size||"")).trim()||v.offerId||"规格");
    var body=(w?w+"g":"毛重未采")+" · "+((L&&W&&H)?(L+"×"+W+"×"+H+"cm"):"尺寸未采");
    var complete=Boolean(w&&L&&W&&H);
    return{label:label,body:body,suf:complete?suffix(v,pk):"（部分未采）"}});
-  var same=rows.every(function(r){return r.body===rows[0].body&&r.suf===rows[0].suf});
-  if(same&&rows.length>1)return"共 "+rows.length+" 个规格 "+rows[0].body+rows[0].suf;
-  var line=rows.map(function(r){return r.label+" "+r.body+r.suf}).join("；");
-  return line;
  }
  var pvs=it.autoChain&&it.autoChain.pricingVariants;
  if(pvs&&pvs.length>1)
-  return pvs.map(function(v){return String(v.specValue||"规格")+" "
-   +(v.weightG?v.weightG+"g":"毛重未采")+"（尺寸未采）"}).join("；");
- return""}
+  return pvs.map(function(v){return{label:String(v.specValue||"规格"),
+   body:(v.weightG?v.weightG+"g":"毛重未采"),suf:"（尺寸未采）"}});
+ return[]}
+function variantPackageText(it){
+ var rows=variantPackageRows(it);
+ if(!rows.length)return"";
+ var same=rows.every(function(r){return r.body===rows[0].body&&r.suf===rows[0].suf});
+ if(same&&rows.length>1)return"共 "+rows.length+" 个规格 "+rows[0].body+rows[0].suf;
+ return rows.map(function(r){return r.label+" "+r.body+r.suf}).join("；")}
+function variantPackageHtml(it,foldAfter){
+ var rows=variantPackageRows(it);
+ if(!rows.length)return"";
+ var same=rows.every(function(r){return r.body===rows[0].body&&r.suf===rows[0].suf});
+ if(same&&rows.length>1)return esc("共 "+rows.length+" 个规格 "+rows[0].body+rows[0].suf);
+ var fold=foldAfter||4;
+ var line=function(list){return list.map(function(r){
+  return esc(r.label+" "+r.body+r.suf)}).join("；")};
+ if(rows.length<=fold)return line(rows);
+ return line(rows.slice(0,fold))
+  +'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开其余 '
+  +(rows.length-fold)+' 个规格包装（共 '+rows.length+' 个）</summary>'
+  +'<div class="muted" style="margin-top:2px;white-space:normal;word-break:break-word">'
+  +line(rows.slice(fold))+'</div></details>'}
 function tableNoticeHtml(){
  var n=(typeof lastTableNotice!=="undefined")?lastTableNotice:null;if(!n)return"";
  var rows=(Array.isArray(n.rows)?n.rows:[]).map(function(r){
@@ -2132,8 +2150,8 @@ function mediaSummaryHtml(it){
  var shipOriginVal=it.shipFrom!=null&&it.shipFrom!==""?it.shipFrom:(it.origin!=null&&it.origin!==""?it.origin:(it.location!=null&&it.location!==""?it.location:it.shippingFrom));
  var shipOriginText=bsText(shipOriginVal);
  if(shipOriginText)rows.push(["发货地 / 产地",esc(shipOriginText.slice(0,300))]);
- var vPkgText=variantPackageText(it);
- if(vPkgText)rows.push(["逐变体包装",esc(vPkgText)]);
+ var vPkgHtml=variantPackageHtml(it);
+ if(vPkgHtml)rows.push(["逐变体包装",vPkgHtml]);
  if(d.contentRating&&typeof d.contentRating.rating==="number")
   rows.push(["内容评级",esc(d.contentRating.rating+" 分"+(d.contentRating.pass?"（>80 通过）":"（≤80 未通过）"))]);
  if(Array.isArray(d.missingRequired)&&d.missingRequired.length)
@@ -2209,8 +2227,8 @@ function autoChainSummaryHtml(it){
  parts.push('<div><span class="lab">标题</span>'+(titleRu?'<span title="'+esc(titleRu)+'">'+esc(titleRu.slice(0,64)+(titleRu.length>64?"…":""))+'</span>':'<span class="muted">待生成</span>')+'</div>');
  parts.push('<div><span class="lab">标签</span>'+(tags.length?'<span title="'+esc(tags.join(" "))+'">'+esc(tags.slice(0,4).join(" ")+(tags.length>4?" …共"+tags.length+"个":""))+'</span>':'<span class="muted">待生成</span>')+'</div>');
  parts.push('<div><span class="lab">属性</span>已自动填 '+attrCount+' 项</div>');
- var vPkg=variantPackageText(it);
- parts.push('<div><span class="lab">包装</span>'+esc(vPkg||packageDimensionsText(it))+'</div>');
+ var vPkgHtml=variantPackageHtml(it);
+ parts.push('<div><span class="lab">包装</span>'+(vPkgHtml||esc(packageDimensionsText(it)))+'</div>');
  if(paramsBrief){
   var moreHtml=(params.length>6||fullTextPreview)?'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开整页参数文字（共 '+params.length+' 项）</summary><div class="muted" style="margin-top:2px;white-space:normal;word-break:break-word">'+esc(params.join(" · "))+(fullTextPreview?'<br>整页摘录：'+esc(fullTextPreview):'')+'</div></details>':"";
   parts.push('<div><span class="lab">参数</span><span>'+esc(paramsBrief)+'</span>'+moreHtml+'</div>');
