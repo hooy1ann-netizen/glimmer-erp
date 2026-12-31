@@ -7304,15 +7304,20 @@ function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"168
   const m=u.pathname.match(/\/offer\/(\d+)\.html/i);if(m)return normNumId(m[1]);
   if(/^(?:detail\.m|m|air)\.1688\.com$/.test(h)){const ids=[...u.searchParams.getAll("offerId"),...u.searchParams.getAll("offerid")];
     if(ids.length===1)return normNumId(ids[0])}return""}
-function taobaoItemId(u){const ids=u.searchParams.getAll("id"),tid=ids.length===1?normNumId(ids[0]):"";
-  if(tid)return tid;const m=u.pathname.match(/^\/item\/(\d+)\.html?$/i);return m?normNumId(m[1]):""}
+function taobaoItemId(u){const m=u.pathname.match(/^\/item\/(\d+)\.html?$/i);if(m)return normNumId(m[1]);
+  /* next15 防串站：?id= 只认商品页路径(item/detail.htm(l))，店铺/搜索/活动页的 id 是店铺或活动号，
+     绝不当商品 id 去重/暂存整页，与插件 glimmerPageHtmlPushTarget 路径白名单对齐。 */
+  if(!/(?:^|\/)(?:item|detail)\.html?$/i.test(u.pathname))return"";
+  const ids=u.searchParams.getAll("id");return ids.length===1?normNumId(ids[0]):""}
+function pddGoodsId(u){if(!/\/goods\d*\.html$/i.test(u.pathname))return"";
+  const gs=u.searchParams.getAll("goods_id");return gs.length===1?normNumId(gs[0]):""}
 function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const proto=u.protocol.toLowerCase();
   if(proto!=="http:"&&proto!=="https:")return str;
   const host=u.hostname.toLowerCase(),plain=!u.username&&!u.password&&!u.port;
   if(plain){
     const oid=offer1688Id(u);
     if(oid)return"https://detail.1688.com/offer/"+oid+".html";
-    const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
+    const gid=pddGoodsId(u);
     if(PDD_HOSTS.has(host)&&gid)return"https://mobile.yangkeduo.com/goods.html?goods_id="+gid;
     const tid=taobaoItemId(u);
     if(TAOBAO_HOSTS.has(host)&&tid)return"https://item.taobao.com/item.htm?id="+tid;
@@ -7327,7 +7332,7 @@ function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const ori
   if((proto==="http:"||proto==="https:")&&!u.username&&!u.password&&!u.port){
     const h=u.hostname.toLowerCase(),oid=offer1688Id(u);
     if(oid)return"1688:"+oid;
-    const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
+    const gid=pddGoodsId(u);
     if(PDD_HOSTS.has(h)&&gid)return"pdd:"+gid;
     const tid=taobaoItemId(u);
     if(TAOBAO_HOSTS.has(h)&&tid)return"taobao:"+tid;if(TMALL_HOSTS.has(h)&&tid)return"tmall:"+tid;
