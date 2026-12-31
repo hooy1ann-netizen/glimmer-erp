@@ -7300,14 +7300,18 @@ function detectPlatform(url){try{const h=new URL(url).hostname.toLowerCase();
   if(TMALL_HOSTS.has(h))return"tmall";if(TAOBAO_HOSTS.has(h))return"taobao"}catch(_e){}return"other"}
 function comparePluginVersion(a,b){const pa=String(a||"").split(".").map(x=>parseInt(x,10)||0),pb=String(b||"").split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
+function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"1688.com"))return"";
+  const m=u.pathname.match(/\/offer\/(\d+)\.html/i);if(m)return normNumId(m[1]);
+  if(/^(?:detail\.m|m|air)\.1688\.com$/.test(h)){const ids=[...u.searchParams.getAll("offerId"),...u.searchParams.getAll("offerid")];
+    if(ids.length===1)return normNumId(ids[0])}return""}
 function taobaoItemId(u){const ids=u.searchParams.getAll("id"),tid=ids.length===1?normNumId(ids[0]):"";
   if(tid)return tid;const m=u.pathname.match(/^\/item\/(\d+)\.html?$/i);return m?normNumId(m[1]):""}
 function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const proto=u.protocol.toLowerCase();
   if(proto!=="http:"&&proto!=="https:")return str;
   const host=u.hostname.toLowerCase(),plain=!u.username&&!u.password&&!u.port;
   if(plain){
-    const m=u.pathname.match(/\/offer\/(\d+)\.html/i),oid=m?normNumId(m[1]):"";
-    if(isHostDomain(host,"1688.com")&&oid)return"https://detail.1688.com/offer/"+oid+".html";
+    const oid=offer1688Id(u);
+    if(oid)return"https://detail.1688.com/offer/"+oid+".html";
     const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
     if(PDD_HOSTS.has(host)&&gid)return"https://mobile.yangkeduo.com/goods.html?goods_id="+gid;
     const tid=taobaoItemId(u);
@@ -7321,8 +7325,8 @@ function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const ori
   if(orig.username||orig.password)return"url:"+c;
   const u=new URL(c),proto=u.protocol.toLowerCase();
   if((proto==="http:"||proto==="https:")&&!u.username&&!u.password&&!u.port){
-    const h=u.hostname.toLowerCase(),m=u.pathname.match(/\/offer\/(\d+)\.html/i),oid=m?normNumId(m[1]):"";
-    if(isHostDomain(h,"1688.com")&&oid)return"1688:"+oid;
+    const h=u.hostname.toLowerCase(),oid=offer1688Id(u);
+    if(oid)return"1688:"+oid;
     const gs=u.searchParams.getAll("goods_id"),gid=gs.length===1?normNumId(gs[0]):"";
     if(PDD_HOSTS.has(h)&&gid)return"pdd:"+gid;
     const tid=taobaoItemId(u);
@@ -7333,12 +7337,16 @@ function dedupeKey(url){const s=safe(url,2048),c=normalizeUrl(url);try{const ori
    1688 沿用裸 offerId 键兼容既有暂存；裸 offerId 配多站 pageUrl 时以 pageUrl 平台为准，防串站。 */
 function pageHtmlPushTarget(body){
   const pageUrl=body&&typeof body.pageUrl==="string"?body.pageUrl.slice(0,500):"";
-  const dk=pageUrl?dedupeKey(pageUrl):"";
-  const mm=dk.match(/^(taobao|tmall|pdd):(\d{5,32})$/);
-  if(mm)return{platform:mm[1],offerId:mm[2],pushKey:dk,dedupeKey:dk,pageUrl};
-  let offerId=body&&typeof body.offerId==="string"&&/^\d{5,32}$/.test(body.offerId)?body.offerId:"";
-  if(!offerId){const m2=pageUrl.match(/detail\.1688\.com\/offer\/(\d+)\.html/);if(m2)offerId=m2[1]}
-  if(offerId)return{platform:"1688",offerId,pushKey:offerId,dedupeKey:"1688:"+offerId,pageUrl};
+  const bodyId=body&&typeof body.offerId==="string"&&/^\d{5,32}$/.test(body.offerId)?normNumId(body.offerId):"";
+  if(pageUrl){
+    const dk=dedupeKey(pageUrl),mm=dk.match(/^(1688|taobao|tmall|pdd):(\d{5,32})$/);
+    /* next14 防串站：pageUrl 非白名单商品页（店铺/搜索/伪造域/重复id/goodsId别名）一律拒，
+       绝不因裸数字 offerId 把淘宝/拼多多整页暂存到 1688 同号商品；bodyId 与 pageUrl 不一致亦拒（SPA 陈旧推送）。 */
+    if(!mm)return null;
+    if(bodyId&&bodyId!==mm[2])return null;
+    return{platform:mm[1],offerId:mm[2],pushKey:mm[1]==="1688"?mm[2]:dk,dedupeKey:dk,pageUrl}}
+  /* 无 pageUrl 的旧插件兼容：裸 offerId 仍按 1688 */
+  if(bodyId)return{platform:"1688",offerId:bodyId,pushKey:bodyId,dedupeKey:"1688:"+bodyId,pageUrl};
   return null}
 function pageHtmlPushKeyForItem(item){
   if(!item||typeof item!=="object")return "";
