@@ -604,7 +604,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="meta" id="healthResult">点上方按钮加载</div>
 <hr class="divider">
 <h2>线上商品维护 · 只读列表</h2>
-<p>只读查看两店线上商品（offer_id / SKU / 是否归档 / FBS·FBO 库存标记），不改价、不改库存。库存写入在下方单独确认。</p>
+<p>只读查看两店线上商品（offer_id / SKU / 是否归档 / FBS·FBO 库存标记），不改价、不改库存。库存/价格维护走口头链（在主聊天告诉小胖娃儿），页面只读、不设手动写入入口。</p>
 <div class="row"><button class="ghost" data-online-store="old">TimeLife Gear线上商品</button><button class="ghost" data-online-store="new">口袋里的纽扣线上商品</button></div>
 <div class="meta" id="onlineProducts">点上方按钮加载</div>
 <hr class="divider">
@@ -730,8 +730,8 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
 <input id="presetWarehouse" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
 <input id="presetStock" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
-<input id="presetProfit" inputmode="decimal" pattern="((9[0-4]|[0-8]?[0-9])(\.[0-9]+)?|95(\.0+)?)" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
-<input id="presetMultiplier" inputmode="decimal" pattern="(0\.[0-9]*[1-9][0-9]*|[1-9][0-9]?(\.[0-9]+)?|100(\.0+)?)" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110">
+<input id="presetProfit" disabled title="不生效：定价按税后净¥25定版（vatNet25），预设利润率不覆盖" inputmode="decimal" pattern="((9[0-4]|[0-8]?[0-9])(\.[0-9]+)?|95(\.0+)?)" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
+<input id="presetMultiplier" disabled title="不生效：定价按税后净¥25定版（vatNet25），预设倍率不覆盖" inputmode="decimal" pattern="(0\.[0-9]*[1-9][0-9]*|[1-9][0-9]?(\.[0-9]+)?|100(\.0+)?)" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110"><span class="muted">预设利润率/倍率不生效：定价按税后净¥25定版（vatNet25）反推，不覆盖</span>
 <input id="presetOfferPrefix" maxlength="40" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
 <textarea id="presetSuffix" rows="2" maxlength="1000" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
@@ -1942,9 +1942,9 @@ function draftStatusText(it){var d=it.listingDraft;
  var rating=d.contentRating&&typeof d.contentRating.rating==="number"?d.contentRating.rating:null;
  var errs=Array.isArray(d.errors)?d.errors:[],warns=Array.isArray(d.warnings)?d.warnings:[];
  var head=d.status==="ready_to_submit"?"草稿就绪":"草稿未就绪（"+errs.length+" 项拦截）";
- if(rating!==null)head+=" · 评级 "+rating+" 分";
+ if(rating!==null)head+=" · 预估评级 "+rating+" 分（服务端估算，非平台直读）";
  if(d.status==="ready_to_submit"&&(rating===null||rating<=80))
-  head+=" · ⚠ 评级未通过（须 >80），提交将拦截";
+  head+=" · ⚠ 预估评级未通过（须 >80），提交将拦截";
  var parts=[head];
  if(errs.length)parts.push(msgListText(errs,3));
  if(warns.length)parts.push("⚠ "+warns.length+" 条警告："+msgListText(warns,1));
@@ -2215,7 +2215,7 @@ function mediaSummaryHtml(it){
  var vPkgHtml=variantPackageHtml(it);
  if(vPkgHtml)rows.push(["逐变体包装",vPkgHtml]);
  if(d.contentRating&&typeof d.contentRating.rating==="number")
-  rows.push(["内容评级",esc(d.contentRating.rating+" 分"+(d.contentRating.rating>80?"（>80 通过）":"（≤80 未通过）"))]);
+  rows.push(["预估评级（服务端估算，非平台直读）",esc(d.contentRating.rating+" 分"+(d.contentRating.rating>80?"（>80 通过）":"（≤80 未通过）"))]);
  if(Array.isArray(d.missingRequired)&&d.missingRequired.length)
   rows.push(["缺必填属性",esc(d.missingRequired.map(function(a){return String((a&&(a.name||a.id))||a)}).join("、"))]);
  if(d.offerId||d.warehouseName||d.warehouseId)
@@ -2531,24 +2531,23 @@ if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
 (function(){
 var GROUPS=[
  {solo:"overview",label:"经营总览",icon:"◎"},
- {label:"智能上架",icon:"⬆",subs:[["inbox","采集箱"],["media","图片视频"],["online","线上商品"],["stock","库存写入"],["preset","上架配置"],["suffix","简介后缀"]]},
+ {label:"智能上架",icon:"⬆",subs:[["inbox","采集箱"],["media","图片视频"],["online","线上商品"],["preset","上架配置"],["suffix","简介后缀"]]},
  {label:"订单履约",icon:"▤",subs:[["orders","我的订单"],["profit","利润日报"],["returns","退货申请"],["chats","客服工作台"],["ogl","OGL组包"],["automsg","自动消息"]]},
  {label:"店铺中心",icon:"⌂",subs:[["stores","店铺授权"],["health","店铺健康"],["admin","超管后台"]]},
- {label:"定价利润",icon:"¥",subs:[["price","价格维护"]]},
  {label:"辅助工具",icon:"⚒",subs:[["offer","货号配置"],["watermark","水印管理"],["ai","AI设置"]]}
 ];
 var TITLES={overview:["经营总览","近 7 天经营数据，只读。"],inbox:["采集箱","在 1688 点一下「采集到微光」，商品直达这里。"],media:["图片 / 视频","生图策划、网盘原图、视频与证据状态。"],
- online:["线上商品","两店线上商品只读列表。"],stock:["库存写入","预览（未执行），确认才写。"],
+ online:["线上商品","两店线上商品只读列表。库存/价格维护走口头链，页面只读。"],
  preset:["上架配置","聊天上架默认预设，上架在聊天里告诉小胖娃儿。"],suffix:["简介后缀","上架时拼到俄文简介末尾。"],
  orders:["我的订单","近 30 天 FBS 订单，只读。"],profit:["每日利润日报","平台应计，不含采购成本。"],
  returns:["退货申请","rFBS 退货，只读。"],chats:["客服工作台","会话与消息，只读。"],
  ogl:["OGL组包","本地组包任务。"],automsg:["自动消息","模板仅预览不发送。"],
  stores:["店铺授权","TimeLife Gear 与口袋里的纽扣分别授权，密钥不回显。"],health:["店铺健康","微光自算分，风险逐条列明。"],
- admin:["超管后台","注册验证码与额度记录。"],price:["价格维护","预览（未执行），确认才改价。"],
+ admin:["超管后台","注册验证码与额度记录。"],
  offer:["货号配置","两店货号规则互不混用。"],watermark:["水印管理","可见层水印模板参数。"],ai:["AI 设置","DeepSeek 密钥加密保存，不回显。"]};
 /* h2 文案 -> 区块键；未列出的（市场/选品/促销/广告/议价）暂隐 */
 var MAP={"超管后台":"admin","MCP 凭证":"admin","店铺授权":"stores","AI 设置":"ai","经营总览":"overview","店铺健康":"health",
- "线上商品维护":"online","库存写入":"stock","订单":"orders","退货":"returns","价格维护":"price",
+ "线上商品维护":"online","订单":"orders","退货":"returns",
  "客服":"chats","每日利润日报":"profit","自动消息模板":"automsg","OGL组包":"ogl","货号配置":"offer",
  "水印管理":"watermark","简介后缀":"suffix","上架配置预设":"preset"};
 function splitPanel(panel){
