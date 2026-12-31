@@ -7642,6 +7642,9 @@ function autoExtractAttributes(item,selSkus,copy,categoryInfo,weightInfo){
   if(facts.gender)pushAttr(9163,"Пол",facts.gender);
   if(facts.materialKnown&&facts.material)pushAttr(4497,"Материал",facts.pureCotton?"100% хлопок":facts.material);
   if(facts.dimension)pushAttr(4382,"Размеры",facts.dimension);
+  else if(weightInfo&&weightInfo.lenCm&&weightInfo.widCm&&weightInfo.heiCm)
+    pushAttr(4382,"Размеры",weightInfo.lenCm+"×"+weightInfo.widCm+"×"+weightInfo.heiCm+" см");
+  if(facts.giftPackaging)pushAttr(9462,"Упаковка","Подарочная коробка");
   const colors=[...new Set((copy&&Array.isArray(copy.variants)?copy.variants:[]).map(v=>ruColorOf(v&&v.color)).filter(Boolean))];
   if(colors.length)pushAttr(10096,"Цвет товара",colors.join(", "));
   const sizes=[...new Set((copy&&Array.isArray(copy.variants)?copy.variants:[]).map(v=>v&&v.size).filter(Boolean))];
@@ -7657,8 +7660,8 @@ function autoExtractAttributes(item,selSkus,copy,categoryInfo,weightInfo){
     const rawName=typeof a.name==="string"?a.name.trim():"";
     const rawVal=typeof a.value==="string"?a.value.trim():(typeof a.value==="number"?String(a.value):"");
     if(!rawName||!rawVal)continue;
-    if(/适用年龄|年龄/.test(rawName))pushAttr(9461,"Минимальный возраст ребенка",rawVal);
-    else if(/材质|成分|面料/.test(rawName))pushAttr(4497,"Материал",ruFromDict(rawVal,RU_MATERIAL)||rawVal);
+    if(/适用年龄|年龄/.test(rawName)){const am=rawVal.match(/(\d{1,2})/);if(am)pushAttr(9461,"Минимальный возраст ребенка",am[1]);}
+    else if(/材质|成分|面料/.test(rawName)){const mv=ruFromDict(rawVal,RU_MATERIAL);if(mv)pushAttr(4497,"Материал",mv);}
     else if(/包装方式|包装类型/.test(rawName)||(/^包装$/.test(rawName)))pushAttr(9462,"Упаковка",/礼盒|彩盒/.test(rawVal)?"Подарочная коробка":rawVal);
     else if(/产地|原产/.test(rawName)){
       pushAttr(4389,"Страна-изготовитель",/中国|广东|浙江|义乌|汕头|澄海|福建|江苏|山东/.test(rawVal)?"Китай":rawVal);
@@ -7672,7 +7675,8 @@ function autoExtractAttributes(item,selSkus,copy,categoryInfo,weightInfo){
     else if(/重量|毛重|克重/.test(rawName)){
       const wg=parseAttrWeightG([a]);
       if(wg)pushAttr(4383,"Вес товара, г",String(wg));
-    }else{
+    }else if(!/[\u4e00-\u9fff]/.test(rawName+rawVal)){
+      /* parallel-0043 未映射中文属性不进Ozon草案（企鹅只填schema俄文值），防中文值被拒 */
       while(seenId.has(customSeq))customSeq++;
       pushAttr(customSeq++,rawName,rawVal);
     }
@@ -8020,6 +8024,18 @@ function generateListingCopy_raw(item,selSkus,opts){
       colorList.length?"Цвет: "+colorList.join(", ")+".":"",
       f.materialKnown&&f.material?"Материал: "+f.material+".":"",
       f.giftPackaging?"Модель в подарочной упаковке — отличный подарок ребёнку на праздник.":"Подойдёт для домашних игр и детского досуга.",
+      "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
+    if(descriptionSuffix)desc=appendDescriptionSuffix(desc,{content:descriptionSuffix});
+    if(!f.craftKnown)desc=stripCraftDescription(desc);
+    return{titleRu:variants[0].titleRu,hashtags,descriptionRu:desc,variants,facts:f,missing,source:"rule"}}
+  if(f.templateKind==="art"){
+    const colorList=[...new Set(variants.map(v=>ruColorOf(v.color)).filter(Boolean))];
+    let desc=[base+" для рисования дома и в школе.",
+      "Подойдёт для первых творческих работ, раскрасок и школьных проектов, поможет ребёнку развивать воображение, внимание и мелкую моторику.",
+      colorList.length?"Цвет: "+colorList.join(", ")+".":"",
+      f.giftPackaging?"Набор в подарочной упаковке удобно хранить и брать с собой, это готовый обучающий подарок ребёнку на праздник.":
+        "Набор удобно хранить дома и брать с собой на занятия.",
+      "Перед первым использованием взрослому стоит показать ребёнку, как аккуратно работать с красками и водой.",
       "Доставка из Китая, срок около 30 дней."].filter(Boolean).join(" ");
     if(descriptionSuffix)desc=appendDescriptionSuffix(desc,{content:descriptionSuffix});
     if(!f.craftKnown)desc=stripCraftDescription(desc);
@@ -9329,7 +9345,13 @@ function autoCollectChain(rawItem,instruction,opts){
   if(typeof instruction==="string"&&/只保留|只留|只上|只上架|只要(?!\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块|人民币|卢布|rmb|rub|₽))|规格\s*(?:只|选|要|为|是|:|：)/i.test(instruction)){
     const r=parseSpecInstruction(instruction,item);
     if(r.error)missing.push("规格筛选失败："+r.error);else specSelection=r.selection}
-  const selSkus=selectedSkus(item,specSelection);
+  let selSkus=selectedSkus(item,specSelection);
+  /* parallel-0043 只上原网页有库存规格：有在库规格时剔除 stock<=0（企鹅同口径） */
+  const inStockSkus=selSkus.filter(sku=>{const st=pricingNum(safeGet(sku,"stock"));return st===null||st>0});
+  if(inStockSkus.length&&inStockSkus.length<selSkus.length){
+    notes.push("已剔除无库存规格 "+(selSkus.length-inStockSkus.length)+" 个，只上原网页有库存规格");
+    selSkus=inStockSkus;
+  }
   /* 1. 类目按标题/属性关键词服务端自动匹配（无需页面搜类目树手动选） */
   const matchedCat=matchCategoryByTitle(item);
   const curDraftRaw=safeGet(item,"listingDraft");
@@ -9476,7 +9498,8 @@ function autoCollectChain(rawItem,instruction,opts){
       missing.push("自动定价不满足卡价≤最高价≤划线价，未灌入草稿价格");
     }
   }
-  const primaryWeightInfo=priced.length?{weightG:priced[0].weightG,weightSource:priced[0].weightSource,weightEstimated:priced[0].weightEstimated}:{weightG:fallbackEstWeightG,weightSource:"estimated",weightEstimated:true};
+  const primaryWeightInfo=priced.length?{weightG:priced[0].weightG,weightSource:priced[0].weightSource,weightEstimated:priced[0].weightEstimated,
+    lenCm:pricingNum(priced[0].lenCm),widCm:pricingNum(priced[0].widCm),heiCm:pricingNum(priced[0].heiCm)}:{weightG:fallbackEstWeightG,weightSource:"estimated",weightEstimated:true};
   const curPkgObj=curDraft&&curDraft.package&&typeof curDraft.package==="object"&&!Array.isArray(curDraft.package)?curDraft.package:null;
   const hasCurPkg=Boolean(curPkgObj&&optPrice(curPkgObj.weight)&&optPrice(curPkgObj.length)&&optPrice(curPkgObj.width)&&optPrice(curPkgObj.height));
   const curPkgWeightEst=Boolean(curPkgObj&&(curPkgObj.weightEstimated===true||curPkgObj.weightSource==="estimated"));
@@ -9578,6 +9601,18 @@ function autoCollectChain(rawItem,instruction,opts){
       copyRu:paramRu,
       note:"展示已有参数与实物细节，无证据不编造；右下透明Logo，俄语标注柔和。"
     });
+    shots.push({kind:"scene",title:"使用场景图",copyRu:"Творчество каждый день",
+      note:"真实使用场景自然抓拍，与实物一致不串色，右下透明Logo，俄语标注柔和。"});
+    shots.push({kind:"detail",title:"细节特写图",copyRu:"Детали крупным планом",
+      note:"按原图特写参考放大实物细节，无证据不添加配件，右下透明Logo，俄语标注柔和。"});
+    shots.push({kind:"packaging",title:"包装/全套图",copyRu:"Комплектация набора",
+      note:"展示原包装与全套配件（数量与源图一致），右下透明Logo，俄语标注柔和。"});
+    /* parallel-0043 生图策划补满8张（评级媒体组8图口径，企鹅8图组） */
+    const extraShots=[
+      {kind:"scene",title:"生活场景图2",copyRu:"Удобно и красиво",note:"日常场景第二角度，自然抓拍不串色，右下透明Logo，俄语标注柔和。"},
+      {kind:"detail",title:"参数图",copyRu:"Характеристики",note:"只写已有参数（尺寸/数量/材质证据），无证据不编造，右下透明Logo。"},
+      {kind:"detail",title:"对比/尺寸图",copyRu:"Размер и детали",note:"按源图尺寸证据展示比例，无尺寸证据只展示实物细节，右下透明Logo。"}];
+    for(const es of extraShots){if(shots.length>=8)break;shots.push(es)}
     if(copy.facts&&copy.facts.craftKnown){
       shots.push({
         kind:"craft",
@@ -14304,7 +14339,7 @@ function badgeForCategory_raw(input){
     return{badge:null,kind:"unknown",position:"top-right",blocker:"类目不可读，徽章未定，待确认"};
   const text=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")).toLowerCase();
   const clothing=/服装|童装|开衫|连衣裙|半裙|裙子|卫衣|睡衣|睡袍|衬衫|毛衣|针织衫|夹克|棒球服|长裤|短裤|裤子|t恤|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат/.test(text);
-  const teaching=/教学|玩具|实验|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
+  const teaching=/教学|玩具|实验|水彩|颜料|绘画|画材|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь/.test(text);
   if(clothing&&teaching)
     return{badge:null,kind:"ambiguous",position:"top-right",blocker:"类目同时命中服装与教学礼物，徽章待用户确认，不静默取一"};
   if(clothing)return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};
@@ -22679,6 +22714,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         typeId: { type: 'integer', minimum: 1 },
         attributes: { type: 'array', maxItems: 120 },
         requiredAttributeIds: { type: 'array', maxItems: 80 },
+        attributeTotal: { type: 'integer', minimum: 1, maximum: 500, description: '类目属性schema总数（拉类目属性后填，评级分母；未知不填不虚报）' },
         hasRichContent: { type: 'boolean' },
       },
     },
@@ -23010,7 +23046,7 @@ function calcFreightRmb(weightG) {
  * 2027 税后净利反推三价：cardPrice <= maxPrice <= listPrice
  * 费率构成：佣金 commissionRate + 电子服务费 3% + 收单费 1.5% + 2027 VAT 5%
  */
-function calcPricingByProfitAfterVat(input, targetProfitAfterVat = 25) {
+function calcPricingByProfitAfterVatMcpLegacy(input, targetProfitAfterVat = 25) { /* parallel-0043: 已弃用简化公式，MCP定价统一走外层定版calcPricingByProfitAfterVat */
   const { purchasePrice, weightG, commissionRate = 0.20, cardRatio = 0.88 } = input;
   const eServiceRate = 0.03;
   const acquiringRate = 0.015;
@@ -24154,9 +24190,12 @@ function createMcpWriteDraftRuntime(options = {}) {
       }
 
       const calc = calcPricingByProfitAfterVat(
-        { purchasePrice, weightG, commissionRate, cardRatio },
+        { purchasePrice, weightG, commissionRate, cardRatio,
+          lenCm: posNum(safeGet(row, 'lenCm'), 0.1, 500),
+          widCm: posNum(safeGet(row, 'widCm'), 0.1, 500),
+          heiCm: posNum(safeGet(row, 'heiCm'), 0.1, 500) },
         targetProfitAfterVat
-      );
+      ); /* parallel-0043 与自动链同一定版公式，防同输入两价 */
       if (calc.error) return { err: [-32012, `规格 ${skuId} 定价失败：${calc.error}`] };
 
       computedVariants.push({
@@ -24228,9 +24267,10 @@ function createMcpWriteDraftRuntime(options = {}) {
     const typeId = safeGet(args, 'typeId');
     const attributes = safeGet(args, 'attributes');
     const requiredAttributeIds = safeGet(args, 'requiredAttributeIds');
+    const attributeTotalRaw = safeGet(args, 'attributeTotal');
     const hasRichContent = safeGet(args, 'hasRichContent') === true;
 
-    if ([titleRu, hashtags, descriptionRu, categoryId, typeId, attributes, requiredAttributeIds].includes(UNREADABLE)) {
+    if ([titleRu, hashtags, descriptionRu, categoryId, typeId, attributes, requiredAttributeIds, attributeTotalRaw].includes(UNREADABLE)) {
       return { err: [-32602, 'Invalid params: unreadable field'] };
     }
 
@@ -24271,6 +24311,10 @@ function createMcpWriteDraftRuntime(options = {}) {
       categoryId: Number.isInteger(categoryId) ? categoryId : prevDraft.categoryId || null,
       typeId: Number.isInteger(typeId) ? typeId : prevDraft.typeId || null,
       attributes: [...attrUnion.values()],
+      ...(Number.isInteger(attributeTotalRaw) && attributeTotalRaw > 0
+        ? { attributeTotal: attributeTotalRaw }
+        : (Number.isInteger(prevDraft.attributeTotal) && prevDraft.attributeTotal > 0
+          ? { attributeTotal: prevDraft.attributeTotal } : {})),
       requiredAttributeIds: reqUnion,
       missingRequired: reqUnion.filter((rid) => !filledUnion.has(String(rid))),
       hasRichContent: hasRichContent === true || prevDraft.hasRichContent === true,
