@@ -2014,8 +2014,8 @@ function dedupeNoticeHtml(){
  var ids=(Array.isArray(n.ids)?n.ids:[]).map(function(x){return esc(x)}).join("、");
  return '<div class="panel" style="margin-bottom:10px" role="status">'
   +'<div><span class="lab">采集箱自动去重</span>'+esc(n.at||"")+'</div>'
-  +'<div>检测到 '+esc(reasonText)+'，已自动去重/丢弃共 '
-  +esc(Number(n.count)||0)+' 件，保留首件，未新建双件。</div>'
+  +'<div>检测到 '+esc(reasonText)+'，列表已去重展示共 '
+  +esc(Number(n.count)||0)+' 件不可见行，库中仍保留待清理、未自动删库，保留首件，未新建双件。</div>'
   +(ids?'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开涉及 id</summary>'
     +'<div class="muted" style="margin-top:2px;word-break:break-all">'+ids+'</div></details>':"")
   +'<div class="muted">只读提示 · 干净后自动消失（24 小时过期）</div></div>'}
@@ -2046,7 +2046,13 @@ function packageDimensionsText(it){
      bH=(pd&&pd.borrowedHeightCm)||(pk&&pk.height)||null;
  var dStr=(lVal&&wiVal&&hVal&&!dEst&&!dBorrowed)?("长"+lVal+"×宽"+wiVal+"×高"+hVal+"cm（实采）")
   :((bL&&bW&&bH)?("长"+bL+"×宽"+bW+"×高"+bH+"cm"+(dBorrowed?"（借用顶层，未实测）":"（借估）")):"包装未采");
- return "毛重 "+wStr+" · 包装 "+dStr+(pType?" · "+pType:"")}
+ var netVal=(pd&&pd.netWeightG)||(tn&&tn.netWeight&&tn.netWeight.valueG)||(pk&&pk.netWeightG)||null;
+ var prodVal=(pd&&pd.productDimsMm)||(tn&&tn.productDims&&tn.productDims.dimsMm)||(pk&&pk.productDimsMm)||"";
+ var volVal=(pd&&pd.volumeRaw)||(tn&&tn.volumeRaw)||(pk&&pk.volumeRaw)||null;
+ var extra=" · 净重 "+(netVal?netVal+"g（实采）":"未采")
+  +" · 商品尺寸 "+(prodVal?prodVal+"mm（实采）":"未采")
+  +" · 体积 "+(volVal?volVal.value+volVal.unit+"（原始实采）":"未采");
+ return "毛重 "+wStr+" · 包装 "+dStr+extra+(pType?" · "+pType:"")}
 function sourceParamsList(it){
  var attrs=Array.isArray(it.attributes)?it.attributes:[];
  var priority=/材质|塑料|产地|适用年龄|年龄|货号|型号|3C|包装方式|包装尺寸|彩盒|单件重量|毛重|品牌/i;
@@ -2246,7 +2252,11 @@ function autoChainSummaryHtml(it){
  var catId=d.categoryId||(ac.category&&ac.category.categoryId)||"";
  var titleRu=d.titleRu||(ac.copy&&ac.copy.titleRu)||"";
  var tags=Array.isArray(d.hashtags)&&d.hashtags.length?d.hashtags:(ac.copy&&Array.isArray(ac.copy.hashtags)?ac.copy.hashtags:[]);
- var attrCount=Array.isArray(d.attributes)?d.attributes.length:(Array.isArray(ac.attributes)?ac.attributes.length:0);
+ var attrIdSet={};(Array.isArray(d.attributes)?d.attributes:[]).forEach(function(a){if(a&&a.id)attrIdSet[a.id]=1});
+ (Array.isArray(d.variants)?d.variants:[]).forEach(function(v){
+  (Array.isArray(v&&v.attributes)?v.attributes:[]).forEach(function(a){if(a&&a.id)attrIdSet[a.id]=1})});
+ var attrCount=Object.keys(attrIdSet).length
+  ||(Array.isArray(ac.attributes)?ac.attributes.length:0);
  var params=sourceParamsList(it);
  var attrText=(it.pageSections&&it.pageSections.attributeText)||"";
  var fullTextPreview=it.fullPageText?String(it.fullPageText).replace(/\s+/g," ").trim().slice(0,220):"";
@@ -2257,6 +2267,10 @@ function autoChainSummaryHtml(it){
  if(ac.imagePlanStale)acWarn.push("生图策划已失效，须按当前规格重新批图");
  if(Array.isArray(ac.missing))ac.missing.forEach(function(m){
   var t=String(m||"");if(t&&acWarn.indexOf(t)<0)acWarn.push(t)});
+ if(Array.isArray(ac.notes))ac.notes.forEach(function(m){
+  var t=String(m||"");
+  if(/repair|对账|手改|源包已变|未覆盖|缺.*4382|缺.*4383|包装属性/.test(t)
+    &&acWarn.indexOf(t)<0)acWarn.push(t)});
  var errMsgs=(Array.isArray(d.errors)?d.errors:[]).map(function(e){return String((e&&e.message)||"")});
  acWarn=acWarn.filter(function(t){return !errMsgs.some(function(e){return e&&e.indexOf(t)>=0})}).slice(0,2);
  if(acWarn.length)parts.push('<div><span class="lab">自动链警告</span>'
@@ -2307,7 +2321,10 @@ function load(){if(!currentUser){msg("先登录");return}
  api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
   conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
-  msg("已连接 · 共 "+r.j.total+" 件 · "+new Date().toLocaleTimeString());render()})
+  msg("已连接 · 共 "+r.j.total+" 件"
+   +(Number(r.j.hiddenCount)>0?"（另有不可见行 "+r.j.hiddenCount+" 件库中保留待清理）":"")
+   +(r.j.truncated?"（列表截断，未显示全部可见件）":"")
+   +" · "+new Date().toLocaleTimeString());render()})
  .catch(function(err){if(seq!==inboxSeq)return;conn(false);msg((err&&err.message)||err||"连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
 function render(items){
  if(Array.isArray(items)){allItems=items;loaded=true}
