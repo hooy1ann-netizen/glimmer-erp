@@ -7305,11 +7305,11 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.13";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.14";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
-function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
+function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，低于 0.7.14 时整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
 function payloadTooLargeMessage(limit){const n=typeof limit==="number"&&Number.isFinite(limit)&&limit>0?Math.round(limit/1024):0;return "采集数据过大，超过服务端上限"+(n?"（"+n+"KB）":"")+"，请覆盖更新微光插件到 "+PLUGIN_LATEST_VERSION+" 后重新采集"}
 function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"1688.com"))return"";
   const m=u.pathname.replace(/\/+$/,"").match(/\/offer\/(\d+)\.html$/i);if(m)return normNumId(m[1]);/* next16: 锚定 .html 结尾，/offer/<id>.html/extra、.htmlx 非商品页不串站，与插件一致 */
@@ -9716,6 +9716,30 @@ function autoCollectChain(rawItem,instruction,opts){
   const pricedCopyVariants=priced.map(pv=>(copy.variants&&copy.variants[pv.sourceIndex])||{});
   const pricedSelSkus=priced.map(pv=>pricingTargets[pv.sourceIndex]).filter(Boolean);
   const hasPricingDrop=priced.length>0&&priced.length<pricingVariants.length;
+  /* next25 next24 残留面：变体已按 sourceIndex 收窄，但顶层标题/简介/属性安нотация/生图标签
+     仍是定价前全集版，被剔规格颜色尺码会挂到剩余规格卡上。定价丢弃时按 priced 子集重生成
+     顶层文案并覆盖自动灌入的 draftFill（用户已有标题/简介/标签不覆盖）；全失败 fail-closed
+     不灌自动文案。 */
+  let effectiveCopy=copy;
+  if(hasPricingDrop){
+    try{
+      const narrowed=generateListingCopy(item,pricedSelSkus,{});
+      const nv0=pricedCopyVariants[0]||{};
+      const nTitleErrs=validatePenguinTitle(narrowed.titleRu,narrowed.facts||copy.facts,ruColorOf(nv0.color),nv0.size);
+      const nTagErrs=validatePenguinHashtags(narrowed.hashtags,narrowed.facts||copy.facts);
+      effectiveCopy={...copy,titleRu:narrowed.titleRu||copy.titleRu,descriptionRu:narrowed.descriptionRu||copy.descriptionRu,
+        hashtags:(Array.isArray(narrowed.hashtags)&&narrowed.hashtags.length)?narrowed.hashtags:copy.hashtags,
+        variants:pricedCopyVariants};
+      if(draftFill.titleRu&&effectiveCopy.titleRu&&!nTitleErrs.length)draftFill.titleRu=effectiveCopy.titleRu;
+      if(draftFill.descriptionRu&&effectiveCopy.descriptionRu&&effectiveCopy.descriptionRu.length<=5000)draftFill.descriptionRu=effectiveCopy.descriptionRu;
+      if(draftFill.hashtags&&Array.isArray(effectiveCopy.hashtags)&&effectiveCopy.hashtags.length&&!nTagErrs.length)draftFill.hashtags=effectiveCopy.hashtags.slice();
+      notes.push("定价失败规格已剔除，顶层标题/简介/标签已按剩余规格收窄重生成");
+    }catch(_e){effectiveCopy={...copy,variants:pricedCopyVariants}}
+  }else if(pricingVariants.length&&!priced.length){
+    /* 全失败不删自动文案：标题生成与定价独立（0630 回归契约），missing 已明示定价失败，
+       提交门禁按定价拦截；只在部分丢弃时收窄，防剩余规格挂被剔规格文案 */
+    missing.push("无可定价变体，标题/简介为全集草案，补齐采购价/毛重后重新自动链再提交");
+  }
   let pricing=null,pricingCalc=null,pricingTiers=null;
   if(priced.length){
     const p0=priced[0];
@@ -9775,7 +9799,7 @@ function autoCollectChain(rawItem,instruction,opts){
     };
   }
   /* 4. 属性从采集数据自动填充（草稿无手动调参入口，重活全部服务端完成；旧草稿属性为 0 项时强制补齐） */
-  const autoAttributes=autoExtractAttributes(item,hasPricingDrop?pricedSelSkus:selSkus,hasPricingDrop?{...copy,variants:pricedCopyVariants}:copy,category,primaryWeightInfo);
+  const autoAttributes=autoExtractAttributes(item,hasPricingDrop?pricedSelSkus:selSkus,effectiveCopy,category,primaryWeightInfo);
   const curAttrLen=(curDraft&&Array.isArray(curDraft.attributes))?curDraft.attributes.length:0;
   const hasAttrs=Boolean(!allowAutoRefresh&&curAttrLen>0);
   if(!hasAttrs&&autoAttributes.length){
@@ -9786,7 +9810,7 @@ function autoCollectChain(rawItem,instruction,opts){
   const staleVariantsNeedRepair=Boolean(curVariantsArr.length&&((isNonClothing&&curVariantsArr.some(v=>v&&typeof v.titleRu==="string"&&NON_CLOTHING_FORBIDDEN_TITLE_RE.test(v.titleRu)))||(hasExtractedWeight&&curVariantsArr.some(v=>v&&v.weightEstimated===true))));
   if(priced.length&&(allowAutoRefresh||staleVariantsNeedRepair||(!curVariantsArr.length))){
     draftFill.variants=priced.map(pv=>({
-      titleRu:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].titleRu)||copy.titleRu||"",
+      titleRu:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].titleRu)||effectiveCopy.titleRu||"",
       color:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].color)||"",
       size:(copy.variants[pv.sourceIndex]&&copy.variants[pv.sourceIndex].size)||"",
       spec:pv.specValue,
@@ -9817,7 +9841,8 @@ function autoCollectChain(rawItem,instruction,opts){
     const badgeText=badgeInfo&&badgeInfo.badge?badgeInfo.badge:"";
     const badgeNote=badgeText?("右上徽章「"+badgeText+"」"):"不加春季徽章";
     const shots=[];
-    const variantLabels=colors.length>1?colors:(selSkus.length>1?[...new Set(selSkus.map((s,i)=>String((s&&s.specValue)||("规格"+(i+1))).trim()).filter(Boolean))]:[]);
+    const labelSkus=hasPricingDrop?pricedSelSkus:selSkus;
+    const variantLabels=colors.length>1?colors:(labelSkus.length>1?[...new Set(labelSkus.map((s,i)=>String((s&&s.specValue)||("规格"+(i+1))).trim()).filter(Boolean))]:[]);
     if(variantLabels.length>1){
       for(const vLabel of variantLabels.slice(0,6)){
         shots.push({
@@ -9880,9 +9905,9 @@ function autoCollectChain(rawItem,instruction,opts){
     else imagePlan=planRes.imagePlan;
   }
   const priceTxt=priced.length?priced.map(v=>"「"+v.specValue+"」"+(v.weightEstimated?"[借估"+v.weightG+"g]":"["+v.weightG+"g]")+"卡价 ¥"+v.cardPrice+" 最高价 ¥"+v.maxPrice+" 税后净 ¥"+v.profitAfterVat).join("；"):"定价未生成（缺采购价）";
-  const summary="一条链（全自动）：类目 "+category.categoryName+"("+category.categoryId+") · 属性 "+autoAttributes.length+" 项 · 规格 "+selSkus.length+" 个 SKU · "+priceTxt+(copy.titleRu?" · 标题("+category.templateKind+")已生成":" · 标题未生成")+" · 待用户主聊天批样张";
+  const summary="一条链（全自动）：类目 "+category.categoryName+"("+category.categoryId+") · 属性 "+autoAttributes.length+" 项 · 规格 "+selSkus.length+" 个 SKU · "+priceTxt+(effectiveCopy.titleRu?" · 标题("+category.templateKind+")已生成":" · 标题未生成")+" · 待用户主聊天批样张";
   return{category,attributes:autoAttributes,specSelection,selectedSkuCount:selSkus.length,pricing,pricingCalc,pricingTiers,pricingVariants,estimatedWeights,targetProfitAfterVat,weightAssignments,skus:safeGet(item,"skus"),threeNumbers:threeNums,packageInfo:safeGet(item,"packageInfo")||null,packageDimensions,sourceAttributes:safeGet(item,"attributes")||[],listingDraft,imagePlan,
-    copy:{titleRu:copy.titleRu||"",hashtags:copy.hashtags||[],descriptionRu:copy.descriptionRu||"",variants:copy.variants||[],templateKind:category.templateKind,source:copy.source||"rule"},
+    copy:{titleRu:effectiveCopy.titleRu||"",hashtags:effectiveCopy.hashtags||[],descriptionRu:effectiveCopy.descriptionRu||"",variants:effectiveCopy.variants||[],templateKind:category.templateKind,source:copy.source||"rule"},
     userActionRequired:"sample_approval_only",
     missing,notes,summary,ranAt:new Date().toISOString()}}
 async function buildOralListing(item,parsed,ops,opts){
