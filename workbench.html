@@ -764,7 +764,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div id="toastWrap" class="toast-wrap" aria-hidden="true"></div>
 <script>
 var currentUser=null,currentRole=null;
-var allItems=[],loaded=false,lastTableNotice=null;
+var allItems=[],loaded=false,lastTableNotice=null,lastDedupeDrop=null;
 function $(id){return document.getElementById(id)}
 
 var confirmResolve=null,confirmPrevFocus=null,confirmAnchor=null;
@@ -2006,6 +2006,19 @@ function tableNoticeHtml(){
   +(n.code?" · "+esc(n.code):"")+'</div>'
   +(n.message?'<div>'+esc(String(n.message).slice(0,400))+'</div>':"")
   +rows+'<div class="muted">只读提示 · 下一次表格批量成功后自动消失</div></div>'}
+function dedupeNoticeHtml(){
+ var n=(typeof lastDedupeDrop!=="undefined")?lastDedupeDrop:null;if(!n)return"";
+ var reasonText={duplicate_id:"同 id 重复",duplicate_dedupe_key:"同链接重复",
+  duplicate_mixed:"重复件",invalid_id:"无效 id",invalid_dedupe_key:"无效链接键",
+  mixed_drop:"重复/无效件"}[n.reason]||"重复/无效件";
+ var ids=(Array.isArray(n.ids)?n.ids:[]).map(function(x){return esc(x)}).join("、");
+ return '<div class="panel" style="margin-bottom:10px" role="status">'
+  +'<div><span class="lab">采集箱自动去重</span>'+esc(n.at||"")+'</div>'
+  +'<div>检测到 '+esc(reasonText)+'，已自动去重/丢弃共 '
+  +esc(Number(n.count)||0)+' 件，保留首件，未新建双件。</div>'
+  +(ids?'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开涉及 id</summary>'
+    +'<div class="muted" style="margin-top:2px;word-break:break-all">'+ids+'</div></details>':"")
+  +'<div class="muted">只读提示 · 干净后自动消失（24 小时过期）</div></div>'}
 function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  var st=imagePlanStateText(it);
  var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · Yandex证据 '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 原图清理 '+esc((lc.cleanup||{}).status||""):""):"";
@@ -2188,19 +2201,44 @@ function renderMediaPanel(){
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
 /* 定价只读展示辅助（全部测算在服务端 autoCollectChain 完成） */
 function r2(n){return Math.round(n*100)/100}
-function money(v){return"¥"+Number(v).toFixed(2)}
+function money(v){var n=Number(v);return isFinite(n)?"¥"+n.toFixed(2):"—"}
 function pricingBadge(it){var vs=it.autoChain&&it.autoChain.pricingVariants;
  if(vs&&vs.length){
-  var segs=vs.map(function(v){
-   if(v.error)return '<span class="seg-i">'+esc(String(v.specValue||"规格")
-     +" 定价失败："+String(v.error).slice(0,120))+'</span>';
-   var wTag=v.weightSource==="borrowed_top_level"?" [借用顶层"+v.weightG+"g]"
-     :v.weightEstimated?" [借估"+v.weightG+"g]":" ["+v.weightG+"g]";
-   return '<span class="seg-i">'+esc(v.specValue+wTag)+' 卡价 '+money(v.cardPrice)
-     +' / 最高价 '+money(v.maxPrice)+' / 税后净 '+money(v.profitAfterVat)+'</span>'});
-  return '<span class="pricebadge"><span class="seg-i">自动定价（税后净¥25）</span>'+segs.join("")+'</span>'}
+  var segOf=function(v){
+   var label=String(v.specValue||v.spec||"规格");
+   if(v.error)return{err:true,html:'<span class="seg-i">'+esc(label
+     +" 定价失败："+String(v.error).slice(0,120))+'</span>'};
+   var w=Number(v.weightG);
+   var wTag=!isFinite(w)||w<=0?" [重量未采]"
+     :v.weightSource==="borrowed_top_level"?" [借用顶层"+w+"g]"
+     :v.weightEstimated?" [借估"+w+"g]":" ["+w+"g]";
+   return{err:false,card:Number(v.cardPrice),max:Number(v.maxPrice),
+    profit:Number(v.profitAfterVat),
+    html:'<span class="seg-i">'+esc(label+wTag)+' 卡价 '+money(v.cardPrice)
+     +' / 最高价 '+money(v.maxPrice)+' / 税后净 '+money(v.profitAfterVat)+'</span>'}};
+  var segs=vs.map(segOf);
+  var errSegs=segs.filter(function(x){return x.err});
+  var okSegs=segs.filter(function(x){return !x.err});
+  var head='<span class="pricebadge"><span class="seg-i">自动定价（税后净¥25）</span>';
+  var errHtml=errSegs.map(function(x){return x.html}).join("");
+  /* 全同价合并（失败 seg 置顶常显，其余同价合并一行） */
+  var samePrice=okSegs.length>1&&okSegs.every(function(x){
+   return x.card===okSegs[0].card&&x.max===okSegs[0].max
+     &&x.profit===okSegs[0].profit});
+  if(samePrice)
+   return head+errHtml+'<span class="seg-i">共 '+okSegs.length
+    +' 个规格 卡价 '+money(okSegs[0].card)+' / 最高价 '+money(okSegs[0].max)
+    +' / 税后净 '+money(okSegs[0].profit)+'</span></span>';
+  if(okSegs.length<=4)
+   return head+errHtml+okSegs.map(function(x){return x.html}).join("")+'</span>';
+  return head+errHtml
+   +okSegs.slice(0,4).map(function(x){return x.html}).join("")+'</span>'
+   +'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开其余 '
+   +(okSegs.length-4)+' 个规格定价（共 '+vs.length+' 个）</summary>'
+   +'<div class="muted" style="margin-top:2px;white-space:normal;word-break:break-word">'
+   +okSegs.slice(4).map(function(x){return x.html}).join("")+'</div></details>'}
  var p=it.listingDraft&&it.listingDraft.price;
- if(p&&typeof p.card==="number"&&typeof p.highest==="number")return '<span class="pricebadge"><span class="seg-i">自动定价</span><span class="seg-i">最高价 '+money(p.highest)+'</span><span class="seg-i">卡价 '+money(p.card)+'</span></span>';
+ if(p&&typeof p.card==="number"&&isFinite(p.card)&&typeof p.highest==="number"&&isFinite(p.highest))return '<span class="pricebadge"><span class="seg-i">自动定价</span><span class="seg-i">最高价 '+money(p.highest)+'</span><span class="seg-i">卡价 '+money(p.card)+'</span></span>';
  return'<span class="pricebadge"><span class="seg-i">定价：待服务端自动链</span></span>'}
 function autoChainSummaryHtml(it){
  var d=it.listingDraft||{},ac=it.autoChain||{};
@@ -2267,7 +2305,7 @@ function load(){if(!currentUser){msg("先登录");return}
  var seq=++inboxSeq;
  msg("同步中…");
  api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
-  conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;
+  conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   msg("已连接 · 共 "+r.j.total+" 件 · "+new Date().toLocaleTimeString());render()})
  .catch(function(err){if(seq!==inboxSeq)return;conn(false);msg((err&&err.message)||err||"连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
@@ -2275,9 +2313,9 @@ function render(items){
  if(Array.isArray(items)){allItems=items;loaded=true}
  renderMediaPanel();
  var box=$("list"),rows=filteredItems();
- if(!allItems.length){box.innerHTML=tableNoticeHtml()+'<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
- if(!rows.length){box.innerHTML=tableNoticeHtml()+'<div class="empty"><span class="big">⌕</span>没有符合条件的商品<br>换个关键词或重置筛选</div>';return}
- box.innerHTML=tableNoticeHtml()+'<table class="inbox-table"><caption class="sr-only">采集箱商品列表（只读展示）</caption><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
+ if(!allItems.length){box.innerHTML=dedupeNoticeHtml()+tableNoticeHtml()+'<div class="empty"><span class="big">✦</span>采集箱是空的<br>去 1688 点「采集到微光」</div>';return}
+ if(!rows.length){box.innerHTML=dedupeNoticeHtml()+tableNoticeHtml()+'<div class="empty"><span class="big">⌕</span>没有符合条件的商品<br>换个关键词或重置筛选</div>';return}
+ box.innerHTML=dedupeNoticeHtml()+tableNoticeHtml()+'<table class="inbox-table"><caption class="sr-only">采集箱商品列表（只读展示）</caption><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
  '<th scope="col">商品信息</th><th scope="col">采集价 / SKU / 自动定价</th><th scope="col">货源与备注</th><th scope="col">采集时间</th><th scope="col">服务端自动链状态</th></tr></thead><tbody>'+
  rows.map(function(it,idx){
   // 采集箱图必须是原商品主图：过滤头像/Logo/图标旧数据，商品图路径优先，加载失败依次换下一张
@@ -2294,6 +2332,7 @@ function render(items){
   var rawLink=String(it.canonicalUrl||it.url||"").replace(/^https?:\/\//i,"").slice(0,48);
   var dispTitle=rawTitle||(platformLabel(it.platform)+(sid?" · #"+sid:(rawLink?" · "+rawLink:""))+"（待补全标题）");
   var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" fetchpriority="'+(idx<6?'high':'low')+'" decoding="async" width="56" height="56" alt="'+esc(dispTitle.slice(0,60))+'">':'<div class="noimg">✦</div>';
+  var _pb=pricingBadge(it);
   return '<tr>'+
   '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(dispTitle)+'">'+esc(dispTitle)+'</div>'+
   '<span class="badge" title="口头上架说采集箱第几个即指此序号">第 '+(Number(it.inboxIndex)>0?Number(it.inboxIndex):(allItems.indexOf(it)+1))+' 件</span> '+
@@ -2302,7 +2341,7 @@ function render(items){
   (it.listingSubmission&&/^(submitted|verified_live)$/.test(String(it.listingSubmission.status||""))?' <span class="badge"><i></i>已提交</span>':'')+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
-  specInfo(it)+(pricingBadge(it)?'<div>'+pricingBadge(it)+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+'</td>'+
+  specInfo(it)+(_pb?'<div>'+_pb+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+'</td>'+
   '<td class="src"><div><span class="lab">货源</span><b>'+esc(platformLabel(it.platform))+'</b>'+
   (sid?' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">#'+esc(sid)+' ↗</a>':' · <a href="'+esc(safeUrl(it.canonicalUrl||it.url))+'" target="_blank" rel="noreferrer">货源页 ↗</a>')+'</div>'+
   (it.shop?'<div><span class="lab">店铺</span>'+esc(it.shop)+'</div>':'')+
