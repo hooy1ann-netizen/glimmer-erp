@@ -1905,8 +1905,12 @@ function specAxes(it){var axes={};
   function rank(x){return x==="颜色"?0:x==="尺码"?1:2}return rank(a)-rank(b)});
  return{axes:axes,order:order}}
 function specSummary(it){var sel=it.specSelection;
- if(!sel||!sel.axes)return"未筛选 · 全部上架（口头告诉助手筛选）";
- return "已按口头指令筛选："+Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+" · "+sel.matchedSkuCount+" 个 SKU"}
+ var ids=(sel&&Array.isArray(sel.selectedSkuIds))?sel.selectedSkuIds.filter(Boolean):[];
+ var hasAxes=sel&&sel.axes&&Object.keys(sel.axes).length>0;
+ if(!hasAxes&&!ids.length)return"未筛选 · 全部上架（口头告诉助手筛选）";
+ var n=(sel&&typeof sel.matchedSkuCount==="number")?sel.matchedSkuCount:ids.length;
+ if(!hasAxes)return"已按口头指令筛选：已筛选 "+n+" 个 SKU";
+ return "已按口头指令筛选："+Object.keys(sel.axes).map(function(a){return sel.axes[a].join("、")}).join(" × ")+(ids.length?" ∩ 指定 "+ids.length+" 个":"")+" · "+n+" 个 SKU"}
 /* 规格不展示胶囊框（占地方）：只显 SKU×N 徽章，筛选走口头指令 */
 /* SKU 数量统一口径（采集箱/草稿弹窗/图片视频面板共用）：规格轴组合数 → skus 明细数 → skuCount 计数。
    采集可能只有计数/规格文本而无明细（如 SKU×54 明细为空），此时显示已知数量，不显示 0。 */
@@ -1917,7 +1921,7 @@ function skuCountOf(it){
  if(typeof it.skuCount==="number"&&isFinite(it.skuCount)&&it.skuCount>0)return it.skuCount;
  return 0}
 function specInfo(it){var n=skuCountOf(it);
- var sel=it.specSelection,selN=(sel&&typeof sel.matchedSkuCount==="number")?sel.matchedSkuCount:0;
+ var sel=it.specSelection,selN=(sel&&typeof sel.matchedSkuCount==="number")?sel.matchedSkuCount:((sel&&Array.isArray(sel.selectedSkuIds))?sel.selectedSkuIds.length:0);
  var label=selN>0?("已筛选规格 "+selN+(n&&n!==selN?" / 共 "+n:"")+" 个 SKU"):(n>0?"SKU × "+n:skuBadge(it));
  return '<div><span class="sku" title="'+esc(skuTitle(it))+'">'+esc(label)+'</span></div><div class="specsel">'+esc(specSummary(it))+'</div>'}
 /* 全链服务端自动（无弹窗、无手动调整、采集箱只展示）：类目/属性/定价/标题由服务端自动完成，助手经 MCP/HTTP 推进，用户只在主聊天批样张 */
