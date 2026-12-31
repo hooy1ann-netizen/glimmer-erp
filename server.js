@@ -7291,7 +7291,7 @@ function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let 
     if(cur.listingDraft)cur.listingDraft=cleanListingDraft(cur.listingDraft,cur)}
   return updated}
 function isHostDomain(host,domain){return host===domain||host.endsWith("."+domain)}
-function normNumId(v){if(!v||!/^\d+$/.test(v))return"";return v.replace(/^0+/,"")}
+function normNumId(v){if(!v||!/^\d+$/.test(v))return"";const n=v.replace(/^0+/,"");/* next16 双端对齐：去前导零后 5-32 位才算商品 id，与插件 num()/整页推送口径一致，短号(店铺/活动)不去重不暂存 */return n.length>=5&&n.length<=32?n:""}
 const TAOBAO_HOSTS=new Set(["item.taobao.com","item.m.taobao.com","h5.m.taobao.com","m.intl.taobao.com","world.taobao.com"]);
 const TMALL_HOSTS=new Set(["detail.tmall.com","detail.m.tmall.com","chaoshi.detail.tmall.com","detail.tmall.hk"]);
 const PDD_HOSTS=new Set(["mobile.yangkeduo.com","yangkeduo.com","www.pinduoduo.com","mobile.pinduoduo.com","pinduoduo.com"]);
@@ -7301,15 +7301,15 @@ function detectPlatform(url){try{const h=new URL(url).hostname.toLowerCase();
 function comparePluginVersion(a,b){const pa=String(a||"").split(".").map(x=>parseInt(x,10)||0),pb=String(b||"").split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
 function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"1688.com"))return"";
-  const m=u.pathname.match(/\/offer\/(\d+)\.html/i);if(m)return normNumId(m[1]);
+  const m=u.pathname.replace(/\/+$/,"").match(/\/offer\/(\d+)\.html$/i);if(m)return normNumId(m[1]);/* next16: 锚定 .html 结尾，/offer/<id>.html/extra、.htmlx 非商品页不串站，与插件一致 */
   if(/^(?:detail\.m|m|air)\.1688\.com$/.test(h)){const ids=[...u.searchParams.getAll("offerId"),...u.searchParams.getAll("offerid")];
     if(ids.length===1)return normNumId(ids[0])}return""}
-function taobaoItemId(u){const m=u.pathname.match(/^\/item\/(\d+)\.html?$/i);if(m)return normNumId(m[1]);
+function taobaoItemId(u){const p=u.pathname.replace(/\/+$/,"");const m=p.match(/^\/item\/(\d+)\.html?$/i);if(m)return normNumId(m[1]);
   /* next15 防串站：?id= 只认商品页路径(item/detail.htm(l))，店铺/搜索/活动页的 id 是店铺或活动号，
      绝不当商品 id 去重/暂存整页，与插件 glimmerPageHtmlPushTarget 路径白名单对齐。 */
-  if(!/(?:^|\/)(?:item|detail)\.html?$/i.test(u.pathname))return"";
+  if(!/(?:^|\/)(?:item|detail)\.html?$/i.test(p))return"";
   const ids=u.searchParams.getAll("id");return ids.length===1?normNumId(ids[0]):""}
-function pddGoodsId(u){if(!/\/goods\d*\.html$/i.test(u.pathname))return"";
+function pddGoodsId(u){if(!/\/goods\d*\.html$/i.test(u.pathname.replace(/\/+$/,"")))return"";
   const gs=u.searchParams.getAll("goods_id");return gs.length===1?normNumId(gs[0]):""}
 function normalizeUrl(raw){const str=safe(raw,2048);try{const u=new URL(str);const proto=u.protocol.toLowerCase();
   if(proto!=="http:"&&proto!=="https:")return str;
@@ -12776,7 +12776,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return send(res,200,{ok:true,submitEnabled:enabled,message:enabled?"真提交门禁已打开":"真提交门禁已关闭"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const count=await store.count();return send(res,200,{ok:true,count})}
-  if(req.method==="GET"&&p==="/api/v1/plugin-version"){return send(res,200,{ok:true,latest:"0.7.5",minSupported:"0.7.5",message:"插件低于 0.7.5 时整页异步推送/Cookie代拉未启用，采集可能重量借估，请覆盖更新到 0.7.5（固定ID文件夹）"})}
+  if(req.method==="GET"&&p==="/api/v1/plugin-version"){return send(res,200,{ok:true,latest:"0.7.8",minSupported:"0.7.5",message:"插件低于 0.7.5 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，请覆盖更新到 0.7.8（固定ID文件夹）"})}
   if(req.method==="POST"&&p==="/api/v1/bind-1688-cookie"){const body=await readBody(req);
     const cookies=body&&Array.isArray(body.cookies)?body.cookies.filter(c=>c&&typeof c.name==="string"&&typeof c.value==="string"&&/(^|\.)1688\.com$/.test(String(c.domain||""))).slice(0,200):[];
     if(!cookies.length)return send(res,400,{ok:false,message:"无有效 1688 Cookie"});
