@@ -764,7 +764,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div id="toastWrap" class="toast-wrap" aria-hidden="true"></div>
 <script>
 var currentUser=null,currentRole=null;
-var allItems=[],loaded=false,lastTableNotice=null,lastDedupeDrop=null;
+var allItems=[],loaded=false,lastTableNotice=null,lastDedupeDrop=null,inboxMeta=null;
 function $(id){return document.getElementById(id)}
 
 var confirmResolve=null,confirmPrevFocus=null,confirmAnchor=null;
@@ -2016,7 +2016,20 @@ function tableNoticeHtml(){
   +(n.message?'<div>'+esc(String(n.message).slice(0,400))+'</div>':"")
   +rows+'<div class="muted">只读提示 · 下一次表格批量成功后自动消失</div></div>'}
 function dedupeNoticeHtml(){
- var n=(typeof lastDedupeDrop!=="undefined")?lastDedupeDrop:null;if(!n)return"";
+ var n=(typeof lastDedupeDrop!=="undefined")?lastDedupeDrop:null;
+ /* next38 hidden>0 横幅兜底：drop 缺席也明示不可见/deleted 标记 */
+ var m=(typeof inboxMeta!=="undefined")?inboxMeta:null;
+ var metaHtml="";
+ if(m&&(Number(m.hiddenCount)>0||m.metaError||m.hiddenUnknown
+   ||Number(m.deletedHiddenCount)>0||m.deletedMetaError||m.deletedHiddenUnknown)){
+  metaHtml='<div class="panel" style="margin-bottom:10px" role="status">'
+   +'<div><span class="lab">采集箱不可见行</span></div><div>'
+   +(m.metaError||m.hiddenUnknown?"不可见行未知（hiddenCount 计数失败，未核实）"
+     :"另有不可见行 "+esc(Number(m.hiddenCount)||0)+" 件库中保留待清理、未自动删库")
+   +(m.deletedMetaError||m.deletedHiddenUnknown?"；deleted 标记未知（deletedMetaError，计数失败）"
+     :Number(m.deletedHiddenCount)>0?"；deleted 不可见标记 "+esc(Number(m.deletedHiddenCount)||0)+" 条":"")
+   +'</div><div class="muted">只读提示 · 清理后自动消失</div></div>'}
+ if(!n)return metaHtml;
  var reasonText={duplicate_id:"同 id 重复",duplicate_dedupe_key:"同链接重复",
   duplicate_mixed:"重复件",invalid_id:"无效 id",invalid_dedupe_key:"无效链接键",
   mixed_drop:"重复/无效件"}[n.reason]||"重复/无效件";
@@ -2027,7 +2040,7 @@ function dedupeNoticeHtml(){
   +esc(Number(n.count)||0)+' 件不可见行，库中仍保留待清理、未自动删库，保留首件，未新建双件。</div>'
   +(ids?'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开涉及 id</summary>'
     +'<div class="muted" style="margin-top:2px;word-break:break-all">'+ids+'</div></details>':"")
-  +'<div class="muted">只读提示 · 干净后自动消失（24 小时过期）</div></div>'}
+  +'<div class="muted">只读提示 · 干净后自动消失（24 小时过期）</div></div>'+metaHtml}
 function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  var st=imagePlanStateText(it);
  var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · Yandex证据 '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 原图清理 '+esc((lc.cleanup||{}).status||""):""):"";
@@ -2332,11 +2345,12 @@ function load(){if(!currentUser){msg("先登录");return}
  var seq=++inboxSeq;
  msg("同步中…");
  api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
-  conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;
+  conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;inboxMeta={hiddenCount:r.j.hiddenCount,metaError:r.j.metaError,hiddenUnknown:r.j.hiddenUnknown,deletedHiddenCount:r.j.deletedHiddenCount,deletedMetaError:r.j.deletedMetaError,deletedHiddenUnknown:r.j.deletedHiddenUnknown};
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   msg("已连接 · 共 "+r.j.total+" 件"
    +(r.j.metaError||r.j.hiddenUnknown?"（不可见行未知：计数失败，未核实）":Number(r.j.hiddenCount)>0?"（另有不可见行 "+r.j.hiddenCount+" 件库中保留待清理）":"")
    +(r.j.truncated?"（列表截断，未显示全部可见件）":"")
+   +(r.j.deletedMetaError||r.j.deletedHiddenUnknown?"（deleted 标记未知：计数失败）":Number(r.j.deletedHiddenCount)>0?"（deleted 不可见标记 "+r.j.deletedHiddenCount+" 条）":"")
    +" · "+new Date().toLocaleTimeString());render()})
  .catch(function(err){if(seq!==inboxSeq)return;conn(false);msg((err&&err.message)||err||"连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
 function render(items){
