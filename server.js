@@ -12776,7 +12776,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return send(res,200,{ok:true,submitEnabled:enabled,message:enabled?"真提交门禁已打开":"真提交门禁已关闭"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const count=await store.count();return send(res,200,{ok:true,count})}
-  if(req.method==="GET"&&p==="/api/v1/plugin-version"){return send(res,200,{ok:true,latest:"0.7.8",minSupported:"0.7.5",message:"插件低于 0.7.5 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，请覆盖更新到 0.7.8（固定ID文件夹）"})}
+  if(req.method==="GET"&&p==="/api/v1/plugin-version"){return send(res,200,{ok:true,latest:"0.7.9",minSupported:"0.7.5",message:"插件低于 0.7.5 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，请覆盖更新到 0.7.9（固定ID文件夹）"})}
   if(req.method==="POST"&&p==="/api/v1/bind-1688-cookie"){const body=await readBody(req);
     const cookies=body&&Array.isArray(body.cookies)?body.cookies.filter(c=>c&&typeof c.name==="string"&&typeof c.value==="string"&&/(^|\.)1688\.com$/.test(String(c.domain||""))).slice(0,200):[];
     if(!cookies.length)return send(res,400,{ok:false,message:"无有效 1688 Cookie"});
