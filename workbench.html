@@ -1952,7 +1952,10 @@ function variantPackageRows(it){
  var d=it.listingDraft||{},vs=Array.isArray(d.variants)?d.variants:[];
  function suffix(v,pk){
   if(v.packageBorrowed||pk.weightSource==="borrowed_top_level"||pk.dimsSource==="borrowed_top_level"
-    ||v.weightSource==="borrowed_top_level"||v.dimsSource==="borrowed_top_level")
+    ||v.weightSource==="borrowed_top_level"||v.dimsSource==="borrowed_top_level"
+    ||pk.netWeightSource==="borrowed_top_level"||pk.productDimsSource==="borrowed_top_level"
+    ||pk.volumeSource==="borrowed_top_level"||v.netWeightSource==="borrowed_top_level"
+    ||v.productDimsSource==="borrowed_top_level"||v.volumeSource==="borrowed_top_level")
    return"（借用顶层，未实测）";
   if(pk.weightEstimated||pk.dimsEstimated||v.weightEstimated)return"（借估）";
   return"（实采）"}
@@ -1961,7 +1964,13 @@ function variantPackageRows(it){
    var w=pk.weight||v.weightG||null,L=pk.length||v.lenCm||null,
        W=pk.width||v.widCm||null,H=pk.height||v.heiCm||null;
    var label=String(v.spec||((v.color||"")+" "+(v.size||"")).trim()||v.offerId||"规格");
-   var body=(w?w+"g":"毛重未采")+" · "+((L&&W&&H)?(L+"×"+W+"×"+H+"cm"):"尺寸未采");
+   var net=pk.netWeightG||v.netWeightG||null,prod=pk.productDimsMm||v.productDimsMm||"",
+       vol=pk.volumeRaw||v.volumeRaw||null;
+   var srcLab=function(src){return src==="borrowed_top_level"?"借用顶层":src==="first_sku"?"首规格":"实采"};
+   var body=(w?w+"g":"毛重未采")+" · "+((L&&W&&H)?(L+"×"+W+"×"+H+"cm"):"尺寸未采")
+    +" · 净重 "+(net?net+"g（"+srcLab(pk.netWeightSource||v.netWeightSource)+"）":"未采")
+    +" · 商品尺寸 "+(prod?prod+"mm（"+srcLab(pk.productDimsSource||v.productDimsSource)+"）":"未采")
+    +" · 体积 "+(vol?vol.value+vol.unit+"（"+srcLab(pk.volumeSource||v.volumeSource)+"）":"未采");
    var complete=Boolean(w&&L&&W&&H);
    return{label:label,body:body,suf:complete?suffix(v,pk):"（部分未采）"}});
  }
@@ -2049,9 +2058,13 @@ function packageDimensionsText(it){
  var netVal=(pd&&pd.netWeightG)||(tn&&tn.netWeight&&tn.netWeight.valueG)||(pk&&pk.netWeightG)||null;
  var prodVal=(pd&&pd.productDimsMm)||(tn&&tn.productDims&&tn.productDims.dimsMm)||(pk&&pk.productDimsMm)||"";
  var volVal=(pd&&pd.volumeRaw)||(tn&&tn.volumeRaw)||(pk&&pk.volumeRaw)||null;
- var extra=" · 净重 "+(netVal?netVal+"g（实采）":"未采")
-  +" · 商品尺寸 "+(prodVal?prodVal+"mm（实采）":"未采")
-  +" · 体积 "+(volVal?volVal.value+volVal.unit+"（原始实采）":"未采");
+ var srcLab2=function(src){return src==="borrowed_top_level"?"借用顶层，未实测":src==="first_sku"?"首规格值":"实采"};
+ var netSrc=(pd&&pd.netWeightSource)||(tn&&tn.netWeight&&tn.netWeight.source)||(pk&&pk.netWeightSource)||"";
+ var prodSrc=(pd&&pd.productDimsSource)||(tn&&tn.productDims&&tn.productDims.source)||(pk&&pk.productDimsSource)||"";
+ var volSrc=(pd&&pd.volumeSource)||(pk&&pk.volumeSource)||"";
+ var extra=" · 净重 "+(netVal?netVal+"g（"+srcLab2(netSrc)+"）":"未采")
+  +" · 商品尺寸 "+(prodVal?prodVal+"mm（"+srcLab2(prodSrc)+"）":"未采")
+  +" · 体积 "+(volVal?volVal.value+volVal.unit+"（"+srcLab2(volSrc)+"）":"未采");
  return "毛重 "+wStr+" · 包装 "+dStr+extra+(pType?" · "+pType:"")}
 function sourceParamsList(it){
  var attrs=Array.isArray(it.attributes)?it.attributes:[];
@@ -2322,7 +2335,7 @@ function load(){if(!currentUser){msg("先登录");return}
   conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   msg("已连接 · 共 "+r.j.total+" 件"
-   +(Number(r.j.hiddenCount)>0?"（另有不可见行 "+r.j.hiddenCount+" 件库中保留待清理）":"")
+   +(r.j.metaError||r.j.hiddenUnknown?"（不可见行未知：计数失败，未核实）":Number(r.j.hiddenCount)>0?"（另有不可见行 "+r.j.hiddenCount+" 件库中保留待清理）":"")
    +(r.j.truncated?"（列表截断，未显示全部可见件）":"")
    +" · "+new Date().toLocaleTimeString());render()})
  .catch(function(err){if(seq!==inboxSeq)return;conn(false);msg((err&&err.message)||err||"连不上服务（免费层休眠唤醒约 1 分钟，再点刷新）")})}
