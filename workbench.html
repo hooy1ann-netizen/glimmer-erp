@@ -1439,6 +1439,7 @@ document.querySelectorAll("button[data-health-store]").forEach(function(b){
 var chatsSeq=0,discountSeq=0;
 var CHAT_CATS=[
  {id:"all",label:"全部"},
+ {id:"buyer",label:"买家会话"},
  {id:"support",label:"平台客服"},
  {id:"notify",label:"系统通知"},
  {id:"other",label:"其他会话"}
@@ -1447,10 +1448,12 @@ function chatCategory(chatType){
  var t=String(chatType||"").toUpperCase();
  if(t==="SELLER_SUPPORT")return "support";
  if(t==="SELLER_API_NOTIFICATIONS"||t.indexOf("SELLER_NOTIFICATION_")===0)return "notify";
+ if(t.indexOf("BUYER")>=0)return "buyer";
  return "other";
 }
 function chatCategoryZh(chatType){
  var id=chatCategory(chatType);
+ if(id==="buyer")return "买家会话";
  if(id==="support")return "平台客服";
  if(id==="notify")return "系统通知";
  return "其他会话";
@@ -1479,11 +1482,14 @@ function loadChats(storeName){
  api("/api/v1/lotmi/chats?store="+encodeURIComponent(storeName)+"&limit=50").then(function(r){
   if(seq!==chatsSeq)return;
   if(!r.j.ok){var d=r.j.diag||{};box.textContent=[errZh(r.j.message),r.j.upstreamMessage?("上游原文："+r.j.upstreamMessage):"",d.clientIdLast4?("Client-Id 末4位："+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹："+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间："+d.updatedAt):""].filter(Boolean).join("；");return}
-  var items=r.j.items||[];
+  var items=(r.j.items||[]).slice().sort(function(a,b){
+   var ua=Number(a.unreadCount)||0,ub=Number(b.unreadCount)||0;
+   if((ub>0)!==(ua>0))return ub>0?1:-1;
+   return String(b.createdAt||"").localeCompare(String(a.createdAt||""))});
   var activeCat="all";
   function renderList(focusTab){
-   var counts={all:items.length,support:0,notify:0,other:0};
-   var unreads={all:0,support:0,notify:0,other:0};
+   var counts={all:items.length,buyer:0,support:0,notify:0,other:0};
+   var unreads={all:0,buyer:0,support:0,notify:0,other:0};
    items.forEach(function(x){
     var c=chatCategory(x.chatType);
     var u=Number(x.unreadCount)||0;
@@ -2169,6 +2175,7 @@ function render(items){
   var img=cands.length?'<img src="'+esc(cands[0])+'" data-fb="'+esc(cands.slice(1).join("|"))+'" referrerpolicy="no-referrer" loading="'+(idx<6?'eager':'lazy')+'" fetchpriority="'+(idx<6?'high':'low')+'" decoding="async" width="56" height="56" alt="'+esc(dispTitle.slice(0,60))+'">':'<div class="noimg">✦</div>';
   return '<tr>'+
   '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(dispTitle)+'">'+esc(dispTitle)+'</div>'+
+  '<span class="badge" title="口头上架说采集箱第几个即指此序号">第 '+(Number(it.inboxIndex)>0?Number(it.inboxIndex):(allItems.indexOf(it)+1))+' 件</span> '+
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
   (pending?' <span class="badge badge-pending"><i></i>待补全明细</span>':'')+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
