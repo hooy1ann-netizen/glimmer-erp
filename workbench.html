@@ -608,15 +608,6 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="row"><button class="ghost" data-online-store="old">TimeLife Gear线上商品</button><button class="ghost" data-online-store="new">口袋里的纽扣线上商品</button></div>
 <div class="meta" id="onlineProducts">点上方按钮加载</div>
 <hr class="divider">
-<h2>库存写入 · 确认才写</h2>
-<p>填店铺、offer_id、仓库 ID 与库存数。先 预览（未执行），弹窗确认后才真正写入 Lotmi。</p>
-<div class="row"><select id="stockStore" aria-label="库存店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="stockOffer" maxlength="200" placeholder="offer_id" aria-label="offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
-<input id="stockWarehouse" inputmode="numeric" pattern="0*[1-9][0-9]{0,15}" maxlength="16" placeholder="仓库 ID" aria-label="仓库 ID" class="f-1-160">
-<input id="stockCount" inputmode="numeric" pattern="0*[0-9]{1,6}|1000000" maxlength="7" placeholder="库存数" aria-label="库存数" class="f-0-110">
-<button id="stockWriteBtn">预览并确认写入</button></div>
-<div class="meta" id="stockResult"></div>
-<hr class="divider">
 <h2>订单 · 只读</h2>
 <p>近 30 天 FBS 订单（单号 / 状态 / 商品 / 发货与预计送达），只看不发货、不改状态。</p>
 <div class="row"><button class="ghost" data-orders-store="old">TimeLife Gear订单</button><button class="ghost" data-orders-store="new">口袋里的纽扣订单</button></div>
@@ -626,15 +617,6 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <p>rFBS 退货申请（单号 / 状态 / 原因 / 商品），只看不处理，处理须口头确认。</p>
 <div class="row"><button class="ghost" data-returns-store="old">TimeLife Gear退货</button><button class="ghost" data-returns-store="new">口袋里的纽扣退货</button></div>
 <div class="meta" id="returnsResult">点上方按钮加载</div>
-<hr class="divider">
-<h2 id="pricePanel">价格维护 · 预览确认才写</h2>
-<p>填店铺、offer_id、最高价与划线价。先 预览（未执行），弹窗确认后才真正改价；卡价由活动折扣决定，不在这里直接改。</p>
-<div class="row"><select id="priceStore" aria-label="价格店铺"><option value="old">TimeLife Gear</option><option value="new">口袋里的纽扣</option></select>
-<input id="priceOffer" maxlength="200" placeholder="offer_id" aria-label="价格 offer_id" class="f-1-180" autocapitalize="off" autocorrect="off" spellcheck="false">
-<input id="priceHighest" type="number" step="0.01" min="0.01" max="999999999.99" inputmode="decimal" placeholder="最高价 ¥" aria-label="最高价" class="f-0-120">
-<input id="priceOld" type="number" step="0.01" min="0.01" max="999999999.99" inputmode="decimal" placeholder="划线价 ¥（可选）" aria-label="划线价" class="f-0-140">
-<button id="priceWriteBtn">预览并确认改价</button></div>
-<div class="meta" id="priceResult"></div>
 <hr class="divider">
 <h2>市场数据 · 只读入口</h2>
 <p>近 7 天订购件数 / 订购金额 / 签收件数（按天）。上游限流，60 秒内重复点走缓存；遇 429 退避并显示上次缓存。</p>
@@ -751,11 +733,14 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 
 <div class="panel tablewrap" tabindex="0" role="region" aria-label="采集箱商品列表，可横向滚动"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
 
+<div class="meta" id="stampWarning" style="display:none"></div>
 <div class="panel admin mt-14" id="mediaPanel" >
 <h2>图片 / 视频</h2>
-<p>选一件采集箱商品，只读汇总生图策划、网盘原图、视频与 Yandex 证据状态；生图、批样张与上架均在主聊天由助手经后台全链完成，页面不弹窗手动调整。</p>
+<p>选一件采集箱商品，只读汇总生图策划、网盘原图、视频与 证据（Google Drive）状态；生图、批样张与上架均在主聊天由助手经后台全链完成，页面不弹窗手动调整。</p>
 <div class="row"><select id="mediaItem" aria-label="选择采集箱商品" class="f-1-320"><option value="">登录并加载采集箱后选择商品</option></select></div>
 <div class="meta" id="mediaSummary">未选择商品</div>
+<div class="row"><button class="ghost" id="approveSampleBtn" type="button">批准样张</button></div>
+<div class="meta" id="approveSampleResult"></div>
 </div>
 </main>
 <footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，全链服务端自动完成，用户只在主聊天批样张</footer>
@@ -1101,7 +1086,7 @@ function loadOnlineProducts(storeName){
     box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
  b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
-$("stockWriteBtn").onclick=async function(){
+if($("stockWriteBtn"))$("stockWriteBtn").onclick=async function(){
  var btn=$("stockWriteBtn");if(btn.disabled)return;
  var storeName=$("stockStore").value,offerId=$("stockOffer").value.trim(),
   warehouseId=$("stockWarehouse").value.trim(),stock=$("stockCount").value.trim();
@@ -1225,7 +1210,7 @@ function formatPriceConflicts(conflicts){
   var expected=c.expected!=null?c.expected:"-";
   var actual=c.actual!=null?c.actual:"-";
   return offer+" ["+field+"] 快照价 "+expected+" vs 线上价 "+actual+" ("+reason+(c.message?"，"+c.message:"")+")"}).join("；")}
-$("priceWriteBtn").onclick=async function(){
+if($("priceWriteBtn"))$("priceWriteBtn").onclick=async function(){
  var btn=$("priceWriteBtn"),resBox=$("priceResult");
  if(btn.disabled)return;
  var storeName=$("priceStore").value,offerId=$("priceOffer").value.trim(),
@@ -2057,7 +2042,7 @@ function dedupeNoticeHtml(){
   +'<div class="muted">只读提示 · 干净后自动消失（24 小时过期）</div></div>'+metaHtml}
 function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  var st=imagePlanStateText(it);
- var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · Yandex证据 '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 原图清理 '+esc((lc.cleanup||{}).status||""):""):"";
+ var lc=it.assetLifecycle,extra=lc?' · 网盘原图 '+((lc.assets||[]).length)+' · 证据（Google Drive） '+(lc.evidenceStatus==="ready"?"就绪":"待做")+(lc.archived?' · 原图清理 '+esc((lc.cleanup||{}).status||""):""):"";
  return '<span class="pricebadge"'+(p.staleReason?' title="'+esc(String(p.staleReason).slice(0,300))+'"':"")
   +'><span class="seg-i">生图策划 '+esc(st)+'</span><span class="seg-i">分镜 '+((p.shots||[]).length)+' 张</span>'+(extra?'<span class="seg-i">'+extra.replace(/^ · /,"")+'</span>':"")+'</span>'}
 /* 独立图片/视频面板：下拉选采集箱商品（无勾选框、无编辑弹窗），只读汇总现有 imagePlan/lifecycle/video 数据 */
@@ -2229,11 +2214,15 @@ function mediaSummaryHtml(it){
   ["自动标签",tags.length?esc(tags.join(" ")):"未生成"],
   ["整页参数文字",esc(paramsDisplay)],
   ["采集图 / 详情图",((it.images||[]).length)+" 张 / "+((it.detailImages||[]).length)+" 张"+(Array.isArray(it.allImages)&&it.allImages.length?"（全页共 "+it.allImages.length+" 张）":"")],
+  ["样张批准",(function(){var st=it.imageState||{};
+    if(st.sampleApproved===true)return "已批 · "+esc(st.approvedBy||"")+" · "+esc(st.approvedAt||"");
+    if(st.status==="rejected")return "已驳回";
+    return "待批（在主聊天批样张，或下方按钮确认）"})()],
   ["生图策划",p?esc(planSt)+" · 分镜 "+((p.shots||[]).length)+" 张 · 设计语言"+(p.designLanguage?"已生成":"未生成"):"未生成"],
   ["网盘原图",lc?assets.length+" 项（已批准 "+approved+"）· 文件夹"+(lc.driveFolderId?"已填":"未填写"):"未填写"],
   ["草稿图片",Array.isArray(d.images)&&d.images.length?d.images.length+" 张":"未填写"],
   ["视频",vd&&vd.url?("已填 · "+(vd.durationSec?vd.durationSec+" 秒":"时长未填写")+" · "+(vd.sizeMb?vd.sizeMb+" MB":"大小未填写")+" · 封面"+(vd.coverUrl?"已填":"未填写")):"未填写"],
-  ["Yandex 证据",lc?(lc.evidenceStatus==="ready"?"就绪":"待做")+" · 文件 "+evFiles.length+" 份"+(lc.evidencePath?" · "+esc(lc.evidencePath):" · 路径未填写"):"未填写"],
+  ["证据（Google Drive）",lc?((lc.evidenceStatus==="ready"&&evFiles.length>0)?"就绪":"待做")+" · 文件 "+evFiles.length+" 份"+(lc.evidencePath?" · "+esc(lc.evidencePath):" · 路径未填写"):"未填写"],
   ["生命周期",lc&&lc.stage?esc(statusZh(lc.stage))+(lc.archived?" · 已归档，原图清理 "+esc(statusZh((lc.cleanup||{}).status)):""):"未填写"]
  ]);
  return rows.map(function(r){return '<span class="tag">'+esc(r[0])+'</span><b>'+r[1]+'</b>'}).join("<br>")+detailAttrsHtml(it)+detailThumbsHtml(it)}
@@ -2248,6 +2237,25 @@ function renderMediaPanel(){
  var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
  box.innerHTML=it?mediaSummaryHtml(it):"未选择商品"}
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
+if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
+ var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
+ try{
+  var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
+  var tasks=(r&&r.j&&r.j.tasks)||[];
+  var t=tasks.filter(function(x){return x.status==="sample_ready"})[0];
+  if(!t){box.textContent="当前无待批样张";return}
+  var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(t.taskId)+"/approve",
+    {method:"POST",body:JSON.stringify({actorType:"user"})});
+  if(!ar.j||ar.j.ok===false)throw new Error((ar.j&&ar.j.message)||"批准失败");
+  box.textContent="样张已批准";renderMediaPanel();
+ }catch(e){box.textContent="批准失败："+((e&&e.message)||e)}
+};
+fetch("/health").then(function(r){return r.json()}).then(function(h){
+ var w=$("stampWarning");if(!w)return;
+ if(h&&h.stampSecretConfigured===false){
+  w.style.display="block";
+  w.textContent="⚠ 盖章密钥未固定（stampSecretConfigured=false）：重启后存量系统盖章将失效。请在 Render 环境变量填 GLIMMER_SYSTEM_STAMP_SECRET 强密钥（≥32 位，值不回显），填后重新部署。";
+ }}).catch(function(){});
 /* 定价只读展示辅助（全部测算在服务端 autoCollectChain 完成） */
 function r2(n){return Math.round(n*100)/100}
 function money(v){var n=Number(v);return isFinite(n)?"¥"+n.toFixed(2):"—"}
