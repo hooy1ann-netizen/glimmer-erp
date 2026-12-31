@@ -535,7 +535,8 @@ function cleanListingDraft_raw(rawIn,itemIn){
     item.assetLifecycle=lc}
   if(isObj(item.imageState))item.imageState=snapObj(item.imageState,["sampleApproved","cleanMasterSaved","status","images","sourceImages","sampleComparison"],"imagesGate","生图状态");
   if(Array.isArray(item.skus))item.skus=snapArr(item.skus,"selectedSkus","规格明细").map(a=>snapEntry(a,"selectedSkus","规格条目"));
-  if(isObj(item.specSelection)){const sel=snapObj(item.specSelection,["matchedSkuCount","axes"],"selectedSkus","规格筛选");
+  if(isObj(item.specSelection)){const sel=snapObj(item.specSelection,["matchedSkuCount","axes","selectedSkuIds"],"selectedSkus","规格筛选");
+    if(Array.isArray(sel.selectedSkuIds))sel.selectedSkuIds=snapArr(sel.selectedSkuIds,"selectedSkus","规格筛选ID");
     if(isObj(sel.axes)){let aks=[];try{aks=Reflect.ownKeys(sel.axes)}catch(_e){unread("selectedSkus","规格筛选轴 ")}
       const axes={};for(const k of aks){if(typeof k!=="string")continue;const v=safeGet(sel.axes,k);
         if(v===UNREADABLE){unread("selectedSkus","规格筛选轴 "+k+" ");continue}
@@ -682,6 +683,22 @@ function cleanListingDraft_raw(rawIn,itemIn){
   if(variantsDropped>0)add("variants","有 "+variantsDropped+" 个变体缺少编号/标题/价格，已被丢弃，请补齐后重新保存（本次共 "+rawVariants.length+" 个变体）");
   const variantsSelectedMismatch=variants.length>0&&selSkus.length>0&&variants.length!==selSkus.length;
   if(variantsSelectedMismatch)add("variants","变体数（"+variants.length+"）与口头筛选规格数（"+selSkus.length+"）不一致，请重新口头筛选/补齐变体");
+  /* next28 身份门禁：同数换色/串位不放行。skuId 双侧齐全优先比 skuId；
+     否则归一 spec/color|size 多重集比对（任一侧无身份信息则不误拦存量）。 */
+  if(variants.length&&selSkus.length){
+    const idKey=x=>x&&typeof x.skuId==="string"&&x.skuId.trim()?x.skuId.trim():"";
+    const specKey=x=>{const sp=String((x&&(x.spec||x.specValue))||"").trim().replace(/\s+/g," ").toLowerCase();
+      if(sp)return sp;const c=String((x&&x.color)||"").trim().toLowerCase(),z=String((x&&x.size)||"").trim().toLowerCase();
+      return c||z?c+"|"+z:""};
+    const useIds=variants.every(v=>idKey(v))&&selSkus.every(v=>idKey(v));
+    const vKeys=variants.map(v=>useIds?idKey(v):specKey(v)),sKeys=selSkus.map(v=>useIds?idKey(v):specKey(v));
+    if(vKeys.every(Boolean)&&sKeys.every(Boolean)){
+      const bag=new Map();for(const k of sKeys)bag.set(k,(bag.get(k)||0)+1);
+      const extra=[];for(const k of vKeys){const c=bag.get(k)||0;if(c)bag.set(k,c-1);else extra.push(k)}
+      const missing=[...bag.entries()].filter(([,c])=>c>0).map(([k])=>k);
+      if(extra.length||missing.length)add("variants","变体规格与筛选不一致（多出："+(extra.join("、")||"无")+"；缺失："+(missing.join("、")||"无")+"），请重新口头筛选/补齐变体");
+    }
+  }
   const badTitleIds=variants.filter(v=>!/[Ѐ-ӿ]/.test(v.titleRu)).map(v=>v.offerId);
   const badPriceIds=variants.filter(v=>!(v.price.card<=v.price.highest&&v.price.highest<=v.price.old)).map(v=>v.offerId);
   if(badTitleIds.length)add("variants","变体标题缺少俄文（"+badTitleIds.length+" 个）："+badTitleIds.join("、"));
@@ -7022,7 +7039,11 @@ function selectedSkus(item,selection){
   let hasAxes;try{hasAxes="axes" in sel}catch(_e){return[]}
   const axesRaw=safeGet(sel,"axes");
   if(axesRaw===UNREADABLE)return[];
-  if(!hasAxes||axesRaw===undefined)return skus.slice();
+  const idsRaw=safeGet(sel,"selectedSkuIds");
+  if(idsRaw===UNREADABLE)return[];
+  const idSet=(Array.isArray(idsRaw)&&idsRaw.length)?new Set(idsRaw.map(x=>String(x))):null;
+  const byIds=list=>idSet?list.filter(sku=>sku&&idSet.has(String(sku.skuId))):list;
+  if(!hasAxes||axesRaw===undefined)return byIds(skus.slice());
   if(!axesRaw||typeof axesRaw!=="object")return[];
   let axesIsArr;try{axesIsArr=Array.isArray(axesRaw)}catch(_e){return[]}
   if(axesIsArr)return[];
@@ -7045,7 +7066,7 @@ function selectedSkus(item,selection){
       if(nameRaw===UNREADABLE||valueRaw===UNREADABLE)return[];
       vals=skuAxisValuesFrom(nameRaw,valueRaw)}
     if(keys.every(axis=>!vals[axis]||axisVals[axis].includes(vals[axis])))out.push(sku)}
-  return out}
+  return byIds(out)}
 function cleanSpecSelectionInner(raw,snap,source,instruction){
   const avail=snap.axes,order=snap.order;
   if(!raw||typeof raw!=="object")return{error:"规格筛选格式无效"};
@@ -16804,11 +16825,9 @@ async function mcpStoreConfigCheck(storeName){
 function mcpSelectedSkus(item){
   const skus=Array.isArray(item&&item.skus)?item.skus:[];
   const sel=item&&item.specSelection&&typeof item.specSelection==="object"?item.specSelection:null;
-  if(sel&&Array.isArray(sel.selectedSkuIds)&&sel.selectedSkuIds.length){
-    const set=new Set(sel.selectedSkuIds);
-    const hit=skus.filter(s=>s&&set.has(s.skuId));
-    if(hit.length)return hit;
-  }
+  const hasAxes=sel&&sel.axes&&typeof sel.axes==="object"&&Object.keys(sel.axes).length>0;
+  const hasIds=sel&&Array.isArray(sel.selectedSkuIds)&&sel.selectedSkuIds.length>0;
+  if(hasAxes||hasIds)return selectedSkus(item);
   const explicit=skus.filter(s=>s&&s.selected===true);
   return explicit.length?explicit:skus;
 }
@@ -17066,7 +17085,7 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
     ...(Array.isArray(vi.gallery)?vi.gallery:[])]);
   const mainOf=(sku,i)=>{
     const bv=draftVariants.find(v=>v&&((v.skuId&&v.skuId===sku.skuId)
-      ||(v.offerId&&v.offerId===(sku.offerId||expectedOfferIds[i]))))||draftVariants[i]||{};
+      ||(v.offerId&&v.offerId===(sku.offerId||expectedOfferIds[i]))))||{};
     const vi=viOf(sku);
     return{vi,bv,main:[vi.mainImage,vi.primaryImage,bv.primaryImage,sku.image]
       .find(u=>typeof u==="string"&&/^https:/.test(u))||""};
@@ -17078,9 +17097,14 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
     ...(Array.isArray(imageState.detailImages)?imageState.detailImages:[]),
     ...(Array.isArray(draft.sharedImages)?draft.sharedImages:[]),
     ...(Array.isArray(draft.detailImages)?draft.detailImages:[])]);
-  const batchShared=explicitShared.length?explicitShared
-    :images.filter(u=>!allMainKeys.has(imgKey(u))
-      &&![...ownKeysByIndex].some(set=>set.has(imgKey(u))));
+  /* next28：被筛规格主图/本色图不得当共享详情图。排除全部 variantImages、
+     draftVariants 主图与全部 skus.image，不限 selected 对照集。 */
+  const allVariantKeys=new Set(allMainKeys);
+  for(const vi of variantImages){for(const u of [vi&&vi.mainImage,vi&&vi.primaryImage,...ownImagesOf(vi||{})])if(typeof u==="string"&&u)allVariantKeys.add(imgKey(u))}
+  for(const bv of draftVariants){for(const u of [bv&&bv.primaryImage])if(typeof u==="string"&&u)allVariantKeys.add(imgKey(u))}
+  for(const sku of (Array.isArray(item.skus)?item.skus:[])){if(sku&&typeof sku.image==="string"&&sku.image)allVariantKeys.add(imgKey(sku.image))}
+  const batchShared=(explicitShared.length?explicitShared:images)
+    .filter(u=>!allVariantKeys.has(imgKey(u)));
   const variants=selected.map((sku,i)=>{
     const pv=pricingBySku.get(sku.skuId)||pricingVariants[i]||{};
     const bv=draftVariants.find(v=>v&&((v.skuId&&v.skuId===sku.skuId)
@@ -17091,7 +17115,7 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
     if(offerId)usedOfferIds.add(offerId);
     const vi=resolvedMains[i].vi;
     const mainImage=resolvedMains[i].main||batchShared[0]||images[0]||"";
-    const foreignKeys=new Set([...allMainKeys,...ownKeysByIndex.flatMap((set,j)=>j===i?[]:[...set])]);
+    const foreignKeys=new Set([...allVariantKeys,...ownKeysByIndex.flatMap((set,j)=>j===i?[]:[...set])]);
     if(mainImage)foreignKeys.delete(imgKey(mainImage));
     for(const k of ownKeysByIndex[i])foreignKeys.delete(k);
     /* bv.images 可能是旧组装的混图图组：只保留非他色 main/本色图的部分 */
@@ -17205,7 +17229,7 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
       evidenceFiles:evFiles};
   }
   const merged={...item,skus:selected,
-    specSelection:{selectedSkuIds:selected.map(s=>s.skuId),matchedSkuCount:selected.length,axes:{}},
+    specSelection:{selectedSkuIds:selected.map(s=>s.skuId),matchedSkuCount:selected.length,axes:(item.specSelection&&item.specSelection.axes)||{}},
     listingDraft:mergedDraft};
   return{merged,selected,expectedOfferIds:mergedDraft.variants.map(v=>v.offerId).filter(Boolean)};
 }
@@ -24234,10 +24258,9 @@ function verifyDirectReadSkus({
 function getSelectedSkus(item) {
   const skus = Array.isArray(item && item.skus) ? item.skus : [];
   const sel = item && isPlainObject(item.specSelection) ? item.specSelection : null;
-  if (sel && Array.isArray(sel.selectedSkuIds) && sel.selectedSkuIds.length > 0) {
-    const set = new Set(sel.selectedSkuIds);
-    return skus.filter((s) => s && set.has(s.skuId));
-  }
+  const hasAxes = sel && sel.axes && typeof sel.axes === 'object' && Object.keys(sel.axes).length > 0;
+  const hasIds = sel && Array.isArray(sel.selectedSkuIds) && sel.selectedSkuIds.length > 0;
+  if (hasAxes || hasIds) return selectedSkus(item);
   const explicitlySelected = skus.filter((s) => s && s.selected === true);
   return explicitlySelected.length > 0 ? explicitlySelected : skus;
 }
