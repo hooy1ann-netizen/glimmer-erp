@@ -575,6 +575,12 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="meta" id="adminMeta"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 <div class="meta" id="creditRecords"><span class="spinner" aria-hidden="true"></span> 额度记录加载中…</div>
 <hr class="divider">
+<h2>MCP 凭证 · 给小胖娃儿连接</h2>
+<p>点生成后复制凭证，填到聊天里的安全页（不要贴聊天正文）。凭证只显示一次，重新生成旧的仍可用至过期。</p>
+<div class="row"><button id="genMcpBtn">生成 MCP 凭证</button><button id="mcpGateBtn" class="ghost">真提交门禁：加载中</button></div>
+<div class="codeout" id="mcpOut"><span id="mcpTokenText" class="placeholder">生成后凭证显示在这里，只显示一次</span><button id="copyMcpBtn" class="ghost" disabled>复制凭证</button></div>
+<div class="meta" id="mcpMeta">加载中…</div>
+<hr class="divider">
 <h2>店铺授权 · Lotmi API</h2>
 <p>TimeLife Gear 与口袋里的纽扣分别填写 Client-Id 与 Api-Key。密钥加密保存在服务端，保存后不回显；更换时重新填写覆盖即可。</p>
 <div id="lotmiStores"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
@@ -991,10 +997,14 @@ function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!curr
  var f=$("authForm");if(f)f.classList.toggle("is-hidden",Boolean(currentUser));
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.classList.toggle("is-hidden",currentRole!=="superadmin");
- if(currentRole==="superadmin"){loadAdmin();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
+ if(currentRole==="superadmin"){loadAdmin();loadMcp();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 var adminSeq=0;
+function loadMcp(){if(currentRole!=="superadmin")return;api("/api/v1/admin/mcp-credential").then(function(r){if(!r.j.ok)return;$("mcpMeta").textContent=(r.j.hasToken?"已生成凭证（"+fmtDay(r.j.createdAt)+"）":"尚未生成凭证")+" · 真提交门禁"+(r.j.submitEnabled?"已打开":"关闭（默认）");$("mcpGateBtn").textContent=r.j.submitEnabled?"关闭真提交门禁":"打开真提交门禁";$("mcpGateBtn").dataset.enabled=r.j.submitEnabled?"1":""}).catch(function(){})}
+document.addEventListener("click",function(e){if(e.target.id==="genMcpBtn"){e.target.disabled=true;api("/api/v1/admin/mcp-credential",{method:"POST",body:"{}"}).then(function(r){e.target.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败",true);return}$("mcpTokenText").textContent=r.j.sessionToken;$("mcpTokenText").className="";$("copyMcpBtn").disabled=false;msg(r.j.message);loadMcp()}).catch(function(err){e.target.disabled=false;msg((err&&err.message)||"连不上服务",true)})}
+if(e.target.id==="copyMcpBtn"){navigator.clipboard&&navigator.clipboard.writeText($("mcpTokenText").textContent).then(function(){msg("凭证已复制，去安全页粘贴")})}
+if(e.target.id==="mcpGateBtn"){var en=e.target.dataset.enabled!=="1";api("/api/v1/admin/mcp-submit-gate",{method:"POST",body:JSON.stringify({enabled:en})}).then(function(r){msg(r.j.message||"");loadMcp()})}});
 function loadAdmin(){if(currentRole!=="superadmin")return;
  var seq=++adminSeq;
  api("/api/v1/admin/invite-codes").then(function(r){if(seq!==adminSeq)return;if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
@@ -1017,6 +1027,7 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
     .catch(function(err){b.disabled=false;var em=(err&&err.message)||"连不上服务，稍后再试";msg("作废验证码失败"+(inviteRevokeSnapshot?"（尾号"+inviteRevokeSnapshot+"）":"")+"："+em+"，请核对后重试",true)})}})})
  .catch(function(err){if(seq!==adminSeq)return;$("adminMeta").textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 var creditRecordsSeq=0;
+
 function loadCreditRecords(){if(currentRole!=="superadmin")return;
  var seq=++creditRecordsSeq;
  api("/api/v1/admin/credit-records").then(function(r){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(!box)return;

@@ -12283,6 +12283,18 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(lm&&req.method==="DELETE"){
       await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());delete stores[lm[1]];await store.putLotmiStores(stores)});
       return send(res,200,{ok:true,store:publicLotmiStore(lm[1],null),message:"店铺授权已清除"})}
+
+    if(req.method==="GET"&&p==="/api/v1/admin/mcp-credential"){return send(res,200,{ok:true,...await mcpSettings()})}
+    if(req.method==="POST"&&p==="/api/v1/admin/mcp-credential"){
+      const sess=await issueSession(info.email,"superadmin");
+      await withAuthLock(async()=>{const a=await store.getAuth();const auth=a&&typeof a==="object"?a:{};const prev=auth.mcpSettings||{};
+        auth.mcpSettings={submitEnabled:prev.submitEnabled===true,tokenHash:sha(sess.token),tokenEnc:lotmiMasterKey()?encryptSecret(sess.token):null,createdAt:new Date().toISOString(),createdBy:info.email};
+        await store.putAuth(auth)});
+      return send(res,201,{ok:true,sessionToken:sess.token,expiresAt:sess.expiresAt,message:"MCP凭证已生成，只显示这一次，请复制到安全页保存"})}
+    if(req.method==="POST"&&p==="/api/v1/admin/mcp-submit-gate"){
+      const body=await readBody(req);const enabled=!!(body&&body.enabled===true);
+      await withAuthLock(async()=>{const a=await store.getAuth();const auth=a&&typeof a==="object"?a:{};auth.mcpSettings={...(auth.mcpSettings||{}),submitEnabled:enabled,gateUpdatedAt:new Date().toISOString(),gateUpdatedBy:info.email};await store.putAuth(auth)});
+      return send(res,200,{ok:true,submitEnabled:enabled,message:enabled?"真提交门禁已打开":"真提交门禁已关闭"})}
     return deny(res)}
   if(req.method==="GET"&&p==="/api/v1/status"){const count=await store.count();return send(res,200,{ok:true,count})}
   if(req.method==="GET"&&p==="/api/v1/plugin-version"){return send(res,200,{ok:true,latest:"0.7.4",minSupported:"0.7.4",message:"插件低于 0.7.4 时采集可能因数据过大被拒绝(413)或重量借估，请覆盖更新"})}
@@ -16038,6 +16050,8 @@ function mcpError(id,code,message,data){
   if(data!==undefined)err.data=data;
   return{jsonrpc:"2.0",id:id!==undefined?id:null,error:err};
 }
+
+async function mcpSettings(){try{const a=await store.getAuth();const m=a&&typeof a==="object"?a.mcpSettings:null;return{submitEnabled:!!(m&&m.submitEnabled===true),hasToken:!!(m&&m.tokenHash),createdAt:m&&m.createdAt||null}}catch(_e){return{submitEnabled:false,hasToken:false,createdAt:null}}}
 async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
   if(!authCtx||typeof authCtx.userId!=="string"||!authCtx.userId.trim()){
     const reqId=body&&typeof body==="object"&&!Array.isArray(body)&&Object.prototype.hasOwnProperty.call(body,"id")?body.id:null;
@@ -16064,14 +16078,14 @@ async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
     };
   }
   if(method==="tools/list"){
-    return{jsonrpc:"2.0",id,result:{tools:MCP_WRITE_PREVIEW_TOOLS}};
+    const _ms=await mcpSettings();return{jsonrpc:"2.0",id,result:{tools:_ms.submitEnabled?MCP_WRITE_TOOLS:MCP_WRITE_PREVIEW_TOOLS}};
   }
   if(method==="tools/call"){
     const params=body.params;
     if(!params||typeof params!=="object"||Array.isArray(params))return mcpError(id,-32602,"Invalid params");
     if(typeof params.name!=="string"||!params.name.trim())return mcpError(id,-32602,"Invalid params: missing tool name");
     const toolName=params.name.trim();
-    if(MCP_WRITE_GATED_TOOLS.has(toolName)){
+    if(MCP_WRITE_GATED_TOOLS.has(toolName)&&!(await mcpSettings()).submitEnabled){
       return mcpError(id,-32020,"真提交工具门禁关闭：候选层仅开放预览类 MCP 工具，禁止真提交上架",{
         code:"MCP_WRITE_SUBMIT_DISABLED",
         tool:toolName,
