@@ -452,6 +452,9 @@ html[data-accent="green"]{--sel-bg:var(--dot-green)}
 button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat-row,.chat-back,.seg button,.accent-dot{touch-action:manipulation}
 @media print{nav,.side,.modal,#toastWrap,.skip-link,.noscript-note,body::before{display:none!important}html,body{background:#fff!important;color:#000!important}.shell{grid-template-columns:1fr!important}.tablewrap,.chatbox,.pre-output{max-height:none!important;overflow:visible!important}table{width:100%!important}tr,.panel{break-inside:avoid;page-break-inside:avoid}*{color:#000!important;background:transparent!important;box-shadow:none!important}}
 .noscript-note{max-width:680px;margin:16px auto;padding:14px 18px;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-hairline);border-radius:12px;box-shadow:var(--shadow-sheet);font-size:14px;line-height:1.5;text-align:center}
+.detail-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:6px}
+.detail-thumb{display:block;border:1px solid var(--line,#e2e8f0);border-radius:6px;overflow:hidden;background:#f8fafc;aspect-ratio:1/1}
+.detail-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 </style></head><body>
 <a class="skip-link" href="#mainContent">跳到主内容</a>
 <noscript><div class="noscript-note" role="alert">微光Glimmer-ERP需要启用JavaScript才能登录和使用，请在浏览器设置中允许JavaScript后刷新。</div></noscript>
@@ -1908,26 +1911,148 @@ function imagePlanBadge(it){var p=it.imagePlan;if(!p)return"";
  return '<span class="pricebadge"><span class="seg-i">生图策划 '+esc(st)+'</span><span class="seg-i">分镜 '+((p.shots||[]).length)+' 张</span>'+(extra?'<span class="seg-i">'+extra.replace(/^ · /,"")+'</span>':"")+'</span>'}
 /* 独立图片/视频面板：下拉选采集箱商品（无勾选框、无编辑弹窗），只读汇总现有 imagePlan/lifecycle/video 数据 */
 var mediaItemId=null;
+function packageDimensionsText(it){
+ var pd=it.packageDimensions||(it.autoChain&&it.autoChain.packageDimensions)||null;
+ var tn=it.threeNumbers||(it.autoChain&&it.autoChain.threeNumbers)||null;
+ var pk=(it.listingDraft&&it.listingDraft.package)||it.packageInfo||null;
+ var wVal=(pd&&pd.weightG)||(tn&&tn.grossWeight&&tn.grossWeight.status==="extracted"&&tn.grossWeight.valueG)||(pk&&pk.weightG)||(pk&&pk.weight)||null;
+ var wEst=pd?Boolean(pd.weightEstimated):(tn&&tn.grossWeight?Boolean(tn.grossWeight.isBorrowed):Boolean(pk&&pk.weightEstimated));
+ var wBor=(pd&&pd.borrowedWeightG)||(tn&&tn.grossWeight&&tn.grossWeight.borrowedValueG)||null;
+ var lVal=(pd&&pd.lengthCm)||(tn&&tn.packaging&&tn.packaging.status==="extracted"&&tn.packaging.lenCm)||(pk&&!pk.dimsEstimated&&(pk.lengthCm||pk.lenCm||pk.length))||null;
+ var wiVal=(pd&&pd.widthCm)||(tn&&tn.packaging&&tn.packaging.status==="extracted"&&tn.packaging.widCm)||(pk&&!pk.dimsEstimated&&(pk.widthCm||pk.widCm||pk.width))||null;
+ var hVal=(pd&&pd.heightCm)||(tn&&tn.packaging&&tn.packaging.status==="extracted"&&tn.packaging.heiCm)||(pk&&!pk.dimsEstimated&&(pk.heightCm||pk.heiCm||pk.height))||null;
+ var dEst=pd?Boolean(pd.dimsEstimated):(tn&&tn.packaging?Boolean(tn.packaging.isBorrowed):Boolean(!(lVal&&wiVal&&hVal)));
+ var pType=(pd&&pd.packageType)||(tn&&tn.packaging&&tn.packaging.packageType)||(pk&&pk.packageType)||"";
+ var wStr=wVal?(wEst?("借估 "+wVal+"g"):(wVal+"g（实采）")):(wBor?("借估 "+wBor+"g"):"未采");
+ var dStr=(lVal&&wiVal&&hVal&&!dEst)?("长"+lVal+"×宽"+wiVal+"×高"+hVal+"cm（实采）"):("长"+((pd&&pd.borrowedLengthCm)||(pk&&pk.length)||30)+"×宽"+((pd&&pd.borrowedWidthCm)||(pk&&pk.width)||25)+"×高"+((pd&&pd.borrowedHeightCm)||(pk&&pk.height)||4)+"cm（借估）");
+ return "毛重 "+wStr+" · 包装 "+dStr+(pType?" · "+pType:"")}
+function sourceParamsList(it){
+ var attrs=Array.isArray(it.attributes)?it.attributes:[];
+ var priority=/材质|塑料|产地|适用年龄|年龄|货号|型号|3C|包装方式|包装尺寸|彩盒|单件重量|毛重|品牌/i;
+ var hi=[],lo=[];
+ for(var i=0;i<attrs.length;i++){
+  var a=attrs[i];if(!a||!a.name||!a.value)continue;
+  var txt=String(a.name).trim()+": "+String(a.value).trim();
+  if(priority.test(a.name))hi.push(txt);else lo.push(txt);
+ }
+ return hi.concat(lo)}
+function detailThumbsHtml(it){
+ var raw=Array.isArray(it&&it.detailImages)?it.detailImages:[];
+ var urls=raw.filter(function(u){return typeof u==="string"&&/^https?:\/\//i.test(u.trim())}).map(function(u){return u.trim()});
+ if(!urls.length)return"";
+ var shown=urls.slice(0,12);
+ var html='<div class="detail-thumbs">'+shown.map(function(u,i){
+  var eu=esc(u);
+  return '<a class="detail-thumb" href="'+eu+'" target="_blank" rel="noopener noreferrer" title="新标签打开原图"><img src="'+eu+'" loading="lazy" alt="详情图 '+(i+1)+'"></a>';
+ }).join("")+'</div>';
+ if(urls.length>12)html+='<div class="muted" style="margin-top:4px">仅展示前 12 张（共 '+urls.length+' 张有效详情图）</div>';
+ return html;
+}
+function detailAttrsHtml(it){
+ var raw=Array.isArray(it&&it.attributes)?it.attributes:[];
+ var items=raw.filter(function(a){return a&&(a.name!=null||a.value!=null)&&(String(a.name||"").trim()||String(a.value||"").trim())});
+ if(!items.length)return"";
+ var shown=items.slice(0,30);
+ var html='<div class="detail-attrs" style="display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:6px;font-size:12px">'+shown.map(function(a){
+  var k=String(a.name||"").trim(),v=String(a.value||"").trim();
+  return '<span class="tag" style="margin:0">'+esc(k+(k&&v?": ":"")+v)+'</span>';
+ }).join("")+'</div>';
+ if(items.length>30)html+='<div class="muted" style="margin-top:4px">仅展示前 30 项（共 '+items.length+' 项属性）</div>';
+ return html;
+}
 function mediaSummaryHtml(it){
- var p=it.imagePlan||null,lc=it.assetLifecycle||null,d=it.listingDraft||{};
+ var p=it.imagePlan||null,lc=it.assetLifecycle||null,d=it.listingDraft||{},ac=it.autoChain||{};
  var vd=it.video||d.video||null;
  var assets=lc&&Array.isArray(lc.assets)?lc.assets:[];
  var approved=assets.filter(function(a){return a&&a.status==="approved"}).length;
  var evFiles=lc?((lc.evidence&&lc.evidence.files)||lc.evidenceFiles||[]):[];
  var planSt=p?({draft:"待批样张",approved:"已批样张",done:"已完成"}[p.status]||p.status):"未填写";
+ var tags=Array.isArray(d.hashtags)&&d.hashtags.length?d.hashtags:(ac.copy&&Array.isArray(ac.copy.hashtags)?ac.copy.hashtags:[]);
+ var params=sourceParamsList(it);
+ var attrText=(it.pageSections&&it.pageSections.attributeText)||"";
+ var pkgText=String((it.pageSections&&it.pageSections.packageText)||"").replace(/\s+/g," ").trim();
+ var logisticsText=String((it.pageSections&&it.pageSections.logisticsText)||"").replace(/\s+/g," ").trim();
+ var skuText=String((it.pageSections&&it.pageSections.skuText)||"").replace(/\s+/g," ").trim();
+ var detailText=String((it.pageSections&&it.pageSections.detailText)||"").replace(/\s+/g," ").trim();
+ var headerText=String((it.pageSections&&it.pageSections.headerText)||"").replace(/\s+/g," ").trim();
+ var priceText=String((it.pageSections&&it.pageSections.priceText)||"").replace(/\s+/g," ").trim();
+ var paramsDisplay=params.length?params.slice(0,16).join(" · "):(attrText?attrText.replace(/\s*\n\s*/g," · ").slice(0,300):"未采集到整页参数");
  var rows=[
   ["商品",esc(String(it.title||"").slice(0,80))+" · "+esc(skuCountOf(it)>0?"SKU × "+skuCountOf(it):"SKU × —")],
   ["草稿店铺",d.store==="new"?"口袋里的纽扣":d.store==="old"?"TimeLife Gear":"服务端自动待定"],
   ["自动类目",d.categoryId?esc((d.categoryName||"")+" ("+d.categoryId+(d.typeId?"/"+d.typeId:"")+")"):"未匹配"],
-  ["采集图 / 详情图",((it.images||[]).length)+" 张 / "+((it.detailImages||[]).length)+" 张"],
+  ["毛重 / 包装尺寸",esc(packageDimensionsText(it))]];
+ if(pkgText)rows.push(["包装原文",esc(pkgText.slice(0,300))]);
+ if(logisticsText)rows.push(["物流原文",esc(logisticsText.slice(0,300))]);
+ if(skuText)rows.push(["规格原文",esc(skuText.slice(0,300))]);
+ if(detailText)rows.push(["详情原文",esc(detailText.slice(0,300))]);
+ if(headerText)rows.push(["页眉原文",esc(headerText.slice(0,300))]);
+ if(priceText)rows.push(["价格原文",esc(priceText.slice(0,300))]);
+ var videosCount=Array.isArray(it.videos)?it.videos.length:0;
+ if(videosCount>0)rows.push(["采集视频",videosCount+" 个"]);
+ var captureMetaText=it.captureMeta!=null?(typeof it.captureMeta==="object"?JSON.stringify(it.captureMeta):String(it.captureMeta)).replace(/\s+/g," ").trim():"";
+ if(captureMetaText)rows.push(["采集元信息",esc(captureMetaText.slice(0,300))]);
+ var shopVal=it.shop!=null?(typeof it.shop==="object"?(it.shop.name||it.shop.title||JSON.stringify(it.shop)):String(it.shop)):"";
+ var sourceParts=[it.platform,shopVal,it.offerId].map(function(v){return v!=null?String(v).replace(/\s+/g," ").trim():""}).filter(Boolean);
+ if(sourceParts.length)rows.push(["来源",esc(sourceParts.join(" · ").slice(0,300))]);
+ var rawUrl=(typeof it.canonicalUrl==="string"&&it.canonicalUrl.trim())?it.canonicalUrl:(typeof it.url==="string"?it.url:"");
+ var sourceUrl=rawUrl.replace(/\s+/g," ").trim();
+ if(/^https?:\/\//i.test(sourceUrl))rows.push(["源链接",esc(sourceUrl.slice(0,300))]);
+ var priceRangeText="";
+ if(it.priceRange!=null){
+  if(typeof it.priceRange==="object"){
+   var prMin=it.priceRange.min!=null?it.priceRange.min:it.minPrice;
+   var prMax=it.priceRange.max!=null?it.priceRange.max:it.maxPrice;
+   priceRangeText=(prMin!=null||prMax!=null)?((prMin!=null?prMin:"")+" ~ "+(prMax!=null?prMax:"")):JSON.stringify(it.priceRange);
+  }else{priceRangeText=String(it.priceRange)}
+ }else if(it.minPrice!=null||it.maxPrice!=null){
+  priceRangeText=(it.minPrice!=null?it.minPrice:"")+" ~ "+(it.maxPrice!=null?it.maxPrice:"");
+ }
+ priceRangeText=priceRangeText.replace(/\s+/g," ").trim();
+ if(priceRangeText)rows.push(["价格区间",esc(priceRangeText.slice(0,300))]);
+ var psText=function(v){return v==null?"":(typeof v==="object"?JSON.stringify(v):String(v)).replace(/\s+/g," ").trim()};
+ var pVal=it.purchasePrice!=null?it.purchasePrice:(it.price!=null?it.price:it.cost);
+ var sVal=it.stock!=null?it.stock:(it.stocks!=null?it.stocks:it.inventory);
+ var pStr=psText(pVal),sStr=psText(sVal),psParts=[];
+ if(pStr)psParts.push("采购价 "+pStr);
+ if(sStr)psParts.push("库存 "+sStr);
+ if(psParts.length)rows.push(["采购价 / 库存",esc(psParts.join(" · ").slice(0,300))]);
+ var wVal=it.weight!=null?it.weight:(it.grossWeight!=null?it.grossWeight:it.packageWeight);
+ var pkgVal=it.package!=null?it.package:(it.packageSize!=null?it.packageSize:it.dimensions);
+ var wStr=psText(wVal),pkgStr=psText(pkgVal),wpParts=[];
+ if(wStr)wpParts.push("毛重 "+wStr);
+ if(pkgStr)wpParts.push("包装 "+pkgStr);
+ if(wpParts.length)rows.push(["毛重 / 包装",esc(wpParts.join(" · ").slice(0,300))]);
+ var fullPageRaw=it.fullPageText!=null?String(it.fullPageText):"";
+ var fullPageClean=fullPageRaw.replace(/\s+/g," ").trim();
+ if(fullPageClean)rows.push(["整页原文",fullPageRaw.length+" 字 · "+esc(fullPageClean.slice(0,300))]);
+ var noteText=it.note!=null?String(it.note).replace(/\s+/g," ").trim():"";
+ if(noteText)rows.push(["备注",esc(noteText.slice(0,300))]);
+ var receivedAtText=it.receivedAt!=null?String(it.receivedAt).replace(/\s+/g," ").trim():"";
+ if(receivedAtText)rows.push(["采集时间",esc(receivedAtText.slice(0,300))]);
+ var moqVal=it.moq!=null?it.moq:(it.minOrder!=null?it.minOrder:it.minOrderQuantity);
+ var moqText=psText(moqVal);
+ if(moqText)rows.push(["起订量",esc(moqText.slice(0,300))]);
+ var bsText=function(v){if(v==null||v==="")return "";if(typeof v==="string")return v.replace(/\s+/g," ").trim();if(typeof v==="object")return String(v.name!=null?v.name:(v.title!=null?v.title:JSON.stringify(v))).replace(/\s+/g," ").trim();return String(v).trim()};
+ var brandStr=bsText(it.brand),supStr=bsText(it.supplier),bsParts=[];
+ if(brandStr)bsParts.push("品牌 "+brandStr);
+ if(supStr)bsParts.push("供应商 "+supStr);
+ if(bsParts.length)rows.push(["品牌 / 供应商",esc(bsParts.join(" · ").slice(0,300))]);
+ var shipOriginVal=it.shipFrom!=null&&it.shipFrom!==""?it.shipFrom:(it.origin!=null&&it.origin!==""?it.origin:(it.location!=null&&it.location!==""?it.location:it.shippingFrom));
+ var shipOriginText=bsText(shipOriginVal);
+ if(shipOriginText)rows.push(["发货地 / 产地",esc(shipOriginText.slice(0,300))]);
+ rows=rows.concat([
+  ["自动标签",tags.length?esc(tags.join(" ")):"未生成"],
+  ["整页参数文字",esc(paramsDisplay)],
+  ["采集图 / 详情图",((it.images||[]).length)+" 张 / "+((it.detailImages||[]).length)+" 张"+(Array.isArray(it.allImages)&&it.allImages.length?"（全页共 "+it.allImages.length+" 张）":"")],
   ["生图策划",p?esc(planSt)+" · 分镜 "+((p.shots||[]).length)+" 张 · 设计语言"+(p.designLanguage?"已生成":"未生成"):"未生成"],
   ["网盘原图",lc?assets.length+" 项（已批准 "+approved+"）· 文件夹"+(lc.driveFolderId?"已填":"未填写"):"未填写"],
   ["草稿图片",Array.isArray(d.images)&&d.images.length?d.images.length+" 张":"未填写"],
   ["视频",vd&&vd.url?("已填 · "+(vd.durationSec?vd.durationSec+" 秒":"时长未填写")+" · "+(vd.sizeMb?vd.sizeMb+" MB":"大小未填写")+" · 封面"+(vd.coverUrl?"已填":"未填写")):"未填写"],
   ["Yandex 证据",lc?(lc.evidenceStatus==="ready"?"就绪":"待做")+" · 文件 "+evFiles.length+" 份"+(lc.evidencePath?" · "+esc(lc.evidencePath):" · 路径未填写"):"未填写"],
   ["生命周期",lc&&lc.stage?esc(statusZh(lc.stage))+(lc.archived?" · 已归档，原图清理 "+esc(statusZh((lc.cleanup||{}).status)):""):"未填写"]
- ];
- return rows.map(function(r){return '<span class="tag">'+esc(r[0])+'</span><b>'+r[1]+'</b>'}).join("<br>")}
+ ]);
+ return rows.map(function(r){return '<span class="tag">'+esc(r[0])+'</span><b>'+r[1]+'</b>'}).join("<br>")+detailAttrsHtml(it)+detailThumbsHtml(it)}
 function renderMediaPanel(){
  var sel=$("mediaItem"),box=$("mediaSummary");
  if(!sel||!box)return;
@@ -1954,11 +2079,24 @@ function autoChainSummaryHtml(it){
  var catName=d.categoryName||(ac.category&&ac.category.categoryName)||"";
  var catId=d.categoryId||(ac.category&&ac.category.categoryId)||"";
  var titleRu=d.titleRu||(ac.copy&&ac.copy.titleRu)||"";
+ var tags=Array.isArray(d.hashtags)&&d.hashtags.length?d.hashtags:(ac.copy&&Array.isArray(ac.copy.hashtags)?ac.copy.hashtags:[]);
  var attrCount=Array.isArray(d.attributes)?d.attributes.length:(Array.isArray(ac.attributes)?ac.attributes.length:0);
+ var params=sourceParamsList(it);
+ var attrText=(it.pageSections&&it.pageSections.attributeText)||"";
+ var fullTextPreview=it.fullPageText?String(it.fullPageText).replace(/\s+/g," ").trim().slice(0,220):"";
+ var paramsBrief=params.length?params.slice(0,6).join(" · "):(attrText?attrText.replace(/\s*\n\s*/g," · ").slice(0,160):"");
  var parts=[];
  parts.push('<div><span class="lab">类目</span>'+(catName||catId?esc((catName||"自动类目")+(catId?" #"+catId:"")):'<span class="muted">待匹配</span>')+'</div>');
- parts.push('<div><span class="lab">标题</span>'+(titleRu?'<span title="'+esc(titleRu)+'">'+esc(titleRu.slice(0,48)+(titleRu.length>48?"…":""))+'</span>':'<span class="muted">待生成</span>')+'</div>');
+ parts.push('<div><span class="lab">标题</span>'+(titleRu?'<span title="'+esc(titleRu)+'">'+esc(titleRu.slice(0,64)+(titleRu.length>64?"…":""))+'</span>':'<span class="muted">待生成</span>')+'</div>');
+ parts.push('<div><span class="lab">标签</span>'+(tags.length?'<span title="'+esc(tags.join(" "))+'">'+esc(tags.slice(0,4).join(" ")+(tags.length>4?" …共"+tags.length+"个":""))+'</span>':'<span class="muted">待生成</span>')+'</div>');
  parts.push('<div><span class="lab">属性</span>已自动填 '+attrCount+' 项</div>');
+ parts.push('<div><span class="lab">包装</span>'+esc(packageDimensionsText(it))+'</div>');
+ if(paramsBrief){
+  var moreHtml=(params.length>6||fullTextPreview)?'<details style="margin-top:2px"><summary class="muted" style="cursor:pointer">展开整页参数文字（共 '+params.length+' 项）</summary><div class="muted" style="margin-top:2px;white-space:normal;word-break:break-word">'+esc(params.join(" · "))+(fullTextPreview?'<br>整页摘录：'+esc(fullTextPreview):'')+'</div></details>':"";
+  parts.push('<div><span class="lab">参数</span><span>'+esc(paramsBrief)+'</span>'+moreHtml+'</div>');
+ }else if(fullTextPreview){
+  parts.push('<div><span class="lab">整页</span><span class="muted">'+esc(fullTextPreview.slice(0,120))+'</span></div>');
+ }
  parts.push('<div class="muted">仅展示 · 主聊天口头驱动/批样张</div>');
  return parts.join("")}
 function priceLabel(it){
@@ -1971,8 +2109,9 @@ function priceLabel(it){
  return"—"}
 function metaSummary(it){
  var parts=[];
- if(Array.isArray(it.attributes)&&it.attributes.length)parts.push("属性×"+it.attributes.length);
+ if(Array.isArray(it.images)&&it.images.length)parts.push("主图×"+it.images.length);
  if(Array.isArray(it.detailImages)&&it.detailImages.length)parts.push("详情图×"+it.detailImages.length);
+ if(Array.isArray(it.attributes)&&it.attributes.length)parts.push("属性×"+it.attributes.length);
  return parts.join(" · ")}
 function attrTitle(it){
  if(!Array.isArray(it.attributes)||!it.attributes.length)return"";
