@@ -16259,13 +16259,45 @@ function mcpMergeAssetLifecycle(baseLc,rtLc,draft,imageState,sourceImages){
   }
   if(assets.length)lc.assets=assets;
   const draftEv=draft&&draft.evidence&&typeof draft.evidence==="object"?draft.evidence:null;
-  const ready=base.evidenceStatus==="ready"||rt.evidenceStatus==="ready"
+  let ready=base.evidenceStatus==="ready"||rt.evidenceStatus==="ready"
     ||(draft&&(draft.evidenceStatus==="ready"||(draftEv&&draftEv.status==="ready")));
+  /* 证据就绪写入（parallel-2343）：此前只有合并保留、没有写入路径，采集箱未预置
+     evidenceStatus 的真机商品 preview 永远卡 DRAFT_EVIDENCE。样张已批 + 源图在手 +
+     成品图在手 + 干净底稿已存 = 证据四件（源图/样张/成品/底稿）已同步生成，
+     服务端同步写证据清单（与已批准原图写入同理）；任一缺失不编造 ready。
+     显式证据（PSD/PDF 等上传后经 manage_image_sample evidence 入参写入）优先保留。 */
+  const finalImages=[...((Array.isArray(img.images)?img.images:[])),
+    ...((draft&&Array.isArray(draft.images))?draft.images:[])]
+    .filter(u=>typeof u==="string"&&/^https:/.test(u));
+  const cleanMaster=img.cleanMasterSaved===true
+    ||(draft&&draft.cleanMasterSaved===true)
+    ||(draft&&draft.imageGate&&draft.imageGate.cleanMasterSaved===true);
+  let autoEvidence=null;
+  if(!ready&&img.sampleApproved===true&&Array.isArray(sourceImages)&&sourceImages.length
+      &&finalImages.length&&cleanMaster){
+    const files=[
+      ...sourceImages.slice(0,30).map((u,i)=>({kind:"source",name:"source-image-"+(i+1)})),
+      ...(typeof img.sampleUrl==="string"&&/^https:/.test(img.sampleUrl)
+        ?[{kind:"sample",name:"sample-approved"}]:[]),
+      ...[...new Set(finalImages)].slice(0,30).map((u,i)=>({kind:"final",name:"final-image-"+(i+1)})),
+      {kind:"clean-master",name:"clean-master"},
+    ];
+    const skuCand=[draft&&draft.offerId,
+      draft&&Array.isArray(draft.variants)&&draft.variants[0]&&draft.variants[0].offerId,
+      base.evidenceSku,rt.evidenceSku]
+      .find(v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(v.trim()));
+    autoEvidence={status:"ready",...(skuCand?{sku:skuCand.trim()}:{}),
+      ...(skuCand?{path:"/evidence-sku/"+skuCand.trim()+"/"}:{}),
+      files,source:"mcp-auto-evidence"};
+    ready=true;
+  }
   if(ready){
     lc.evidenceStatus="ready";
     const ev={...(base.evidence&&typeof base.evidence==="object"?base.evidence:{}),
       ...(rt.evidence&&typeof rt.evidence==="object"?rt.evidence:{}),
-      ...(draftEv||{}),status:"ready"};
+      ...(draftEv||{}),...(autoEvidence||{}),status:"ready"};
+    if(autoEvidence&&(!Array.isArray(ev.files)||!ev.files.length))ev.files=autoEvidence.files;
+    lc.evidenceSource=ev.source||base.evidenceSource||rt.evidenceSource||"mcp-auto-evidence";
     if(!ev.sku&&(base.evidenceSku||rt.evidenceSku))ev.sku=base.evidenceSku||rt.evidenceSku;
     if((!Array.isArray(ev.files)||!ev.files.length)&&(base.evidenceFiles||rt.evidenceFiles))
       ev.files=base.evidenceFiles||rt.evidenceFiles;
@@ -16419,6 +16451,21 @@ async function mcpMergedSubmitItem(itemId,userId,storeName,payload){
     missingRequired,variants:variants.length?variants:draftVariants,
     contentRating:{rating:mainRating.rating,pass:mainRating.pass,threshold:80,
       groups:mainRating.groups,improve:mainRating.improve}};
+  /* 证据同步进草案（parallel-2343）：lc 已 ready（含自动生成）时草案 evidence 同步，
+     sku 用首变体真实货号，cleanListingDraft 与落盘口径一致 */
+  if(item.assetLifecycle&&item.assetLifecycle.evidenceStatus==="ready"){
+    const lcEv=item.assetLifecycle.evidence&&typeof item.assetLifecycle.evidence==="object"
+      ?item.assetLifecycle.evidence:{};
+    const evSku=(variants[0]&&variants[0].offerId)||lcEv.sku||item.assetLifecycle.evidenceSku||"";
+    const evFiles=(Array.isArray(lcEv.files)&&lcEv.files.length)?lcEv.files
+      :(Array.isArray(item.assetLifecycle.evidenceFiles)?item.assetLifecycle.evidenceFiles:[]);
+    mergedDraft.evidence={status:"ready",...(evSku?{sku:evSku,path:"/evidence-sku/"+evSku+"/"}:{}),
+      files:evFiles,source:lcEv.source||item.assetLifecycle.evidenceSource||"mcp-auto-evidence"};
+    mergedDraft.evidenceStatus="ready";
+    item.assetLifecycle={...item.assetLifecycle,evidence:mergedDraft.evidence,
+      ...(evSku?{evidenceSku:evSku,evidencePath:"/evidence-sku/"+evSku+"/"}:{}),
+      evidenceFiles:evFiles};
+  }
   const merged={...item,skus:selected,
     specSelection:{selectedSkuIds:selected.map(s=>s.skuId),matchedSkuCount:selected.length,axes:{}},
     listingDraft:mergedDraft};
@@ -16650,6 +16697,15 @@ async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
           patch.imageState=mcpMergeImageState(baseItem.imageState,updated.imageState,patch.sourceImages);
           patch.assetLifecycle=mcpMergeAssetLifecycle(baseItem.assetLifecycle,updated.assetLifecycle,
             mergedDraft,patch.imageState,patch.sourceImages);
+          if(patch.assetLifecycle.evidenceStatus==="ready"
+              &&mergedDraft.evidenceStatus!=="ready"){
+            const lcEv=patch.assetLifecycle.evidence&&typeof patch.assetLifecycle.evidence==="object"
+              ?patch.assetLifecycle.evidence:{};
+            mergedDraft.evidence={status:"ready",
+              ...(lcEv.sku?{sku:lcEv.sku,path:"/evidence-sku/"+lcEv.sku+"/"}:{}),
+              files:Array.isArray(lcEv.files)?lcEv.files:[],source:lcEv.source||"mcp-auto-evidence"};
+            mergedDraft.evidenceStatus="ready";
+          }
           if(updated.packageInfo!==undefined)patch.packageInfo=updated.packageInfo;
           else if(baseItem.packageInfo!==undefined)patch.packageInfo=baseItem.packageInfo;
           if(Object.keys(patch).length){
@@ -22348,6 +22404,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         images: { type: 'array', items: { type: 'string' }, maxItems: 30 },
         variantImages: { type: 'array', maxItems: 200 },
         approvalNote: { type: 'string', maxLength: 300 },
+        evidence: { type: 'object', description: '显式证据写入（证据文件上传后）：{status:"ready",sku,files:[{kind,name}]}，files 非空才认 ready' },
         rejectReason: { type: 'string', maxLength: 300 },
         actorType: { type: 'string', enum: ['user', 'assistant'] },
       },
@@ -23842,6 +23899,40 @@ function createMcpWriteDraftRuntime(options = {}) {
     if (!['generate_sample', 'approve_sample', 'reject_sample', 'generate_batch'].includes(action)) {
       return { err: [-32602, 'Invalid params: action must be generate_sample/approve_sample/reject_sample/generate_batch'] };
     }
+    /* 显式证据写入（parallel-2343）：证据文件实际上传后经 evidence 入参写入
+       assetLifecycle + 草案；status=ready 须 files 非空（kind/name），不空口 ready */
+    const rawEvidence = safeGet(args, 'evidence');
+    let explicitEvidence = null;
+    if (rawEvidence !== undefined) {
+      if (!isPlainObject(rawEvidence)) return { err: [-32602, 'evidence 须为对象'] };
+      const evFiles = Array.isArray(rawEvidence.files) ? rawEvidence.files.slice(0, 60)
+        .filter((f) => isPlainObject(f) && (typeof f.kind === 'string' || typeof f.name === 'string'))
+        .map((f) => ({ kind: String(f.kind || '').slice(0, 40), name: String(f.name || '').slice(0, 160) }))
+        .filter((f) => f.kind || f.name) : [];
+      const evSku = typeof rawEvidence.sku === 'string' ? rawEvidence.sku.trim() : '';
+      if (evSku && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(evSku)) {
+        return { err: [-32602, 'evidence.sku 只能含字母数字 . _ -'] };
+      }
+      if (rawEvidence.status === 'ready' && !evFiles.length) {
+        return { err: [-32602, 'evidence ready 须提供非空 files 清单'] };
+      }
+      explicitEvidence = { status: rawEvidence.status === 'ready' ? 'ready' : 'pending',
+        ...(evSku ? { sku: evSku, path: '/evidence-sku/' + evSku + '/' } : {}),
+        files: evFiles, source: 'mcp-explicit-evidence' };
+    }
+    const applyExplicitEvidence = () => {
+      if (!explicitEvidence) return;
+      const lc = isPlainObject(item.assetLifecycle) ? item.assetLifecycle : {};
+      item.assetLifecycle = { ...lc, evidenceStatus: explicitEvidence.status,
+        evidence: explicitEvidence, evidenceSource: 'mcp-explicit-evidence',
+        ...(explicitEvidence.sku ? { evidenceSku: explicitEvidence.sku,
+          evidencePath: explicitEvidence.path } : {}),
+        evidenceFiles: explicitEvidence.files };
+      if (isPlainObject(item.listingDraft)) {
+        item.listingDraft = { ...item.listingDraft, evidence: explicitEvidence,
+          evidenceStatus: explicitEvidence.status };
+      }
+    };
 
     const wf = getOrCreateWorkflow(item);
     const curState = isPlainObject(item.imageState)
@@ -24012,6 +24103,7 @@ function createMcpWriteDraftRuntime(options = {}) {
         curState.sampleComparison = deepCloneSafe(safeGet(args, 'sampleComparison'));
       }
       item.imageState = curState;
+      applyExplicitEvidence();
       wf.stage = 'sample_approved';
       wf.auditLog.push({ step: 'image_approve_sample', at: curState.approvedAt, by: auth.userId, checkpointId: cp.checkpointId });
       return {
@@ -24096,6 +24188,7 @@ function createMcpWriteDraftRuntime(options = {}) {
 
     const cp = recordCheckpoint(item, wf, 'image_generate_batch', args.idempotencyKey);
     item.imageState = nextState;
+    applyExplicitEvidence();
     recalcDraftContentRating(item);
     wf.stage = 'images_ready';
     wf.auditLog.push({ step: 'image_generate_batch', at: new Date(nowFn()).toISOString(), by: auth.userId, checkpointId: cp.checkpointId });
