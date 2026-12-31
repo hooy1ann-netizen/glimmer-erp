@@ -1117,7 +1117,7 @@ $("stockWriteBtn").onclick=async function(){
   payload.confirm=true;
   await api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
    if(stockWriteKey()!==confirmKey){var m2="输入已改，刚才写入的是改动前版本，请重新预览后再写入库存";$("stockResult").textContent=m2;msg(m2,true);return}
-   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"")}).catch(function(err){
+   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"",!r2.j.ok)}).catch(function(err){
    if(stockWriteKey()!==confirmKey){var m2="输入已改，刚才写入的是改动前版本（或请求异常请核对），请重新预览后再写入库存";$("stockResult").textContent=m2;msg(m2,true);return}
    var m=(err&&err.message)||"连不上服务，稍后再试";$("stockResult").textContent=m;msg(m,true)});
  }catch(err){
@@ -1128,8 +1128,9 @@ var FX_RUB_CNY=10.4;
 function cnyOf(v,cur){if(v===null||v===undefined)return null;if(typeof v==="string"){if(!v.trim())return null}else if(typeof v!=="number")return null;var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").trim().toUpperCase();if((cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")&&Math.abs(n)>1e15)return null;if(cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")return n;if(cur==="RUB"||cur==="₽"){var r=n/FX_RUB_CNY;return Math.abs(r)>1e15?null:r}return null}
 function moneyCny(v,cur){var c=cnyOf(v,cur);if(c===null){var _cc=String(cur||"").trim().toUpperCase();if(v!=null&&isFinite(Number(v))&&(_cc===""||_cc==="?"||_cc==="CNY"||_cc==="RMB"||_cc==="¥"||_cc==="RUB"||_cc==="₽"))return "—";return esc(v==null?"—":v)+(cur?" "+esc(cur):"")}var out='<span class="cny">¥'+c.toFixed(2)+'</span>';var cc=String(cur||"").trim().toUpperCase();if(cc==="RUB"||cc==="₽")out+=' <span class="rub">（₽'+Number(v).toLocaleString("zh-CN",{maximumFractionDigits:2})+'）</span>';return out}
 function moneyCnyText(v,cur){var c=cnyOf(v,cur);if(c===null){var _cc=String(cur||"").trim().toUpperCase();if(v!=null&&isFinite(Number(v))&&(_cc===""||_cc==="?"||_cc==="CNY"||_cc==="RMB"||_cc==="¥"||_cc==="RUB"||_cc==="₽"))return "—";return String(v==null?"—":v)}return "¥"+c.toFixed(2)}
-var STATUS_ZH={delivering:"配送中",awaiting_deliver:"待发货",awaiting_packaging:"待打包",posting_transferring_to_delivery:"交接配送中",delivered:"已签收",cancelled:"已取消",canceled:"已取消",new:"新建",NEW:"待处理",pending:"待处理",open:"待处理",closed:"已关闭",resolved:"已解决",in_progress:"跟进中",approved:"已同意",rejected:"已拒绝",declined:"已拒绝",accepted:"已接受",expired:"已过期",returned:"已退货",refunded:"已退款",returning:"退回中",received:"已收到",draft:"草稿",ready:"待组包",done:"已完成",active:"有效",used:"已使用",revoked:"已作废",submitted:"已提交",failed:"失败",success:"成功",processing:"处理中",shipped:"已发货",packed:"已打包",dispatched:"已出库",invalid:"未通过",ready_to_submit:"可准备",generated:"已生成",archived:"已归档",cleanup_pending:"待清理",cleaned:"已清理",not_started:"未开始",armed:"已武装",scheduled:"已排期",running:"运行中",completed:"已完成",error:"出错",OnWayToOzon:"退回平台仓途中",on_way_to_ozon:"退回平台仓途中",OnWayToSeller:"退回商家途中",on_way_to_seller:"退回商家途中",ReceivedBySeller:"商家已收到退货",received_by_seller:"商家已收到退货",MoneyReturned:"退款已退回",money_returned:"退款已退回",ReturnedToBuyer:"已退回买家",returned_to_buyer:"已退回买家",MovingToOzon:"退回平台仓途中",moving_to_ozon:"退回平台仓途中",MovingToSeller:"退回商家途中",moving_to_seller:"退回商家途中",WaitingForSeller:"等待商家处理",waiting_for_seller:"等待商家处理",CompensationPaid:"已赔付",compensation_paid:"已赔付",CancelledByBuyer:"买家已取消退货",cancelled_by_buyer:"买家已取消退货",RejectedBySeller:"商家已拒绝",rejected_by_seller:"商家已拒绝",DisputeOpened:"争议处理中",dispute_opened:"争议处理中"};
+var STATUS_ZH={delivering:"配送中",awaiting_deliver:"待发货",awaiting_packaging:"待打包",posting_transferring_to_delivery:"交接配送中",delivered:"已签收",cancelled:"已取消",canceled:"已取消",new:"新建",NEW:"待处理",pending:"待处理",open:"待处理",closed:"已关闭",resolved:"已解决",in_progress:"跟进中",approved:"已同意",rejected:"已拒绝",declined:"已拒绝",accepted:"已接受",expired:"已过期",returned:"已退货",refunded:"已退款",returning:"退回中",received:"已收到",draft:"草稿",ready:"待组包",done:"已完成",active:"有效",used:"已使用",revoked:"已作废",submitted:"已提交",unknown_pending_verify:"结果未知·先直读",verified_live:"已核验在售",submitting:"提交中",confirmed_absent:"已确认未落库",partial_failed:"部分失败·可重试",failed:"失败",success:"成功",processing:"处理中",shipped:"已发货",packed:"已打包",dispatched:"已出库",invalid:"未通过",ready_to_submit:"可准备",generated:"已生成",archived:"已归档",cleanup_pending:"待清理",cleaned:"已清理",not_started:"未开始",armed:"已武装",scheduled:"已排期",running:"运行中",completed:"已完成",error:"出错",OnWayToOzon:"退回平台仓途中",on_way_to_ozon:"退回平台仓途中",OnWayToSeller:"退回商家途中",on_way_to_seller:"退回商家途中",ReceivedBySeller:"商家已收到退货",received_by_seller:"商家已收到退货",MoneyReturned:"退款已退回",money_returned:"退款已退回",ReturnedToBuyer:"已退回买家",returned_to_buyer:"已退回买家",MovingToOzon:"退回平台仓途中",moving_to_ozon:"退回平台仓途中",MovingToSeller:"退回商家途中",moving_to_seller:"退回商家途中",WaitingForSeller:"等待商家处理",waiting_for_seller:"等待商家处理",CompensationPaid:"已赔付",compensation_paid:"已赔付",CancelledByBuyer:"买家已取消退货",cancelled_by_buyer:"买家已取消退货",RejectedBySeller:"商家已拒绝",rejected_by_seller:"商家已拒绝",DisputeOpened:"争议处理中",dispute_opened:"争议处理中"};
 function statusZh(v){if(v==null||v==="")return"—";var k=String(v);return STATUS_ZH[k]||STATUS_ZH[k.toLowerCase()]||"其他状态"}
+function submissionBadge(st){var k=String(st||"").trim().toLowerCase();if(k==="submitted"||k==="verified_live")return' <span class="badge"><i></i>'+(k==="verified_live"?"已核验在售":"已提交")+"</span>";if(k==="unknown_pending_verify")return' <span class="badge badge-pending"><i></i>结果未知·先直读</span>';if(k==="submitting")return' <span class="badge badge-pending"><i></i>提交中</span>';if(k==="confirmed_absent")return' <span class="badge"><i></i>已确认未落库</span>';return""}
 function errZh(m){var t=String(m||"").trim();if(!t)return"加载失败";if(/[\u4e00-\u9fff]/.test(t))return t;
  var l=t.toLowerCase();
  if(/rate.?limit|too many|429/.test(l))return"请求太频繁被平台限流，请稍后再试";
@@ -1264,7 +1265,7 @@ $("priceWriteBtn").onclick=async function(){
    var cText=r2.j&&r2.j.conflicts&&r2.j.conflicts.length?formatPriceConflicts(r2.j.conflicts):((r2.j&&r2.j.message)||"价格已变化");
    resBox.textContent="提交冲突（409），请重新预览后再试："+cText;return}
   resBox.textContent=(r2.j&&r2.j.message)||JSON.stringify(r2.j);
-  msg((r2.j&&r2.j.message)||"");
+  msg((r2.j&&r2.j.message)||"",!(r2.j&&r2.j.ok));
  }catch(_e){
   if(priceWriteKey()!==confirmKey){resBox.textContent="输入已改，若已发出改价请求，刚才改价的是改动前版本，请核对结果后再试";msg("输入已改，若已发出改价请求，刚才改价的是改动前版本，请核对结果后再试",true);}else{resBox.textContent="连不上服务，稍后再试";}
  }finally{
@@ -2382,7 +2383,7 @@ function render(items){
   '<span class="badge" title="口头上架说采集箱第几个即指此序号">第 '+(Number(it.inboxIndex)>0?Number(it.inboxIndex):(allItems.indexOf(it)+1))+' 件</span> '+
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
   (pending?' <span class="badge badge-pending"><i></i>待补全明细</span>':'')+
-  (it.listingSubmission&&/^(submitted|verified_live)$/.test(String(it.listingSubmission.status||""))?' <span class="badge"><i></i>已提交</span>':'')+
+  (it.listingSubmission?submissionBadge(it.listingSubmission.status):'')+
   (meta?' <span class="badge" title="'+esc(attrTitle(it))+'">'+esc(meta)+'</span>':'')+'</div></div></td>'+
   '<td class="pricecell"><div class="price">'+esc(priceLabel(it))+'</div>'+
   specInfo(it)+(_pb?'<div>'+_pb+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+'</td>'+
