@@ -989,6 +989,165 @@ function buildOzonImportItems(item){
     dimension_unit:"cm",weight_unit:"g",depth:it.package.length,width:it.package.width,
     height:it.package.height,weight:it.package.weight,images:urls,primary_image:urls[0],attributes:attrs.value.map(a=>a.mapped)}],video:it.video||null,videoNote:it.video?"视频字段已保存；上游视频属性 ID 须按类目属性核实后填 attributes，未擅自拼 complex_attributes":null};
 }
+
+/* next31 A：已批 imagePlan 绑筛选指纹。批准时盖 selectedSkuIds+colors
+   （当前筛选∩库存>0 可选集，排序去重）；中央 imagePlanStale 按当前可选集
+   比对，收窄/放宽/换规格/消失/库存0 全覆盖，无指纹 approved/done=stale。
+   无 skuId 的规格集以 selectedSpecValues 兜底指纹，避免重批死循环。 */
+function planIdList(v){
+  if(!Array.isArray(v))return[];
+  const out=[];
+  for(const x of v){const t=typeof x==="string"?x.trim():(typeof x==="number"&&Number.isFinite(x)?String(x):"");
+    if(t&&!out.includes(t))out.push(t.slice(0,200));if(out.length>=200)break}
+  return out.sort()}
+function planColorList(v){
+  if(!Array.isArray(v))return[];
+  const out=[];
+  for(const x of v){const t=safe(x,80);if(t&&!out.includes(t))out.push(t);if(out.length>=100)break}
+  return out.sort()}
+function selectableSkusOf(item,selection){
+  if(!item||typeof item!=="object"||Array.isArray(item))return null;
+  let skusRaw;try{skusRaw=item.skus}catch(_e){return null}
+  if(!Array.isArray(skusRaw)||!skusRaw.length)return null;
+  let sel;try{sel=selectedSkus(item,selection)}catch(_e){return[]}
+  return (Array.isArray(sel)?sel:[]).filter(sku=>{
+    const st=pricingNum(sku&&sku.stock);return st===null||st>0})}
+function imagePlanSelectionFingerprint(item,selection){
+  const sel=selectableSkusOf(item,selection);
+  if(sel===null)return null;
+  return{selectedSkuIds:planIdList(sel.map(x=>x&&x.skuId)),
+    colors:planColorList(sel.map(x=>x&&x.color)),
+    selectedSpecValues:planIdList(sel.map(x=>x&&x.specValue)),
+    skuCount:sel.length}}
+function imagePlanStale(plan,item,opts){
+  const o=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};
+  if(!plan||typeof plan!=="object"||Array.isArray(plan))return{stale:false};
+  const status=safe(plan.status,20);
+  if(status!=="approved"&&status!=="done")return{stale:false,status:status||"draft"};
+  const fpIds=planIdList(plan.selectedSkuIds);
+  const fpColors=planColorList(plan.colors);
+  const fpSpecs=planIdList(plan.selectedSpecValues);
+  const fingerprint={selectedSkuIds:fpIds,colors:fpColors,selectedSpecValues:fpSpecs};
+  const staleOut=(reason,current)=>({stale:true,status,code:"IMAGE_PLAN_STALE",reason,
+    fingerprint,...(current?{current}:{})});
+  if(!fpIds.length&&!fpSpecs.length)
+    return staleOut("已批生图策划无筛选指纹（selectedSkuIds 未绑定批准时规格集），无法确认批准仍对应当前筛选，须按当前规格重新批图");
+  const fp=imagePlanSelectionFingerprint(item,o.specSelection);
+  let curIds,curColors,curSpecs;
+  if(fp){
+    if(!fp.skuCount)
+      return staleOut("当前筛选∩有库存可选规格为空（规格消失/全部库存0/筛选无命中），已批生图策划已失效，须恢复规格或按剩余规格重新批图",fp);
+    curIds=fp.selectedSkuIds;curColors=fp.colors;curSpecs=fp.selectedSpecValues;
+  }else{
+    const selIds=planIdList(item&&item.specSelection&&item.specSelection.selectedSkuIds);
+    const optColors=planColorList([...(Array.isArray(o.selectedColors)?o.selectedColors:[]),
+      ...(Array.isArray(o.colors)?o.colors:[]),
+      ...(Array.isArray(item&&item.selectedColors)?item.selectedColors:[])]);
+    if(selIds.length){curIds=selIds;curColors=optColors;curSpecs=[]}
+    else if(optColors.length&&fpColors.length){curIds=fpIds;curColors=optColors;curSpecs=fpSpecs}
+    else return staleOut("无法核当前筛选规格集（缺 skus/specSelection），已批生图策划按未验证处理，须按当前规格重新批图");
+  }
+  const current={selectedSkuIds:curIds,colors:curColors,selectedSpecValues:curSpecs};
+  const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+  if(fpIds.length&&!sameSet(fpIds,curIds)){
+    const removed=fpIds.filter(x=>!curIds.includes(x));
+    const added=curIds.filter(x=>!fpIds.includes(x));
+    return staleOut("规格已变（批准时 "+fpIds.join("、")+"，当前可选 "+(curIds.join("、")||"无")
+      +(removed.length?"；已剔除 "+removed.join("、"):"")+(added.length?"；新增 "+added.join("、"):"")
+      +"），已批生图策划已失效，须按当前规格重新批图",current);
+  }
+  if(!fpIds.length&&fpSpecs.length&&curSpecs.length&&!sameSet(fpSpecs,curSpecs))
+    return staleOut("规格已变（批准时 "+fpSpecs.join("、")+"，当前可选 "+curSpecs.join("、")
+      +"），已批生图策划已失效，须按当前规格重新批图",current);
+  if(fpColors.length&&curColors.length&&!sameSet(fpColors,curColors))
+    return staleOut("颜色已变（批准时 "+fpColors.join("、")+"，当前可选 "+curColors.join("、")
+      +"），已批生图策划已失效，须按当前规格重新批图",current);
+  return{stale:false,status,fingerprint,current}}
+function degradedStaleImagePlan(plan,item,info,selection){
+  const reason=(info&&info.reason)||"规格已变，已批生图策划已失效，须按当前规格重新批图";
+  const previousStatus=safe(plan&&plan.status,20)||"approved";
+  try{
+    const r=cleanImagePlan({...(plan||{}),status:"draft",stale:true,staleReason:reason,previousStatus},
+      plan,{item,specSelection:selection});
+    if(r&&!r.error&&r.imagePlan)
+      return{...r.imagePlan,status:"draft",stale:true,staleReason:reason,previousStatus};
+  }catch(_e){}
+  return{...(plan||{}),status:"draft",stale:true,staleReason:reason,previousStatus}}
+/* next31 B：系统已知被筛图集（未选 sku.image + variantImages 未选规格图）。
+   与选中规格已知图同 URL 的共享图不算被筛（身份不唯一不假装知道）。 */
+function screenedKnownImageKeys(item,selSkus){
+  const selIds=new Set((Array.isArray(selSkus)?selSkus:[]).map(x=>String(x&&x.skuId)).filter(Boolean));
+  const keys=new Set(),keep=new Set();
+  const add=(set,u)=>{const k=canonicalImageKey(u);if(k)set.add(k)};
+  const viList=item&&item.imageState&&Array.isArray(item.imageState.variantImages)
+    ?item.imageState.variantImages:[];
+  const viUrls=vi=>[vi&&vi.mainImage,vi&&vi.primaryImage,
+    ...(Array.isArray(vi&&vi.images)?vi.images:[]),
+    ...(Array.isArray(vi&&vi.gallery)?vi.gallery:[])];
+  for(const sku of(Array.isArray(item&&item.skus)?item.skus:[])){
+    if(!sku||!sku.skuId)continue;
+    if(selIds.has(String(sku.skuId)))add(keep,sku.image);else add(keys,sku.image);
+  }
+  for(const vi of viList){
+    if(!vi||!vi.skuId)continue;
+    const target=selIds.has(String(vi.skuId))?keep:keys;
+    for(const u of viUrls(vi))add(target,u);
+  }
+  for(const k of keep)keys.delete(k);
+  return keys}
+function cleanOralAssertion(v){
+  if(!v||typeof v!=="object"||Array.isArray(v))return null;
+  const coveredSkuIds=planIdList(v.coveredSkuIds);
+  const primaryImage=cleanHttpsUrl(v.primaryImage);
+  const poolImages=(Array.isArray(v.poolImages)?v.poolImages:[])
+    .map(u=>cleanHttpsUrl(u)).filter(Boolean).slice(0,20);
+  const variantPrimaryImages=(Array.isArray(v.variantPrimaryImages)?v.variantPrimaryImages:[])
+    .map(u=>cleanHttpsUrl(u)).filter(Boolean).slice(0,50);
+  if(!coveredSkuIds.length&&!primaryImage&&!poolImages.length)return null;
+  return{coveredSkuIds,primaryImage,poolImages,
+    ...(variantPrimaryImages.length?{variantPrimaryImages}:{})}}
+/* next31 C：预览货号 peek 不消费序号，展示层一律标注暂定。 */
+function offerIdsProvisionalNote(){
+  return "货号为暂定（预览未预留序号），提交时若撞号自动顺延重新分配，以提交回执为准"}
+/* next31 C：deps/内存批量 reserve 替身。扫 items 全集草稿占用（批外占用
+   纳入 used）+ 同批滚动，语义与锁内 reserveBatchOfferIdsInStore 对齐；
+   生产路由/定时器仍传锁内版本。 */
+function reserveBatchOfferIdsLocal(entries,items,ops){
+  const ready=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.ready);
+  const excludeIds=ready.map(e=>e.itemId);
+  const usedByStore=new Map();const draftPatches=[];
+  const usedFor=storeName=>{
+    if(!usedByStore.has(storeName))
+      usedByStore.set(storeName,scanUsedOfferIds(items,(ops&&ops.records)||[],storeName,excludeIds));
+    return usedByStore.get(storeName)};
+  for(const e of ready){
+    const storeName=e.store==="new"?"new":"old";
+    const cfg=(ops&&ops.offerNoConfigs&&ops.offerNoConfigs[storeName])||defaultOfferNoConfig(storeName);
+    const draft=e._draft&&typeof e._draft==="object"?e._draft
+      :((Array.isArray(items)?items:[]).find(x=>x&&String(x.id)===String(e.itemId))||{}).listingDraft;
+    if(!draft)return{error:"批量货号预留失败：商品 "+(e.itemId||"")+" 草稿不可读，整批未提交"};
+    const r=reserveOfferIdsForDraft({cfg,draft,usedOfferIds:[...usedFor(storeName)]});
+    if(r.error)return{error:"批量货号预留失败："+r.error+"（商品 "+(e.itemId||"")+"），整批未提交"};
+    for(const id of r.offerIds)usedFor(storeName).add(id);
+    if(r.renumbered){
+      e._draft=r.draft;draftPatches.push({itemId:e.itemId,listingDraft:r.draft});
+      e.offerId=r.offerIds[0]||e.offerId;e.offerIds=[...new Set(r.offerIds)];
+      e.offerIdRenumbered=r.message;
+      for(const item of importEntryItems(e)){
+        if(item&&typeof item.offer_id==="string"&&r.mapping.has(item.offer_id))
+          item.offer_id=r.mapping.get(item.offer_id);
+        if(item&&Array.isArray(item.attributes))for(const a of item.attributes){
+          if(a&&Number(a.id)===9024&&Array.isArray(a.values))for(const v of a.values){
+            if(v&&typeof v.value==="string"&&r.mapping.has(v.value.trim()))
+              v.value=r.mapping.get(v.value.trim());
+          }
+        }
+      }
+      if(e.importItem&&e.importItems&&e.importItems.length)e.importItem=e.importItems[0];
+    }
+  }
+  return{draftPatches,release:()=>{}}}
+
 const oralSubmitInFlight=new Set();
 let batchSubmitInFlight=false;
 const IMPORT_SUBMIT_MAX_CONC=4;
@@ -1028,6 +1187,42 @@ async function submitListing(item,opts){
           message:"草稿按当前筛选/证据重检未就绪："+(cleaned.errors||[]).map(e=>e.message).join("；")};
       item={...item,listingDraft:cleaned};
     }
+  }
+  /* next31 A 中央门禁（连带口头/HTTP/MCP adapter）：approved/done 计划
+     stale 拦截；imageState 有生图事实时补调 validateImageSubmissionGates
+     与 preflight 对齐（已知被筛成品图不得进上游）。无计划/draft 不新增拦截，
+     纯口头无 imageState 不误拦。 */
+  {
+    const gateErrors=[];
+    const planIn=item&&typeof item==="object"?safeGet(item,"imagePlan"):undefined;
+    if(planIn&&planIn!==UNREADABLE&&typeof planIn==="object"&&!Array.isArray(planIn)){
+      const staleInfo=imagePlanStale(planIn,item);
+      if(staleInfo.stale)gateErrors.push({field:"imagePlan",message:staleInfo.reason});
+    }
+    const imgState=item&&typeof item==="object"?safeGet(item,"imageState"):undefined;
+    if(imgState&&imgState!==UNREADABLE&&typeof imgState==="object"&&!Array.isArray(imgState)
+        &&(imgState.sampleApproved===true
+          ||(Array.isArray(imgState.images)&&imgState.images.length)
+          ||(Array.isArray(imgState.variantImages)&&imgState.variantImages.length))){
+      let sel=selectedSkus(item);
+      if(!sel.length){
+        const draftVars=item.listingDraft&&Array.isArray(item.listingDraft.variants)
+          ?item.listingDraft.variants:[];
+        const byId=new Map((Array.isArray(item.skus)?item.skus:[])
+          .filter(x=>x&&x.skuId).map(x=>[String(x.skuId),x]));
+        sel=draftVars.map(v=>v&&v.skuId?(byId.get(String(v.skuId))||{skuId:String(v.skuId)}):null)
+          .filter(Boolean);
+      }
+      if(sel.length){
+        const imgGate=validateImageSubmissionGates(imgState,sel,item.skus);
+        if(!imgGate.ok)for(const reason of imgGate.reasons)
+          gateErrors.push({field:"imageState",message:reason});
+      }
+    }
+    if(gateErrors.length)
+      return{dryRun:true,ok:false,submitted:false,code:"IMAGE_PLAN_OR_SUBMISSION_GATE",
+        errors:gateErrors,
+        message:"生图计划/成品图门禁拦截，未调上游："+gateErrors.map(e=>e.message).join("；")};
   }
   const built=buildOzonImportItems(item);
   if(!built.ok)return{...built,submitted:false};
@@ -1540,22 +1735,44 @@ function selectBatchItems(items,body){
   if(/全部|所有|全店|采集箱/.test(text))return list.slice();
   if(text){
     const hits=[];let indeterminate=anyUnread;
+    const hitKinds=new Map();const offerHitItems=new Map();
     for(const x of list){
-      let hit=false;
+      let hit=false;const kinds=new Set();
       const id=safeGet(x,"id");
       if(id===UNREADABLE)indeterminate=true;
       else if(id!==null&&id!==undefined&&id!==""){
-        const s=batchStr(id);if(s!==null&&text.includes(s))hit=true}
-      if(!hit){
-        const title=safeGet(x,"title");
-        if(title===UNREADABLE)indeterminate=true;
-        else{const s=batchStr(title);if(s&&text.includes(s))hit=true}}
-      if(!hit){
-        const o=batchDraftOfferId(x);
-        if(o.unreadable)indeterminate=true;
-        else{const s=batchStr(o.value);if(s&&text.includes(s))hit=true}}
-      if(hit)hits.push(x)}
-    if(hits.length)return hits;
+        const s=batchStr(id);if(s!==null&&text.includes(s)){hit=true;kinds.add("id")}}
+      const title=safeGet(x,"title");
+      if(title===UNREADABLE)indeterminate=true;
+      else{const s=batchStr(title);if(s&&text.includes(s)){hit=true;kinds.add("title")}}
+      const o=batchDraftOfferId(x);
+      if(o.unreadable)indeterminate=true;
+      else{const s=batchStr(o.value);
+        if(s&&text.includes(s)){hit=true;kinds.add("offerId");
+          if(!offerHitItems.has(s))offerHitItems.set(s,[]);
+          offerHitItems.get(s).push(x)}}
+      if(hit){hits.push(x);hitKinds.set(x,kinds)}}
+    if(hits.length){
+      /* next31 C：按预览货号命中多件同号不全选。恰一件另有 id/标题命中
+         可消歧时只选该件；否则返回空选+歧义标记，调用方明示按标题/itemId 指认。 */
+      const ambiguousOfferIds=[];const drop=new Set();
+      for(const[oid,group]of offerHitItems){
+        if(group.length<2)continue;
+        const distinguished=group.filter(x=>{
+          const k=hitKinds.get(x);return k&&(k.has("id")||k.has("title"))});
+        if(distinguished.length===1){
+          for(const x of group)if(x!==distinguished[0])drop.add(x);
+        }else ambiguousOfferIds.push(oid);
+      }
+      if(ambiguousOfferIds.length){
+        const out=[];
+        out.ambiguous=true;out.ambiguousOfferIds=ambiguousOfferIds;
+        out.message="货号 "+ambiguousOfferIds.join("、")+" 命中多件同号商品（预览货号暂定未预留），"
+          +"无法按号指认一件，未选中任何商品；请按商品标题或 itemId 指认";
+        return out;
+      }
+      return hits.filter(x=>!drop.has(x));
+    }
     if(indeterminate)return[];
     const kw=text.replace(/上架|批量|表格|定时|口袋里的纽扣|Пуговка в кармашке|TimeLife Gear|新店|老店|提交|草稿/gi,"").trim();
     if(kw.length>=2)return list.filter(x=>{
@@ -1798,6 +2015,10 @@ function batchPreview(items,body,templates){
     if(!selected.length)return{ok:false,status:422,message:"表格行未匹配到采集箱商品（按商品ID/标题/offerId 匹配）",tableRows}}
   else{
     selected=selectBatchItems(items,b);
+    if(selected&&selected.ambiguous)
+      return{ok:false,status:422,code:"ambiguous_offer_id",
+        ambiguousOfferIds:selected.ambiguousOfferIds||[],
+        message:selected.message||"货号命中多件同号商品，请按商品标题或 itemId 指认"};
     if(tpl)selected=selected.map(it=>{
       const o=snapItem(it);
       const dv=safeGet(it,"listingDraft");
@@ -1843,20 +2064,41 @@ function batchPreview(items,body,templates){
       if(ov)variantOfferIds.push(ov)}
     /* next29 plain/表格/模板统一 reclean+评级门禁：陈旧 ready 与评级≤80/缺失不再 ready */
     let recleanErrors=[];
+    /* next31 A：batch 直发 import 不经 submitListing，stale 计划与生图
+       事实图门禁在此同口径拦截；无计划/draft/纯口头无 imageState 不新增拦截。 */
+    {
+      const planIn=safeGet(it,"imagePlan");
+      if(planIn&&planIn!==UNREADABLE&&typeof planIn==="object"&&!Array.isArray(planIn)){
+        const staleInfo=imagePlanStale(planIn,it);
+        if(staleInfo.stale)recleanErrors.push({field:"imagePlan",message:staleInfo.reason});
+      }
+      const imgState=safeGet(it,"imageState");
+      if(imgState&&imgState!==UNREADABLE&&typeof imgState==="object"&&!Array.isArray(imgState)
+          &&(imgState.sampleApproved===true
+            ||(Array.isArray(imgState.images)&&imgState.images.length)
+            ||(Array.isArray(imgState.variantImages)&&imgState.variantImages.length))){
+        const sel=selectedSkus(it);
+        if(sel.length){
+          const imgGate=validateImageSubmissionGates(imgState,sel,it.skus);
+          if(!imgGate.ok)for(const reason of imgGate.reasons)
+            recleanErrors.push({field:"imageState",message:reason});
+        }
+      }
+    }
     if(draftOk){
       try{
         const sel=it.specSelection;
         const ctx=(sel&&typeof sel==="object"&&!Array.isArray(sel)&&(sel.axes||(Array.isArray(sel.selectedSkuIds)&&sel.selectedSkuIds.length)))
           ?{...it,specSelection:{...sel,matchedSkuCount:selectedSkus(it).length}}:it;
         const cleaned=cleanListingDraft(draftV,ctx);
-        if(cleaned.status!=="ready_to_submit")recleanErrors=cleaned.errors||[{field:"listingDraft",message:"草稿未就绪"}];
+        if(cleaned.status!=="ready_to_submit")recleanErrors=[...recleanErrors,...(cleaned.errors||[{field:"listingDraft",message:"草稿未就绪"}])];
         else{
           it.listingDraft=cleaned;
           const rating=cleaned.contentRating&&typeof cleaned.contentRating.rating==="number"?cleaned.contentRating.rating:null;
-          if(rating===null)recleanErrors=[{field:"contentRating",message:"内容评级缺失（须 >80），请重新生成预览"}];
-          else if(rating<=80)recleanErrors=[{field:"contentRating",message:"内容评级估算 "+rating+" 分 ≤80，强制拦截提交（须 >80）"}];
+          if(rating===null)recleanErrors=[...recleanErrors,{field:"contentRating",message:"内容评级缺失（须 >80），请重新生成预览"}];
+          else if(rating<=80)recleanErrors=[...recleanErrors,{field:"contentRating",message:"内容评级估算 "+rating+" 分 ≤80，强制拦截提交（须 >80）"}];
         }
-      }catch(_e){recleanErrors=[{field:"listingDraft",message:"草稿不可读"}]}
+      }catch(_e){recleanErrors=[...recleanErrors,{field:"listingDraft",message:"草稿不可读"}]}
     }
     let built;
     if(recleanErrors.length)built={ok:false,errors:recleanErrors};
@@ -1880,6 +2122,16 @@ function batchPreview(items,body,templates){
       /* next29 多变体全集：importItems 全部变体，importItem 仅兼容首件 */
       importItems:built.ok&&!unreadField&&Array.isArray(built.items)?built.items:[],
       importItem:built.ok&&!unreadField?(Array.isArray(built.items)?built.items[0]:null):null};
+    /* next31 C：单 entry import items>100 不拆变体整片照发，预览期明示
+       需拆变体分批（100/片为自设保守闸、非上游上限，见分片注释）。 */
+    const rawVariantCount=vScan?vScan.length:0;
+    if(entry.importItems.length>IMPORT_ITEMS_PER_SHARD||rawVariantCount>IMPORT_ITEMS_PER_SHARD){
+      entry.importItemsTooLarge=true;entry.needsVariantSplit=true;
+      entry.warnings=[...(entry.warnings||[]),{field:"importItems",
+        message:"单件变体/import items "+Math.max(entry.importItems.length,rawVariantCount)
+          +" 个超过每片 "+IMPORT_ITEMS_PER_SHARD
+          +" 个自设保守闸（非上游上限），不拆变体将整片发送；须拆变体分批上架"}];
+    }
     /* next30 草稿快照非枚举挂载：reserve 顺延回写用，不进预览 JSON */
     try{Object.defineProperty(entry,"_draft",{value:it.listingDraft,enumerable:false,writable:true})}catch(_e){}
     return entry});
@@ -1925,6 +2177,7 @@ function batchPreview(items,body,templates){
       e.offerIdCollision=[...new Set(dups)];
       e.warnings=[...(e.warnings||[]),{field:"offerId",
         message:"同店铺存在重复 offer_id: "+[...new Set(dups)].join(", ")+"，提交时将自动顺延重新分配"}]}}
+  const oversizeEntries=entries.filter(e=>e.needsVariantSplit);
   const readyCount=entries.filter(e=>e.ready).length;
   const readyEntries=entries.filter(e=>e.ready);
   const importItemsTotal=readyEntries.reduce((n,e)=>n+importEntryItems(e).length,0);
@@ -1941,6 +2194,8 @@ function batchPreview(items,body,templates){
     message="批量预览：共 "+selectedTotal+" 件，仅预览前 100 件（漏 "+omittedCount+" 件，须分批）；前100中 "+readyCount+"/"+entries.length+" 件可提交"+shardNote+"；未真提交，确认须 confirm=true";
   else
     message="批量预览："+readyCount+"/"+entries.length+" 件可提交"+shardNote+"；未真提交，确认须 confirm=true";
+  if(oversizeEntries.length)
+    message+="；注意 "+oversizeEntries.length+" 件单件 import items 超过 "+IMPORT_ITEMS_PER_SHARD+" 个，需拆变体分批上架（自设保守闸、非上游上限）";
   const res={ok:true,dryRun:true,submitted:false,total:entries.length,selectedTotal,truncated,omittedCount,
     ready:readyCount,entries,tableRows,message,importItemsTotal,estimatedImportBytes,
     importShardCount,importItemsPerShard:IMPORT_ITEMS_PER_SHARD,lotmiRequestMaxBytes:LOTMI_REQUEST_MAX_BYTES};
@@ -2004,50 +2259,19 @@ async function submitListingBatch(items,body,opts){
   if(fetchFnV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 fetchFn 不可读，整批未提交"};
   const configOverrideV=safeGet(o,"configOverride");
   if(configOverrideV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 configOverride 不可读，整批未提交"};
-  /* next30 提交前 reserve：路由/定时传锁内扫全店版本；无回调时本地兜底
-     只防同批撞号（滚动 used）。撞号顺延改 importItems/9024，草稿补丁回调用方落盘。 */
+  /* next31 C：confirm=true 必须有 reserve 回调（生产路由/定时传锁内扫
+     全店版本，deps 测试传 reserveBatchOfferIdsLocal 内存版）。无回调旧兜底
+     只防同批撞号、看不见批外占用会覆盖他卡，改为明示拒绝整批未提交。 */
   const reserveFnV=safeGet(o,"reserveOfferIds");
   if(reserveFnV===UNREADABLE)return{ok:false,submitted:false,status:422,entries:prev.entries,message:"批量提交选项 reserveOfferIds 不可读，整批未提交"};
+  if(typeof reserveFnV!=="function")
+    return{ok:false,submitted:false,status:422,code:"reserve_callback_required",entries:prev.entries,
+      message:"批量提交缺少货号预留回调（reserveOfferIds），整批未提交；预览货号为暂定，须经 reserve 顺延防撞后才能真提交"};
   let reserveResult=null;
-  if(typeof reserveFnV==="function"){
-    try{reserveResult=await reserveFnV(ready,items)}
-    catch(e){let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){}
-      return{ok:false,submitted:false,status:422,entries:prev.entries,
-        message:"批量货号预留失败，整批未提交"+(em?"："+safe(em,200):"")}}
-  }else{
-    const usedByStore=new Map();const draftPatches=[];
-    for(const e of ready){
-      const storeName=e.store==="new"?"new":"old";
-      if(!usedByStore.has(storeName))usedByStore.set(storeName,new Set());
-      const used=usedByStore.get(storeName);
-      const cfg=(o.offerNoConfigs&&o.offerNoConfigs[storeName])||defaultOfferNoConfig(storeName);
-      const draft=e._draft&&typeof e._draft==="object"?e._draft
-        :((Array.isArray(items)?items:[]).find(x=>x&&String(x.id)===String(e.itemId))||{}).listingDraft;
-      if(!draft)return{ok:false,submitted:false,status:422,entries:prev.entries,
-        message:"批量货号预留失败：商品 "+(e.itemId||"")+" 草稿不可读，整批未提交"};
-      const r=reserveOfferIdsForDraft({cfg,draft,usedOfferIds:[...used],date:o.reserveDate});
-      if(r.error)return{ok:false,submitted:false,status:422,entries:prev.entries,
-        message:"批量货号预留失败："+r.error+"（商品 "+(e.itemId||"")+"），整批未提交"};
-      for(const id of r.offerIds)used.add(id);
-      if(r.renumbered){
-        e._draft=r.draft;draftPatches.push({itemId:e.itemId,listingDraft:r.draft});
-        e.offerId=r.offerIds[0]||e.offerId;e.offerIds=[...new Set(r.offerIds)];
-        e.offerIdRenumbered=r.message;
-        for(const item of importEntryItems(e)){
-          if(item&&typeof item.offer_id==="string"&&r.mapping.has(item.offer_id))
-            item.offer_id=r.mapping.get(item.offer_id);
-          if(item&&Array.isArray(item.attributes))for(const a of item.attributes){
-            if(a&&Number(a.id)===9024&&Array.isArray(a.values))for(const v of a.values){
-              if(v&&typeof v.value==="string"&&r.mapping.has(v.value.trim()))
-                v.value=r.mapping.get(v.value.trim());
-            }
-          }
-        }
-        if(e.importItem&&e.importItems&&e.importItems.length)e.importItem=e.importItems[0];
-      }
-    }
-    reserveResult={draftPatches,release:()=>{}};
-  }
+  try{reserveResult=await reserveFnV(ready,items)}
+  catch(e){let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){}
+    return{ok:false,submitted:false,status:422,entries:prev.entries,
+      message:"批量货号预留失败，整批未提交"+(em?"："+safe(em,200):"")}}
   if(reserveResult&&reserveResult.error)
     return{ok:false,submitted:false,status:422,entries:prev.entries,message:reserveResult.error};
   /* next30 分片发送：entry 为单位、≤100 items/片、字节与 lotmi 预检对齐；
@@ -2580,10 +2804,13 @@ function cleanAssetLifecycleForRead(lc){
       const evSku=typeof (lcEv.sku||lc.evidenceSku)==="string"?safe(lcEv.sku||lc.evidenceSku,80):"";
       const evFiles=(Array.isArray(lcEv.files)?lcEv.files:(Array.isArray(lc.evidenceFiles)?lc.evidenceFiles:[]))
         .slice(0,60).filter(f=>f&&typeof f==="object"&&!Array.isArray(f))
-        .map(f=>({kind:safe(f.kind,40),name:safe(f.name,160)}));
+        .map(f=>({kind:safe(f.kind,40),name:safe(f.name,160),
+          ...(safe(f.skuId,120)?{skuId:safe(f.skuId,120)}:{}),
+          ...(cleanHttpsUrl(f.url)?{url:cleanHttpsUrl(f.url)}:{})}));
       return{evidenceStatus:lc.evidenceStatus==="ready"?"ready":"pending",
         evidence:{storage:"yandex",sku:evSku,path:evSku?"/evidence-sku/"+evSku+"/":"",
           status:lc.evidenceStatus==="ready"?"ready":"pending",files:evFiles,
+          ...(cleanOralAssertion(lcEv.oralAssertion)?{oralAssertion:cleanOralAssertion(lcEv.oralAssertion)}:{}),
           ...(((Array.isArray(lcEv.coveredSkuIds)&&lcEv.coveredSkuIds.length)||(Array.isArray(lc.evidenceCoveredSkuIds)&&lc.evidenceCoveredSkuIds.length))
             ?{coveredSkuIds:(Array.isArray(lcEv.coveredSkuIds)&&lcEv.coveredSkuIds.length)?lcEv.coveredSkuIds:lc.evidenceCoveredSkuIds}:{})},
         evidenceSku:evSku,evidenceFiles:evFiles,assets:oralAssets,
@@ -2609,7 +2836,9 @@ function cleanAssetLifecycleForRead(lc){
       const lcFiles=Array.isArray(lcEv.files)?lcEv.files:(Array.isArray(lc.evidenceFiles)?lc.evidenceFiles:null);
       if((!out.evidence.files||!out.evidence.files.length)&&lcFiles&&lcFiles.length)
         out.evidence.files=lcFiles.slice(0,60).filter(f=>f&&typeof f==="object"&&!Array.isArray(f))
-          .map(f=>({kind:safe(f.kind,40),name:safe(f.name,160)}));
+          .map(f=>({kind:safe(f.kind,40),name:safe(f.name,160),
+          ...(safe(f.skuId,120)?{skuId:safe(f.skuId,120)}:{}),
+          ...(cleanHttpsUrl(f.url)?{url:cleanHttpsUrl(f.url)}:{})}));
       if(out.evidence.sku&&!out.evidence.path)out.evidence.path="/evidence-sku/"+out.evidence.sku+"/";
       const cov=(Array.isArray(lcEv.coveredSkuIds)&&lcEv.coveredSkuIds.length)?lcEv.coveredSkuIds
         :(Array.isArray(lc.evidenceCoveredSkuIds)?lc.evidenceCoveredSkuIds:[]);
@@ -2671,11 +2900,21 @@ function strictOrigUpdatedAt(v,maxFutureMs=300000){
   if(Number.isNaN(t)||t<Date.UTC(2020,0,1)||t>Date.now()+maxFutureMs)return "";
   return new Date(t).toISOString();
 }
-function cleanImagePlanForRead(plan){
+function cleanImagePlanForRead(plan,item){
   if(!plan||typeof plan!=="object"||Array.isArray(plan))return null;
   const r=cleanImagePlan(plan,plan);
   if(!r||r.error||!r.imagePlan)return null;
   const out={...r.imagePlan};
+  /* next31 A 读模型：指纹透传（clean 已保留），approved/done 按当前
+     筛选标 stale，存量无指纹计划不再原样回显 approved 无标记。 */
+  if(item&&typeof item==="object"){
+    const staleInfo=imagePlanStale(out,item);
+    if(out.status==="approved"||out.status==="done"){
+      out.stale=staleInfo.stale===true;
+      if(staleInfo.stale)out.staleReason=staleInfo.reason;
+      else delete out.staleReason;
+    }
+  }
   const rules=isValidStoredImagePlanRules(plan.rules)?[...plan.rules]:out.rules;
   out.rules=rules;
   out.prompt=buildImagePlanPromptWithRules(out,rules);
@@ -2781,7 +3020,7 @@ function publicInboxItem_raw(item){
     catch{out.assetLifecycle=null;}
   }
   if(has("imagePlan")){
-    try{out.imagePlan=cleanImagePlanForRead(item.imagePlan);}
+    try{out.imagePlan=cleanImagePlanForRead(item.imagePlan,item);}
     catch{out.imagePlan=null;}
   }
   if(has("specSelection")){
@@ -3015,7 +3254,9 @@ async function processDueSchedules(now,deps){
         try{
           r=await submitListingBatch(items,sch,{confirm:true,allowPartial:sch.allowPartial===true,
             templates:ops.templates,fetchFn:snapFetchFn,configOverride:snapConfigOverride,
-            ...(depsOps?{}:{reserveOfferIds:entries=>reserveBatchOfferIdsInStore(entries,items)})});
+            reserveOfferIds:depsOps
+              ?entries=>reserveBatchOfferIdsLocal(entries,items,ops)
+              :entries=>reserveBatchOfferIdsInStore(entries,items)});
         }catch(e){
           let em="";try{em=typeof e.message==="string"?e.message:""}catch(_e){em=""}
           r={ok:false,submitted:false,results:[],message:"定时提交异常，结果未知请核对后再重试"+(em?"："+safe(em,200):"")};
@@ -10426,13 +10667,26 @@ function autoCollectChain(rawItem,instruction,opts){
     draftFill.categoryKind=category.templateKind;
   }
   const listingDraft=Object.keys(draftFill).length?{...(curDraft||{}),...draftFill}:null;
-  let imagePlan=null;
+  let imagePlan=null;let imageStatePatch=null;let stalePlanInfo=null;
   const curPlanRaw=safeGet(item,"imagePlan");
   const curPlan=curPlanRaw&&typeof curPlanRaw==="object"&&!Array.isArray(curPlanRaw)?curPlanRaw:null;
+  /* next31 A：已批计划按当前筛选∩库存>0 指纹判定 stale（不再锚旧草稿
+     变体集+文本子串）；stale 时降级重生成 draft 使调用方真正 patch，
+     并撤销样张批准，警告进 missing+summary。 */
+  if(curPlan&&(curPlan.status==="approved"||curPlan.status==="done")){
+    const info=imagePlanStale(curPlan,{...item,specSelection});
+    if(info.stale)stalePlanInfo=info;
+  }
   const planIsDraft=Boolean(!curPlan||!curPlan.status||curPlan.status==="draft");
   const narrowDraftPlan=Boolean((hasPricingDrop||variantSetChanged)&&planIsDraft&&curPlan&&Array.isArray(curPlan.shots)&&curPlan.shots.length>0);
-  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)))&&!narrowDraftPlan;
-  if(hasExistingPlan&&(hasPricingDrop||variantSetChanged)){
+  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)))&&!narrowDraftPlan&&!stalePlanInfo;
+  if(stalePlanInfo){
+    const warn="规格已变，已批生图策划已失效降级为草案，样张批准已撤销，须按当前规格重新批图（"+stalePlanInfo.reason+"）";
+    missing.push(warn);notes.push(warn);
+    const curImgState=safeGet(item,"imageState");
+    imageStatePatch={...(curImgState&&typeof curImgState==="object"&&!Array.isArray(curImgState)?curImgState:{}),
+      sampleApproved:false};
+  }else if(hasExistingPlan&&(hasPricingDrop||variantSetChanged)){
     const droppedLabels=[...new Set([...pricingVariants.filter(v=>v.error).flatMap(v=>[v.specValue,(copy.variants&&copy.variants[v.sourceIndex]&&copy.variants[v.sourceIndex].color)||""]),...droppedVariantSpecs,...droppedVariantSpecs.map(sp=>{const m=sp.match(/^(粉色|蓝色|绿色|红色|黑色|白色|黄色|紫色|灰色|橙色)/);return m?m[1]:""})])].filter(Boolean);
     const planText=JSON.stringify({shots:curPlan.shots||[],colors:curPlan.colors||[]});
     if(droppedLabels.some(l=>planText.includes(l)))missing.push("现有生图策划（"+(curPlan.status||"draft")+"）仍含已剔除规格/颜色，未自动覆盖已批策划，提交前须按剩余规格重新批图");
@@ -10510,13 +10764,23 @@ function autoCollectChain(rawItem,instruction,opts){
       "右下透明Logo",
       "俄语标注柔和"
     ].join("；");
-    const planRes=cleanImagePlan({status:"draft",designLanguage,instruction:typeof instruction==="string"?instruction:"",shots,colors},curPlan);
-    if(planRes.error)missing.push("生图策划草案校验未通过："+planRes.error);
-    else imagePlan=planRes.imagePlan;
+    const planRes=cleanImagePlan({status:"draft",designLanguage,instruction:typeof instruction==="string"?instruction:"",shots,colors},curPlan,
+      {item,specSelection,colors});
+    if(planRes.error){
+      missing.push("生图策划草案校验未通过："+planRes.error);
+      if(stalePlanInfo)imagePlan=degradedStaleImagePlan(curPlan,item,stalePlanInfo,specSelection);
+    }else{
+      imagePlan=planRes.imagePlan;
+      if(stalePlanInfo)imagePlan={...imagePlan,stale:true,staleReason:stalePlanInfo.reason,
+        previousStatus:curPlan.status};
+    }
   }
   const priceTxt=priced.length?priced.map(v=>"「"+v.specValue+"」"+(v.weightEstimated?"[借估"+v.weightG+"g]":"["+v.weightG+"g]")+"卡价 ¥"+v.cardPrice+" 最高价 ¥"+v.maxPrice+" 税后净 ¥"+v.profitAfterVat).join("；"):"定价未生成（缺采购价）";
-  const summary="一条链（全自动）：类目 "+category.categoryName+"("+category.categoryId+") · 属性 "+autoAttributes.length+" 项 · 规格 "+selSkus.length+" 个 SKU · "+priceTxt+(effectiveCopy.titleRu?" · 标题("+category.templateKind+")已生成":" · 标题未生成")+" · 待用户主聊天批样张";
+  const summary="一条链（全自动）：类目 "+category.categoryName+"("+category.categoryId+") · 属性 "+autoAttributes.length+" 项 · 规格 "+selSkus.length+" 个 SKU · "+priceTxt+(effectiveCopy.titleRu?" · 标题("+category.templateKind+")已生成":" · 标题未生成")+" · 待用户主聊天批样张"
+    +(stalePlanInfo?" · ⚠规格已变，已批生图策划已失效降级为草案，样张批准已撤销，须按当前规格重新批图":"");
   return{category,attributes:autoAttributes,specSelection,selectedSkuCount:selSkus.length,pricing,pricingCalc,pricingTiers,pricingVariants,estimatedWeights,targetProfitAfterVat,weightAssignments,skus:safeGet(item,"skus"),threeNumbers:threeNums,packageInfo:safeGet(item,"packageInfo")||null,packageDimensions,sourceAttributes:safeGet(item,"attributes")||[],listingDraft,imagePlan,
+    ...(imageStatePatch?{imageState:imageStatePatch}:{}),
+    ...(stalePlanInfo?{imagePlanStale:stalePlanInfo}:{}),
     copy:{titleRu:effectiveCopy.titleRu||"",hashtags:effectiveCopy.hashtags||[],descriptionRu:effectiveCopy.descriptionRu||"",variants:effectiveCopy.variants||[],templateKind:category.templateKind,source:copy.source||"rule"},
     userActionRequired:"sample_approval_only",
     missing,notes,summary,ranAt:new Date().toISOString()}}
@@ -10906,14 +11170,81 @@ async function buildOralListing(item,parsed,ops,opts){
     notes.push("库存默认 100，忽略预设库存 "+tpl.stock+"；口头说库存数才覆盖");
   const warehouseId=parsed.overrides.warehouseId||(tpl&&tpl.warehouseId)||STORE_WAREHOUSE[storeName].id;
   const warehouseName=parsed.overrides.warehouseName||(tpl&&tpl.warehouseName)||STORE_WAREHOUSE[storeName].name;
-  const skuImages=(selSkus||[]).map(x=>x&&x.image).filter(u=>/^https:/.test(u||""));
-  const oralImages=(parsed.imageUrls||[]).filter(u=>/^https:/.test(u||""));
-  const images=[...new Set([...oralImages,...(item.images||[]),...skuImages,...(item.detailImages||[])]
-    .filter(u=>/^https:/.test(u||"")))].slice(0,10);
-  const primaryImage=oralImages[0]||images[0]||"";
+  /* next31 B 图池：剔除系统已知被筛图（未选 sku.image + variantImages
+     未选规格图），池序 oral>选中sku图>未知图；身份未知图不剔不拦。
+     口头图为用户断言：恰为已知被筛图只警告不拦截。 */
+  const httpsOnly=list=>(Array.isArray(list)?list:[])
+    .filter(u=>typeof u==="string"&&/^https:/.test(u));
+  const imgKeyOf=u=>canonicalImageKey(u)||u;
+  const skuImages=httpsOnly((selSkus||[]).map(x=>x&&x.image));
+  const oralImages=httpsOnly(parsed.imageUrls);
+  const screenedKeys=screenedKnownImageKeys(item,selSkus);
+  const oralKeys=new Set(oralImages.map(imgKeyOf));
+  const selectedKnownKeys=new Set(skuImages.map(imgKeyOf));
+  const viList=item.imageState&&Array.isArray(item.imageState.variantImages)
+    ?item.imageState.variantImages:[];
+  const ownKnownUrls=sku=>{
+    if(!sku)return[];
+    const vi=viList.find(x=>x&&String(x.skuId)===String(sku.skuId))||{};
+    return[...new Set(httpsOnly([vi.mainImage,vi.primaryImage,
+      ...(Array.isArray(vi.images)?vi.images:[]),
+      ...(Array.isArray(vi.gallery)?vi.gallery:[]),sku.image]))]};
+  for(const sku of(selSkus||[]))for(const u of ownKnownUrls(sku))selectedKnownKeys.add(imgKeyOf(u));
+  const removedScreenedKeys=new Set();const unknownImages=[];
+  for(const u of httpsOnly([...(item.images||[]),...(item.detailImages||[])])){
+    const k=imgKeyOf(u);
+    if(screenedKeys.has(k)&&!oralKeys.has(k)&&!selectedKnownKeys.has(k)){
+      removedScreenedKeys.add(k);continue;
+    }
+    unknownImages.push(u);
+  }
+  const images=[...new Set([...oralImages,...skuImages,...unknownImages])].slice(0,10);
+  if(removedScreenedKeys.size)
+    notes.push("已剔除被筛规格已知图 "+removedScreenedKeys.size+" 张（未选规格已知图不进图池）");
+  if(oralImages.some(u=>screenedKeys.has(imgKeyOf(u))))
+    notes.push("警告：口头主图与被筛规格已知图相同，请确认该图颜色与所选规格一致（口头断言不拦截）");
+  /* 多变体 primary 优先自身 sku/专属图，图组剔其他已选色已知图、保留共享详情 */
+  const variantImagePlans=copy.variants.map((v,i)=>{
+    const ownSku=(selSkus||[]).find(x=>x&&v&&x.color===v.color&&(!v.size||x.size===v.size))
+      ||selSkus[i]||null;
+    const ownUrls=ownKnownUrls(ownSku);
+    const otherColorKeys=new Set();
+    for(const other of(selSkus||[])){
+      if(!other||other===ownSku)continue;
+      if(other.color&&v&&v.color&&other.color!==v.color)
+        for(const u of ownKnownUrls(other))otherColorKeys.add(imgKeyOf(u));
+    }
+    const primaryImage=copy.variants.length>1
+      ?(ownUrls[0]||oralImages[0]||images.find(u=>!otherColorKeys.has(imgKeyOf(u)))||"")
+      :(oralImages[0]||ownUrls[0]||images[0]||"");
+    const gallery=[];const seenGallery=new Set();
+    for(const u of[primaryImage,...oralImages,...ownUrls,...images]){
+      if(!u||seenGallery.has(imgKeyOf(u))||otherColorKeys.has(imgKeyOf(u)))continue;
+      seenGallery.add(imgKeyOf(u));gallery.push(u);
+      if(gallery.length>=10)break;
+    }
+    return{primaryImage,images:gallery};
+  });
+  const primaryImage=(variantImagePlans[0]&&variantImagePlans[0].primaryImage)
+    ||oralImages[0]||images[0]||"";
   if(!images.length)missing.push("采集图无 https 图片，无法上架");
-  else if(oralImages.length)notes.push("主图用口头指令图片 URL（各变体共用）："+primaryImage);
-  else notes.push("主图用采集图第一张，各变体共用采集图兜底，无专属图不拦截");
+  else if(oralImages.length&&copy.variants.length<=1)
+    notes.push("主图用口头指令图片 URL："+primaryImage);
+  else if(copy.variants.length>1)
+    notes.push("各变体主图优先自身规格图，图组剔除其他已选色已知图、保留共享详情图");
+  else notes.push("主图优先选中规格图，其次采集图兜底，无专属图不拦截");
+  {
+    const byPrimary=new Map();
+    variantImagePlans.forEach((plan,i)=>{
+      if(!plan.primaryImage)return;
+      if(!byPrimary.has(plan.primaryImage))byPrimary.set(plan.primaryImage,[]);
+      const v=copy.variants[i]||{};
+      byPrimary.get(plan.primaryImage).push(v.color||v.spec||("变体"+(i+1)));
+    });
+    for(const labels of byPrimary.values())
+      if(labels.length>1)
+        notes.push(labels.join("/")+"共用同一主图（无专属图），请确认主图颜色与各规格一致");
+  }
   /* ERP 默认规则明示（所有用户直接生效、无开关）：实物特写/卖点特写/Logo贴入/单色/场景/评级/合并 */
   const imageRules=imageRulesForColors(copy.variants.map(v=>v.color));
   for(const r of imageRules)notes.push("默认规则："+r);
@@ -10936,12 +11267,21 @@ async function buildOralListing(item,parsed,ops,opts){
   if(oralOriginals)notes.push("原图门禁：口头确认已批准（来源 oral-instruction）");
   if(!purchaseConfirmed)missing.push("采购价未经确认（逐组件拆解后口头确认采购价再提交）");
   else notes.push("采购价门禁：口头确认采购价（来源 oral-instruction）");
+  const coveredSkuIds=selSkus.map(x=>x&&x.skuId).filter(Boolean);
+  const inheritedFiles=(lc0.evidence&&Array.isArray(lc0.evidence.files))?lc0.evidence.files:[];
+  const keptFiles=inheritedFiles.filter(f=>!f||typeof f!=="object"||!f.skuId
+    ||coveredSkuIds.map(String).includes(String(f.skuId)));
+  if(oralEvidence&&keptFiles.length<inheritedFiles.length)
+    notes.push("口头盖章已剔除不属于本次覆盖规格的旧证据文件 "
+      +(inheritedFiles.length-keptFiles.length)+" 个（skuId 不在 coveredSkuIds 内）");
+  const oralAssertion=oralEvidence?{coveredSkuIds,primaryImage,poolImages:images,
+    variantPrimaryImages:variantImagePlans.map(x=>x.primaryImage).filter(Boolean)}:null;
   const assetLifecyclePatch=(oralEvidence||oralOriginals)?{
     ...lc0,
     ...(oralEvidence?{evidenceStatus:"ready",evidenceSource:"oral-instruction",
-      evidenceCoveredSkuIds:selSkus.map(x=>x&&x.skuId).filter(Boolean),
-      evidence:{status:"ready",source:"oral-instruction",files:(lc0.evidence&&Array.isArray(lc0.evidence.files))?lc0.evidence.files:[],
-        coveredSkuIds:selSkus.map(x=>x&&x.skuId).filter(Boolean)}}:{}),
+      evidenceCoveredSkuIds:coveredSkuIds,
+      evidence:{status:"ready",source:"oral-instruction",files:keptFiles,
+        coveredSkuIds,oralAssertion}}:{}),
     ...(oralOriginals?{assets:[...(lc0.assets||[]),
       {status:"approved",source:"oral-instruction",
        ...(oralImages[0]?{publicUrl:oralImages[0]}:{})}],
@@ -10950,7 +11290,8 @@ async function buildOralListing(item,parsed,ops,opts){
     return{offerId:alloc.offerIds[i],titleRu:v.titleRu,
     color:v.color,size:v.size,spec:v.spec||"",stock,
     price:vc?{highest:vc.maxPrice,card:vc.cardPrice,old:vc.listPrice}:{highest:null,card:null,old:null},
-    images,primaryImage,attributes:variantAttributes[i]||[]}});
+    images:variantImagePlans[i].images,primaryImage:variantImagePlans[i].primaryImage,
+    attributes:variantAttributes[i]||[]}});
   // 预览字典属性明细：必填逐项名+值+缺项标记，含逐变体属性
   const missById=new Map(missingRequired.map(m=>[Number(m.id),m]));
   const attrDetailMap=new Map();
@@ -11030,7 +11371,28 @@ async function buildOralListing(item,parsed,ops,opts){
   if(specifiedNetBlocked)blockers.push("口头指定价税后净低于¥20下限");
   if(packageBlocked)blockers.push("包装借用假设值未经口头接受");
   if(commissionBlocked)blockers.push("佣金20%假设未经口头接受");
+  /* next31 C：口头预览货号暂定 + 跨件撞号只读扫描警告（不预留序号） */
+  const previewOfferIds=(alloc.offerIds||[]).filter(Boolean);
+  let offerIdCollision=[];
+  const allItemsForScan=(ops&&(ops.allItems||ops.items))
+    ||(rawOpts&&(rawOpts.allItems||rawOpts.items))||null;
+  if(Array.isArray(allItemsForScan)&&previewOfferIds.length){
+    try{
+      const used=scanUsedOfferIds(allItemsForScan,[],storeName,[item.id]);
+      offerIdCollision=previewOfferIds.filter(id=>used.has(id));
+    }catch(_e){}
+  }
+  if(offerIdCollision.length)
+    notes.push("警告：同店铺其他商品已占用预览货号 "+offerIdCollision.join("、")
+      +"，提交时将自动顺延重新分配，以提交回执为准");
+  notes.push(offerIdsProvisionalNote()+(previewOfferIds.length?"："+previewOfferIds.join("、"):""));
   return{ok:true,itemId:item.id,itemTitle:item.title,store:storeName,storeNameZh:STORE_ZH[storeName],
+    offerIds:previewOfferIds,offerIdsProvisional:true,
+    offerIdsProvisionalNote:offerIdsProvisionalNote(),
+    ...(offerIdCollision.length?{offerIdCollision}:{}),
+    warnings:offerIdCollision.length?[{field:"offerId",
+      message:"同店铺其他商品已占用预览货号 "+offerIdCollision.join("、")
+        +"，提交时将自动顺延重新分配，以提交回执为准"}]:[],
     instruction:parsed.raw,keyword:parsed.keyword,template:tpl?{id:tpl.id,name:tpl.name}:null,
     watermarkEnabled:tpl?tpl.watermarkEnabled!==false:true,
     specSelection,selectedSkuCount:selSkus.length,
@@ -11049,13 +11411,14 @@ async function buildOralListing(item,parsed,ops,opts){
     attributes,attributeDetails,requiredAttributes,missingRequired,variants:draft.variants,draft,
     contentRating,blockers,ready:blockers.length===0,
     missing:[...new Set(missing)],
-    message:(draft.status==="ready_to_submit"&&contentRating.pass)?"预览已生成，评级估算 "+contentRating.rating+" 分 >80，确认后真提交":"预览已生成，缺项补齐前不能真提交（评级估算 "+contentRating.rating+" 分，须 >80）"}}
+    message:((draft.status==="ready_to_submit"&&contentRating.pass)?"预览已生成，评级估算 "+contentRating.rating+" 分 >80，确认后真提交":"预览已生成，缺项补齐前不能真提交（评级估算 "+contentRating.rating+" 分，须 >80）")
+      +"；"+offerIdsProvisionalNote()}}
 
 
 /* 阶段4 生图策划：只存策划（分镜/文案/状态），生图 API 后接，不假装已生成。
    口头指令经 PATCH imagePlan / imagePlanInstruction 落库，无勾选。 */
 const IMAGE_PLAN_STATUS=["draft","approved","done"];
-function cleanImagePlan_raw(raw,prev){
+function cleanImagePlan_raw(raw,prev,ctx){
   let rawIsArr=false;
   try{rawIsArr=Array.isArray(raw)}catch(_e){return{error:"生图策划 imagePlan 不可读"}}
   if(!raw||typeof raw!=="object"||rawIsArr)return{error:"生图策划 imagePlan 必须为对象"};
@@ -11110,9 +11473,58 @@ function cleanImagePlan_raw(raw,prev){
       const c=safeGet(colorsSrc,i);
       if(c===UNREADABLE)return{error:"生图策划字段 colors 不可读"};
       colors.push(c)}}
+  /* next31 A 指纹盖章：ctx 带 item/selection 时，draft 生成与显式批准
+     (raw.status) 按当前筛选∩库存>0 盖 selectedSkuIds+colors+specValues；
+     仅改 instruction 等未显式批准的编辑保留旧指纹，stale 仍可检出。
+     无 ctx 时透传 raw/prev 已有指纹与 colors（读模型/调用方盖章）。 */
+  const ctxObj=ctx&&typeof ctx==="object"&&!Array.isArray(ctx)?ctx:null;
+  const ctxItem=ctxObj?(ctxObj.item&&typeof ctxObj.item==="object"?ctxObj.item:ctxObj):null;
+  const ctxFp=ctxItem?imagePlanSelectionFingerprint(ctxItem,ctxObj.specSelection):null;
+  let explicitStatus=false;
+  try{explicitStatus=Object.prototype.hasOwnProperty.call(raw,"status")}catch(_e){}
+  const stampFresh=Boolean(ctxFp&&(status==="draft"||explicitStatus));
+  const readList=(obj,key)=>{
+    if(!obj||typeof obj!=="object")return null;
+    const v=safeGet(obj,key);
+    if(v===UNREADABLE)return "unreadable";
+    return Array.isArray(v)?v:null};
+  let fpIds,fpSpecs,finalColors;
+  if(stampFresh){
+    fpIds=ctxFp.selectedSkuIds;fpSpecs=ctxFp.selectedSpecValues;
+    finalColors=Array.isArray(ctxObj.colors)?planColorList(ctxObj.colors):ctxFp.colors;
+  }else{
+    const rawIds=readList(raw,"selectedSkuIds"),prevIds=readList(pv,"selectedSkuIds");
+    if(rawIds==="unreadable"||prevIds==="unreadable")
+      return{error:"生图策划字段 selectedSkuIds 不可读"};
+    fpIds=planIdList(rawIds||prevIds||[]);
+    const rawSpecs=readList(raw,"selectedSpecValues"),prevSpecs=readList(pv,"selectedSpecValues");
+    if(rawSpecs==="unreadable"||prevSpecs==="unreadable")
+      return{error:"生图策划字段 selectedSpecValues 不可读"};
+    fpSpecs=planIdList(rawSpecs||prevSpecs||[]);
+    const prevColors=readList(pv,"colors");
+    if(prevColors==="unreadable")return{error:"生图策划字段 colors 不可读"};
+    finalColors=colors.length?planColorList(colors):planColorList(prevColors||[]);
+  }
   const plan={status,designLanguage,instruction,shots};
-  return{imagePlan:{...plan,rules:imageRulesForColors(colors),
-    prompt:buildImagePlanPrompt(plan,colors),updatedAt:new Date().toISOString()}}}
+  const out={...plan,
+    ...(fpIds.length||stampFresh?{selectedSkuIds:fpIds}:{}),
+    ...(finalColors.length||stampFresh?{colors:finalColors}:{}),
+    ...(fpSpecs.length||stampFresh?{selectedSpecValues:fpSpecs}:{}),
+    rules:imageRulesForColors(finalColors),
+    prompt:buildImagePlanPrompt(plan,finalColors),updatedAt:new Date().toISOString()};
+  if(status==="draft"){
+    const rawStale=safeGet(raw,"stale"),prevStale=safeGet(pv,"stale");
+    if(rawStale===UNREADABLE||prevStale===UNREADABLE)
+      return{error:"生图策划字段 stale 不可读"};
+    if(rawStale===true||prevStale===true){
+      out.stale=true;
+      const reason=safe(safeGet(raw,"staleReason"),500)||safe(safeGet(pv,"staleReason"),500);
+      if(reason)out.staleReason=reason;
+      const prevStatus=safe(safeGet(raw,"previousStatus"),20)||safe(safeGet(pv,"previousStatus"),20);
+      if(prevStatus)out.previousStatus=prevStatus;
+    }
+  }
+  return{imagePlan:out}}
 
 /* 阶段4 资产生命周期（2026-12-18用户定，22:40修正）：桌面GPT为主/Gemini为辅生图；
    干净原图只存Google网盘并保留到商品归档，ERP只存Drive ID与状态，不存二进制/本地长期文件，
@@ -11305,8 +11717,12 @@ function cleanAssetLifecycle_raw(raw,prev){
        return{error:"证据存Yandex，ERP只存文件名/类型，不存二进制、本地路径或Google网盘ID"}}
     const kindV=safeGet(e,"kind");if(kindV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 kind 不可读"};
     const nameV=safeGet(e,"name");if(nameV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 name 不可读"};
+    const skuIdV=safeGet(e,"skuId");if(skuIdV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 skuId 不可读"};
+    const urlV=safeGet(e,"url");if(urlV===UNREADABLE)return{error:"证据文件 evidenceFiles 第"+(i+1)+"条字段 url 不可读"};
     const kind=safe(kindV,40),name=safe(nameV,160).replace(/[\\/]/g,"-");
-    if(kind||name)evidenceFiles.push({kind,name,path:evidencePath&&name?evidencePath+name:""})}
+    if(kind||name)evidenceFiles.push({kind,name,path:evidencePath&&name?evidencePath+name:"",
+      ...(safe(skuIdV,120)?{skuId:safe(skuIdV,120)}:{}),
+      ...(cleanHttpsUrl(urlV)?{url:cleanHttpsUrl(urlV)}:{})})}
   const evidenceStatusR=resolveRawOrPrev(raw,pv,"evidenceStatus",label);if(evidenceStatusR.error)return evidenceStatusR;
   const evidenceStatus=evidenceStatusR.fromPrev?(evidenceStatusR.v||"pending"):safe(evidenceStatusR.v,20);
   if(!["pending","ready"].includes(evidenceStatus))return{error:"证据状态须为 pending/ready"};
@@ -11397,12 +11813,18 @@ function cleanAssetLifecycle_raw(raw,prev){
     (()=>{const e=safeGet(pv,"evidence");return e&&typeof e==="object"?safeGet(e,"coveredSkuIds"):undefined})()]
     .find(v=>Array.isArray(v)&&v.length);
   const evidenceCoveredSkuIds=coveredRaw?[...new Set(coveredRaw.map(x=>safe(String(x),120)).filter(Boolean))].slice(0,200):[];
+  /* next31 B 口头盖章审计快照透传清洗（covered/主图/图池） */
+  const oralAssertionRaw=[(()=>{const e=safeGet(raw,"evidence");return e&&typeof e==="object"?safeGet(e,"oralAssertion"):undefined})(),
+    (()=>{const e=safeGet(pv,"evidence");return e&&typeof e==="object"?safeGet(e,"oralAssertion"):undefined})()]
+    .find(v=>v&&typeof v==="object"&&!Array.isArray(v));
+  const oralAssertion=cleanOralAssertion(oralAssertionRaw);
   return{assetLifecycle:{originalsStorage:"google-drive",evidenceStorage:"yandex",
     localLongTermStorage:false,tempProcessing:{deleteAfterUploadVerify:true,retainLocalCopies:false},
     generation:{primary:"desktop-gpt",fallback:"desktop-gemini"},
     driveFolderId:folder.id,assets,
     evidence:{storage:"yandex",sku:evidenceSku,path:evidencePath,status:evidenceStatus,files:evidenceFiles,
-      ...(evidenceCoveredSkuIds.length?{coveredSkuIds:evidenceCoveredSkuIds}:{})},
+      ...(evidenceCoveredSkuIds.length?{coveredSkuIds:evidenceCoveredSkuIds}:{}),
+      ...(oralAssertion?{oralAssertion}:{})},
     evidenceStatus,evidenceSku,evidencePath,evidenceFiles,
     ...(evidenceCoveredSkuIds.length?{evidenceCoveredSkuIds}:{}),
     listingStatus,listedAt,
@@ -13814,7 +14236,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!parsed.itemId)return send(res,422,{ok:false,candidates:parsed.candidates,
         message:parsed.candidates.length?"口头指令命中多件，请说清标题关键词或“最新采集的”":"采集箱没找到对应商品，请核对关键词或先采集"});
       const item=items.find(x=>x.id===parsed.itemId);
-      const preview=await buildOralListing(item,parsed,await opsP,{templateId:body.templateId});
+      const preview=await buildOralListing(item,parsed,{...(await opsP),allItems:items},{templateId:body.templateId});
       const patch={listingDraft:preview.draft};
       if(preview.assetLifecyclePatch)patch.assetLifecycle=preview.assetLifecyclePatch;
       if(preview.specSelection)patch.specSelection=preview.specSelection;
@@ -14326,7 +14748,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
             if(mergedP.weightG&&Array.isArray(collectBase.skus))collectBase.skus=collectBase.skus.map(x=>x&&typeof x==="object"&&!(x.weightG>=1)?{...x,weightG:mergedP.weightG,weightSource:"plugin_page_html_push"}:x);
             delete collectBase.threeNumbers}}}catch(_e){}
       const enrichedItem=await enrichItemPackFromSource(collectBase,null,{loadCookieHeader:bound1688CookieHeader});chain=autoCollectChain(enrichedItem,body&&body.instruction);
-      saved=(await store.patch(r.item.id,{autoChain:chain,...(chain.threeNumbers?{threeNumbers:chain.threeNumbers}:{}),...(chain.packageInfo?{packageInfo:chain.packageInfo}:{}),...(chain.packageDimensions?{packageDimensions:chain.packageDimensions}:{}),...(Array.isArray(chain.sourceAttributes)&&chain.sourceAttributes.length&&(!Array.isArray(r.item.attributes)||chain.sourceAttributes.length>r.item.attributes.length)?{attributes:chain.sourceAttributes}:{}),...((chain.weightAssignments&&chain.weightAssignments.length)||(Array.isArray(chain.skus)&&chain.skus.some(x=>x&&x.weightG)&&(!Array.isArray(r.item.skus)||!r.item.skus.some(x=>x&&x.weightG)))?{skus:chain.skus}:{}),...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{}),...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),...(chain.imagePlan?{imagePlan:chain.imagePlan}:{})}))||r.item}catch(_e){chain=null;chainWarning="自动链执行失败，商品已入库，请重试后台自动链"}
+      saved=(await store.patch(r.item.id,{autoChain:chain,...(chain.threeNumbers?{threeNumbers:chain.threeNumbers}:{}),...(chain.packageInfo?{packageInfo:chain.packageInfo}:{}),...(chain.packageDimensions?{packageDimensions:chain.packageDimensions}:{}),...(Array.isArray(chain.sourceAttributes)&&chain.sourceAttributes.length&&(!Array.isArray(r.item.attributes)||chain.sourceAttributes.length>r.item.attributes.length)?{attributes:chain.sourceAttributes}:{}),...((chain.weightAssignments&&chain.weightAssignments.length)||(Array.isArray(chain.skus)&&chain.skus.some(x=>x&&x.weightG)&&(!Array.isArray(r.item.skus)||!r.item.skus.some(x=>x&&x.weightG)))?{skus:chain.skus}:{}),...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{}),...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),...(chain.imagePlan?{imagePlan:chain.imagePlan}:{}),...(chain.imageState?{imageState:chain.imageState}:{})}))||r.item}catch(_e){chain=null;chainWarning="自动链执行失败，商品已入库，请重试后台自动链"}
     if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,itemId:r.item.id,total:r.total,item:publicInboxItem(saved),threeNumbers:saved.threeNumbers||r.item.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",...(chainWarning?{chainWarning}:{}),pluginWarning,message:r.updated?"已在采集箱，已用新采集更新规格明细等数据":"已在采集箱，本次采集无新数据"});
     return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:r.total,item:publicInboxItem(saved),threeNumbers:saved.threeNumbers||r.item.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",...(chainWarning?{chainWarning}:{}),pluginWarning,message:"已直达微光 ERP 采集箱"+(chain?"，"+chain.summary:(chainWarning?"（"+chainWarning+"）":""))})}
   const mac=p.match(/^\/api\/v1\/inbox\/([^/]+)\/auto-chain$/);
@@ -14348,7 +14770,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       ...(chain.pricing?{pricing:chain.pricing}:{}),
       ...(chain.specSelection?{specSelection:chain.specSelection}:{}),
       ...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),
-      ...(chain.imagePlan?{imagePlan:chain.imagePlan}:{})
+      ...(chain.imagePlan?{imagePlan:chain.imagePlan}:{}),
+      ...(chain.imageState?{imageState:chain.imageState}:{})
     };
     const saved=(await store.patch(id,patch))||rawItem;
     return send(res,200,{ok:true,itemId:id,item:publicInboxItem(saved),threeNumbers:saved.threeNumbers||rawItem.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",message:chain.summary||"服务端全链已自动跑通，等待主聊天批样张"});
@@ -14386,7 +14809,17 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         ?parseSpecInstruction(body.specInstruction,cur)
         :cleanSpecSelection(body.specSelection,cur,body.specSource==="chat"?"chat":"manual",body.specInstructionText);
       if(r.error)return send(res,400,{ok:false,message:r.error});
-      patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些"}
+      patch.specSelection=r.selection;specMsg="规格筛选已保存："+specSelectionSummary(r.selection)+"，上架只上这些";
+      /* next31 A：PATCH 改筛选走同一 stale 判定，降级计划+撤销样张批准落盘 */
+      if(cur.imagePlan&&(cur.imagePlan.status==="approved"||cur.imagePlan.status==="done")){
+        const staleInfo=imagePlanStale(cur.imagePlan,{...cur,specSelection:r.selection});
+        if(staleInfo.stale){
+          patch.imagePlan=degradedStaleImagePlan(cur.imagePlan,{...cur,specSelection:r.selection},staleInfo,r.selection);
+          if(cur.imageState&&typeof cur.imageState==="object"&&!Array.isArray(cur.imageState))
+            patch.imageState={...cur.imageState,sampleApproved:false};
+          specMsg+="；规格已变，已批生图策划已失效降级为草案，样张批准已撤销，须按当前规格重新批图";
+        }
+      }}
     let listingMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"listingDraft"))patch.listingDraft=body.listingDraft;
     if(Object.prototype.hasOwnProperty.call(body,"listingInstruction")){
@@ -14411,6 +14844,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         if(chain.specSelection)patch.specSelection=chain.specSelection;
         if(chain.listingDraft)patch.listingDraft=chain.listingDraft;
         if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction"))patch.imagePlan=chain.imagePlan;
+        if(chain.imageState)patch.imageState=chain.imageState;
         listingMsg=(listingMsg?listingMsg+" · ":"口头指令已应用：")+chain.summary}catch(_e){}}
     if(Object.prototype.hasOwnProperty.call(body,"note")&&!Object.prototype.hasOwnProperty.call(body,"listingInstruction")){
       const cur=await getCur();
@@ -14419,7 +14853,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           if(chain.pricing&&!Object.prototype.hasOwnProperty.call(body,"pricing"))patch.pricing=chain.pricing;
           if(chain.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))patch.listingDraft=chain.listingDraft;
           if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")&&!Object.prototype.hasOwnProperty.call(patch,"imagePlan"))patch.imagePlan=chain.imagePlan;
-          listingMsg="备注毛重已写入规格："+chain.weightAssignments.map(a=>a.specValue+" "+a.weightG+"g").join("；")+" · "+chain.summary}}catch(_e){}}}
+          if(chain.imageState)patch.imageState=chain.imageState;
+          listingMsg="备注毛重已写入规格："+chain.weightAssignments.map(a=>a.specValue+" "+a.weightG+"g").join("；")+" · "+chain.summary}
+        if(chain.imagePlanStale&&chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")){
+          patch.autoChain=chain;patch.imagePlan=chain.imagePlan;
+          if(chain.imageState)patch.imageState=chain.imageState;
+          listingMsg=(listingMsg?listingMsg+" · ":"")+chain.summary}}catch(_e){}}}
     let videoMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"video")){
       const cur=await getCur();
@@ -14472,6 +14911,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           pricingCalc=(chain&&chain.pricingCalc)||null;
           if(chain.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))patch.listingDraft=chain.listingDraft;
           if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")&&!Object.prototype.hasOwnProperty.call(patch,"imagePlan"))patch.imagePlan=chain.imagePlan;
+          if(chain.imageState)patch.imageState=chain.imageState;
         }catch(_e){}
       }else if(isPlainObj){
         const cur=await getCur();
@@ -14536,6 +14976,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           if(chain&&chain.pricingCalc)pricingCalc=chain.pricingCalc;
           if(chain.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))patch.listingDraft=chain.listingDraft;
           if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")&&!Object.prototype.hasOwnProperty.call(patch,"imagePlan"))patch.imagePlan=chain.imagePlan;
+          if(chain.imageState)patch.imageState=chain.imageState;
         }catch(_e){}
       }else{
         const r=cleanPricing(body.pricing);
@@ -14557,6 +14998,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
             if(chain&&chain.pricingCalc)pricingCalc=chain.pricingCalc;
             if(chain.listingDraft&&!Object.prototype.hasOwnProperty.call(patch,"listingDraft"))patch.listingDraft=chain.listingDraft;
             if(chain.imagePlan&&!Object.prototype.hasOwnProperty.call(body,"imagePlan")&&!Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")&&!Object.prototype.hasOwnProperty.call(patch,"imagePlan"))patch.imagePlan=chain.imagePlan;
+            if(chain.imageState)patch.imageState=chain.imageState;
           }catch(_e){}
         }
       }}
@@ -14566,10 +15008,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!cur)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
       const raw=Object.prototype.hasOwnProperty.call(body,"imagePlanInstruction")
         ?{instruction:safe(body.imagePlanInstruction,500)}:body.imagePlan;
-      const r=cleanImagePlan(raw,cur.imagePlan);
+      const r=cleanImagePlan(raw,cur.imagePlan,
+        {item:{...cur,...(patch.specSelection?{specSelection:patch.specSelection}:{})}});
       if(r.error)return send(res,400,{ok:false,message:r.error});
       patch.imagePlan=r.imagePlan;
-      imagePlanMsg="生图策划已保存（"+({draft:"草案",approved:"已批图",done:"已完成"}[r.imagePlan.status])+" · 分镜 "+r.imagePlan.shots.length+" 张）"}
+      imagePlanMsg="生图策划已保存（"+({draft:"草案",approved:"已批图",done:"已完成"}[r.imagePlan.status])+" · 分镜 "+r.imagePlan.shots.length+" 张"
+        +(Array.isArray(r.imagePlan.selectedSkuIds)&&r.imagePlan.selectedSkuIds.length
+          ?" · 已绑筛选指纹 "+r.imagePlan.selectedSkuIds.join("、"):"")+"）"}
     let lifecycleMsg="";
     if(Object.prototype.hasOwnProperty.call(body,"assetLifecycle")||body.archive===true){
       const cur=await getCur();
@@ -16323,6 +16768,10 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
   if(!cleanShots.length){
     blockers.push("缺少生图分镜（imagePlan.shots 为空），请先制定分镜后再进入桌面生图实测");
   }
+  /* next31 A：approved/done 计划 stale 禁止按陈旧计划生图（被筛规格 shot
+     不得成样张）；无计划/draft 不新增拦截。 */
+  const staleInfo=imagePlanStale(rawPlan,input,{selectedColors});
+  if(staleInfo.stale)blockers.push(staleInfo.reason+"（禁止按陈旧计划生图）");
   const planForPrompt={
     designLanguage:safe(rawPlan.designLanguage,1000),
     instruction:safe(rawPlan.instruction,500),
@@ -16443,10 +16892,11 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
       sourceUrl,
       selectedColors
     },
-    sampleShot:sourceImages.length>0?sampleShot:null,
-    batchShots:sourceImages.length>0?batchShots:[],
+    sampleShot:sourceImages.length>0&&!staleInfo.stale?sampleShot:null,
+    batchShots:sourceImages.length>0&&!staleInfo.stale?batchShots:[],
     referenceImages,
-    prompt:sourceImages.length>0?prompt:"",
+    imagePlanStale:staleInfo.stale?staleInfo:null,
+    prompt:sourceImages.length>0&&!staleInfo.stale?prompt:"",
     rules:imageRulesForColors(selectedColors),
     returnSlots,
     qcChecklist:DESKTOP_IMAGE_QC_CHECKLIST.map(c=>({...c})),
@@ -17999,6 +18449,11 @@ async function mcpSubmitPreflight(itemId,userId,storeName,payload){
     if(!imgGate.ok)for(const reason of imgGate.reasons)
       blockers.push({code:"IMAGE_SUBMISSION_GATE",message:reason});
   }
+  /* next31 A：approved/done 计划 stale blocker（无计划/draft 不新增拦截） */
+  if(merged.imagePlan&&typeof merged.imagePlan==="object"&&!Array.isArray(merged.imagePlan)){
+    const staleInfo=imagePlanStale(merged.imagePlan,merged);
+    if(staleInfo.stale)blockers.push({code:"IMAGE_PLAN_STALE",message:staleInfo.reason});
+  }
   const cleaned=cleanListingDraft(merged.listingDraft,merged);
   for(const e of cleaned.errors||[])blockers.push({code:"DRAFT_"+String(e.field||"invalid").toUpperCase(),message:e.message});
   const crossIssues=variantCrossColorIssues(cleaned.variants);
@@ -18013,7 +18468,19 @@ async function mcpSubmitPreflight(itemId,userId,storeName,payload){
     if(!built.ok)for(const e of built.errors||[])blockers.push({code:"IMPORT_"+String(e.field||"invalid").toUpperCase(),message:e.message});
     else importItems=built.items;
   }
-  return{ok:blockers.length===0,blockers,merged,cleaned,importItems,expectedOfferIds,contentRating:rating};
+  /* next31 C：单件预览货号暂定+跨件撞号只读扫描警告（不预留序号） */
+  let offerIdCollision=[];
+  try{
+    const allItems=await store.list();
+    const used=scanUsedOfferIds(Array.isArray(allItems)?allItems:[],[],storeName,[itemId]);
+    offerIdCollision=expectedOfferIds.filter(id=>used.has(id));
+  }catch(_e){}
+  const warnings=offerIdCollision.length?[{field:"offerId",
+    message:"同店铺其他商品已占用预览货号 "+offerIdCollision.join("、")
+      +"，提交时将自动顺延重新分配，以提交回执为准"}]:[];
+  return{ok:blockers.length===0,blockers,merged,cleaned,importItems,expectedOfferIds,contentRating:rating,
+    offerIdsProvisional:true,offerIdsProvisionalNote:offerIdsProvisionalNote(),
+    ...(offerIdCollision.length?{offerIdCollision}:{}),warnings};
 }
 async function mcpRealSubmitAdapter(args){
   const itemId=args&&args.itemId,userId=args&&args.userId,storeName=args&&args.store;
@@ -18260,6 +18727,12 @@ async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
       try{
         const pre=await mcpSubmitPreflight(sc.itemId,authCtx.userId,sc.store,{expectedOfferIds:sc.expectedOfferIds});
         sc.realSubmitPreflight={ok:pre.ok,contentRating:pre.contentRating,expectedOfferIds:pre.expectedOfferIds};
+        sc.offerIdsProvisional=true;
+        sc.offerIdsProvisionalNote=pre.offerIdsProvisionalNote||offerIdsProvisionalNote();
+        if(Array.isArray(pre.offerIdCollision)&&pre.offerIdCollision.length){
+          sc.offerIdCollision=pre.offerIdCollision;
+          sc.warnings=[...(Array.isArray(sc.warnings)?sc.warnings:[]),...(pre.warnings||[])];
+        }
         /* preview 与 preflight 评级同源（parallel-0020）：无论是否 ready 都同步，
            不再出现 preview 69.5 / draft 82 两口径 */
         if(sc.gates&&typeof sc.gates==="object"&&typeof pre.contentRating==="number"){
@@ -18443,7 +18916,8 @@ async function handleMcpJsonRpc(body,store,authCtx){
         ...(chain.pricing&&((!hasManualOverride&&(pricingIsAuto||draftNeedsRepair))||Boolean(instruction))?{pricing:chain.pricing}:{}),
         ...(chain.specSelection?{specSelection:chain.specSelection}:{}),
         ...(chain.listingDraft&&(draftIsAuto||draftNeedsRepair||Boolean(instruction)||!hasManualOverride)?{listingDraft:chain.listingDraft}:{}),
-        ...(chain.imagePlan?{imagePlan:chain.imagePlan}:{})
+        ...(chain.imagePlan?{imagePlan:chain.imagePlan}:{}),
+        ...(chain.imageState?{imageState:chain.imageState}:{})
       };
       const saved=await store.patch(itemId,patch);
       const ldFinal=saved&&saved.listingDraft?saved.listingDraft:(chain.listingDraft||null);
@@ -21131,7 +21605,7 @@ function cookieWriteCsrfBlocked(req){
   }
 }
 
-module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_READONLY_TOOLS,MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
+module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,imagePlanStale,cleanImagePlanForRead,reserveBatchOfferIdsLocal,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_READONLY_TOOLS,MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
 
 /* === INLINED MODULE START: parallel-2213/image-fidelity/image-queue.js (md5 6972810a425c3a83611fcb4eee101e06) === */
 function __loadInlinedImageQueueModule(){
@@ -24811,6 +25285,12 @@ function evaluateSubmitGates(item, storeName) {
     });
   }
 
+  /* next31 A：approved/done 计划 stale blocker（无计划/draft 不新增拦截） */
+  const staleInfo = imagePlanStale(item.imagePlan, item);
+  if (staleInfo.stale) {
+    blockers.push({ code: 'IMAGE_PLAN_STALE', message: staleInfo.reason });
+  }
+
   let effectiveRating = null;
   const draft = isPlainObject(item.listingDraft) ? item.listingDraft : null;
   if (!draft) {
@@ -24911,6 +25391,8 @@ function evaluateSubmitGates(item, storeName) {
     },
     previewDigest,
     previewPayload,
+    offerIdsProvisional: true,
+    offerIdsProvisionalNote: offerIdsProvisionalNote(),
   };
 }
 
@@ -26107,6 +26589,29 @@ function createMcpWriteDraftRuntime(options = {}) {
         gates: evalRes.gates,
         blockers: evalRes.blockers,
         expectedOfferIds: evalRes.expectedOfferIds,
+        offerIdsProvisional: true,
+        offerIdsProvisionalNote: offerIdsProvisionalNote(),
+        ...(() => {
+          const mine = new Set(evalRes.expectedOfferIds || []);
+          const collision = new Set();
+          for (const otherId of itemOrder) {
+            if (otherId === item.id) continue;
+            const other = itemsById.get(otherId);
+            if (!other || other.owner !== auth.userId) continue;
+            const d = other.listingDraft && typeof other.listingDraft === 'object'
+              ? other.listingDraft : {};
+            const ids = [d.offerId,
+              ...(Array.isArray(d.variants) ? d.variants.map((v) => v && v.offerId) : [])];
+            for (const oid of ids) if (oid && mine.has(oid)) collision.add(oid);
+          }
+          const list = [...collision];
+          return list.length ? {
+            offerIdCollision: list,
+            warnings: [{ field: 'offerId',
+              message: '同店铺其他商品已占用预览货号 ' + list.join('、')
+                + '，提交时将自动顺延重新分配，以提交回执为准' }],
+          } : { warnings: [] };
+        })(),
         previewDigest: evalRes.previewDigest,
         confirmationToken,
         expiresAt,
