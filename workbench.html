@@ -705,9 +705,10 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="meta" id="sfxList"><span class="spinner" aria-hidden="true"></span> 加载中…</div>
 </div>
 
+<div class="meta" id="stampWarning" role="alert" style="display:none"></div>
 <div class="panel" id="presetPanel">
 <h2>上架配置预设</h2>
-<p>聊天上架默认套用：店铺、仓库、库存、利润率或定价倍率、货号前缀、简介后缀、水印开关。上架直接在聊天里告诉小胖娃儿，聊天里说了的覆盖预设。</p>
+<p>预设口径明示：口头上架链的店铺以聊天指定为准、仓库走该店捷达仓默认、库存默认 100、定价按税后净¥25定版；下方预设仓库/库存/利润率/倍率不套用到口头链（仅存档参考），货号前缀/简介后缀/水印以服务端规则为准。上架直接在聊天里告诉小胖娃儿。</p>
 <div class="row"><input id="presetName" maxlength="80" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
 <input id="presetWarehouse" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
@@ -726,20 +727,20 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <select id="platform" aria-label="采集来源"><option value="">采集来源　全部商城</option><option value="1688">1688</option><option value="pdd">拼多多</option><option value="taobao">淘宝</option><option value="tmall">天猫</option><option value="other">其他</option></select>
 <button id="query" class="dark">查询</button><button id="reset" class="ghost">重置</button>
 <div class="sp"></div>
-<span class="muted">采集箱仅展示 · 类目/属性/定价/标题服务端自动完成，选规格与批样张在主聊天告诉助手</span>
+<span class="muted">采集箱仅展示 · 类目/属性/定价/标题服务端自动完成，选规格在主聊天告诉助手，批样张见下方图片面板</span><span class="muted" id="pluginQueueStatus">插件队列/死信（deadLetter）状态见浏览器插件面板：待发与死信条数、重试与清除死信均在插件内操作，本页只读提示。</span>
 <div class="vsep"></div>
 <button id="refresh" class="ghost">刷新同步</button>
 </div>
 
 <div class="panel tablewrap" tabindex="0" role="region" aria-label="采集箱商品列表，可横向滚动"><div id="list"><div class="empty"><span class="big">✦</span>登录后加载你的采集箱</div></div></div>
 
-<div class="meta" id="stampWarning" style="display:none"></div>
 <div class="panel admin mt-14" id="mediaPanel" >
 <h2>图片 / 视频</h2>
-<p>选一件采集箱商品，只读汇总生图策划、网盘原图、视频与 证据（Google Drive）状态；生图、批样张与上架均在主聊天由助手经后台全链完成，页面不弹窗手动调整。</p>
+<p>选一件采集箱商品，汇总生图策划、网盘原图、视频与证据状态；待批样张在此与源图并排展示，用户本人可点「批准样张」（浏览器 web session 可信通道）；生图与上架在主聊天由后台全链完成，页面不做手动调整。</p>
 <div class="row"><select id="mediaItem" aria-label="选择采集箱商品" class="f-1-320"><option value="">登录并加载采集箱后选择商品</option></select></div>
 <div class="meta" id="mediaSummary">未选择商品</div>
-<div class="row"><button class="ghost" id="approveSampleBtn" type="button">批准样张</button></div>
+<div class="meta" id="samplePreview">暂无待批样张</div>
+<div class="row"><button class="ghost" id="approveSampleBtn" type="button" disabled data-sample-approved="sampleApproved">批准样张</button></div>
 <div class="meta" id="approveSampleResult"></div>
 </div>
 </main>
@@ -2235,7 +2236,19 @@ function renderMediaPanel(){
   return '<option value="'+esc(it.id)+'"'+(it.id===mediaItemId?" selected":"")+'>'+esc(String(it.title||"").slice(0,60))+'</option>'}).join("");
  sel.value=mediaItemId;
  var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
- box.innerHTML=it?mediaSummaryHtml(it):"未选择商品"}
+ box.innerHTML=it?mediaSummaryHtml(it):"未选择商品";
+ var pv=$("samplePreview"),btn=$("approveSampleBtn");
+ var st=it&&it.imageState||{};
+ var sampleUrl=st.sampleUrl||(st.sample&&st.sample.sampleUrl)||"";
+ var srcUrl=(Array.isArray(st.sourceImages)&&st.sourceImages[0])
+   ||(Array.isArray(it&&it.images)&&it.images[0])||"";
+ var pending=Boolean(sampleUrl&&(st.status==="sample_ready"||st.sampleApproved!==true));
+ if(pv)pv.innerHTML=pending
+   ?'<span>待批样张与源图并排核对：</span><br>'
+     +(srcUrl?'<img alt="源图" src="'+esc(srcUrl)+'" style="max-width:220px">':"")
+     +'<img alt="待批样张 sampleUrl" src="'+esc(sampleUrl)+'" style="max-width:220px">'
+   :"暂无待批样张（无 sampleUrl 或已批）";
+ if(btn)btn.disabled=!pending}
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
 if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
@@ -2245,7 +2258,7 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   var t=tasks.filter(function(x){return x.status==="sample_ready"})[0];
   if(!t){box.textContent="当前无待批样张";return}
   var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(t.taskId)+"/approve",
-    {method:"POST",body:JSON.stringify({actorType:"user"})});
+    {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张"})});
   if(!ar.j||ar.j.ok===false)throw new Error((ar.j&&ar.j.message)||"批准失败");
   box.textContent="样张已批准";renderMediaPanel();
  }catch(e){box.textContent="批准失败："+((e&&e.message)||e)}
@@ -2255,7 +2268,8 @@ fetch("/health").then(function(r){return r.json()}).then(function(h){
  if(h&&h.stampSecretConfigured===false){
   w.style.display="block";
   w.textContent="⚠ 盖章密钥未固定（stampSecretConfigured=false）：重启后存量系统盖章将失效。请在 Render 环境变量填 GLIMMER_SYSTEM_STAMP_SECRET 强密钥（≥32 位，值不回显），填后重新部署。";
- }}).catch(function(){});
+ }}).catch(function(){var w=$("stampWarning");if(w){w.style.display="block";
+  w.textContent="⚠ 盖章状态未知：/health 读取失败，无法确认 stampSecretConfigured，请刷新或查部署健康。"}});
 /* 定价只读展示辅助（全部测算在服务端 autoCollectChain 完成） */
 function r2(n){return Math.round(n*100)/100}
 function money(v){var n=Number(v);return isFinite(n)?"¥"+n.toFixed(2):"—"}
