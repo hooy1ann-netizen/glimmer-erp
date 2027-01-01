@@ -2670,7 +2670,7 @@ function show(key){
   var push=arguments[1]===true;
   if(!TITLES[key])key="inbox";
   /* next50 C-W1 show 按 currentRole 拦截超管板块，不依赖已裁 DOM */
-  var ADMIN_KEYS50=["stores","admin","offer","watermark","ai","preset","suffix","ogl","automsg"];
+  var ADMIN_KEYS50=["stores","admin","offer","watermark","ai","preset","suffix","ogl","automsg","overview","online","orders","profit","returns","chats","health"];
   if(ADMIN_KEYS50.indexOf(key)>=0&&(typeof currentRole==="undefined"||currentRole!=="superadmin")){
     if(typeof currentRole!=="undefined"&&currentRole&&typeof msg==="function")msg("该板块仅超管可见");key="inbox"}
   document.querySelectorAll(".sec").forEach(function(el){
