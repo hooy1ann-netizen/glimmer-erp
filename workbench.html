@@ -744,7 +744,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="meta" id="approveSampleResult"></div>
 </div>
 </main>
-<footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，全链服务端自动完成，用户只在主聊天批样张</footer>
+<footer>erp.hooy1ann.shop · 微光 Glimmer 替代企鹅 ERP<br>插件采集直达云端，全链服务端自动完成；样张在主聊天或本页 media 面板批准</footer>
 
 <div class="modal confirmModal" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText"><div class="sheet confirmSheet" id="confirmSheet"><h2 id="confirmTitle">请确认</h2><p id="confirmText"></p><input id="confirmInput" class="is-hidden" enterkeyhint="done" aria-label="输入"><div class="row"><button class="ghost" id="confirmCancel" type="button">取消</button><button id="confirmOk" type="button">确定</button></div></div></div>
 <div id="toastWrap" class="toast-wrap" aria-hidden="true"></div>
@@ -1915,7 +1915,7 @@ function specInfo(it){var n=skuCountOf(it);
  var sel=it.specSelection,selN=(sel&&typeof sel.matchedSkuCount==="number")?sel.matchedSkuCount:((sel&&Array.isArray(sel.selectedSkuIds))?sel.selectedSkuIds.length:0);
  var label=selN>0?("已筛选规格 "+selN+(n&&n!==selN?" / 共 "+n:"")+" 个 SKU"):(n>0?"SKU × "+n:skuBadge(it));
  return '<div><span class="sku" title="'+esc(skuTitle(it))+'">'+esc(label)+'</span></div><div class="specsel">'+esc(specSummary(it))+'</div>'}
-/* 全链服务端自动（无弹窗、无手动调整、采集箱只展示）：类目/属性/定价/标题由服务端自动完成，助手经 MCP/HTTP 推进，用户只在主聊天批样张 */
+/* 全链服务端自动（无弹窗、无手动调整、采集箱只展示）：类目/属性/定价/标题由服务端自动完成，助手经 MCP/HTTP 推进，样张在主聊天或本页 media 面板批准 */
 if($("selectionKeyword"))$("selectionKeyword").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();this.blur()}else if(e.key==="Escape"&&!e.isComposing&&this.value){e.preventDefault();this.value=""}});
 /* next33 C 纯展示对齐：服务端新字段只读渲染，不加手动入口 */
 function msgListText(list,max){var arr=Array.isArray(list)?list:[];
@@ -2242,7 +2242,7 @@ function renderMediaPanel(){
  var sampleUrl=st.sampleUrl||(st.sample&&st.sample.sampleUrl)||"";
  var srcUrl=(Array.isArray(st.sourceImages)&&st.sourceImages[0])
    ||(Array.isArray(it&&it.images)&&it.images[0])||"";
- var pending=Boolean(sampleUrl&&(st.status==="sample_ready"||st.sampleApproved!==true));
+ var pending=Boolean(sampleUrl&&st.status==="sample_ready"&&st.sampleApproved!==true); /* next45 已驳回不判 pending */
  if(pv)pv.innerHTML=pending
    ?'<span>待批样张与源图并排核对：</span><br>'
      +(srcUrl?'<img alt="源图" src="'+esc(srcUrl)+'" style="max-width:220px">':"")
@@ -2255,12 +2255,19 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  try{
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
-  var t=tasks.filter(function(x){return x.status==="sample_ready"})[0];
-  if(!t){box.textContent="当前无待批样张";return}
-  var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(t.taskId)+"/approve",
-    {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张"})});
-  if(!ar.j||ar.j.ok===false)throw new Error((ar.j&&ar.j.message)||"批准失败");
-  box.textContent="样张已批准";renderMediaPanel();
+  /* next45 批准对象=预览所见样张：按 sampleUrl 匹配全部待批任务逐个批，不盲批首个 */
+  var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
+  var shownUrl=it&&it.imageState&&(it.imageState.sampleUrl
+    ||(it.imageState.sample&&it.imageState.sample.sampleUrl))||"";
+  var ready=tasks.filter(function(x){return x.status==="sample_ready"});
+  var matched=shownUrl?ready.filter(function(x){
+    return ((x.sample&&x.sample.sampleUrl)||x.sampleUrl)===shownUrl}):ready;
+  if(!matched.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
+  for(var i=0;i<matched.length;i++){
+    var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
+      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张"})});
+    if(!ar.j||ar.j.ok===false)throw new Error((ar.j&&ar.j.message)||"批准失败")}
+  box.textContent="样张已批准（"+matched.length+" 个任务）";load();
  }catch(e){box.textContent="批准失败："+((e&&e.message)||e)}
 };
 fetch("/health").then(function(r){return r.json()}).then(function(h){
@@ -2502,7 +2509,7 @@ function loadPresets(){var seq=++presetsSeq;api("/api/v1/listing-templates").the
    " · 库存 "+esc(t.stock||"默认")+" · "+(t.priceMultiplier?"倍率 "+esc(t.priceMultiplier):
    "利润率 "+esc(Math.round((t.profitRate==null?0.25:t.profitRate)*100))+"%")+
    " · 前缀 "+esc(t.offerPrefix||"默认")+" · 水印"+(t.watermarkEnabled===false?"关":"开")+"</div>"}).join("")
-  :"暂无预设，保存一份后聊天上架自动套用"}).catch(function(err){if(seq!==presetsSeq)return;var m=(err&&err.message)||"预设加载失败，请稍后重试";var box=$("presetList");if(box)box.textContent=m;msg(m,true)})}
+  :"暂无预设（预设仅存档参考，不套用到口头链）"}).catch(function(err){if(seq!==presetsSeq)return;var m=(err&&err.message)||"预设加载失败，请稍后重试";var box=$("presetList");if(box)box.textContent=m;msg(m,true)})}
 if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
  var btn=$("presetSaveBtn");if(btn.disabled)return;
  var name=$("presetName").value.trim();if(!name){msg("先填预设名");return}
