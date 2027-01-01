@@ -1018,10 +1018,35 @@ function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 /*ADMIN49-START*/
 var adminSeq=0;
-function loadMcp(){if(currentRole!=="superadmin")return;api("/api/v1/admin/mcp-credential").then(function(r){if(!r.j.ok)return;$("mcpMeta").textContent=(r.j.hasToken?"已生成凭证（"+fmtDay(r.j.createdAt)+"）":"尚未生成凭证")+" · 真提交门禁"+(r.j.submitEnabled?"已打开":"关闭（默认）");$("mcpGateBtn").textContent=r.j.submitEnabled?"关闭真提交门禁":"打开真提交门禁";$("mcpGateBtn").dataset.enabled=r.j.submitEnabled?"1":""}).catch(function(){})}
-document.addEventListener("click",function(e){if(e.target.id==="genMcpBtn"){e.target.disabled=true;api("/api/v1/admin/mcp-credential",{method:"POST",body:"{}"}).then(function(r){e.target.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败",true);return}$("mcpTokenText").textContent=r.j.sessionToken;$("mcpTokenText").className="";$("copyMcpBtn").disabled=false;msg(r.j.message);loadMcp()}).catch(function(err){e.target.disabled=false;msg((err&&err.message)||"连不上服务",true)})}
+var mcpState53=null;
+function mcpUnknown53(why){mcpState53=null;var b=$("mcpGateBtn");
+ if(b){b.disabled=true;b.textContent="真提交门禁：状态未知";delete b.dataset.enabled}
+ var m=$("mcpMeta");if(m)m.textContent="⚠ MCP 状态未知："+why+"，请刷新核对，门禁按钮已禁用"}
+function loadMcp(){if(currentRole!=="superadmin")return;
+ api("/api/v1/admin/mcp-credential").then(function(r){
+  if(!r.j.ok){mcpUnknown53((r.j&&r.j.message)||"加载失败");return}
+  mcpState53={hasToken:!!r.j.hasToken,submitEnabled:!!r.j.submitEnabled};
+  var warn53=(!r.j.hasToken&&r.j.submitEnabled)
+   ?" ⚠ 不一致：无有效凭证但门禁已打开，真提交将被服务端拒绝，请关门禁或重新生成凭证":"";
+  $("mcpMeta").textContent=(r.j.hasToken?"已生成凭证（"+fmtDay(r.j.createdAt)+"）":"尚未生成凭证")
+   +" · 真提交门禁"+(r.j.submitEnabled?"已打开":"关闭（默认）")+warn53;
+  var b=$("mcpGateBtn");b.disabled=false;
+  b.textContent=r.j.submitEnabled?"关闭真提交门禁":"打开真提交门禁";
+  b.dataset.enabled=r.j.submitEnabled?"1":""})
+ .catch(function(err){mcpUnknown53((err&&err.message)||"连不上服务")})}
+document.addEventListener("click",async function(e){
+if(e.target.id==="genMcpBtn"){if(e.target.disabled)return;
+ if(!await uiConfirm("生成新 MCP 凭证？旧凭证将被撤销（轮换），真提交门禁将关闭，须重新确认开启。",{danger:true,okText:"生成并轮换"}))return;
+ e.target.disabled=true;
+ api("/api/v1/admin/mcp-credential",{method:"POST",body:"{}"}).then(function(r){e.target.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败",true);loadMcp();return}$("mcpTokenText").textContent=r.j.sessionToken;$("mcpTokenText").className="";$("copyMcpBtn").disabled=false;msg(r.j.message);loadMcp()}).catch(function(err){e.target.disabled=false;msg((err&&err.message)||"连不上服务",true);mcpUnknown53("生成凭证后状态未核实")})}
 if(e.target.id==="copyMcpBtn"){navigator.clipboard&&navigator.clipboard.writeText($("mcpTokenText").textContent).then(function(){msg("凭证已复制，去安全页粘贴")})}
-if(e.target.id==="mcpGateBtn"){var en=e.target.dataset.enabled!=="1";api("/api/v1/admin/mcp-submit-gate",{method:"POST",body:JSON.stringify({enabled:en})}).then(function(r){msg(r.j.message||"");loadMcp()})}});
+if(e.target.id==="mcpGateBtn"){if(e.target.disabled||!mcpState53){msg("MCP 状态未知，先刷新核对再切门禁",true);return}
+ var en=!mcpState53.submitEnabled;
+ if(!await uiConfirm(en?"打开真提交门禁？打开后 MCP 可真提交上架。":"关闭真提交门禁？",{danger:en,okText:en?"打开门禁":"关闭门禁"}))return;
+ e.target.disabled=true;
+ api("/api/v1/admin/mcp-submit-gate",{method:"POST",body:JSON.stringify({enabled:en})})
+  .then(function(r){msg((r.j&&r.j.message)||"",!(r.j&&r.j.ok));loadMcp()})
+  .catch(function(err){msg((err&&err.message)||"连不上服务",true);mcpUnknown53("门禁切换结果未核实")})}});
 function loadAdmin(){if(currentRole!=="superadmin")return;
  var seq=++adminSeq;
  api("/api/v1/admin/invite-codes").then(function(r){if(seq!==adminSeq)return;if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
@@ -2225,13 +2250,21 @@ function renderMediaPanel(){
  if(pv)pv.innerHTML=pending
    ?'<span>'+(srcIsReal?'待批样张与全部源图（'+srcUrls.length+' 张）并排核对：'
        :'待批样张与商品图（非采集源图，'+srcUrls.length+' 张）并排核对——采集源图缺失，请谨慎批图：')+'</span><br>'
-     +srcUrls.map(function(u,i){return '<img alt="'+(srcIsReal?'源图':'商品图')+(i+1)+'" src="'+esc(u)+'" style="max-width:220px">'}).join("")
-     +'<img alt="待批样张" src="'+esc(sampleImg)+'" style="max-width:220px">'
-     +(sampleHash?'<br><span>样张内容哈希 '+esc(sampleHash.slice(0,12))+'…（批准时带回核对）</span>':"")
+     +srcUrls.map(function(u,i){return '<img alt="'+(srcIsReal?'源图':'商品图')+(i+1)+'" src="'+esc(u)+'" onerror="sampleImgFail53(this)" style="max-width:220px">'}).join("")
+     +'<img alt="待批样张" src="'+esc(sampleImg)+'" onerror="sampleImgFail53(this)" style="max-width:220px">'
+     +(sampleHash?'<br><span>样张内容哈希 '+esc(sampleHash.slice(0,12))+'…（批准时带回核对）</span>'
+       :'<br><span style="color:#c00">⚠ 样张无内容哈希，无法核对所见即所批，批准已禁用，请重新呈交带哈希样张</span>')
      +'<br><span>'+esc(dimHtml)+'</span><br><span>'+esc(fidelityNote)+'</span>'
    :"暂无待批样张（无样张或已批）";
- if(btn)btn.disabled=!pending;
+ if(btn)btn.disabled=!pending||!sampleHash;
  if(rbtn)rbtn.disabled=!pending}
+function sampleImgFail53(img){img.style.outline="2px solid #c00";
+ var b=$("approveSampleBtn");if(b)b.disabled=true;
+ var pv=$("samplePreview");
+ if(pv&&!pv.querySelector(".img-fail53")){var n=document.createElement("div");
+  n.className="img-fail53";n.style.color="#c00";
+  n.textContent="⚠ 预览图加载失败（图裂），批准已禁用，请刷新或重新呈交后再批";
+  pv.appendChild(n)}}
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
 if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
@@ -2243,7 +2276,7 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  var shownRef=shownUrl||(shownDrive?"drive:"+shownDrive:"");
  var shownHash=shownSt.sampleContentHash||(shownSt.sample&&shownSt.sample.sampleContentHash)||"";
  if(!shownRef){box.textContent="当前无待批样张";return}
- if(!window.confirm("批准当前所见样张？\n"+shownRef+(shownHash?"\n内容哈希 "+shownHash.slice(0,12)+"…":"")+"\n批准后将按此样张批量出图。"))return;
+ if(!shownHash){box.textContent="⚠ 样张无内容哈希，批准已阻断，请重新呈交带哈希样张";return}
  try{
   await load();renderMediaPanel();
   var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
@@ -2256,12 +2289,23 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
   var ready=tasks.filter(function(x){return x.status==="sample_ready"});
-  var matched=ready.filter(function(x){
-    var r=((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
+  var taskRef53=function(x){return ((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
       ||(((x.sample&&x.sample.driveFileId)||x.driveFileId)
-        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"");
-    return r===shownRef});
+        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"")};
+  var taskHash53=function(x){return (x.sample&&x.sample.sampleContentHash)
+      ||x.sampleContentHash||""};
+  var matched=ready.filter(function(x){
+    return taskRef53(x)===shownRef&&taskHash53(x)===shownHash});
+  var hashMismatch53=ready.filter(function(x){
+    return taskRef53(x)===shownRef&&taskHash53(x)!==shownHash});
+  if(hashMismatch53.length){box.textContent="⚠ 同 ref 待批任务内容哈希不一致（"
+    +hashMismatch53.length+" 个），已阻断批准，请逐个核对后再批";return}
   if(!matched.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
+  var pendingList53=ready.map(function(x,i){return (i+1)+". "+x.taskId+" "
+    +taskRef53(x)+" 哈希 "+(taskHash53(x)?taskHash53(x).slice(0,12)+"…":"无")}).join("\n");
+  if(!window.confirm("批准当前所见样张？\n"+shownRef+"\n内容哈希 "+shownHash.slice(0,12)
+    +"…\n同件全部待批任务（"+ready.length+" 个，本次批准 "+matched.length+" 个）：\n"
+    +pendingList53+"\n批准后将按此样张批量出图。"))return;
   var approvedN=0,approveErr="",remainingPending=null,itemSampleApproved=null;
   for(var i=0;i<matched.length;i++){
     var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
