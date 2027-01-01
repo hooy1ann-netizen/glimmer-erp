@@ -1006,14 +1006,16 @@ if($("changePasswordBtn"))$("changePasswordBtn").onclick=async function(){
  $("accountSecurityResult").textContent=(r.j&&r.j.message)||"";
  if(r.j&&r.j.ok){currentUser=null;currentRole=null;showAuth();msg(r.j.message)}};
 [["revokePluginBtn","plugin","撤销全部插件 session？插件将须重新同步登录态。"],
- ["revokeMcpBtn","mcp","撤销全部 MCP session？MCP 连接将失效须重新生成凭证。"],
+ ["revokeMcpBtn","mcp","撤销本人 MCP session？只撤当前账号名下 session；凭证 owner 若为他人，其 session 与凭证可能仍有效，门禁状态以刷新后显示为准。"],
  ["revokeAllBtn","all","撤销全部其他 session？当前浏览器登录保留，插件/MCP/其他浏览器将失效。"]]
  .forEach(function(pair){var b=$(pair[0]);if(!b)return;b.onclick=async function(){
   if(!await uiConfirm(pair[2],{danger:true,okText:"撤销"}))return;
   var r=await api("/api/v1/auth/revoke-session",{method:"POST",
    body:JSON.stringify({kind:pair[1]})});
   $("accountSecurityResult").textContent=(r.j&&r.j.message)||"";
-  msg((r.j&&r.j.message)||"",!(r.j&&r.j.ok))}});
+  msg((r.j&&r.j.message)||"",!(r.j&&r.j.ok));
+  /* next54 C7-2 撤销 session 后刷新 MCP 状态，不留旧门禁展示 */
+  if(typeof loadMcp==="function")loadMcp()}});
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 /*ADMIN49-START*/
@@ -1025,12 +1027,21 @@ function mcpUnknown53(why){mcpState53=null;var b=$("mcpGateBtn");
 function loadMcp(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/mcp-credential").then(function(r){
   if(!r.j.ok){mcpUnknown53((r.j&&r.j.message)||"加载失败");return}
-  mcpState53={hasToken:!!r.j.hasToken,submitEnabled:!!r.j.submitEnabled};
+  mcpState53={hasToken:!!r.j.hasToken,submitEnabled:!!r.j.submitEnabled,
+   createdBy:r.j.createdBy||"",currentUser:r.j.currentUser||"",
+   gateOwnerMismatch54:!!r.j.gateOwnerMismatch54};
   var warn53=(!r.j.hasToken&&r.j.submitEnabled)
    ?" ⚠ 不一致：无有效凭证但门禁已打开，真提交将被服务端拒绝，请关门禁或重新生成凭证":"";
+  /* next54 C7-1 显示凭证 owner，他超管明示门禁不可用 */
+  var ownerNote54=r.j.createdBy
+   ?" · 凭证 owner："+r.j.createdBy
+     +(r.j.gateOwnerMismatch54?"（非本人，门禁只能由 owner 开关）":"（本人）")
+   :" · 凭证 owner：未记录（存量）";
   $("mcpMeta").textContent=(r.j.hasToken?"已生成凭证（"+fmtDay(r.j.createdAt)+"）":"尚未生成凭证")
+   +ownerNote54
    +" · 真提交门禁"+(r.j.submitEnabled?"已打开":"关闭（默认）")+warn53;
-  var b=$("mcpGateBtn");b.disabled=false;
+  var b=$("mcpGateBtn");b.disabled=!!r.j.gateOwnerMismatch54;
+  b.title=r.j.gateOwnerMismatch54?"凭证 owner 为 "+r.j.createdBy+"，门禁只能由 owner 开关":"";
   b.textContent=r.j.submitEnabled?"关闭真提交门禁":"打开真提交门禁";
   b.dataset.enabled=r.j.submitEnabled?"1":""})
  .catch(function(err){mcpUnknown53((err&&err.message)||"连不上服务")})}
@@ -2255,9 +2266,21 @@ function renderMediaPanel(){
      +(sampleHash?'<br><span>样张内容哈希 '+esc(sampleHash.slice(0,12))+'…（批准时带回核对）</span>'
        :'<br><span style="color:#c00">⚠ 样张无内容哈希，无法核对所见即所批，批准已禁用，请重新呈交带哈希样张</span>')
      +'<br><span>'+esc(dimHtml)+'</span><br><span>'+esc(fidelityNote)+'</span>'
-   :"暂无待批样张（无样张或已批）";
+   :sampleStatusText54(st);
  if(btn)btn.disabled=!pending||!sampleHash;
  if(rbtn)rbtn.disabled=!pending}
+/* next54 C7-5 按真实状态渲染，不把已批/驳回/重生统一写成暂无待批 */
+function sampleStatusText54(st){
+ var status=(st&&st.status)||"";
+ if(status==="approved"||(st&&st.sampleApproved===true))
+  return "样张已批准（无待批样张）";
+ if(status==="regen_queued")return "样张已进入重生队列，等待新样张呈交（旧样张不可批）";
+ if(status==="rejected")return "样张已驳回，等待重新生图呈交";
+ if(status==="revoked")return "样张批准已撤销，须重新呈交并批图";
+ if(status==="done")return "样张已批准且批量出图完成";
+ if(status==="generating"||status==="queued")return "样张生成中，尚未呈交待批";
+ if(status==="sample_ready")return "样张待批（状态 sample_ready，请刷新核对预览）";
+ return status?("当前样张状态："+status+"（无待批样张）"):"暂无样张（尚未呈交）"}
 function sampleImgFail53(img){img.style.outline="2px solid #c00";
  var b=$("approveSampleBtn");if(b)b.disabled=true;
  var pv=$("samplePreview");
@@ -2341,16 +2364,34 @@ if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
   if(shown2&&(fresh2!==shown2||freshHash!==shownHash2)){box.textContent="样张已更新（与所见不一致），已中止驳回，请重新核对";return}
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
-  var ready2=tasks.filter(function(x){var r=((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
+  /* next54 C7-4 reject 按 ref+hash 匹配，同 ref 异 hash 不误驳并披露 */
+  var taskRef54=function(x){return ((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
       ||(((x.sample&&x.sample.driveFileId)||x.driveFileId)
-        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"");
-    return x.status==="sample_ready"&&r===shown2});
-  if(!ready2.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
+        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"")};
+  var taskHash54=function(x){return (x.sample&&x.sample.sampleContentHash)
+      ||x.sampleContentHash||""};
+  var readyAll54=tasks.filter(function(x){return x.status==="sample_ready"});
+  var ready2=readyAll54.filter(function(x){
+    return taskRef54(x)===shown2&&taskHash54(x)===shownHash2});
+  var hashMismatch54=readyAll54.filter(function(x){
+    return taskRef54(x)===shown2&&taskHash54(x)!==shownHash2});
+  if(!ready2.length){box.textContent="当前无与预览 ref+hash 一致的待批样张"
+    +(hashMismatch54.length?"（同 ref 异 hash "+hashMismatch54.length+" 个未驳回，请逐个核对）":"")
+    +"（请刷新后核对）";return}
+  var rejectedN54=0,rejectErr54="";
   for(var i=0;i<ready2.length;i++){
     var rr=await api("/api/v1/image-jobs/"+encodeURIComponent(ready2[i].taskId)+"/reject",
       {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleRef:shown2,expectedSampleContentHash:shownHash2||undefined})});
-    if(!rr.j||rr.j.ok===false)throw new Error((rr.j&&rr.j.message)||"驳回失败")}
-  box.textContent="样张已驳回（"+ready2.length+" 个任务），等待重新生图呈交";load();
+    if(!rr.j||rr.j.ok===false){rejectErr54=(rr.j&&rr.j.message)||"驳回失败";break}
+    rejectedN54++}
+  var remaining54=readyAll54.length-rejectedN54;
+  box.textContent=rejectErr54
+    ?"部分驳回：已驳回 "+rejectedN54+"/"+ready2.length+" 个任务，失败："+rejectErr54
+      +"；同件仍有 "+remaining54+" 张待批"
+    :"样张已驳回（"+rejectedN54+" 个任务）"
+      +(hashMismatch54.length?"；同 ref 异 hash "+hashMismatch54.length+" 个未驳回，仍待批":"")
+      +(remaining54>hashMismatch54.length?"；同件仍有 "+remaining54+" 张待批":"")
+      +"，等待重新生图呈交";load();
  }catch(e){box.textContent="驳回失败："+((e&&e.message)||e)}
 };
 fetch("/health").then(function(r){return r.json()}).then(function(h){
