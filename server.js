@@ -19710,7 +19710,7 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.80"; /* fix-collect 插件升版三处同步 */const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.81"; /* fix-collect 插件升版三处同步 */const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
@@ -32574,7 +32574,17 @@ async function authInfo(req){const bt=bearer(req),ct=cookieVal(req,"glimmer_sess
     try{req._dualCredentialConflict50=true}catch(_e){}
     return null}
   let clean=null,via=null,token=null;
-  if(cleanCookie&&cleanCookie.kind==="web"&&hdr78&&ctUsed51===hdr78
+  /* fix-bind4 真因：插件 fetch 带 host 权限时浏览器附带 erp web cookie，
+     authInfo 原优先认 cookie(via=cookie)，POST collect 被 cookie 写
+     CSRF 403（Origin=chrome-extension/sec-fetch cross-site），而 GET
+     status probe 不查 CSRF 故 probe_ok 假象已绑定。固定插件 Origin +
+     有效 plugin Bearer 时优先认 Bearer(collect-only)，cookie 仅作
+     双凭证异 owner 校验（上方已 fail-closed）；cookie-only 跨站写仍 403 */
+  const pluginOrigin81=String((req.headers&&req.headers.origin)||"").trim()
+    ==="chrome-extension://ccnbihfafnfdooildiopoefgphdoppdi";
+  if(pluginOrigin81&&cleanBearer&&cleanBearer.kind==="plugin"){
+    clean=cleanBearer;via="bearer";token=bt}
+  else if(cleanCookie&&cleanCookie.kind==="web"&&hdr78&&ctUsed51===hdr78
       &&ct!==hdr78){clean=cleanCookie;via="plugin_header";token=ctUsed51}
   else if(cleanCookie&&cleanCookie.kind==="web"){clean=cleanCookie;via="cookie";token=ctUsed51}
   else if(cleanBearer){clean=cleanBearer;via="bearer";token=bt}
