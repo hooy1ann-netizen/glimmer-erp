@@ -564,6 +564,17 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <button id="authLoginBtn" type="submit">登录</button></form>
 <span id="authWho" class="is-hidden"><span class="who" id="whoName"></span>
 <button id="logoutBtn" class="ghost">退出</button></span></div></div>
+<div class="panel is-hidden" id="accountPanel">
+<h2>账号安全</h2>
+<p>改密将撤销全部 session 须重新登录；撤销 session 可踢掉泄露的插件/MCP 凭证（当前浏览器登录保留）。</p>
+<div class="row"><input id="curPassword" type="password" autocomplete="current-password" placeholder="当前密码" aria-label="当前密码" class="f-1-180">
+<input id="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="新密码（8-128 字符）" aria-label="新密码" class="f-1-180">
+<button id="changePasswordBtn" class="ghost">修改密码</button></div>
+<div class="row mt-8"><button id="revokePluginBtn" class="ghost">撤销插件 session</button>
+<button id="revokeMcpBtn" class="ghost">撤销 MCP session</button>
+<button id="revokeAllBtn" class="danger-ghost">撤销全部其他 session</button></div>
+<div class="meta" id="accountSecurityResult"></div>
+</div>
 <div id="msg" class="sr-only" aria-live="polite" aria-atomic="true"></div><div id="msgAlert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
 
 <div class="panel admin is-hidden" id="adminPanel" >
@@ -713,8 +724,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <select id="presetStore" aria-label="预设店铺"><option value="new">口袋里的纽扣</option><option value="old">TimeLife Gear</option></select>
 <input id="presetWarehouse" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="仓库 ID" aria-label="预设仓库 ID" class="f-1-170">
 <input id="presetStock" inputmode="numeric" pattern="(|0*[1-9][0-9]{0,15})" maxlength="16" placeholder="库存 100" aria-label="预设库存" class="f-0-100">
-<input id="presetProfit" disabled title="不生效：定价按税后净¥25定版（vatNet25），预设利润率不覆盖" inputmode="decimal" pattern="((9[0-4]|[0-8]?[0-9])(\.[0-9]+)?|95(\.0+)?)" placeholder="利润率% 25" aria-label="预设利润率" class="f-0-110">
-<input id="presetMultiplier" disabled title="不生效：定价按税后净¥25定版（vatNet25），预设倍率不覆盖" inputmode="decimal" pattern="(0\.[0-9]*[1-9][0-9]*|[1-9][0-9]?(\.[0-9]+)?|100(\.0+)?)" placeholder="倍率（可选）" aria-label="预设定价倍率" class="f-0-110"><span class="muted">预设利润率/倍率不生效：定价按税后净¥25定版（vatNet25）反推，不覆盖</span>
+<span class="muted">定价按税后净¥25定版（vatNet25）反推，预设不覆盖利润率/倍率</span>
 <input id="presetOfferPrefix" maxlength="40" placeholder="货号前缀" aria-label="预设货号前缀" class="f-0-120" autocapitalize="off" autocorrect="off" spellcheck="false">
 <select id="presetWatermark" aria-label="水印开关"><option value="on">水印开</option><option value="off">水印关</option></select></div>
 <textarea id="presetSuffix" rows="2" maxlength="1000" placeholder="简介后缀（俄文，可选）" aria-label="预设简介后缀" class="w-full mt-8"></textarea>
@@ -984,7 +994,26 @@ function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!curr
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.classList.toggle("is-hidden",currentRole!=="superadmin");
  var pp=$("presetPanel");if(pp)pp.classList.toggle("is-hidden",currentRole!=="superadmin");
+ var acp=$("accountPanel");if(acp)acp.classList.toggle("is-hidden",!currentUser);
  if(currentRole==="superadmin"){loadAdmin();loadMcp();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
+/* next48 账号安全入口：改密/撤销 session（带 confirm） */
+if($("changePasswordBtn"))$("changePasswordBtn").onclick=async function(){
+ var cur=$("curPassword").value,nw=$("newPassword").value;
+ if(!cur||nw.length<8){msg("填当前密码与至少 8 字符新密码",true);return}
+ if(!await uiConfirm("修改密码？全部 session 将被撤销，须重新登录。",{danger:true,okText:"改密"}))return;
+ var r=await api("/api/v1/auth/change-password",{method:"POST",
+  body:JSON.stringify({currentPassword:cur,newPassword:nw})});
+ $("accountSecurityResult").textContent=(r.j&&r.j.message)||"";
+ if(r.j&&r.j.ok){currentUser=null;currentRole=null;showAuth();msg(r.j.message)}};
+[["revokePluginBtn","plugin","撤销全部插件 session？插件将须重新同步登录态。"],
+ ["revokeMcpBtn","mcp","撤销全部 MCP session？MCP 连接将失效须重新生成凭证。"],
+ ["revokeAllBtn","all","撤销全部其他 session？当前浏览器登录保留，插件/MCP/其他浏览器将失效。"]]
+ .forEach(function(pair){var b=$(pair[0]);if(!b)return;b.onclick=async function(){
+  if(!await uiConfirm(pair[2],{danger:true,okText:"撤销"}))return;
+  var r=await api("/api/v1/auth/revoke-session",{method:"POST",
+   body:JSON.stringify({kind:pair[1]})});
+  $("accountSecurityResult").textContent=(r.j&&r.j.message)||"";
+  msg((r.j&&r.j.message)||"",!(r.j&&r.j.ok))}});
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 var adminSeq=0;
@@ -1088,30 +1117,6 @@ function loadOnlineProducts(storeName){
     box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
  b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
-if($("stockWriteBtn"))$("stockWriteBtn").onclick=async function(){
- var btn=$("stockWriteBtn");if(btn.disabled)return;
- var storeName=$("stockStore").value,offerId=$("stockOffer").value.trim(),
-  warehouseId=$("stockWarehouse").value.trim(),stock=$("stockCount").value.trim();
- if(!offerId||!/^\d+$/.test(warehouseId)||!/^\d+$/.test(stock)){$("stockResult").textContent="请填 offer_id、数字仓库 ID 与数字库存数";return}
- var payload={store:storeName,stocks:[{offer_id:offerId,warehouse_id:Number(warehouseId),stock:Number(stock)}]};
- var stockWriteKey=function(){return $("stockStore").value+"\u0001"+$("stockOffer").value.trim()+"\u0001"+$("stockWarehouse").value.trim()+"\u0001"+$("stockCount").value.trim()};
- var confirmKey=stockWriteKey();
- btn.disabled=true;
- try{
-  var r=await api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)});
-  if(!r.j.ok){$("stockResult").textContent=r.j.message||"预览失败";return}
-  $("stockResult").textContent="预览（未执行）（未写入）："+JSON.stringify(r.j.stocks);
-  if(!await uiConfirm("确认写入库存？"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+" "+offerId+" 仓库 "+warehouseId+" 库存改为 "+stock))return;
-  if(stockWriteKey()!==confirmKey){$("stockResult").textContent="输入已改，请重新预览后再写入库存";msg("输入已改，请重新预览后再写入库存",true);return}
-  payload.confirm=true;
-  await api("/api/v1/lotmi/stocks",{method:"POST",body:JSON.stringify(payload)}).then(function(r2){
-   if(stockWriteKey()!==confirmKey){var m2="输入已改，刚才写入的是改动前版本，请重新预览后再写入库存";$("stockResult").textContent=m2;msg(m2,true);return}
-   $("stockResult").textContent=r2.j.message||JSON.stringify(r2.j);msg(r2.j.message||"",!r2.j.ok)}).catch(function(err){
-   if(stockWriteKey()!==confirmKey){var m2="输入已改，刚才写入的是改动前版本（或请求异常请核对），请重新预览后再写入库存";$("stockResult").textContent=m2;msg(m2,true);return}
-   var m=(err&&err.message)||"连不上服务，稍后再试";$("stockResult").textContent=m;msg(m,true)});
- }catch(err){
-  $("stockResult").textContent=(err&&err.message)||"连不上服务，稍后再试";
- }finally{btn.disabled=false}};
 function storeNameZh(n){return n==="new"?"口袋里的纽扣":"TimeLife Gear"}
 var FX_RUB_CNY=10.4;
 function cnyOf(v,cur){if(v===null||v===undefined)return null;if(typeof v==="string"){if(!v.trim())return null}else if(typeof v!=="number")return null;var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").trim().toUpperCase();if((cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")&&Math.abs(n)>1e15)return null;if(cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")return n;if(cur==="RUB"||cur==="₽"){var r=n/FX_RUB_CNY;return Math.abs(r)>1e15?null:r}return null}
@@ -1212,57 +1217,6 @@ function formatPriceConflicts(conflicts){
   var expected=c.expected!=null?c.expected:"-";
   var actual=c.actual!=null?c.actual:"-";
   return offer+" ["+field+"] 快照价 "+expected+" vs 线上价 "+actual+" ("+reason+(c.message?"，"+c.message:"")+")"}).join("；")}
-if($("priceWriteBtn"))$("priceWriteBtn").onclick=async function(){
- var btn=$("priceWriteBtn"),resBox=$("priceResult");
- if(btn.disabled)return;
- var storeName=$("priceStore").value,offerId=$("priceOffer").value.trim(),
-  highest=$("priceHighest").value.trim(),oldP=$("priceOld").value.trim();
- if(!offerId||!(Number(highest)>0)||(oldP&&!(Number(oldP)>=Number(highest)))){
-  resBox.textContent="请填 offer_id、最高价（>0），划线价不能低于最高价";return}
- var priceWriteKey=function(){return $("priceStore").value+"\u0001"+$("priceOffer").value.trim()+"\u0001"+$("priceHighest").value.trim()+"\u0001"+$("priceOld").value.trim()};
- var confirmKey=priceWriteKey();
- btn.disabled=true;
- try{
-  resBox.textContent="正在直读线上当前价格…";
-  var rGet=await api("/api/v1/lotmi/prices?store="+encodeURIComponent(storeName)+"&offerId="+encodeURIComponent(offerId));
-  if(!rGet||!rGet.j||!rGet.j.ok){
-   resBox.textContent=(rGet&&rGet.j&&rGet.j.message)||"直读线上价格失败，已中止改价";return}
-  var items=Array.isArray(rGet.j.items)?rGet.j.items:[];
-  var cur=items.find(function(it){return String(it.offerId||it.offer_id||"")===offerId});
-  var snap=buildPriceExpectedSnapshot(cur,offerId);
-  if(!snap){
-   resBox.textContent="未找到该商品或线上当前价格为空，已中止改价";return}
-  var entry={offer_id:offerId,price:Number(highest)};
-  if(oldP)entry.old_price=Number(oldP);
-  var payload={store:storeName,prices:[entry],expectedCurrent:[snap]};
-  var r=await api("/api/v1/lotmi/prices",{method:"POST",body:JSON.stringify(payload)});
-  if(r.j&&Array.isArray(r.j.conflicts)&&r.j.conflicts.length){
-   resBox.textContent="检测到价格冲突，已中止改价："+formatPriceConflicts(r.j.conflicts);return}
-  if(!r.j||!r.j.ok){
-   resBox.textContent=(r.j&&r.j.message)||"预览失败";return}
-  resBox.textContent="预览（未执行）（未改价，线上当前 ¥"+snap.price+" → 拟改 ¥"+highest+"）："+JSON.stringify(r.j.prices);
-  if(!await uiConfirm("确认改价？"+storeNameZh(storeName)+" "+offerId+" 线上当前最高价 ¥"+snap.price+" → 拟改最高价 ¥"+highest+(oldP?"，划线价 ¥"+oldP:"")))return;
-  if(priceWriteKey()!==confirmKey){resBox.textContent="输入已改，请重新预览后再改价";msg("输入已改，请重新预览后再改价",true);return}
-  payload.confirm=true;
-  var r2=await api("/api/v1/lotmi/prices",{method:"POST",body:JSON.stringify(payload)});
-  var is409=r2.status===409||(r2.j&&Array.isArray(r2.j.conflicts)&&r2.j.conflicts.length);
-  if(priceWriteKey()!==confirmKey){
-   if(is409){
-    var cText=r2.j&&r2.j.conflicts&&r2.j.conflicts.length?formatPriceConflicts(r2.j.conflicts):((r2.j&&r2.j.message)||"价格已变化");
-    var tip="输入已改，刚才改价的是改动前版本，请重新预览后再改价；提交冲突（409）："+cText;
-    resBox.textContent=tip;msg(tip,true);return}
-   resBox.textContent="输入已改，刚才改价的是改动前版本，请重新预览后再改价";msg("输入已改，刚才改价的是改动前版本，请重新预览后再改价",true);return}
-  if(is409){
-   var cText=r2.j&&r2.j.conflicts&&r2.j.conflicts.length?formatPriceConflicts(r2.j.conflicts):((r2.j&&r2.j.message)||"价格已变化");
-   resBox.textContent="提交冲突（409），请重新预览后再试："+cText;return}
-  resBox.textContent=(r2.j&&r2.j.message)||JSON.stringify(r2.j);
-  msg((r2.j&&r2.j.message)||"",!(r2.j&&r2.j.ok));
- }catch(_e){
-  if(priceWriteKey()!==confirmKey){resBox.textContent="输入已改，若已发出改价请求，刚才改价的是改动前版本，请核对结果后再试";msg("输入已改，若已发出改价请求，刚才改价的是改动前版本，请核对结果后再试",true);}else{resBox.textContent="连不上服务，稍后再试";}
- }finally{
-  btn.disabled=false;
- }
-};
 var marketSeq=0;
 function fmtMarketVal(v){return v===null||v===undefined||v===""?"—":esc(v)}
 function loadMarket(storeName){
@@ -1956,10 +1910,13 @@ function variantPackageRows(it){
   if(srcs.indexOf("first_sku")>=0)return"（首规格代表，未实测本规格）";
   if(srcs.indexOf("common_conflict")>=0)return"（来源冲突，未实测）";
   var known=["measured","page_sku","sku","plugin_page_html_push","collect","source_page","manual_measured","page"];
-  var hasKnown=srcs.some(function(x){return known.indexOf(x)>=0});
-  var hasUnknown=srcs.some(function(x){return x&&known.indexOf(x)<0});
-  if(hasUnknown||!hasKnown)return"（来源未知）";
-  return"（实采）"}
+  /* next48 重量/尺寸分别标注：缺失来源算未知，不标整行实采 */
+  var wKnown=[pk.weightSource,v.weightSource].some(function(x){return known.indexOf(x)>=0});
+  var dKnown=[pk.dimsSource,v.dimsSource].some(function(x){return known.indexOf(x)>=0});
+  if(wKnown&&dKnown)return"（实采）";
+  if(wKnown)return"（毛重实采，尺寸来源未知）";
+  if(dKnown)return"（尺寸实采，毛重来源未知）";
+  return"（来源未知）"}
  if(vs.length){
   return vs.map(function(v){var pk=v.package||{};
    var w=pk.weight||v.weightG||null,L=pk.length||v.lenCm||null,
@@ -2285,15 +2242,19 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   var matched=shownUrl?ready.filter(function(x){
     return ((x.sample&&x.sample.sampleUrl)||x.sampleUrl)===shownUrl}):ready;
   if(!matched.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
-  var approvedN=0,approveErr="";
+  var approvedN=0,approveErr="",remainingPending=null,itemSampleApproved=null;
   for(var i=0;i<matched.length;i++){
     var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
       {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleUrl:shownUrl,sampleUrl:shownUrl})});
     if(!ar.j||ar.j.ok===false){approveErr=(ar.j&&ar.j.message)||"批准失败";break}
+    if(typeof ar.j.remainingPending==="number")remainingPending=ar.j.remainingPending;
+    if(typeof ar.j.itemSampleApproved==="boolean")itemSampleApproved=ar.j.itemSampleApproved;
     approvedN++}
   box.textContent=approveErr
     ?"部分批准：已批准 "+approvedN+"/"+matched.length+" 个任务，失败："+approveErr
-    :"样张已批准（"+approvedN+"/"+matched.length+" 个任务）";load();
+    :"样张已批准（"+approvedN+"/"+matched.length+" 个任务）"
+      +(remainingPending?"，同件仍有 "+remainingPending+" 张待批，件级尚未全批"
+        :itemSampleApproved===true?"，同件样张已全批":"");load();
  }catch(e){box.textContent="批准失败："+((e&&e.message)||e)}
 };
 if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
@@ -2567,12 +2528,11 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
  var payload={name:name,store:$("presetStore").value,
   warehouseId:$("presetWarehouse").value.trim()||undefined,
   stock:Number($("presetStock").value)||undefined,
-  profitRate:$("presetProfit").value?Number($("presetProfit").value)/100:undefined,
-  priceMultiplier:Number($("presetMultiplier").value)||undefined,
+  profitRate:undefined,priceMultiplier:undefined,
   offerPrefix:$("presetOfferPrefix").value.trim()||undefined,
   descriptionSuffix:$("presetSuffix").value.trim()||undefined,
   watermarkEnabled:$("presetWatermark").value==="on"};
- var presetSaveKey=function(){return [$("presetName").value,$("presetStore").value,$("presetWarehouse").value,$("presetStock").value,$("presetProfit").value,$("presetMultiplier").value,$("presetOfferPrefix").value,$("presetSuffix").value,$("presetWatermark").value].join("\u0001")};var saveKey=presetSaveKey();
+ var presetSaveKey=function(){return [$("presetName").value,$("presetStore").value,$("presetWarehouse").value,$("presetStock").value,$("presetOfferPrefix").value,$("presetSuffix").value,$("presetWatermark").value].join("\u0001")};var saveKey=presetSaveKey();
  api("/api/v1/listing-templates",{method:"POST",body:JSON.stringify(payload)})
   .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"预设保存失败";var presetChanged=false;try{presetChanged=presetSaveKey()!==saveKey}catch(_){}if(presetChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设";msg(m,true);return}if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存预设",true);loadPresets();return}msg(r.j.message||"预设已保存");loadPresets()})
   .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"预设保存失败，请稍后重试";if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设",true);return}msg(m,true)})};
