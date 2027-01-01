@@ -19710,7 +19710,7 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.79"; /* fix-collect 插件升版三处同步 */const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.80"; /* fix-collect 插件升版三处同步 */const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
@@ -32429,11 +32429,10 @@ async function mintSessionLocked55(username,role,kind,opts){
       &&/^[0-9a-f]{64}$/.test(opts.srcHash)?opts.srcHash:null;
     /* next48 同 web session 交换铸新 plugin 时撤销旧枚，不累积孤儿 */
     let revokedPrior=0;
-    if(kindNorm==="plugin"&&srcHash)
-      for(const k of Object.keys(sessions))
-        if(sessions[k]&&sessions[k].username===username
-            &&sessions[k].kind==="plugin"&&sessions[k].src===srcHash){
-          delete sessions[k];revokedPrior++}
+    /* fix-bind3 铸新 plugin 不再撤销同源旧枚：并发同步(采集/整页推送/
+       队列状态)曾把在途采集的 token 撤销致 auth_error 需登录假象；
+       企鹅 root-token 直用无轮换撤销。旧枚靠 30 天 TTL+配额 cap 淘汰，
+       登出/改密/revoke 仍全撤。 */
     const tokenHash=sha(token);
     sessions[tokenHash]={username,role:role==="superadmin"?"superadmin":"user",
       kind:kindNorm,exp:now+ttlMs,iat:now,lastSeen:now,
