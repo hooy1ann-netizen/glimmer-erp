@@ -250,10 +250,18 @@ function withPrevSubmissionHistory(next,prev){
   for(const h of((nextClean&&nextClean.history)||[]))
     if(h&&h.taskId&&!hist.some(x=>x&&x.taskId===h.taskId&&x.status===h.status))
       hist.push(h);
-  if(hist.length)out.history=hist.length<=10?hist
-    :[...hist.filter(h=>h&&/orphan/i.test(String(h.status||""))).slice(-10),
-      ...hist.filter(h=>!(h&&/orphan/i.test(String(h.status||""))))].slice(-10)
-      .sort((a,b)=>hist.indexOf(a)-hist.indexOf(b));
+  if(hist.length){ /* next52 A-G4 cap 优先保留未核 orphan，再补最新普通条目 */
+    if(hist.length<=10)out.history=hist;
+    else{const resolved52=new Set(hist.filter(h=>h&&h.taskId&&/orphan_resolved/i.test(String(h.status||""))).map(h=>h.taskId));
+      const keep52=new Set();
+      for(let i=hist.length-1;i>=0&&keep52.size<10;i--)
+        if(hist[i]&&hist[i].taskId&&/orphan/i.test(String(hist[i].status||""))
+            &&!/orphan_resolved/i.test(String(hist[i].status||""))
+            &&!resolved52.has(hist[i].taskId))keep52.add(i);
+      for(let i=hist.length-1;i>=0&&keep52.size<10;i--)
+        if(hist[i]&&/orphan/i.test(String(hist[i].status||"")))keep52.add(i);
+      for(let i=hist.length-1;i>=0&&keep52.size<10;i--)keep52.add(i);
+      out.history=hist.filter((_,i)=>keep52.has(i))}}
   if(prevClean&&prevClean.taskId&&!out.prevTaskId)out.prevTaskId=prevClean.taskId;
   else if(prevClean&&prevClean.prevTaskId&&!out.prevTaskId)
     out.prevTaskId=prevClean.prevTaskId;
@@ -269,7 +277,7 @@ function draftPriceDigest(draft){
   const num=v=>Number(v)||0;
   const imgArr=v=>(Array.isArray(v)?v:[]).map(x=>typeof x==="string"?x:str(x&&x.url)).filter(Boolean);
   const attrArr=v=>(Array.isArray(v)?v:[]).map(a=>[num(a&&a.id),
-    str(a&&a.value),num(a&&a.dictionaryValueId),
+    str(a&&a.value),num(a&&a.dictionaryValueId),num(a&&(a.complexId??a.complex_id)),
     (Array.isArray(a&&a.values)?a.values:[]).map(x=>str(x&&x.value)||str(x))]);
   const pkgOf=v=>{const pk=v&&typeof v==="object"?v:{};
     return[num(pk.length),num(pk.width),num(pk.height),num(pk.weight)]};
@@ -306,11 +314,28 @@ function selectionEvidenceDigest51(item){
   const lc=it.assetLifecycle&&typeof it.assetLifecycle==="object"?it.assetLifecycle:{};
   const ev=lc.evidence&&typeof lc.evidence==="object"?lc.evidence:{};
   const ids=v=>[...new Set((Array.isArray(v)?v:[]).map(x=>String(x||"")).filter(Boolean))].sort();
+  /* next52 A-G11 digest 同绑 pricing 关键数+样张批准指纹+imageState，
+     库内改采购价/毛重或撤销批准后旧快照 draft_changed 不照发 */
+  const pr=it.pricing&&typeof it.pricing==="object"&&!Array.isArray(it.pricing)?it.pricing:{};
+  const num52=v=>{const n=Number(v);return Number.isFinite(n)?n:null};
+  const assets52=(Array.isArray(lc.assets)?lc.assets:[]).map(a=>
+    [String((a&&a.status)||""),String((a&&(a.publicUrl||a.url||a.driveFileId))||"")]).sort();
+  const ims=it.imageState&&typeof it.imageState==="object"&&!Array.isArray(it.imageState)?it.imageState:null;
   return crypto.createHash("sha256").update(JSON.stringify({
     selectedSkuIds:ids(sel.selectedSkuIds),
     evidenceStatus:String(lc.evidenceStatus||ev.status||""),
     evidenceCoveredSkuIds:ids(lc.evidenceCoveredSkuIds&&lc.evidenceCoveredSkuIds.length
-      ?lc.evidenceCoveredSkuIds:ev.coveredSkuIds)})).digest("hex")}
+      ?lc.evidenceCoveredSkuIds:ev.coveredSkuIds),
+    pricing:{purchasePrice:num52(pr.purchasePrice),weightG:num52(pr.weightG),
+      commissionRate:num52(pr.commissionRate),mode:String(pr.mode||""),
+      targetProfitAfterVat:num52(pr.targetProfitAfterVat),
+      targetCard:num52(pr.targetCard),cardPrice:num52(pr.cardPrice),
+      maxPrice:num52(pr.maxPrice),elasticJoin:pr.elasticJoin===true?true:pr.elasticJoin===false?false:null},
+    assets:assets52,
+    imageState:ims?{sampleApproved:ims.sampleApproved===true?true:ims.sampleApproved===false?false:null,
+      approved:ims.approved===true?true:ims.approved===false?false:null,
+      sampleRef:String(ims.sampleRef||ims.sampleUrl||ims.driveFileId||""),
+      status:String(ims.status||ims.imageStatus||"")}:null})).digest("hex")}
 function guardSubmissionPatch(curItem,pp){
   if(!pp||typeof pp!=="object")return pp;
   const cur0=cleanListingSubmission(curItem&&curItem.listingSubmission);
@@ -322,21 +347,45 @@ function guardSubmissionPatch(curItem,pp){
     const draftChanged="listingDraft" in pp
       &&draftDigestCanonical(pp.listingDraft,{listingDraft:pp.listingDraft})
         !==draftDigestCanonical(curItem&&curItem.listingDraft,curItem||{});
+    /* next52 A-G10 在途同样禁 patch owner/assetLifecycle/imageState/skus */
     if(draftChanged||("specSelection" in pp&&!sameJson(pp.specSelection,curItem&&curItem.specSelection))
-        ||("pricing" in pp&&!sameJson(pp.pricing,curItem&&curItem.pricing))){
+        ||("pricing" in pp&&!sameJson(pp.pricing,curItem&&curItem.pricing))
+        ||("owner" in pp&&pp.owner!==(curItem&&curItem.owner))
+        ||("assetLifecycle" in pp&&!sameJson(pp.assetLifecycle,curItem&&curItem.assetLifecycle))
+        ||("imageState" in pp&&!sameJson(pp.imageState,curItem&&curItem.imageState))
+        ||("skus" in pp&&!sameJson(pp.skus,curItem&&curItem.skus))){
       const err=new Error("submission_patch_blocked: 提交在途（"+cur0.status
         +"）不得 patch 草稿/规格筛选/定价，须等终局或 lease 过期后重预览");
       err.code="submission_patch_blocked";throw err}}
   if(!("listingSubmission" in pp))return pp;
   const cur=cur0;
+  /* next52 A-G1 非对象 listingSubmission 不得抹掉已有提交状态 */
+  if(cur&&(!pp.listingSubmission||typeof pp.listingSubmission!=="object"
+      ||Array.isArray(pp.listingSubmission))){
+    const err=new Error("submission_patch_blocked: listingSubmission 须为对象，非对象 patch 不得抹掉已有提交状态（"+(cur.status||"")+"）");
+    err.code="submission_patch_blocked";throw err}
   const next=cleanListingSubmission(pp.listingSubmission);
   if(!cur||!next)return pp;
+  /* next52 A-G3 普通 patch 不得新增 orphan_resolved 核销条目（核销只走
+     verify 直读+令牌 claim 通道）；已存在的 resolved 条目原样携带放行 */
+  {const curResolved52=new Set((cur.history||[]).filter(h=>h&&h.taskId
+      &&/orphan_resolved/i.test(String(h.status||""))).map(h=>h.taskId+"|"+h.status));
+   const forged52=(next.history||[]).some(h=>h&&h.taskId
+     &&/orphan_resolved/i.test(String(h.status||""))
+     &&!curResolved52.has(h.taskId+"|"+h.status));
+   if(forged52){const err=new Error("submission_patch_blocked: patch 不得自行追加 orphan_resolved 核销未核 orphan，须 verify 直读核验后附令牌重提");
+     err.code="submission_patch_blocked";throw err}}
   /* next44 patch 守卫白名单：blocked 当前态只允许证据/终局迁移，
      draft/cancelled/ready 等回退一律拦；claimId/taskId 不得换绑 */
   const ALLOWED={submitted:["submitted","verified_live","confirmed_absent","unknown_pending_verify"],
     verified_live:["verified_live","confirmed_absent","unknown_pending_verify"],
     submitting:["submitting","submitted","failed","unknown_pending_verify","not_submitted","verified_live","confirmed_absent"],
-    unknown_pending_verify:["unknown_pending_verify","submitted","verified_live","confirmed_absent","submitting"]};
+    unknown_pending_verify:["unknown_pending_verify","submitted","verified_live","confirmed_absent","submitting"],
+    /* next52 A-G2 confirmed_absent 只许证据迁移，不许降 failed 绕令牌 */
+    confirmed_absent:["confirmed_absent","verified_live","unknown_pending_verify"],
+    failed:["failed","unknown_pending_verify","verified_live","confirmed_absent"],
+    partial_failed:["partial_failed","unknown_pending_verify","verified_live","confirmed_absent"],
+    not_submitted:["not_submitted","unknown_pending_verify","verified_live","confirmed_absent"]};
   if(ALLOWED[cur.status]&&!ALLOWED[cur.status].includes(next.status||"")){
     const err=new Error("submission_patch_blocked: 提交状态 "+cur.status
       +" 不得 patch 为 "+(next.status||"空")+"，须先直读核验走证据迁移");
@@ -569,7 +618,7 @@ function persistFinalizeRetryQueue49(){
   /* next50 A-G8 超100保留 exhausted/最旧未核优先（截断计数在 normalize 明示） */
   const entries=[...byKey50.values()].sort((a,b)=>
     (Number(b.exhausted)-Number(a.exhausted))
-    ||String(a.at||"").localeCompare(String(b.at||""))).slice(0,100);
+    ||String(a.at||"").localeCompare(String(b.at||""))).slice(0,10000); /* next52 A-G13 persist 同口径不丢第101条守卫 */
   writeFinalizeQueue50(entries);return;
 }
 function clearPersistedFinalizeForItem49(itemId){
@@ -4775,7 +4824,12 @@ function cleanListingSubmission_raw(raw){
       ?new Date(t).toISOString():null};
   const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
   const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
-  const cleanStatus=v=>{const s=typeof v==="string"?safe(v,40):"";return s&&/^[a-z0-9_-]+$/i.test(s)?s:"";};
+  /* next52 A-G5 状态先归一（零宽去除、空白/NBSP/连字符→_）再校验，
+     空格形态 orphan 不再整串抹空不可见 */
+  const cleanStatus=v=>{if(typeof v!=="string")return "";
+    const s=safe(v,60).replace(/[\u200b-\u200d\ufeff]/g,"")
+      .trim().replace(/[\s\u00a0-]+/g,"_").replace(/^_+|_+$/g,"");
+    return s&&/^[a-z0-9_]+$/i.test(s)?s:"";};
   const top=safeFieldReader(raw);
   const rawOfferIds=top.g("offerIds"),rawExpectedModelCount=top.g("expectedModelCount");
   const rawTaskId=top.g("taskId"),rawStore=top.g("store"),rawStatus=top.g("status"),
@@ -4898,10 +4952,22 @@ function cleanListingSubmission_raw(raw){
     prevTaskId:posSafeInt(rawPrevTaskId),
     /* next51 A-G1/G3 history 状态归一（小写/空白连字符→_）+ cap 优先保留
        未核 orphan/resolved 条目再补最新普通条目，第 11 条 orphan 不被截掉 */
-    history:(()=>{const all=cleanObjEntries(rawHistory,1000,["taskId","status","at"],x=>({
-        taskId:posSafeInt(x.taskId),
-        status:cleanStatus(x.status).toLowerCase().replace(/[\s-]+/g,"_"),
-        at:cleanDate(x.at)}));
+    history:(()=>{/* next52 A-G6 全量扫描（至 100000 条）再优先保留，
+        第 1001 条 orphan 不被扫描 cap 截掉；超限 fail-closed 注入未核标记 */
+      let all=[];
+      if(Array.isArray(rawHistory)){
+        let len52=0;try{len52=rawHistory.length}catch(_e){}
+        const scan52=Math.min(Number.isInteger(len52)?len52:0,100000);
+        for(let i=0;i<scan52;i++){let x;try{x=rawHistory[i]}catch(_e){continue}
+          if(!isPlainObjSafe(x))continue;
+          const rd=safeFieldReader(x);
+          const t52=rd.g("taskId"),s52=rd.g("status"),a52=rd.g("at");
+          if(rd.allFailed())continue;
+          all.push({taskId:posSafeInt(t52),
+            status:cleanStatus(s52).toLowerCase(),at:cleanDate(a52)})}
+        if(len52>100000)all.push({taskId:999999999,
+          status:"orphan_history_truncated",at:null});
+      }
       if(all.length<=10)return all;
       const resolved51=new Set(all.filter(h=>h.taskId&&/orphan_resolved/.test(h.status)).map(h=>h.taskId));
       const keep=new Set();
@@ -5421,8 +5487,11 @@ function normalizeListingOps(raw){
       const cleaned50=raw51.map(cleanFinalizeRetryEntry49).filter(Boolean);
       if(raw51.length>cleaned50.length)
         truncated49.invalid_finalizeRetryQueue=raw51.length-cleaned50.length;
-      if(cleaned50.length>100)truncated49.finalizeRetryQueue=cleaned50.length-100;
-      return cleaned50.slice(0,100)})(),
+      /* next52 A-G13 normalize 不裸截断丢守卫：保留至 10000 条并按
+         exhausted/最旧优先排序，超限才记 truncated 明示 */
+      if(cleaned50.length>10000)truncated49.finalizeRetryQueue=cleaned50.length-10000;
+      return cleaned50.sort((a,b)=>(Number(b.exhausted)-Number(a.exhausted))
+        ||String(a.at||"").localeCompare(String(b.at||""))).slice(0,10000)})(),
     offerNoConfigs:{old:cleanOfferNoSlot(get(oc,"old"),"old"),
       new:cleanOfferNoSlot(get(oc,"new"),"new")},
     watermarks:_watermarks49,
@@ -5723,6 +5792,10 @@ function cleanStockUpdates_raw(raw){
     const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     const offerAlt49=safeGet(x,"offerId");if(offerAlt49===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     /* next49 G6 别名双传不一致明示冲突，不静默取首值 */
+    /* next52 A-G18 offer 别名任一非字符串（数字等）即拒绝，不静默忽略 */
+    if((offerRaw!==undefined&&offerRaw!==null&&typeof offerRaw!=="string")
+        ||(offerAlt49!==undefined&&offerAlt49!==null&&typeof offerAlt49!=="string"))
+      return{error:"stocks offer_id/offerId 须为字符串货号，非字符串别名已拒绝整批未写"};
     if(typeof offerRaw==="string"&&offerRaw.trim()
         &&typeof offerAlt49==="string"&&offerAlt49.trim()
         &&offerRaw.trim()!==offerAlt49.trim())
@@ -5849,7 +5922,20 @@ function evaluateWriteResult(requestedItems,rawResult,opts){
       ||(reqRow.old_price!==undefined&&item.old_price!==undefined&&item.old_price!==null
         &&priceToCents(item.old_price)!==priceToCents(reqRow.old_price))
       ||(reqRow.min_price!==undefined&&item.min_price!==undefined&&item.min_price!==null
-        &&priceToCents(item.min_price)!==priceToCents(reqRow.min_price)));
+        &&priceToCents(item.min_price)!==priceToCents(reqRow.min_price))
+      /* next52 A-G14 回执驼峰别名 oldPrice/minPrice 与币种同核 */
+      ||(reqRow.old_price!==undefined&&item.oldPrice!==undefined&&item.oldPrice!==null
+        &&priceToCents(item.oldPrice)!==priceToCents(reqRow.old_price))
+      ||(reqRow.min_price!==undefined&&item.minPrice!==undefined&&item.minPrice!==null
+        &&priceToCents(item.minPrice)!==priceToCents(reqRow.min_price))
+      ||((item.currency_code!==undefined&&item.currency_code!==null
+          &&String(item.currency_code).trim()!=="")
+        &&String(item.currency_code).trim().toUpperCase()
+          !==String(reqRow.currency_code||"CNY").trim().toUpperCase())
+      ||((item.currencyCode!==undefined&&item.currencyCode!==null
+          &&String(item.currencyCode).trim()!=="")
+        &&String(item.currencyCode).trim().toUpperCase()
+          !==String(reqRow.currency_code||"CNY").trim().toUpperCase()));
     if(echoBad){ambiguousCount++;failedItems.push(item);continue}
     if(isObj&&(item.updated===false||hasErrors)){
       failedCount++;
@@ -6086,11 +6172,12 @@ async function updateStocksInner(storeName,raw,opts){
         return bad("expectedCurrent 条目须为对象，整批未写库存");
       const eWid=safeGet(e,"warehouse_id"),eOid=safeGet(e,"offer_id"),
         ePid=safeGet(e,"product_id"),eStock=safeGet(e,"stock"),
-        eCur=safeGet(e,"currentStock");
-      if([eWid,eOid,ePid,eStock,eCur].includes(UNREADABLE))
+        eCur=safeGet(e,"currentStock"),eWidAlt52=safeGet(e,"warehouseId");
+      if([eWid,eOid,ePid,eStock,eCur,eWidAlt52].includes(UNREADABLE))
         return bad("expectedCurrent 条目字段不可读，整批未写库存");
-      if(eWid!==undefined&&eWid!==null)
-        return bad("expectedCurrent 带 warehouse_id 的逐仓期望无法核实（逐仓库存直读契约未核实），整批未写；请改用总库存期望");
+      /* next52 A-G15 warehouseId 驼峰逐仓期望同 warehouse_id 拒绝不忽略 */
+      if((eWid!==undefined&&eWid!==null)||(eWidAlt52!==undefined&&eWidAlt52!==null))
+        return bad("expectedCurrent 带 warehouse_id/warehouseId 的逐仓期望无法核实（逐仓库存直读契约未核实），整批未写；请改用总库存期望");
       const key=eOid?("o:"+eOid)
         :(ePid!=null?("p:"+ePid):"");
       if(Number.isSafeInteger(eStock)&&Number.isSafeInteger(eCur)&&eStock!==eCur)
@@ -7114,6 +7201,10 @@ function cleanPriceUpdates_raw(raw){
     if(!x||typeof x!=="object"||xIsArr)return{error:"prices 每条须为对象"};
     const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
     const offerAlt49=safeGet(x,"offerId");if(offerAlt49===UNREADABLE)return{error:"prices 条目或数组不可读"};
+    /* next52 A-G18 offer 别名任一非字符串（数字等）即拒绝，不静默忽略 */
+    if((offerRaw!==undefined&&offerRaw!==null&&typeof offerRaw!=="string")
+        ||(offerAlt49!==undefined&&offerAlt49!==null&&typeof offerAlt49!=="string"))
+      return{error:"prices offer_id/offerId 须为字符串货号，非字符串别名已拒绝整批未写"};
     if(typeof offerRaw==="string"&&offerRaw.trim()
         &&typeof offerAlt49==="string"&&offerAlt49.trim()
         &&offerRaw.trim()!==offerAlt49.trim())
@@ -7167,6 +7258,10 @@ function cleanPriceUpdates_raw(raw){
     /* next39 币种/多余写字段明示拒绝，不静默 RUB 改 CNY */
     {const curA49=safeGet(x,"currency_code"),curB49=safeGet(x,"currencyCode");
      if(curA49===UNREADABLE||curB49===UNREADABLE)return{error:"prices 条目或数组不可读"};
+     /* next52 A-G18 currency_code 非字符串（数组等）拒绝，不 String() 冒充 */
+     if((curA49!==undefined&&curA49!==null&&typeof curA49!=="string")
+         ||(curB49!==undefined&&curB49!==null&&typeof curB49!=="string"))
+       return{error:"prices currency_code/currencyCode 须为字符串币种，非字符串已拒绝整批未写"};
      if(curA49!=null&&String(curA49).trim()!==""&&curB49!=null&&String(curB49).trim()!==""
          &&String(curA49).trim().toUpperCase()!==String(curB49).trim().toUpperCase())
        return{error:"prices currency_code 与 currencyCode 冲突（"
@@ -7220,12 +7315,24 @@ function detectPriceWritebackConflicts(expectedCurrent,actualCurrent){
   try{actIsArr=Array.isArray(actualCurrent)}catch(_e){return[{reason:"invalid_snapshot",message:"actualCurrent 不可读，拦截防回写"}]}
   if(!actIsArr)return[{reason:"invalid_snapshot",message:"actualCurrent 须为数组"}];
   const readF=(o,k)=>{try{return o[k]}catch(_e){return UNREADABLE}};
-  const oidOf=o=>{const v=readF(o,"offer_id");if(v===UNREADABLE)return UNREADABLE;
-    const cand=v||readF(o,"offerId");if(cand===UNREADABLE)return UNREADABLE;
+  /* next52 A-G16 身份别名双传冲突/类型混淆判 invalid_snapshot，不取一侧 */
+  const oidOf=o=>{const v=readF(o,"offer_id"),alt=readF(o,"offerId");
+    if(v===UNREADABLE||alt===UNREADABLE)return UNREADABLE;
+    const present52=x=>x!==undefined&&x!==null&&!(typeof x==="string"&&!x.trim());
+    if((present52(v)&&typeof v!=="string")||(present52(alt)&&typeof alt!=="string"))
+      return UNREADABLE;
+    if(present52(v)&&present52(alt)&&v.trim()!==alt.trim())return UNREADABLE;
+    const cand=present52(v)?v:alt;
     return typeof cand==="string"?cand.trim():""};
-  const pidOf=o=>{const v=readF(o,"product_id");if(v===UNREADABLE)return UNREADABLE;
-    const cand=v!=null?v:readF(o,"productId");if(cand===UNREADABLE)return UNREADABLE;
-    return strictPid(cand)};
+  const pidOf=o=>{const v=readF(o,"product_id"),alt=readF(o,"productId");
+    if(v===UNREADABLE||alt===UNREADABLE)return UNREADABLE;
+    const present52=x=>x!==undefined&&x!==null&&!(typeof x==="string"&&!x.trim());
+    if(present52(v)&&present52(alt)){
+      const a=strictPid(v),b=strictPid(alt);
+      if(a===null||b===null||a!==b)return UNREADABLE;
+      return a}
+    const cand=present52(v)?v:alt;
+    return present52(cand)?strictPid(cand):null};
   const scan=(arr)=>{let len;try{len=arr.length}catch(_e){return{entries:[],bad:true}}
     if(!Number.isInteger(len)||len<0)return{entries:[],bad:true};
     const entries=[];let bad=len>10000;
@@ -10951,7 +11058,8 @@ function parseSpecInstruction(text,item){
     .replace(/每分钟\s*\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*转/g," ")
     .replace(/\d+(?:\.\d+)?(?:\s*(?:-|~|到|至)\s*\d+(?:\.\d+)?)?\s*(?:rpm|r\/min|转每分钟|转\/分钟|转\/分)(?![a-zA-Z0-9])/gi," ");
   /* next47 中文数字尺码（一百一十/九十）转阿拉伯再匹配，不静默全选 */
-  const specRawCn=specRaw.replace(/([一二两三四五六七八九])百([一二两三四五六七八九])(?=[的码])/g,(m0,a,b)=>{const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};return String(d[a]*100+d[b]*10)}).replace(/([一二两三四五六七八九])百(?:([一二两三四五六七八九])十)?([一二三四五六七八九])?/g,
+  /* next52 B-A6 口语尺码一百一=110/一百二=120（百后单字为十位） */
+  const specRawCn=specRaw.replace(/([一二两三四五六七八九])百([一二两三四五六七八九])(?=到|至|-|~|和|、|，|,|都|上|的|码|$)/g,(m0,a,b)=>{const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};return String(d[a]*100+d[b]*10)}).replace(/([一二两三四五六七八九])百([一二两三四五六七八九])(?=[的码])/g,(m0,a,b)=>{const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};return String(d[a]*100+d[b]*10)}).replace(/([一二两三四五六七八九])百(?:([一二两三四五六七八九])十)?([一二三四五六七八九])?/g,
       (m0,a,b,c)=>{const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
         return String(d[a]*100+(b?d[b]*10:0)+(c?d[c]:0))})
     .replace(/([一二两三四五六七八九])十([一二三四五六七八九])?/g,
@@ -10984,11 +11092,11 @@ function parseSpecInstruction(text,item){
   const specTokens=[...availNums,...availAll,...availAll.map(v=>v.replace(/色$/,""))].filter((v,i,a)=>v&&v.length>=2&&a.indexOf(v)===i).sort((a,b)=>b.length-a.length).map(v=>v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
   if(specTokens.length){
     const tok="(?:"+specTokens.join("|")+")";
-    const negRe=new RegExp("(?:不要上|不要|别要|别上|不上|排除|去掉|剔除)\\s*(?:上|要)?\\s*"+tok+"|"+tok+"\\s*(?:都不要|都别要|不要|别要|不上|去掉|排除|除外|以外|之外)|除(?:了)?\\s*"+tok+"(?:外|之外)?\\s*(?:都|全|其他|其余)|除了\\s*"+tok);
+    const negRe=new RegExp("(?:不要上|不要|别要|(?<!分)别上|不上|排除|去掉|剔除)\\s*(?:上|要)?\\s*"+tok+"|"+tok+"\\s*(?:都不要|都别要|不要|别要|不上|去掉|排除|除外|以外|之外)|除(?:了)?\\s*"+tok+"(?:外|之外)?\\s*(?:都|全|其他|其余)|除了\\s*"+tok);
     const negM=specRawCn.match(negRe);
     /* next48 补集句式（X除外都上/列表都不要/除X外都上）由下方补集解析
        精确选补集，不在此拦截；其余否定仍拦截防反选 */
-    const complementForm48=/先放一放|暂缓|跳过|留着|除开|撇开|除外\s*(?:都|全|其他|其余|剩下)|都不要|都别要|除(?:了)?[^，,]{1,30}(?:外|之外)\s*(?:都|全|其他|其余|剩下)|除(?:了)?[^，,]{1,30}都\s*(?:上|要)/.test(specRawCn); /* next49 除了X都上与除X外/X除外同通 */
+    const complementForm48=/先放一放|暂缓|跳过|留着|除开|撇开|除外\s*(?:都|全|其他|其余|剩下)|都不要|都别要|除(?:了)?[^，,]{1,30}(?:外|之外)\s*(?:都|全|其他|其余|剩下)|除(?:了)?[^，,]{1,30}都\s*(?:上|要)|不是[^，,]{1,30}也不是|(?:暂缓|跳过|不要|(?<!分)别上|不上)[^。；]{1,30}(?:其他|其余|剩下)/.test(specRawCn); /* next49 除了X都上与除X外/X除外同通；next52 多件否定补集 */
     if(negM&&!complementForm48)return{error:"口头规格未命中：否定/排除说法「"+negM[0]+"」暂不能自动选补集，请改说只上需要的规格（如只上100和120）"};
   }
   /* next43 成对/区间/不等式：粉色110和绿色120 取交并、110到130 含中间码、
@@ -11073,7 +11181,11 @@ function parseSpecInstruction(text,item){
         ||specRawCn.match(/^\s*(.+?)\s*(?:都不要|都别要|都不要上)/)
         ||specRawCn.match(/^\s*(.+?)\s*(?:不要|别要|不上)[，,]?\s*(?:其他|其余|剩下|剩余)(?:都|全)?\s*(?:上|要)/)
         ||specRawCn.match(/(?:除开|撇开)\s*(.+?)[，,]?\s*(?:其他|其余|剩下|剩余)(?:都|全)?\s*(?:上|要)/)
-        ||specRawCn.match(/^\s*(.+?)\s*(?:先放一放|先放着|先留着|暂缓|跳过|先跳过|留着)[，,]?\s*(?:其他|其余|剩下|剩余|其他码|其余码)?(?:都|全)?\s*(?:上|要)/);
+        ||specRawCn.match(/^\s*(.+?)\s*(?:先放一放|先放着|先留着|暂缓|跳过|先跳过|留着)[，,]?\s*(?:其他|其余|剩下|剩余|其他码|其余码)?(?:都|全)?\s*(?:上|要)/)
+        /* next52 B-A4 前置多件否定：暂缓/跳过/不要粉色和绿色，其他都上 */
+        ||specRawCn.match(/(?:暂缓|跳过|先跳过|不要上|不要|别上|不上|排除|去掉)\s*(.+?)[，,]?\s*(?:其他|其余|剩下|剩余)(?:都|全)?\s*(?:上|要)/)
+        /* next52 B-A4 不是X也不是Y，其他都上=补集 */
+        ||specRawCn.match(/不是\s*(.+?)[，,]?\s*(?:其他|其余|剩下|剩余)(?:都|全)?\s*(?:上|要)/);
       if(em&&!/只上|只选|只要/.test(em[1]))exclSeg=em[1];
       if(exclSeg){
         const fn=segExclude48(exclSeg);
@@ -11113,7 +11225,8 @@ function parseSpecInstruction(text,item){
           return selectBy(ns.length?new Set(ns):null,new Set(cs))}}
     }
     /* next49 单字色简称：只上白110=白色110，不扩全色 */
-    if(!mentionedColors.length){
+    if(!mentionedColors.length
+        &&[...specRawCn.matchAll(/([粉绿白黑红蓝紫黄灰橙棕])的/g)].length<2){ /* next52 单字色成对走下方 de52 */
       const singleM=specRawCn.match(/(?:只上|只留|只要|上)?\s*([粉绿白黑红蓝紫黄灰橙])\s*(?:色|的)?\s*(\d{2,3})\s*(?:cm|码)?/);
       if(singleM&&availNums.has(singleM[2])){
         const hit=colorVals.find(v=>v.length===2&&v[0]===singleM[1]);
@@ -11129,6 +11242,37 @@ function parseSpecInstruction(text,item){
         const sizeNums=[...specRawCn.matchAll(/(\d+(?:\.\d+)?)\s*(?:cm|码)?/gi)]
           .map(m=>Number(m[1])).filter(n=>availNums.has(String(n)));
         return selectBy(sizeNums.length?new Set(sizeNums):null,new Set(restColors))}}
+    /* next52 B-A5 分别上：粉色和绿色分别上110和120=粉110+绿120（zip，
+       不误读别上）；色数与码数不等明示拦截 */
+    {const fen52=specRawCn.match(/^(.+?)分别上\s*(.+)$/);
+     if(fen52){
+       const cs52=longestColors(fen52[1],colorVals);
+       const ns52=[...fen52[2].matchAll(/(\d+(?:\.\d+)?)\s*(?:cm|码)?/gi)]
+         .map(m=>Number(m[1])).filter(n=>availNums.has(String(n)));
+       if(cs52.length&&ns52.length){
+         if(cs52.length!==ns52.length)
+           return{error:"口头规格未命中：「分别上」颜色数（"+cs52.length+"）与尺码数（"+ns52.length+"）不一致，请逐对说清（如粉色110和绿色120）"};
+         if(snap.skus&&snap.skus.length){
+           const ids52=[];
+           snap.skus.forEach((sku,i)=>{
+             const vals=snap.skuVals[i]||{};
+             const skuSize=Object.values(vals).find(v=>numValOf(v)!==null);
+             const skuColor=Object.values(vals).find(v=>numValOf(v)===null);
+             if(cs52.some((c,j)=>c===skuColor&&ns52[j]===numValOf(skuSize))
+               &&sku&&typeof sku.skuId==="string"&&sku.skuId.trim())
+               ids52.push(sku.skuId.trim())});
+           if(!ids52.length)return{error:"口头规格未命中：分别上规格没有对应 SKU，请核对规格"};
+           const axesIn52={};for(const axis of order)axesIn52[axis]=avail[axis].slice();
+           return cleanSpecSelectionInner({...axesIn52,selectedSkuIds:ids52},snap,"chat",raw)}
+         return{error:"口头规格未命中：分别上规格须有 SKU 明细才能精确选，请重新采集"}}}}
+    /* next52 B-A5 单字色成对：粉的和绿的110=粉110+绿110 */
+    {const de52=[...specRawCn.matchAll(/([粉绿白黑红蓝紫黄灰橙棕])的/g)]
+       .map(m=>colorVals.find(v=>v.length===2&&v[0]===m[1])).filter(Boolean);
+     const deUniq52=[...new Set(de52)];
+     if(deUniq52.length>=2&&!mentionedColors.length){
+       const ns52=[...specRawCn.matchAll(/(\d+(?:\.\d+)?)\s*(?:cm|码)?/gi)]
+         .map(m=>Number(m[1])).filter(n=>availNums.has(String(n)));
+       return selectBy(ns52.length?new Set(ns52):null,new Set(deUniq52))}}
     const clauses=specRawCn.split(/[、，,]|和|与|及/).map(x=>x.trim()).filter(Boolean);
     const paired=clauses.map(cl=>{
       const cs=longestColors(cl,colorVals);
@@ -11137,11 +11281,11 @@ function parseSpecInstruction(text,item){
       return{colors:cs,sizes:ns}});
     /* next45 全上混合：粉色全上，绿色只上110 -> 粉色全码+绿色110 */
     if(clauses.length>=2&&paired.some(x=>x.colors.length&&!x.sizes.length)
-        &&clauses.some(cl=>/全上|全部|所有|都上/.test(cl))){
+        &&clauses.some(cl=>/全上|全部|所有|都上|全码/.test(cl))){ /* next52 B-A5 粉色全码和绿色110 */
       const pairs=[];
       clauses.forEach((cl,i)=>{
         const x=paired[i];if(!x.colors.length)return;
-        if(/全上|全部|所有|都上/.test(cl)&&!x.sizes.length){
+        if(!x.sizes.length){ /* next52 色-only 分句在全码混合语境按全码 */
           for(const c of x.colors)for(const sv of sizeVals)
             pairs.push({color:c,size:numValOf(sv)})}
         else for(const c of x.colors)for(const n of x.sizes)
@@ -11163,11 +11307,12 @@ function parseSpecInstruction(text,item){
         &&paired.every(x=>x.sizes.length)
         &&paired.slice(1).every(x=>x.colors.length<=1)
         &&paired.some(x=>!x.colors.length)){
-      let lastColor=paired[0].colors[0];
+      /* next52 B-A5 粉色绿色各110和120：多色各码笛卡尔，后续只写码继承全部色 */
+      let lastColors=paired[0].colors.slice();
       const pairs=[];
       for(const x of paired){
-        if(x.colors.length)lastColor=x.colors[0];
-        for(const n of x.sizes)pairs.push({color:lastColor,size:n})}
+        if(x.colors.length)lastColors=x.colors.slice();
+        for(const c of lastColors)for(const n of x.sizes)pairs.push({color:c,size:n})}
       if(snap.skus&&snap.skus.length){
         const ids=[];
         snap.skus.forEach((sku,i)=>{
@@ -11184,10 +11329,10 @@ function parseSpecInstruction(text,item){
     /* next44 双界不等式取交：110以上130以下 / 大于110小于140 */
     {
       const preds=[];
-      for(const mm of specRawCn.matchAll(/(\d+(?:\.\d+)?)\s*(?:cm|码)?\s*(及以上|以上|及以下|以下)/g))
-        preds.push({n:Number(mm[1]),op:mm[2]});
-      for(const mm of specRawCn.matchAll(/(不小于|不大于|不超过|大于|小于|超过)\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?/g))
-        preds.push({n:Number(mm[2]),op:mm[1]});
+      for(const mm of specRawCn.matchAll(/(\d+(?:\.\d+)?)\s*(?:cm|码)?\s*(及以上|以上|及以下|以下|以内|之内)/g))
+        preds.push({n:Number(mm[1]),op:mm[2]}); /* next52 B-A6 120以内 */
+      for(const mm of specRawCn.matchAll(/(大于等于|小于等于|不小于|不大于|不超过|大于|小于|超过)\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?/g))
+        preds.push({n:Number(mm[2]),op:mm[1]}); /* next52 B-A6 大于等于110 */
       for(const mm of specRawCn.matchAll(/(至少|最少|至多|最多)\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?/g))
         preds.push({n:Number(mm[2]),op:(mm[1]==="至少"||mm[1]==="最少")?"不小于":"不大于"});
       /* next46 不含N / N起 谓词 */
@@ -11204,8 +11349,8 @@ function parseSpecInstruction(text,item){
         for(const pr of preds)if(!availNums.has(String(pr.n)))
           return{error:"口头规格未命中：不等式界「"+pr.n+"」不在可选规格中，请核对规格"};
         const test=(x,pr)=>pr.op==="不含"?x!==pr.n
-          :pr.op==="以上"||pr.op==="及以上"||pr.op==="不小于"||pr.op==="起"||pr.op==="往上"||pr.op==="起步"?x>=pr.n
-          :pr.op==="以下"||pr.op==="及以下"||pr.op==="不大于"||pr.op==="不超过"||pr.op==="往下"||pr.op==="封顶"?x<=pr.n
+          :pr.op==="以上"||pr.op==="及以上"||pr.op==="不小于"||pr.op==="大于等于"||pr.op==="起"||pr.op==="往上"||pr.op==="起步"?x>=pr.n
+          :pr.op==="以下"||pr.op==="及以下"||pr.op==="以内"||pr.op==="之内"||pr.op==="不大于"||pr.op==="小于等于"||pr.op==="不超过"||pr.op==="往下"||pr.op==="封顶"?x<=pr.n
           :pr.op==="大于"||pr.op==="超过"?x>pr.n:x<pr.n;
         const sizes=new Set(sizeVals.map(numValOf)
           .filter(x=>preds.every(pr=>test(x,pr))));
@@ -11366,7 +11511,12 @@ function specSelectionSummary(sel){
   return parts.join(" × ")+(idCount?" ∩ 指定 "+idCount+" 个":"")+"（"+n+" 个 SKU）"}
 const editedFieldsOf=it=>Array.isArray(it.editedFields)?it.editedFields:(it.userEdited?["title","price"]:[]);
 const hasStructuredVal=v=>Array.isArray(v)?v.length>0:(v!==null&&v!==undefined&&v!=="");
-function mergeDuplicate(cur,item){const locked=new Set(editedFieldsOf(cur));let updated=false;
+function mergeDuplicate(cur,item){
+  /* next52 A-G9 claim 在途/unknown 时重采合并不得改 skus/筛选/草稿 */
+  try{const sub52=cleanListingSubmission(cur&&cur.listingSubmission);
+    if(sub52&&((sub52.status==="submitting"&&!submissionClaimExpired(sub52))
+        ||sub52.status==="unknown_pending_verify"))return false}catch(_e){}
+  const locked=new Set(editedFieldsOf(cur));let updated=false;
   for(const f of["title","price","shop","images","specs","url"])if(!locked.has(f)&&!(!hasStructuredVal(item[f])&&hasStructuredVal(cur[f]))&&JSON.stringify(cur[f])!==JSON.stringify(item[f])){cur[f]=item[f];updated=true}
   /* 结构化明细（skus/attributes/detailImages 等）是采集事实、不是用户编辑字段：
      重复采集必须用新明细补全/更新旧件（旧件可能只有 skuCount 无明细），
@@ -11417,11 +11567,11 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.29";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.30";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
-function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，低于 0.7.14 时整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失），低于 0.7.15 时采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱，低于 0.7.16 时净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重），低于 0.7.17 时多规格借顶层净重/商品尺寸/体积未标借用，低于 0.7.18 时队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢，低于 0.7.19 时重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After，低于 0.7.20 时未知响应误判成功/死信无出口不可见，低于 0.7.21 时 400 不可重试不进死信/死信无重发出口/badge 不显死信数，低于 0.7.22 时死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口，低于 0.7.23 时换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新，低于 0.7.24 时同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击，低于 0.7.29 时健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记，低于 0.7.25 时插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报，低于 0.7.26 时同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险，请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
+function pluginVersionMessage(){return "插件低于 "+PLUGIN_MIN_SUPPORTED_VERSION+" 时整页异步推送/Cookie代拉未启用，低于 0.7.8 时拼多多裸域 pinduoduo.com 不触发采集/整页推送，低于 0.7.9 时短号/重复 id 页误挂采集面板，低于 0.7.10 时插件端版本检查不区分最低支持版/畸形版号，低于 0.7.11 时采集面板不主动提示插件更新（要采集后才警告），低于 0.7.12 时版本提示首查失败/SPA 长驻不复查，低于 0.7.13 时采集后插件旧版/自动链失败警告被中间层丢弃不显示，低于 0.7.14 时整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失），低于 0.7.15 时采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱，低于 0.7.16 时净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重），低于 0.7.17 时多规格借顶层净重/商品尺寸/体积未标借用，低于 0.7.18 时队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢，低于 0.7.19 时重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After，低于 0.7.20 时未知响应误判成功/死信无出口不可见，低于 0.7.21 时 400 不可重试不进死信/死信无重发出口/badge 不显死信数，低于 0.7.22 时死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口，低于 0.7.23 时换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新，低于 0.7.24 时同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击，低于 0.7.30 时同 dedupeKey 跨账号采集/死信重发/进死信互相吞件、健康检查缺 accountFp 也报 connected、loopback endpoint 任意路径可收 token，低于 0.7.29 时健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记，低于 0.7.25 时插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报，低于 0.7.26 时同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险，请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）"}
 function payloadTooLargeMessage(limit){const n=typeof limit==="number"&&Number.isFinite(limit)&&limit>0?Math.round(limit/1024):0;return "采集数据过大，超过服务端上限"+(n?"（"+n+"KB）":"")+"，请覆盖更新微光插件到 "+PLUGIN_LATEST_VERSION+" 后重新采集"}
 function offer1688Id(u){const h=u.hostname.toLowerCase();if(!isHostDomain(h,"1688.com"))return"";
   const m=u.pathname.replace(/\/+$/,"").match(/\/offer\/(\d+)\.html$/i);if(m)return normNumId(m[1]);/* next16: 锚定 .html 结尾，/offer/<id>.html/extra、.htmlx 非商品页不串站，与插件一致 */
@@ -11813,9 +11963,9 @@ const RU_COLORS={"浅粉色":"светло-розовый","深粉色":"тёмн
   "深蓝色":"тёмно-синий","浅黄色":"светло-жёлтый","深红色":"тёмно-красный",
   "浅紫色":"светло-фиолетовый","深紫色":"тёмно-фиолетовый",
   "白色":"белый","蓝色":"синий","宝蓝色":"ярко-синий","雾蓝":"серо-синий","雾蓝色":"серо-синий","奶油白":"кремовый","奶油白色":"кремовый","驼色":"верблюжий","驼色系":"верблюжий","深蓝":"тёмно-синий","浅蓝":"голубой","黑色":"чёрный",
-  "粉色":"розовый","粉红色":"розовый","枣红色":"бордовый","酒红色":"бордовый","红色":"красный",
+  "粉色":"розовый","粉红色":"розовый","枣红色":"бордовый","枣红":"бордовый","酒红色":"винный","酒红":"винный","红色":"красный",
   "深灰色":"тёмно-серый","浅灰色":"светло-серый","灰色":"серый","杏色":"абрикосовый","米白":"молочный","米色":"бежевый",
-  "绿色":"зелёный","草绿":"зелёный","紫色":"фиолетовый","黄色":"жёлтый","藏青":"тёмно-синий","卡其":"хаки","卡其色":"хаки",
+  "绿色":"зелёный","草绿":"травянисто-зелёный","草绿色":"травянисто-зелёный","军绿":"защитно-зелёный","军绿色":"защитно-зелёный","豆绿":"горохово-зелёный","豆绿色":"горохово-зелёный","紫色":"фиолетовый","黄色":"жёлтый","藏青":"тёмно-синий","卡其":"хаки","卡其色":"хаки",
   "墨绿色":"тёмно-зелёный","墨绿":"тёмно-зелёный","牛油果绿":"авокадо-зелёный","奶黄色":"светло-жёлтый","奶黄":"светло-жёлтый",
   "雾霾蓝":"серо-синий","雾霾蓝色":"серо-синий",
   "橙色":"оранжевый","棕色":"коричневый","咖啡色":"коричневый","金色":"золотой","银色":"серебристый",
@@ -11827,7 +11977,7 @@ const RU_COLORS={"浅粉色":"светло-розовый","深粉色":"тёмн
   "砖红色":"кирпично-красный","砖红":"кирпично-красный","桃粉色":"персиково-розовый","桃粉":"персиково-розовый",
   "樱花粉色":"нежно-розовый","樱花粉":"нежно-розовый","柠檬黄色":"лимонно-жёлтый","柠檬黄":"лимонно-жёлтый",
   "橄榄绿色":"оливково-зелёный","橄榄绿":"оливково-зелёный","薄荷绿色":"мятно-зелёный","薄荷绿":"мятно-зелёный",
-  "丁香紫色":"сиренево-фиолетовый","丁香紫":"сиренево-фиолетовый","烟灰色":"дымчато-серый","烟灰":"дымчато-серый",
+  "丁香紫色":"сиренево-фиолетовый","丁香紫":"сиренево-фиолетовый","烟灰色":"дымчато-серый","烟灰":"дымчато-серый","宝石蓝":"сапфировый","宝石蓝色":"сапфировый","牛仔蓝":"джинсовый синий","牛仔蓝色":"джинсовый синий","珊瑚红":"коралловый","珊瑚红色":"коралловый","西瓜红":"арбузный","西瓜红色":"арбузный","姜黄":"куркумовый жёлтый","姜黄色":"куркумовый жёлтый","芥末黄":"горчичный","芥末黄色":"горчичный","高级灰":"графитовый","水泥灰":"цементно-серый","裸粉":"нюдовый розовый","裸粉色":"нюдовый розовый","豆沙粉":"пыльно-розовый","豆沙粉色":"пыльно-розовый",
   "炭灰色":"угольно-серый","炭灰":"угольно-серый"};
 const RU_CATEGORY=[["显微镜","Микроскоп"],["金属探测仪","Металлоискатель"],["金属探测器","Металлоискатель"],
   ["金属探测","Металлоискатель"],["水晶种植","Набор для выращивания кристаллов"],
@@ -11997,7 +12147,22 @@ function matchCategoryByTitle(item){
     ["收纳箱","Ящик для хранения"],["收纳袋","Сумка для хранения"],["挂件","Подвеска"],
     ["贴纸","Наклейки"],["配件","Аксессуар"],["布料","Ткань"],["松紧带","Резинка"],
     ["服装模特","Манекен"],["模特道具","Манекен"]];
-   for(const [kw,ru] of ACC49)if(combined.includes(kw))return uncertain(kw,ru,"general");}
+   for(const [kw,ru] of ACC49){
+     /* next52 B-C3 拉链/腰带作修饰词（拉链卫衣）不拦，本体（卫衣拉链）仍存疑 */
+     if((kw==="拉链"||kw==="腰带")&&new RegExp(kw+"(?:卫衣|连衣裙|裙子|裙|裤子|裤|外套|衬衫|开衫|衣服|服装|毛衣|夹克)").test(combined))continue;
+     if(combined.includes(kw))return uncertain(kw,ru,"general")}
+   /* next52 B-C2 配件后缀 + B-C4 类目新词：只进存疑给俄文名，不编 ID */
+   const NEW52=[["抽绳","Шнурок","general"],["纽扣","Пуговицы","general"],
+     ["镜头","Объектив","general"],["目镜","Окуляр","general"],
+     ["娃娃鞋","Обувь для куклы","general"],["玩偶鞋","Обувь для куклы","general"],
+     ["积木桌","Стол для конструктора","general"],["橡皮","Ластик","art"],
+     ["尺子","Линейка","art"],["足球","Футбольный мяч","toy"],
+     ["风筝","Воздушный змей","toy"],["泡泡机","Генератор мыльных пузырей","toy"],
+     ["水枪","Водяной пистолет","toy"],["魔方","Кубик Рубика","toy"],
+     ["学习桌","Стол учебный","general"]];
+   for(const [kw,ru,tk] of NEW52){
+     if(kw==="纽扣"&&/纽扣(?:开衫|连衣裙|卫衣|衬衫|外套|裙|裤)/.test(combined))continue;
+     if(combined.includes(kw))return uncertain(kw,ru,tk)}}
   /* next51 C2 亲子/母女/父子/娃娃/玩偶/猫猫服饰存疑，不落童装 ID（娃娃领是款式不拦） */
   if(/亲子|母女|父子/.test(title)&&/卫衣|连衣裙|衣服|服装|裙|裤|外套|衬衫|开衫|套装/.test(title))
     return uncertain("亲子/母女/父子服饰","Одежда семейная","clothing");
@@ -12025,7 +12190,7 @@ function matchCategoryByTitle(item){
   /* next50 B-C2 宠物服饰不落儿童类目 */
   if(/狗狗|猫咪|宠物/.test(combined)&&/卫衣|衣服|服装|裙|裤|鞋|帽/.test(combined))
     return uncertain("宠物服饰","Одежда для животных","general");
-  if(/女士|男士|孕妇|成人|女装|男装|妈妈款|爸爸款|中老年|男女同款|情侣|亲子装|母女装|父子装|大人款|孕妈|奶奶款|爷爷款|姥姥款|姥爷款|女式|男式|妈妈装|爸爸装|老年装|中年装|大码女|大码男|女款|男款|奶奶装|阿姨装|爷爷装|淑女|绅士/.test(combined)&&!/女童|男童/.test(combined)){
+  if(/女士|男士|孕妇|成人|女装|男装|妈妈款|爸爸款|中老年|宝妈|闺蜜|老年|青年(?!少年)|大人(?!小孩)|男女同款|情侣|亲子装|母女装|父子装|大人款|孕妈|奶奶款|爷爷款|姥姥款|姥爷款|女式|男式|妈妈装|爸爸装|老年装|中年装|大码女|大码男|女款|男款|奶奶装|阿姨装|爷爷装|淑女|绅士/.test(combined)&&!/女童|男童/.test(combined)){
     const ru=/连衣裙/.test(combined)?"Платье":/衬衫/.test(combined)?"Рубашка"
       :/卫衣/.test(combined)?"Толстовка":/睡衣/.test(combined)?"Пижама"
       :/开衫/.test(combined)?"Кардиган"
@@ -12092,6 +12257,14 @@ function parseAttrWeightG(attrs,opts){
       const gg51=(gu51==="kg"||gu51==="千克"||gu51==="公斤")?gn51*1000:(gu51==="斤"?gn51*500:(gu51==="两"?gn51*50:(gu51==="mg"||gu51==="毫克")?gn51/1000:(gu51==="lb"||gu51==="lbs"||gu51==="磅")?gn51*453.592:(gu51==="oz"||gu51==="盎司")?gn51*28.35:gn51));
       if(gg51>=1&&gg51<=200000)return Math.ceil(gg51);
       continue}
+    /* next52 B-F1/F2 整箱/合计/负重不作单件毛重；1斤2两复合换算 */
+    if(/整箱|一箱|箱重|整盒|合计|共重|\d+\s*件共/.test(val))continue;
+    if(/^\s*[-−–]\s*\d/.test(val))continue;
+    {const jl52=val.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*斤\s*(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*两/);
+     if(jl52){const d52={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const num52=t=>/^\d/.test(t)?parseFloat(t):d52[t];
+       const g52=num52(jl52[1])*500+num52(jl52[2])*50;
+       if(g52>=1&&g52<=200000)return Math.ceil(g52);continue}}
     const m=val.match(/(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|lb|lbs|磅|oz|盎司|g|克|г)?/i);
     if(!m)continue;
     const n=parseFloat(m[1]);if(!Number.isFinite(n)||n<=0)continue;
@@ -12745,7 +12918,11 @@ function generateListingCopy_raw(item,selSkus,opts){
      ["亮片","пайетк"],["网纱","сетк"],["灯芯绒","вельвет"],["摇粒绒","флис"],
      ["提花","жаккард"],["钩花","крючк"],["镂空","ажур"],["荷叶边","рюш|волан"],
      ["泡泡袖","фонарик"],["娃娃领","воротник"],["格纹","клетк"],
-     ["千鸟格","гусиная"],["波点","горош"]];
+     ["千鸟格","гусиная"],["波点","горош"],
+     /* next52 B-E2 工艺词扩表：无证据未进文案明示 */
+     ["雪纺","шифон"],["连帽","капюшон"],["口袋","карман"],["蝴蝶结","бант"],
+     ["珍珠","жемчу"],["水钻","страз"],["流苏","бахром"],["开叉","разрез"],
+     ["露肩","плеч"],["方领","вырез"],["长袖","рукав"],["灯笼袖","фонарик"]];
    const dropped50=craftWords50.filter(([cn,ru])=>(f.title||"").includes(cn)
      &&!new RegExp(ru,"i").test(variants[0].titleRu+" "+hashtags.join(" ")));
    if(dropped50.length)missing.push("工艺/图案词「"+dropped50.map(x=>x[0]).join("、")
@@ -12902,6 +13079,20 @@ function parseOralListInstruction(text,items){
     latest:/最新|刚采集|刚采的|最后采集/.test(raw),setMerge,keyword:"",overrides:{},
     imageUrls,evidenceReady,originalsApproved,purchaseConfirmed,packageAccepted,commissionAccepted,
     gateSource:(evidenceReady||originalsApproved||purchaseConfirmed)?"oral-instruction":""};
+  /* next52 B-B3 中文金额解析（含千位/口语省略二百五=250/一千零五十=1050） */
+  const cnAmount52=t=>{
+    const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+    if(!t||!/^[一二两三四五六七八九十百千零]+$/.test(t))return null;
+    if(!/[十百千]/.test(t))return Number([...t].filter(c=>d[c]).map(c=>d[c]).join(""))||null;
+    let total=0,pending=null,lastUnit=1,zeroAfter=false;
+    for(const ch of t){
+      if(d[ch]){pending=d[ch];continue}
+      if(ch==="零"){pending=null;zeroAfter=true;continue}
+      const unit=ch==="千"?1000:ch==="百"?100:10;
+      total+=(pending===null?1:pending)*unit;pending=null;lastUnit=unit;zeroAfter=false}
+    if(pending!==null)total+=pending*(zeroAfter?1:lastUnit===100?10:1);
+    /* 二百五=250 口语省略；二百零九=209 零后为个位 */
+    return total>0?total:null};
   const li=parseListingInstruction(raw);if(!li.error)Object.assign(out.overrides,li.patch);
   if(out.overrides.store)out.store=out.overrides.store;
   /* next48 区间定价/卢布定价/重复同口径冲突明示，不静默取首值 */
@@ -12918,11 +13109,11 @@ function parseOralListInstruction(text,items){
       out.overrides.targetCardParseError="定价双冲突：口头重复指定"+label+" "
         +uniq.map(fmt).join(" 与 ")+"，两值不能同时成立，请二选一重说，未静默取首值";
     return vals};
-  dupCheck48(/(?:打完折|折扣后|券后|满减后|包邮价|买家实付|弹性后卡价|卡价|售价|卖价|定价|折后价|折后|弹性后|现价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?!\s*(?:-|~|到|至))/g,"卡价/售价",v=>"¥"+v);
+  dupCheck48(/(?:打完折|折扣后|券后价|券后|税后价|成交价|页面价|红包后价|红包后|补贴后价|补贴后|满减后|包邮价|买家实付|弹性后卡价|卡价|售价|卖价|定价|折后价|折后|弹性后|现价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?!\s*(?:-|~|到|至))/g,"卡价/售价",v=>"¥"+v);
   dupCheck48(/税后(?:净(?:利润)?)?\s*(?:约|大概|左右)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)/g,"税后净",v=>"¥"+v);
   dupCheck48(/最高价\s*[¥￥]?\s*(\d+(?:\.\d+)?)/g,"最高价",v=>"¥"+v);
-  let m=raw.match(/(?:打完折|折扣后|券后|满减后|包邮价|买家实付|弹性后卡价|卡价|卡|售价|卖价|定价|折后价|折后|弹性后|现价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?:\s*(?:元|块)\s*(\d)\s*[角毛])?/);
-  if(m&&m[2])m[1]=String(Number(m[1])+Number(m[2])/10); /* next49 199元9角=199.9不丢角 */
+  let m=raw.match(/(?:打完折|折扣后|券后价|券后|税后价|成交价|页面价|红包后价|红包后|补贴后价|补贴后|满减后|包邮价|买家实付|弹性后卡价|卡价|卡|售价|卖价|定价|折后价|折后|弹性后|现价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?:\s*(?:元|块)\s*(\d|[一二三四五六七八九])\s*[角毛]?)?/); /* next52 B-B1/B3 同义词+199块九=199.9 */
+  if(m&&m[2])m[1]=String(Number(m[1])+({"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9}[m[2]]||Number(m[2]))/10); /* next49 199元9角=199.9不丢角 */
   {const oldM49=raw.match(/(?:原价|划线价|划线)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);
    if(oldM49&&Number(oldM49[1])>0)out.overrides.oldPrice=Number(oldM49[1]);
    if(/(?:卡价|售价|卖价|定价|折后|弹性后|现价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:左右|大概|约)/.test(raw)
@@ -12932,34 +13123,30 @@ function parseOralListInstruction(text,items){
     else out.overrides.targetCardParseError="口头售价 ¥"+m[1]+" 无效（须大于 0），未静默回落默认税后净定价，请改说有效售价"}
   /* 中文数字售价：售价一九九=199 / 售价一百九十九=199 */
   if(out.overrides.targetCard===undefined&&!out.overrides.targetCardParseError){
-    const cnPriceM=raw.match(/(?:打完折|折扣后|券后|满减后|包邮价|买家实付|卡价|售价|卖价|定价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*([一二两三四五六七八九十百零]+)\s*(?:元|块)?\s*([一二三四五六七八九])?\s*[角毛]?/);
+    const cnPriceM=raw.match(/(?:打完折|折扣后|券后价|券后|税后价|成交价|页面价|红包后|补贴后|满减后|包邮价|买家实付|卡价|售价|卖价|定价|买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*([一二两三四五六七八九十百千零]+)\s*(?:元|块)?\s*([一二三四五六七八九])?\s*[角毛]?/);
     if(cnPriceM){
       const d48={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
-      const t48=cnPriceM[1];let v48=null;
-      const m100=t48.match(/^([一二两三四五六七八九])百(?:([一二两三四五六七八九])十)?([一二三四五六七八九])?$/);
-      /* next50 B-B3 口语省略：一百九=190（一百九十）、二百五=250 */
-      const m100short=t48.match(/^([一二两三四五六七八九])百([一二三四五六七八九])$/);
-      const m10=t48.match(/^([一二两三四五六七八九])?十([一二三四五六七八九])?$/);
-      const m100zero=t48.match(/^([一二两三四五六七八九])百零([一二三四五六七八九])$/);
-      if(m100zero)v48=d48[m100zero[1]]*100+d48[m100zero[2]];
-      else if(m100short)v48=d48[m100short[1]]*100+d48[m100short[2]]*10;
-      else if(m100)v48=d48[m100[1]]*100+(m100[2]?d48[m100[2]]*10:0)+(m100[3]?d48[m100[3]]:0);
-      else if(m10&&t48.includes("十"))v48=(m10[1]?d48[m10[1]]:1)*10+(m10[2]?d48[m10[2]]:0);
-      else if(/^[一二三四五六七八九]+$/.test(t48))
-        v48=Number([...t48].map(ch=>d48[ch]).join(""));
+      const t48=cnPriceM[1];let v48=cnAmount52(t48);
       if(v48>0){out.overrides.targetCard=v48;
         /* next50 一百九十九块五=199.5 不丢角 */
         if(cnPriceM[2]&&/(?:元|块)/.test(cnPriceM[0]))
           out.overrides.targetCard=v48+d48[cnPriceM[2]]/10}}}
   m=raw.match(/采购价(?:格)?\s*(?:按|是|为)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:算)?/);
   if(m&&Number(m[1])>0)out.overrides.purchasePrice=Number(m[1]);
+  else{const cnP52=raw.match(/采购价(?:格)?\s*(?:按|是|为)?\s*([一二两三四五六七八九十百千零]+)\s*(?:元|块)?/);
+    if(cnP52&&cnAmount52(cnP52[1]))out.overrides.purchasePrice=cnAmount52(cnP52[1])} /* next52 B-B3 采购价四十 */
   {const wM49=raw.match(/毛重\s*(?:按|是|为)?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|克|g)\s*(?:算)?/i);
    if(wM49){const n49=Number(wM49[1]);const g49=/kg|千克|公斤/i.test(wM49[2])?n49*1000:n49;
      if(g49>0)out.overrides.weightG=Math.ceil(g49)}
+   else{const cnW52=raw.match(/毛重\s*(?:按|是|为)?\s*([一二两三四五六七八九十百千零]+)\s*(kg|千克|公斤|克|g)/i);
+     if(cnW52&&cnAmount52(cnW52[1]))out.overrides.weightG=Math.ceil(
+       cnAmount52(cnW52[1])*(/kg|千克|公斤/i.test(cnW52[2])?1000:1))} /* next52 毛重五百克 */
    const pM49=raw.match(/包装(?:尺寸)?\s*(?:按|是|为)?\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*(cm|厘米|mm|毫米)?\s*(?:算)?/i);
    if(pM49){const sc49=/mm|毫米/i.test(pM49[4]||"")?0.1:1;
      out.overrides.packageDims={lenCm:Number(pM49[1])*sc49,widCm:Number(pM49[2])*sc49,heiCm:Number(pM49[3])*sc49}}}
   m=raw.match(/(?:最高价|价格上|价格)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);if(m)out.overrides.highest=Number(m[1]);
+  else{const cnH52=raw.match(/最高价\s*([一二两三四五六七八九十百千零]+)\s*(?:元|块)?/);
+    if(cnH52&&cnAmount52(cnH52[1]))out.overrides.highest=cnAmount52(cnH52[1])} /* next52 最高价二百五=250 */
   m=raw.match(/利润率\s*(\d+(?:\.\d+)?)\s*%/)
     ||(()=>{const cm=raw.match(/利润率\s*百分之\s*([一二两三四五六七八九十百]+)/);
       if(!cm)return null;const d={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
@@ -13024,6 +13211,11 @@ function parseOralListInstruction(text,items){
       if(t==="十")v=10;else if(m10)v=(m10[1]?d[m10[1]]:1)*10+(m10[2]?d[m10[2]]:0);
       else v=d[t]||null;
       if(v)out.overrides.targetProfitAfterVat=v}}
+  /* next52 B-B4 利润区间明示拒绝，不静默取首值 */
+  {const pr52=raw.match(/(?:利润|净赚|税后净(?:利润)?)\s*(?:约)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:-|~|到|至)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);
+   if(pr52&&!out.overrides.targetProfitParseError){
+     out.overrides.targetProfitParseError="利润区间说法「"+pr52[0]+"」未定确切税后净，未静默取首值 ¥"+pr52[1]+"，请改说确切「利润"+pr52[1]+"」或「利润"+pr52[2]+"」后重说";
+     delete out.overrides.targetProfitAfterVat}}
   /* next47 裸数字定价口径待拍板：卖199/199块/¥199 不静默吞，明示拦截请改说售价199 */
   if(out.overrides.targetCard===undefined&&out.overrides.highest===undefined){
     const bare=raw.match(/(?:^|[，,；;\s])卖\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?![\d.]*\s*(?:元|块))/)
@@ -13059,12 +13251,12 @@ function parseOralListInstruction(text,items){
      delete out.overrides.highest;delete out.overrides.purchasePrice;}}
   /* next44 弹性须明确加入动作且无前后否定；收入弹性系数等子串不触发 */
   if(/(?<!收)(?:加入|参加|进|入)\s*弹性(?!系数)(?:提升)?|弹性(?:提升)?\s*(?:加入|参加)/.test(raw)
-      &&!/(?:不要|别|不加|不入|不参加|不加入|不上|退出|取消)[^，。；]{0,6}弹性/.test(raw)
-      &&!/弹性(?:提升)?[^，。；]{0,6}(?:不要|不加|不入|退出|取消)/.test(raw))
+      &&!/(?:不要|别|不加|不入|不进|不参加|不加入|不上|关闭|退出|取消)[^，。；]{0,6}(?:弹性|助推)/.test(raw)
+      &&!/(?:弹性|助推)(?:提升)?[^，。；]{0,6}(?:不要|不加|不入|关闭|退出|取消)/.test(raw)) /* next52 B-B2 不进弹性不反转 */
     out.overrides.elasticJoin=true;
   /* next47 不加弹性=显式不加入；加入+不要加入同现冲突明示不静默取一 */
-  if(/(?:不要加入|不要参加|不参加|不加入|不加|不入|不要进|不上|退出|取消加入|取消参加|别上)\s*弹性|弹性(?:提升)?\s*(?:不要|不加|不入|不上|先别上|别上)|(?:不上|不参加|别上|不要上)\s*活动/.test(raw)){
-    if(out.overrides.elasticJoin===true||/(?<!不要)(?<!不)(?:加入|参加|进|入)\s*弹性/.test(raw.replace(/(?:不要加入|不要参加|不参加|不加入|不加|不入|不上|退出|取消加入|取消参加)\s*弹性(?:提升)?|弹性(?:提升)?\s*(?:不要|不上)/g," ")))
+  if(/(?:不要加入|不要参加|别参加|别进|不参加|不加入|不加|不入|不进|不要进|不上|退出|取消加入|取消参加|别上|不要|关闭|别开|不开)\s*(?:弹性|助推)|(?:弹性|助推)(?:提升)?\s*(?:不要|不加|不入|不上|先别上|别上|关闭)|(?:不上|不参加|别上|不要上)\s*活动/.test(raw)){ /* next52 B-B2 */
+    if(out.overrides.elasticJoin===true||/(?<!不要)(?<!不)(?<!别)(?:加入|参加|进|入)\s*弹性/.test(raw.replace(/(?:不要加入|不要参加|别参加|别进|不参加|不加入|不加|不入|不进|不上|退出|取消加入|取消参加|不要|关闭)\s*(?:弹性|助推)(?:提升)?|(?:弹性|助推)(?:提升)?\s*(?:不要|不上|关闭)/g," ")))
       out.overrides.elasticConflict="弹性指令自相矛盾：同时说加入弹性与不要加入弹性，请二选一重说，未静默取否定";
     else out.overrides.elasticJoin=false}
   if(/(?:弹性|助推)(?:提升)?\s*拉满|拉满\s*(?:弹性|助推)/.test(raw)
@@ -13087,19 +13279,19 @@ function parseOralListInstruction(text,items){
     return{...out,keyword:"",itemId:"",candidates:[],
       conflicts:conflicts42,
       error:"口头指令冲突，未执行："+conflicts42.join("；")};
-  let kw=raw.replace(/(?:买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*\d+(?:\.\d+)?|(?:折后价|折后|弹性后|现价|原价|划线价|划线)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元\s*\d\s*[角毛])?\s*(?:左右|大概)?|(?:卡价|售价|卖价|定价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*元\s*\d\s*[角毛]|(?:卡价|售价|卖价|定价)\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|(?:卡价|售价|卖价|定价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:左右|大概)|利润率\s*百分之\s*[一二两三四五六七八九十百]+|(?:利润|库存)\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|采购价(?:格)?\s*(?:按|是|为)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*算?|毛重\s*(?:按|是|为)?\s*\d+(?:\.\d+)?\s*(?:kg|千克|公斤|克|g)\s*算?|包装(?:尺寸)?\s*(?:按|是|为)?\s*\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?\s*(?:cm|厘米|mm|毫米)?\s*算?/gi," ")
+  let kw=raw.replace(/(?:券后价|税后价|成交价|页面价|红包后价|红包后|补贴后价|补贴后)\s*[¥￥]?\s*(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百千零]+)\s*(?:元|块)?|(?:买家付|实付|活动价|促销价|优惠后|弹性价|助推后|到手价|到手)\s*[¥￥]?\s*\d+(?:\.\d+)?|(?:折后价|折后|弹性后|现价|原价|划线价|划线)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元\s*\d\s*[角毛])?\s*(?:左右|大概)?|(?:卡价|售价|卖价|定价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*元\s*\d\s*[角毛]|(?:卡价|售价|卖价|定价|最高价|采购价)\s*[一二两三四五六七八九十百千零]+\s*(?:元|块)?|毛重\s*[一二两三四五六七八九十百千零]+\s*(?:克|g|kg|千克|公斤)|(?:利润|净赚|税后净)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:-|~|到|至)\s*[¥￥]?\s*\d+(?:\.\d+)?|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?\s*块\s*\d\s*[角毛]?|(?:卡价|售价|卖价|定价)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:左右|大概)|利润率\s*百分之\s*[一二两三四五六七八九十百]+|(?:利润|库存)\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|采购价(?:格)?\s*(?:按|是|为)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*算?|毛重\s*(?:按|是|为)?\s*\d+(?:\.\d+)?\s*(?:kg|千克|公斤|克|g)\s*算?|包装(?:尺寸)?\s*(?:按|是|为)?\s*\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?\s*(?:cm|厘米|mm|毫米)?\s*算?/gi," ")
     .replace(/https:\/\/[^\s，,。；;」』"']+/g," ")
     .replace(/证据(已|已经)?(就绪|做好|齐全|完成|备好)|原图(已|已经)?(批准|通过|批了|确认|就绪)|已批准原图|批图(已)?通过|采购价(?:格)?(?:已|已经)?确认|采购价(?:格)?是对的|价格是对的|包装(?:借用|假设|尺寸)?(?:已|已经)?(?:确认|接受|认可)|佣金(?:率)?(?:假设)?(?:已|已经)?(?:确认|接受|认可)|主图|图片/g," ")
     .replace(/含\s*2027\s*(?:增值)?税|含税\s*20%|含增值税|现在\s*25%|不含税|税后净(?:利润)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|每件(?:纯?净利润|利润)?(?:不低于|不少于|至少赚?|>=|≥)\s*[¥￥]?\s*\d+(?:\.\d+)?/g," ")
     .replace(/合并(成)?套装|套装(合并|上架)|合并一卡/g," ")
-    .replace(/税后(?:净(?:利润)?)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|(?:净赚|赚)\s*(?:约)?\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|(?:不要加入|不要参加|不参加|不加入|不加|不入|不上|退出|取消加入|取消参加)\s*弹性(?:提升)?|弹性(?:提升)?\s*(?:不要|不上)|卖\s*[¥￥]?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*块|[¥￥]\s*\d+(?:\.\d+)?|最低价锁?\s*[¥￥]?\s*-\s*\d+(?:\.\d+)?/g," ")
+    .replace(/税后(?:净(?:利润)?)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|(?:净赚|赚)\s*(?:约)?\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|(?:不要加入|不要参加|别参加|别进|不参加|不加入|不加|不入|不进|不上|退出|取消加入|取消参加|不要|关闭)\s*(?:弹性|助推)(?:提升)?|(?:弹性|助推)(?:提升)?\s*(?:不要|不上|关闭)|卖\s*[¥￥]?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*块|[¥￥]\s*\d+(?:\.\d+)?|最低价锁?\s*[¥￥]?\s*-\s*\d+(?:\.\d+)?/g," ")
     .replace(/(?:加入|参加|进|入)\s*弹性(?:提升)?|弹性(?:提升)?\s*(?:加入|参加)|卖\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)|(?:每(?:件|单)(?:利润)?\s*赚|利润|净赚|赚)\s*(?:约)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|底价\s*[¥￥]?\s*\d+(?:\.\d+)?|(?:不能低于|不要低于|不低于)\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*卖|全部都上|全上|都上/g," ")
     .replace(/上架|上到|发到|到|最新采集的?|刚采集的?|采集的?|口袋里的纽扣|口袋纽扣|纽扣店|Пуговка в кармашке|TimeLife Gear|TimeLife|新店|老店|只上|只上架|全部|所有规格|规格|颜色|尺码|库存\s*\d+|卡价\s*[¥￥]?\s*\d+(?:\.\d+)?|卡\s*[¥￥]?\s*\d+(?:\.\d+)?|售价\s*[¥￥]?\s*\d+(?:\.\d+)?|定价\s*[¥￥]?\s*\d+(?:\.\d+)?|采购价(?:格)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|最高价\s*[¥￥]?\s*\d+(?:\.\d+)?|最低价锁?\s*[¥￥]?\s*\d+(?:\.\d+)?|价格上\s*[¥￥]?\s*\d+(?:\.\d+)?|价格\s*[¥￥]?\s*\d+(?:\.\d+)?|利润率\s*\d+(?:\.\d+)?\s*%|每(?:件|单)(?:利润)?\s*赚\s*[¥￥]?\s*\d+(?:\.\d+)?|税后净(?:利润)?\s*(?:约)?\s*[一二两三四五六七八九十百]+\s*(?:元|块)?|\d+(?:\.\d+)?\s*倍|仓库\s*(?:ID)?\s*\d+|类目\s*(?:ID)?\s*\d+|类型\s*(?:ID)?\s*\d+|模板\s*[^\s，,]+/gi," ")
     .replace(/[，,、。；;：:「」『』"']/g," ").replace(/\s+/g," ").trim();
   // 去掉颜色/尺码词，剩下的当标题关键词
   for(const c of Object.keys(RU_COLORS))kw=kw.split(c).join(" ");
   kw=kw.replace(/\b\d{2,3}\s*(?:cm|码)?\b/gi," ").replace(/\s+/g," ").trim();
-  kw=kw.replace(/(?:卡价|售价|卖价|定价|打完折|折扣后|券后|满减后|包邮价|买家实付)\s*[一二两三四五六七八九十百零]+\s*(?:元|块)?/g," ");
+  kw=kw.replace(/(?:卡价|售价|卖价|定价|打完折|折扣后|券后价|券后|税后价|成交价|页面价|红包后|补贴后|满减后|包邮价|买家实付|最高价|采购价)\s*[一二两三四五六七八九十百千零]+\s*(?:元|块)?/g," ");
   kw=kw.replace(/(?:中间|头尾)\s*(?:\d+|[一二两三四五六七八九十百]+)?\s*(?:个|件)/g," ")
     .replace(/(^|\s)[一二两三四五六七八九十百零]+(?=\s|$)/g," ");
   kw=kw.replace(/打完折|折扣后|券后|满减后|包邮价|买家实付|买家|弹性后卡价|弹性后|别上弹性|弹性先别上|不上活动|不参加活动|弹性拉满|助推拉满|利润保底|保底利润|净利|纯利|赚够|就行|至少|税后|开始|单数|双数|奇数|偶数|中间|头尾|除开|撇开|先放一放|先放着|先留着|暂缓|跳过|留着/g," ").replace(/\s+/g," ").trim();
@@ -13135,7 +13327,13 @@ function parseOralListInstruction(text,items){
   const lastNM=raw.match(/最后\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)/);
   const lastM=/最后(?:一)?(?:个|件)/.test(raw)||Boolean(lastNM);
   /* next48 序号同义词：头一个/首件=1，末件/最后那件=末，N号件=N */
-  const synFirstM=/(?:头一个|头一件|首件|首个|第一件)/.test(raw);
+  const synFirstM=/(?:头一个|头一件|首件|首个|(?<!倒数)第一件)/.test(raw);
+  /* next52 B-A2 倒数第一件不拆出第一件；B-A3 序号说法续 */
+  const headNM52=raw.match(/头\s*(\d+|[二两三四五六七八九十百]+)\s*(?:个|件)/);
+  const tailNM52=raw.match(/末尾\s*(\d+|[一二两三四五六七八九十百]+)?\s*(?:个|件)/);
+  const cnRangeM52=raw.match(/(?<!第)([一二两三四五六七八九十]+)\s*(?:到|至)\s*([一二两三四五六七八九十]+)\s*(?:个|件)/);
+  const fromAfterM52=raw.match(/第\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)\s*(?:及以后|以后|之后|往后)/);
+  const beforeIdxM52=raw.match(/第\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)\s*(?:之前|以前|往前)/);
   const synLastM=/(?:末件|末个|最后那件|最后那一个|最后那件商品)/.test(raw);
   const synNumM=raw.match(/(?:采集箱|上架)\s*(\d+|[一二两三四五六七八九十]+)\s*号(?:件|个|商品)?/)
     ||raw.match(/(\d+|[一二两三四五六七八九十]+)\s*号\s*(?:件|个|商品)/); /* next49 采集箱2号/上架2号 */
@@ -13148,7 +13346,7 @@ function parseOralListInstruction(text,items){
   const midM51=raw.match(/中间\s*(\d+|[一二两三四五六七八九十百]+)?\s*(?:个|件)/);
   const headTailM51=/头尾\s*(?:两|2)?\s*(?:个|件)/.test(raw);
   const rangeM0=/第\s*[\d一二两三四五六七八九十百]+\s*(?:个|件)?\s*(?:到|至|-|~)\s*(?:第\s*)?[\d一二两三四五六七八九十百]+\s*(?:个|件)/.test(raw);
-  if((idxMatches.length||frontM||backM||lastM||listM||complementM||allM||rangeM0||synM||complement48M||complementFB49||complementLast50||fromIdxM51||parityM51||midM51||headTailM51)&&!itemsSnap.truncated){
+  if((idxMatches.length||frontM||backM||lastM||listM||complementM||allM||rangeM0||synM||complement48M||complementFB49||complementLast50||fromIdxM51||parityM51||midM51||headTailM51||headNM52||tailNM52||cnRangeM52||fromAfterM52||beforeIdxM52)&&!itemsSnap.truncated){
     const indexes=[],picked=[];
     const excluded=new Set();
     for(const mm of raw.matchAll(/(?:不要上|不要|别要|别上|不上|排除|去掉)\s*(?:上架|上)?\s*(倒数)?\s*第\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)/g)){
@@ -13189,6 +13387,18 @@ function parseOralListInstruction(text,items){
       if(!/和|与|及|、/.test(seg50[1]))continue;
       for(const mm50 of seg50[1].matchAll(/(倒数)?\s*第\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)/g)){
         const n50=cnNum(mm50[2]);if(n50)excluded.add(mm50[1]?list.length-n50+1:n50)}}
+    /* next52 B-A1 多件否定整段：暂缓/跳过/不要第一件和第二件，其他都上
+       （否定在全部序号前排除其后全部、在全部序号后排除其前全部） */
+    for(const clause52 of raw.split(/[，。；;]/)){
+      const neg52=clause52.match(/暂缓|跳过|先跳过|不要上|不要|别要|(?<!分)别上|不上|排除|去掉|先不上|先别上|暂不上|先放一放|先放着|先留着/);
+      if(!neg52)continue;
+      const ords52=[...clause52.matchAll(/(倒数)?\s*第\s*(\d+|[一二两三四五六七八九十百]+)\s*(?:个|件)/g)];
+      if(ords52.length<2)continue;
+      const negAt52=neg52.index;
+      const firstAt52=ords52[0].index,lastEnd52=ords52[ords52.length-1].index+ords52[ords52.length-1][0].length;
+      if(negAt52<firstAt52||negAt52>=lastEnd52)
+        for(const mm52 of ords52){const n52=cnNum(mm52[2]);
+          if(n52)excluded.add(mm52[1]?list.length-n52+1:n52)}}
     if(complementLast50){
       const n50=complementLast50[1]?cnNum(complementLast50[1]):1;
       if(!n50||n50>list.length)return{...out,keyword:"",itemId:"",candidates:[],
@@ -13209,6 +13419,30 @@ function parseOralListInstruction(text,items){
       const start51=Math.floor((list.length-n51)/2)+1;
       for(let i=start51;i<start51+n51;i++)addWanted(i)}
     if(headTailM51&&list.length){addWanted(1);addWanted(list.length)}
+    if(headNM52){const n52=cnNum(headNM52[1]);
+      if(!n52||n52>list.length)return{...out,keyword:"",itemId:"",candidates:[],
+        error:"采集箱序号越界：头 "+headNM52[1]+" 个不存在（采集箱共 "+list.length+" 件），请核对序号后重说"};
+      for(let i=1;i<=n52;i++)addWanted(i)}
+    if(tailNM52){const n52=tailNM52[1]?cnNum(tailNM52[1]):1;
+      if(!n52||n52>list.length)return{...out,keyword:"",itemId:"",candidates:[],
+        error:"采集箱序号越界：末尾 "+(tailNM52[1]||"一")+" 个不存在（采集箱共 "+list.length+" 件），请核对序号后重说"};
+      for(let i=list.length-n52+1;i<=list.length;i++)addWanted(i)}
+    if(cnRangeM52){const a52=cnNum(cnRangeM52[1]),b52=cnNum(cnRangeM52[2]);
+      if(!a52||!b52||a52>list.length||b52>list.length)
+        return{...out,keyword:"",itemId:"",candidates:[],
+          error:"采集箱序号越界："+cnRangeM52[1]+"至"+cnRangeM52[2]+"件不存在（采集箱共 "+list.length+" 件），请核对序号后重说"};
+      for(let i=Math.min(a52,b52);i<=Math.max(a52,b52);i++)addWanted(i)}
+    if(fromAfterM52){const n52=cnNum(fromAfterM52[1]);
+      if(!n52||n52<1||n52>list.length)return{...out,keyword:"",itemId:"",candidates:[],
+        error:"采集箱序号越界：第 "+fromAfterM52[1]+" 个不存在（采集箱共 "+list.length+" 件），请核对序号后重说"};
+      for(let i=n52;i<=list.length;i++)addWanted(i)}
+    if(beforeIdxM52){const n52=cnNum(beforeIdxM52[1]);
+      if(!n52||n52<1||n52>list.length)return{...out,keyword:"",itemId:"",candidates:[],
+        error:"采集箱序号越界：第 "+beforeIdxM52[1]+" 个不存在（采集箱共 "+list.length+" 件），请核对序号后重说"};
+      if(n52===1)return{...out,keyword:"",itemId:"",candidates:[],
+        error:"口头序号「第一件之前」没有任何商品，未选入任何商品，请说清要上架第几个"};
+      excluded.add(n52); /* 本件不选，idxMatches 的裸序号不反选 */
+      for(let i=1;i<n52;i++)addWanted(i)}
     if(synFirstM)addWanted(1);
     if(synLastM){
       if(!list.length)return{...out,keyword:"",itemId:"",candidates:[],
@@ -13291,7 +13525,10 @@ function parseOralListInstruction(text,items){
         .replace(/\d+\s*[-~]\s*\d+/g," ")
         .replace(/最后\s*(?:\d+|[一二两三四五六七八九十百]+)?\s*(?:个|件)/g," ")
         .replace(/\d+\s*(?:个|件)/g," ").replace(/(?:^|\s)\d+(?=\s|$)/g," ")
-        .replace(/采集箱|头一个|头一件|首件|首个|末件|末个|最后那件|最后那一个|其他|其余|剩下|剩余|倒数|先不上|先别上|暂不上|不要上|不要|别要|别上|不上|排除|去掉|除了|除|除外|以上|以下|都上|全上|全部|和|与|及/g," ")
+        .replace(/头\s*(?:\d+|[二两三四五六七八九十百]+)\s*(?:个|件)/g," ")
+        .replace(/末尾\s*(?:\d+|[一二两三四五六七八九十百]+)?\s*(?:个|件)/g," ")
+        .replace(/[一二两三四五六七八九十]+\s*(?:到|至)\s*[一二两三四五六七八九十]+\s*(?:个|件)/g," ")
+        .replace(/采集箱|头一个|头一件|首件|首个|末件|末个|末尾|最后那件|最后那一个|及以后|以后|之后|之前|以前|往后|往前|其他|其余|剩下|剩余|倒数|先不上|先别上|暂不上|不要上|不要|别要|别上|不上|排除|去掉|除了|除|除外|以上|以下|都上|全上|全部|和|与|及/g," ")
         .replace(/\d+\s*号\s*(?:件|个|商品)?/g," ")
         .replace(/[，,、。；;：:\s]+/g," ").trim();
       const toks=rest.split(" ").filter(t=>t.length>=2);
@@ -14590,7 +14827,7 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
     return Number.isInteger(n)&&n>0};
   const hasVal=a=>!!a&&(posDict(a)
     ||(a.value!=null&&String(a.value).trim()!==""
-      &&!/^(0|null|undefined|-|—|нет|无|暂无|未知|待定|未填写|n\/a|none|\.\.\.|…)$/i.test(String(a.value).trim()))); /* next50 B-G2 占位值不计填充 */
+      &&!/^(0|null|undefined|-|—|--|нет|无|没有|不详|见图|暂无|未知|待定|待补充|待确认|未填写|tbd|n\/a|none|\/|\.\.\.|…)$/i.test(String(a.value).trim()))); /* next52 B-G2 占位值扩表 */
   /* next37 假视频/Rich/颜色不计：视频认 https URL，Rich 认 JSON 结构
      （含 content 数组或 widgetName），颜色字典值认正整数。 */
   /* next41 灌水收紧：视频须视频形态（扩展名/视频 CDN），Rich 须 content
@@ -14610,6 +14847,7 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
       if(RATING_EXCLUDED_ATTR_IDS.has(id))continue;
       if(schemaIds.size&&!schemaIds.has(id))continue;
       if(id===10096&&!posDict(a))continue;
+      if(id===11254&&!isRichVal(a))continue; /* next52 B-G2 空 Rich 不计填充（与 hasRich 同口径） */
       set.add(id)}
     return set.size};
   const attrTotal=(Number.isInteger(d.attributeTotal)&&d.attributeTotal>0)?d.attributeTotal:0;
@@ -14631,7 +14869,7 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
         const seg51=x.pathname.split("/").filter(Boolean).pop()||x.pathname;
         try{return decodeURIComponent(seg51).toLowerCase()}catch(_e){return seg51.toLowerCase()}}
         catch(_e){return u.split(/[?#]/)[0].split("/").pop()}})
-      .filter(fn=>!/^placeholder\d*\./.test(fn))
+      .filter(fn=>!/^(placeholder|test|sample|demo|blank|empty|default|no[-_]?image)\d*\./.test(fn)) /* next52 B-G1 占位图名扩表 */
       .map(fn=>{const dot=fn.lastIndexOf(".");
         let base=dot>0?fn.slice(0,dot):fn;const ext=dot>0?fn.slice(dot):"";
         base=base.replace(/^copy[-_]/,"").replace(/\(\d+\)$/,"")
@@ -15228,6 +15466,8 @@ function autoCollectChain(rawItem,instruction,opts){
    if(dims49.some(v=>v>150))missing.push("包装尺寸量级异常："+dims49.join("×")+"cm 单边超过 150cm，疑似 mm 误填 cm，请确认单位后重采，未按实采静默接受");
    else if(dims49.length===3&&dims49.every(v=>v>100))
      missing.push("包装尺寸量级异常："+dims49.join("×")+"cm 三边均超过 100cm（体积逾 1 立方米），与单件商品量级不符，疑似单位误填，请确认包装尺寸后重采，未按实采静默接受");
+   else if(dims49.length===3&&dims49[0]*dims49[1]*dims49[2]>=400000)
+     missing.push("包装尺寸量级异常："+dims49.join("×")+"cm 体积约 "+(dims49[0]*dims49[1]*dims49[2]/1e6).toFixed(2)+" 立方米，与单件商品量级不符，疑似单位误填，请确认包装尺寸后重采，未按实采静默接受"); /* next52 B-F3 99×99×99 不静默实采 */
    {const pp51=[pricingNum(safeGet(item,"price")),
       ...(Array.isArray(safeGet(item,"skus"))?safeGet(item,"skus").map(x=>pricingNum(x&&x.price)):[])]
       .filter(v=>v!==null&&v>0);
@@ -17540,6 +17780,14 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     const _cs=cleanListingSubmission(submission);
     if(!_cs||_cs.status!=="submitting"||!_cs.claimId)
       return{ok:false,status:422,code:"invalid_claim_submission"};
+    /* next52 A-G8 lease 须有效未来时间（claimedAt 有效+claimExpiresAt
+       在未来且不超 lease 上限），畸形/已过期 claim 不落盘防双 claim */
+    {const exp52=Date.parse(_cs.claimExpiresAt||""),cl52=Date.parse(_cs.claimedAt||"");
+     if(!Number.isFinite(exp52)||exp52<=Date.now()
+         ||exp52>Date.now()+CLAIM_LEASE_MS+120000
+         ||!Number.isFinite(cl52)||cl52>Date.now()+300000)
+       return{ok:false,status:422,code:"invalid_claim_lease",
+         message:"claim lease 无效或已过期，未落盘；请重新预览后提交"}}
     return this._withFileLock48(()=>this._withRollback(()=>{
       this._reloadIfChanged();this._cleanPersist();
       const it=this.state.items.find(i=>i.id===id);
@@ -17561,7 +17809,9 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
       if(curNorm===null)return{ok:false,status:409,code:"submission_status_unreadable"};
       const leaseExpired=submissionClaimExpired(it.listingSubmission);
       /* next47 force 必须核库内代际：陈旧快照/已消费令牌/已 verified_live 重放拒绝 */
-      if(opts&&opts.force===true&&curNorm!=="submitting"
+      /* next52 A-G7 force 无论当前态都核库内代际，submitting 过期回收
+         不跳过令牌代际/orphan 守卫 */
+      if(opts&&opts.force===true
           &&!resubmitGenMatches(it.listingSubmission,opts.expectedGen))
         return{ok:false,status:409,code:"resubmit_generation_stale",currentStatus:curNorm};
       if(SUBMISSION_BLOCKED_STATUSES.includes(curNorm)
@@ -17569,8 +17819,9 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
           &&!leaseExpired)
         return{ok:false,status:409,code:"already_submitted",currentStatus:curNorm};
       /* next49 G2 orphan 未核任何当前态都拦 claim（failed/not_submitted
-         同 submitting lease 过期）；force+confirmed_absent 令牌除外 */
-      if(!(opts&&opts.force===true)){
+         同 submitting lease 过期）；force+confirmed_absent 令牌除外，
+         但 next52 库内已变 submitting 时 force 也不跳 orphan 守卫 */
+      if(!(opts&&opts.force===true)||curNorm==="submitting"){
         const orphans=[...new Set([...orphanTaskIdsOf(it.listingSubmission),
           ...persistedFinalizeOrphanTaskIds49(it.id),
           ...(((this.state.listingOps||{}).finalizeRetryQueue)||[])
@@ -17609,6 +17860,14 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     const _fs=cleanListingSubmission(submission);
     if(!_fs||!["submitted","failed","unknown_pending_verify","not_submitted"].includes(_fs.status))
       return{ok:false,status:422,code:"invalid_finalize_status"};
+    /* next52 A-G17 终局形状：submitted 必带 taskId，failed/not_submitted
+       不得带 taskId（带 task 可能已建卡，须转 unknown 核验不释放重提） */
+    if(_fs.status==="submitted"&&!_fs.taskId)
+      return{ok:false,status:422,code:"invalid_finalize_shape",
+        message:"submitted 终局缺 taskId，未落盘；请按 unknown 核验"};
+    if((_fs.status==="failed"||_fs.status==="not_submitted")&&_fs.taskId)
+      return{ok:false,status:422,code:"invalid_finalize_shape",
+        message:_fs.status+" 终局带 taskId "+_fs.taskId+"，可能已建卡，未落盘释放；请转 unknown_pending_verify 直读核验"};
     return this._withFileLock48(()=>this._withRollback(()=>{
       this._reloadIfChanged();this._cleanPersist();
       const it=this.state.items.find(i=>i.id===id);
@@ -18045,6 +18304,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     const _cs=cleanListingSubmission(submission);
     if(!_cs||_cs.status!=="submitting"||!_cs.claimId)
       return{ok:false,status:422,code:"invalid_claim_submission"};
+    {const exp52=Date.parse(_cs.claimExpiresAt||""),cl52=Date.parse(_cs.claimedAt||"");
+     if(!Number.isFinite(exp52)||exp52<=Date.now()
+         ||exp52>Date.now()+CLAIM_LEASE_MS+120000
+         ||!Number.isFinite(cl52)||cl52>Date.now()+300000)
+       return{ok:false,status:422,code:"invalid_claim_lease",
+         message:"claim lease 无效或已过期，未落盘；请重新预览后提交"}}
     const owner=opts&&typeof opts.owner==="string"?opts.owner:"";
     const force=Boolean(opts&&opts.force===true);
     /* next42 先读当前行组 prevTaskId/history 与 owner/lease 判定，再单语句
@@ -18054,7 +18319,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
        真 blocked 才 already_submitted；耗尽回 claim_conflict_retryable */
     for(let attempt48=0;attempt48<3;attempt48++){
     if(attempt48)await new Promise(r=>setTimeout(r,50*attempt48));
-    const cur=await this.sql("SELECT data->>'owner' AS owner,COALESCE(data->'listingSubmission'->>'status','') AS status,COALESCE(data->'listingSubmission'->>'claimId','') AS claim_id,COALESCE(data->>'_rev','') AS rev,data->'listingSubmission' AS submission,data->'listingDraft' AS draft,data->'specSelection' AS spec_selection,data->'assetLifecycle' AS asset_lifecycle FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1",[id]);
+    const cur=await this.sql("SELECT data->>'owner' AS owner,COALESCE(data->'listingSubmission'->>'status','') AS status,COALESCE(data->'listingSubmission'->>'claimId','') AS claim_id,COALESCE(data->>'_rev','') AS rev,data->'listingSubmission' AS submission,data->'listingDraft' AS draft,data->'specSelection' AS spec_selection,data->'assetLifecycle' AS asset_lifecycle,data->'pricing' AS pricing,data->'imageState' AS image_state FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC LIMIT 1",[id]);
     const row=neonRows(cur)[0];
     if(!row)return{ok:false,status:409,code:"not_found"};
     if(opts&&typeof opts.expectedDraftDigest==="string"&&opts.expectedDraftDigest&&draftDigestCanonical(row.draft,{listingDraft:row.draft})!==opts.expectedDraftDigest)
@@ -18064,7 +18329,8 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     if(opts&&typeof opts.expectedSelectionEvidenceDigest==="string"
         &&opts.expectedSelectionEvidenceDigest
         &&selectionEvidenceDigest51({specSelection:row.spec_selection,
-          assetLifecycle:row.asset_lifecycle})!==opts.expectedSelectionEvidenceDigest)
+          assetLifecycle:row.asset_lifecycle,pricing:row.pricing,
+          imageState:row.image_state})!==opts.expectedSelectionEvidenceDigest)
       return{ok:false,status:409,code:"draft_changed",currentStatus:row.status||""};
     const curSub=row.submission&&typeof row.submission==="object"&&!Array.isArray(row.submission)?row.submission:null;
     /* next44 字符串/非对象形态 submission 按其归一化状态判定，不绕过 blocked */
@@ -18072,13 +18338,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     if(curNorm===null)
       return{ok:false,status:409,code:"submission_status_unreadable"};
     const leaseExpired=submissionClaimExpired(curSub);
-    if(force&&curNorm!=="submitting"
-        &&!resubmitGenMatches(curSub,opts&&opts.expectedGen))
+    if(force&&!resubmitGenMatches(curSub,opts&&opts.expectedGen))
       return{ok:false,status:409,code:"resubmit_generation_stale",currentStatus:curNorm};
     if(SUBMISSION_BLOCKED_STATUSES.includes(curNorm)
         &&!(force&&curNorm!=="submitting")&&!leaseExpired)
       return{ok:false,status:409,code:"already_submitted",currentStatus:curNorm};
-    if(!force){
+    if(!force||curNorm==="submitting"){ /* next52 A-G7 同 File */
       let opsOrphans49=[];
       try{const ops49=normalizeListingOps(await this.getListingOps());
         opsOrphans49=(ops49.finalizeRetryQueue||[])
@@ -18126,6 +18391,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     const _fs=cleanListingSubmission(submission);
     if(!_fs||!["submitted","failed","unknown_pending_verify","not_submitted"].includes(_fs.status))
       return{ok:false,status:422,code:"invalid_finalize_status"};
+    if(_fs.status==="submitted"&&!_fs.taskId)
+      return{ok:false,status:422,code:"invalid_finalize_shape",
+        message:"submitted 终局缺 taskId，未落盘；请按 unknown 核验"};
+    if((_fs.status==="failed"||_fs.status==="not_submitted")&&_fs.taskId)
+      return{ok:false,status:422,code:"invalid_finalize_shape",
+        message:_fs.status+" 终局带 taskId "+_fs.taskId+"，可能已建卡，未落盘释放；请转 unknown_pending_verify 直读核验"};
     if(!claimId)return{ok:false,status:409,code:"claim_cas_conflict"};
     /* next46 CAS 加 _rev，冲突重读重合并重试（并发 patch 证据字段不被陈旧覆盖）
        next48 加大到 6 次小退避；耗尽且 claim 仍在回 rev_churn（可重试），
@@ -18490,7 +18761,13 @@ async function issueSession(username,role,kind,opts){
     const tokenHash=sha(token);
     sessions[tokenHash]={username,role:role==="superadmin"?"superadmin":"user",
       kind:kindNorm,exp:now+ttlMs,...(srcHash?{src:srcHash}:{})};
-    await store.putSessions(capSessionsMap(sessions,tokenHash));
+    const capped52=capSessionsMap(sessions,tokenHash);
+    /* next52 C-A3 配额挤掉的同账号同 kind 旧枚计入 revokedPrior 明示，不静默 */
+    for(const k of Object.keys(sessions))
+      if(k!==tokenHash&&!Object.prototype.hasOwnProperty.call(capped52,k)
+          &&sessions[k]&&sessions[k].username===username&&sessions[k].kind===kindNorm)
+        revokedPrior++;
+    await store.putSessions(capped52);
     return{token,expiresAt:new Date(now+ttlMs).toISOString(),revokedPrior,
       accountFp:accountFpOf(username)};
   });
@@ -18892,9 +19169,67 @@ function stripAdminPanels48(html){
   for(const w51 of ["经营总览","线上商品","我的订单","每日利润日报","利润日报",
       "退货申请","客服工作台","店铺健康","撤销全部 MCP session","撤销 MCP session"])
     out=out.split(w51).join("");
-  out=out.split("店铺授权").join("店铺配置").split("超管后台").join("管理后台")
-    .split("AI设置").join("智能设置").split("AI 设置").join("智能设置")
+  out=out.split("AI设置").join("智能设置").split("AI 设置").join("智能设置")
     .split("adminPanel").join("adminPanelRemoved50").split("presetPanel").join("presetPanelRemoved50");
+  /* next52 C-W1 user 版整段换导航脚本：只留采集箱/图片视频两板块，
+     导航数据不再下发其余板块（黑盒到导航层，不留空标签按钮） */
+  const userNav52="<script>(function(){"
+    +"var NAV52=[{label:\"智能上架\",icon:\"⬆\",subs:[[\"inbox\",\"采集箱\"],[\"media\",\"图片视频\"]]}];"
+    +"var TITLES52={inbox:[\"采集箱\",\"在 1688 点一下「采集到微光」，商品直达这里。\"],"
+    +"media:[\"图片 / 视频\",\"生图策划、网盘原图、视频与证据状态。\"]};"
+    +"var main=document.querySelector(\"main\");if(!main)return;"
+    +"var inbox=document.getElementById(\"inboxPanel\"),media=document.getElementById(\"mediaPanel\");"
+    +"var tableWrap=document.querySelector(\".tablewrap\");"
+    +"[inbox,tableWrap].forEach(function(el){if(el){el.classList.add(\"sec\");el.setAttribute(\"data-sec\",\"inbox\")}});"
+    +"var mw=null;if(media){mw=document.createElement(\"div\");mw.className=\"sec\";mw.setAttribute(\"data-sec\",\"media\");"
+    +"media.parentNode.insertBefore(mw,media);mw.appendChild(media);media.classList.remove(\"admin\")}"
+    +"var shell=document.createElement(\"div\");shell.className=\"shell\";"
+    +"var side=document.createElement(\"aside\");side.className=\"side\";side.setAttribute(\"role\",\"navigation\");"
+    +"side.setAttribute(\"aria-label\",\"功能分类\");"
+    +"var content=document.createElement(\"div\");content.className=\"content\";"
+    +"var msgEl=document.getElementById(\"msg\");"
+    +"var anchor=msgEl?msgEl.nextSibling:main.firstChild;"
+    +"main.insertBefore(shell,anchor);shell.appendChild(side);shell.appendChild(content);"
+    +"[\"inboxPanel\"].forEach(function(id){var el=document.getElementById(id);if(el)content.appendChild(el)});"
+    +"if(tableWrap)content.appendChild(tableWrap);if(mw)content.appendChild(mw);"
+    +"NAV52.forEach(function(g){var card=document.createElement(\"div\");card.className=\"grp\";"
+    +"var h3=document.createElement(\"h3\");h3.innerHTML='<span class=\"ic\"></span>';"
+    +"h3.firstChild.textContent=g.icon;h3.appendChild(document.createTextNode(g.label));card.appendChild(h3);"
+    +"var subs=document.createElement(\"div\");subs.className=\"subs\";"
+    +"g.subs.forEach(function(pair){var b=document.createElement(\"button\");b.type=\"button\";b.className=\"sub\";"
+    +"b.setAttribute(\"data-go\",pair[0]);b.textContent=pair[1];subs.appendChild(b)});"
+    +"card.appendChild(subs);side.appendChild(card)});"
+    +"function show(key){if(!TITLES52[key])key=\"inbox\";"
+    +"document.querySelectorAll(\".sec\").forEach(function(el){"
+    +"el.classList.toggle(\"on\",el.getAttribute(\"data-sec\")===key)});"
+    +"side.querySelectorAll(\"[data-go]\").forEach(function(b){"
+    +"var on=b.getAttribute(\"data-go\")===key;b.classList.toggle(\"on\",on);"
+    +"if(on)b.setAttribute(\"aria-current\",\"page\");else b.removeAttribute(\"aria-current\")});"
+    +"document.querySelectorAll(\".caps .cap\").forEach(function(b){"
+    +"var on=b.getAttribute(\"data-cap\")===key;b.classList.toggle(\"on\",on);"
+    +"if(on)b.setAttribute(\"aria-current\",\"page\");else b.removeAttribute(\"aria-current\")});"
+    +"var h1=main.querySelector(\".head h1\"),hp=main.querySelector(\".head p\");"
+    +"if(h1)h1.textContent=TITLES52[key][0];if(hp)hp.textContent=TITLES52[key][1];"
+    +"document.title=TITLES52[key][0]+\" · 微光Glimmer-ERP\";"
+    +"var targetHash=\"#/\"+key;if(location.hash!==targetHash){"
+    +"try{history.replaceState(null,\"\",targetHash)}catch(_e){}}}"
+    +"side.addEventListener(\"click\",function(e){var b=e.target.closest(\"[data-go]\");"
+    +"if(b)show(b.getAttribute(\"data-go\"))});"
+    +"document.querySelectorAll(\".caps .cap\").forEach(function(b){"
+    +"b.addEventListener(\"click\",function(){show(b.getAttribute(\"data-cap\"))})});"
+    +"window.addEventListener(\"hashchange\",function(){"
+    +"var k=(location.hash||\"\").replace(/^#\\//,\"\");show(TITLES52[k]?k:\"inbox\")});"
+    +"var start=(location.hash||\"\").replace(/^#\\//,\"\");"
+    +"show(TITLES52[start]?start:\"inbox\");"
+    +"})();</"+"script>";
+  out=out.replace(/<script>\n\/\* 企鹅骨架重排[\s\S]*?<\/script>/,userNav52);
+  /* next52 C-W1 其余残留词清零（账号区/注释/角色比较串） */
+  for(const [a,b] of [["经营总览","总览"],["ops-config","opsCfg"],["mcp-credential","mcpCred"],
+      ["真提交门禁","提交开关"],["注册验证码","注册码"],["superadmin","adminRole52"],
+      ["超管","管理"],["MCP","连接"],["DeepSeek 密钥","智能密钥"],["DeepSeek","智能服务"],
+      ["两店货号规则","货号规则"],["管理后台","管理区"],["店铺配置","店铺连接"],
+      ["店铺授权","店铺连接"]])
+    out=out.split(a).join(b);
   return out}
 const HTML_USER=stripAdminPanels48(HTML);
 const HTML_USER_BUF=Buffer.from(HTML_USER,"utf8");
@@ -20052,12 +20387,19 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(tokens.length){try{await withAuthLock(async()=>{const sessions=cleanSessionsContainer(await store.getSessions());let deleted=false;let logoutUser=null;
       const owners51=new Set(tokens.map(t=>sessions[sha(t)]&&sessions[sha(t)].username).filter(Boolean));
       if(owners51.size>1){dualOwner51=true;return}
+      let mcpDeleted52=false;
       for(const t of tokens){const h=sha(t);if(Object.prototype.hasOwnProperty.call(sessions,h)){
         if(sessions[h].kind==="web"||sessions[h].kind==="legacy"||!sessions[h].kind)logoutUser=sessions[h].username;
+        if(sessions[h].kind==="mcp")mcpDeleted52=true;
         delete sessions[h];deleted=true}}
       if(logoutUser)for(const k of Object.keys(sessions))
         if(sessions[k]&&sessions[k].username===logoutUser&&sessions[k].kind==="plugin"){delete sessions[k];deleted=true}
-      if(deleted)await store.putSessions(sessions)})}catch(_e){return send(res,503,{ok:false,message:"退出失败，请稍后重试"})}}
+      if(deleted)await store.putSessions(sessions);
+      /* next52 C-A2 仅呈 MCP 枚 logout 同 revoke 口径清元数据关门禁，
+         hasToken/submitEnabled 不残留、submit 不再上架 */
+      if(mcpDeleted52){const a=await store.getAuth();const auth=a&&typeof a==="object"?a:{};
+        auth.mcpSettings={...(auth.mcpSettings||{}),tokenHash:null,tokenEnc:null,submitEnabled:false};
+        await store.putAuth(auth)}})}catch(_e){return send(res,503,{ok:false,message:"退出失败，请稍后重试"})}}
     if(dualOwner51)return send(res,403,{ok:false,code:"DUAL_CREDENTIAL_OWNER_MISMATCH",
       message:"Bearer 与 cookie 属不同账号，已拒绝防串账号，未撤销任何 session，请只保留一枚凭证重试"});
     res.setHeader("Set-Cookie",sessionCookie(req,"",0));return send(res,200,{ok:true})}
@@ -20283,6 +20625,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const mcpToken=sess.token;return send(res,201,{ok:true,sessionToken:mcpToken,sessionTokenKind:"mcp",expiresAt:sess.expiresAt,message:"MCP凭证已生成，只显示这一次，请复制到安全页保存"})}
     if(req.method==="POST"&&p==="/api/v1/admin/mcp-submit-gate"){
       const body=await readBody(req);const enabled=!!(body&&body.enabled===true);
+      /* next52 C-A1 无 MCP 凭证不得开真提交门禁 */
+      if(enabled&&!(await mcpSettings()).hasToken)
+        return send(res,409,{ok:false,code:"MCP_CREDENTIAL_REQUIRED",
+          message:"尚未生成 MCP 凭证，不能打开真提交门禁，请先生成 MCP 凭证再开门禁"});
       await withAuthLock(async()=>{const a=await store.getAuth();const auth=a&&typeof a==="object"?a:{};auth.mcpSettings={...(auth.mcpSettings||{}),submitEnabled:enabled,gateUpdatedAt:new Date().toISOString(),gateUpdatedBy:info.email};await store.putAuth(auth)});
       return send(res,200,{ok:true,submitEnabled:enabled,message:enabled?"真提交门禁已打开":"真提交门禁已关闭"})}
     return deny(res)}
@@ -20977,7 +21323,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         return send(res,403,{ok:false,code:"APPROVAL_CHANNEL_UNTRUSTED",
           message:"批图须浏览器登录 web session 可信通道，MCP 凭证挪到 Cookie 头也不算可信"});
       }
-      if(inp.actorType!==undefined&&inp.actorType!=="user"){
+      if(inp.actorType!==undefined&&inp.actorType!=="user"&&inp.actorType!=="human"){
         return send(res,403,{ok:false,code:"AI_APPROVAL_FORBIDDEN",message:"禁止 AI/助手自动代批样张，必须由用户本人确认"});
       }
       /* next48 批图指纹绑 sampleUrl 或 driveFileId（drive-only 不再任意放行）
@@ -20987,9 +21333,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
        if(!seenRef)
          return send(res,400,{ok:false,code:"EXPECTED_SAMPLE_URL_REQUIRED",
            message:"批图须带 expectedSampleUrl 或 expectedSampleRef（approver 所见样张，drive 型样张带 drive:<driveFileId>），防批 A 见 B，未批准"});
-       if(!curRef||seenRef!==curRef)
+       if(!curRef||seenRef!==curRef||expectedSampleRefsOf52(inp).some(x=>x!==curRef))
          return send(res,409,{ok:false,code:"SAMPLE_URL_MISMATCH",
-           message:"批图所见样张与任务当前样张不一致，未批准，请刷新后核对再批",
+           message:"批图所见样张（或其别名字段）与任务当前样张不一致，未批准，请刷新后核对再批",
            expectedSampleRef:seenRef,currentSampleRef:curRef});
        const curHash=(existing.sample&&existing.sample.sampleContentHash)||"";
        if(curHash){
@@ -21004,6 +21350,10 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       r=imageQueue.approveSample(taskId,{...inp,actorType:"user",
         sampleApproved:true,approvedBy:info.username},info.username);
     }else if(action==="reject"){
+      /* next52 C-B2 reject 与 approve 对齐查 actorType，助手不得驳回 */
+      if(inp.actorType!==undefined&&inp.actorType!=="user"&&inp.actorType!=="human")
+        return send(res,403,{ok:false,code:"AI_REJECTION_FORBIDDEN",
+          message:"禁止 AI/助手自动驳回样张，必须由用户本人确认"});
       if(info.trustedApprovalChannel!==true)
         return send(res,403,{ok:false,code:"APPROVAL_CHANNEL_UNTRUSTED",
           message:"驳回样张须浏览器登录 web session 可信通道（待批/已批同口径）"});
@@ -21013,9 +21363,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
        if(!seenRef)
          return send(res,400,{ok:false,code:"EXPECTED_SAMPLE_URL_REQUIRED",
            message:"驳回须带 expectedSampleUrl 或 expectedSampleRef（所见样张），防错位驳回，未驳回"});
-       if(!curRef||seenRef!==curRef)
+       if(!curRef||seenRef!==curRef||expectedSampleRefsOf52(inp).some(x=>x!==curRef))
          return send(res,409,{ok:false,code:"SAMPLE_URL_MISMATCH",
-           message:"驳回所见样张与任务当前样张不一致，未驳回，请刷新后核对",
+           message:"驳回所见样张（或其别名字段）与任务当前样张不一致，未驳回，请刷新后核对",
            expectedSampleRef:seenRef,currentSampleRef:curRef});
        const curHash=(existing.sample&&existing.sample.sampleContentHash)||"";
        const seenHash=typeof inp.expectedSampleContentHash==="string"
@@ -21076,7 +21426,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(action==="approve"||action==="reject"){
       const userTasks=listUserImageTasks(info.username,{itemId:r.task.itemId});
       /* next47 failed/rejected 旧任务不拖住新样张批准 */
-      const relevantTasks=userTasks.filter(t=>["sample_ready","approved","done"].includes(t.status));
+      const relevantTasks=userTasks.filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
+      /* next52 C-B3 在途 generating/queued 计入件级汇总，不假 allApproved */
       const allApproved=relevantTasks.length>0&&relevantTasks.every(t=>t.sampleApproved===true);
       const imgStatePatch={
         /* next51 C-B4 approve/reject 显式写全样张身份三字段（含 null 清除异型旧值） */
@@ -21115,9 +21466,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     /* next48 B4 approve/reject 回执明示剩余待批与件级批准状态 */
     if(action==="approve"||action==="reject"){
       const rest=listUserImageTasks(info.username,{itemId:r.task.itemId})
-        .filter(t=>t.status==="sample_ready");
+        .filter(t=>["sample_ready","generating","queued"].includes(t.status));
       const rel=listUserImageTasks(info.username,{itemId:r.task.itemId})
-        .filter(t=>["sample_ready","approved","done"].includes(t.status));
+        .filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
       const itemApproved=rel.length>0&&rel.every(t=>t.sampleApproved===true);
       return send(res,200,{...r,task:{...r.task,owner:info.username},
         remainingPending:rest.length,
@@ -22467,7 +22818,7 @@ function badgeForCategory_raw(input){
   if(clothing&&teaching)
     return{badge:null,kind:"ambiguous",position:"top-right",blocker:"类目同时命中服装与教学礼物，徽章待用户确认，不静默取一"};
   /* next50 B-D1 配件/收纳类不贴服装/教学徽章（帽子挂钩/积木收纳袋） */
-  if(/挂钩|收纳袋|收纳盒|收纳箱|收纳包|摆件|绘画本|说明书|零件包|遥控器|载玻片|底板|防尘袋|包装袋|吊牌|帽绳|毛线|内衬|鞋盒|书皮|衣架|鞋柜|配饰|腰带|拉链|扣子|鞋带|电池|крючок|органайзер|сумка для хранения/.test(text))
+  if(/贴纸|海报|挂图|挂钩|收纳袋|收纳盒|收纳箱|收纳包|摆件|绘画本|说明书|零件包|遥控器|载玻片|底板|防尘袋|包装袋|吊牌|帽绳|毛线|内衬|鞋盒|书皮|衣架|鞋柜|配饰|腰带|拉链|扣子|鞋带|电池|крючок|органайзер|сумка для хранения/.test(text))
     return{badge:null,kind:"undecided",position:"top-right",
       blocker:"配件/收纳类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
   if(/玩偶衣服|娃娃衣服|玩偶服装|одежда для куклы/.test(text))
@@ -22475,7 +22826,7 @@ function badgeForCategory_raw(input){
       decisionNote:"娃娃服装徽章待用户拍板（不贴教学礼物徽章、也不贴春季徽章，现不贴）",
       blocker:"娃娃服装徽章未定，不乱贴教学/春季徽章，待用户确认"};
   if(clothing){
-    if(/冬季|冬款|冬天|冬装|秋冬|盛夏|夏季|夏款|夏天|夏装|秋装|秋季|秋款|深秋|初秋|明年春|去年春|棉服|羽绒|雪地靴|保暖|加绒|加厚|凉鞋|泳衣|泳装|泳裤|泳裙|冬春|四季|20(?!27)\d\d\s*年?\s*春|пуховик|зим|летн|лето|осенн/.test(text)) /* next49 旧年份春季/冬春/四季不贴2027春徽章 */
+    if(/冬季|冬款|冬天|冬装|秋冬|盛夏|夏季|夏款|夏天|夏装|凉夏|沙滩|秋装|秋季|秋款|深秋|初秋|明年春|去年春|后年春|前年春|大后年春|棉服|羽绒|雪地靴|保暖|加绒|加厚|凉鞋|泳衣|泳装|泳裤|泳裙|冬春|四季|20(?!27)\d\d\s*年?\s*春|пуховик|зим|летн|лето|осенн/.test(text)) /* next49 旧年份春季/冬春/四季不贴2027春徽章 */
       return{badge:null,kind:"season-conflict",position:"top-right",
         blocker:"服装为冬/夏/秋季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
     return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};}
@@ -24801,6 +25152,14 @@ function sampleRefOf48(task){
   if(typeof task?.driveFileId==="string"&&task.driveFileId)
     return "drive:"+task.driveFileId;
   return ""}
+/* next52 C-B3 指纹别名全量：任一别名与当前样张不一致即冲突，不取首个放行 */
+function expectedSampleRefsOf52(inp){
+  const o=inp&&typeof inp==="object"?inp:{},refs=[];
+  for(const k of ["expectedSampleRef","expectedSampleUrl","sampleUrl"])
+    if(typeof o[k]==="string"&&o[k].trim())refs.push(o[k].trim());
+  for(const k of ["expectedDriveFileId","driveFileId"])
+    if(typeof o[k]==="string"&&o[k].trim())refs.push("drive:"+o[k].trim());
+  return refs}
 function expectedSampleRefOf48(inp){
   const o=inp&&typeof inp==="object"?inp:{};
   for(const k of ["expectedSampleRef","expectedSampleUrl","sampleUrl"])
@@ -24939,14 +25298,14 @@ const MCP_WRITE_TOOL_NAMES=new Set(MCP_WRITE_TOOLS.map(t=>t.name));
     if(t.name==="glimmer_manage_image_sample"){
       /* next48 approve 条件必填所见指纹（schema 即契约） */
       const mp=t.inputSchema.properties;
-      mp.expectedSampleRef={type:"string",
+      mp.expectedSampleRef={type:"string",pattern:"\\S",
         description:"approve/reject 所见样张 ref：sampleUrl 或 drive:<driveFileId>"};
       mp.expectedSampleContentHash={type:"string",pattern:"^([0-9a-fA-F]{64})?$",
         description:"approve/reject 必带所见内容哈希；样张无哈希时带空串，带哈希时须与所见一致（运行时 SAMPLE_CONTENT_MISMATCH 强制）"};
       mp.sampleContentHash={type:"string",pattern:"^[0-9a-fA-F]{64}$",
         description:"generate_sample 呈交样张内容 sha256"};
-      mp.driveFileId={type:"string",description:"drive 型样张文件 ID"};
-      mp.expectedDriveFileId={type:"string",
+      mp.driveFileId={type:"string",pattern:"^[A-Za-z0-9_-]{10,128}$",description:"drive 型样张文件 ID（10-128 位字母/数字/下划线/连字符）"};
+      mp.expectedDriveFileId={type:"string",pattern:"^[A-Za-z0-9_-]{10,128}$",
         description:"approve/reject 所见 drive 型样张文件 ID（expectedSampleRef=drive:<id> 的别名）"};
       t.inputSchema.anyOf=[
         {properties:{action:{enum:["generate_sample","generate_batch"]}}},
@@ -24975,9 +25334,9 @@ const MCP_WRITE_TOOL_NAMES=new Set(MCP_WRITE_TOOLS.map(t=>t.name));
     glimmer_set_pricing:{runId:{type:"string"},checkpointId:{type:"string"},stage:{type:"string"},purchasePriceConfirmed:{type:"boolean"},grossWeightConfirmed:{type:"boolean"},allMeasured:{type:"boolean"},variants:{type:"array"}},
     glimmer_set_title_tags:{itemId:{type:"string"},titleRu:{type:"string"},hashtags:{type:"array"}},
     glimmer_manage_image_sample:{itemId:{type:"string"},imageStatus:{type:"string"},sampleUrl:{type:["string","null"]},sampleRef:{type:"string"},driveFileId:{type:["string","null"]},sampleContentHash:{type:"string"},sampleApproved:{type:"boolean"},presentedToUser:{type:"boolean"}},
-    glimmer_preview_listing_submit:{itemId:{type:"string"},confirmationToken:{type:"string"},readyToSubmit:{type:"boolean"},blockers:{type:"array"},rating:{type:"number"}},
-    glimmer_submit_listing:{itemId:{type:"string"},submitted:{type:"boolean"},productId:{type:"string"},sku:{type:"string"}},
-    glimmer_verify_submitted_sku:{itemId:{type:"string"},verified:{type:"boolean"},sku:{type:"string"},rating:{type:"number"}},
+    glimmer_preview_listing_submit:{itemId:{type:"string"},confirmationToken:{type:["string","null"]},readyToSubmit:{type:"boolean"},blockers:{type:"array"},rating:{type:["number","null"]}},
+    glimmer_submit_listing:{itemId:{type:"string"},submitted:{type:"boolean"},productId:{type:["string","null"]},sku:{type:["string","null"]}},
+    glimmer_verify_submitted_sku:{itemId:{type:"string"},verified:{type:"boolean"},sku:{type:["string","null"]},rating:{type:["number","null"]}},
     glimmer_rollback_draft:{itemId:{type:"string"},rolledBack:{type:"boolean"}}};
   for(const t of [...MCP_COLLECT_TOOLS,...MCP_WRITE_TOOLS]){
     t.outputSchema={type:"object",required:["ok"],
@@ -26087,7 +26446,8 @@ async function mcpUnifiedTools(authCtx){
   const ms=await mcpSettings();
   const isAdmin=authCtx&&authCtx.role==="superadmin";
   /* next46 两通道统一清单；submit 仅门禁开+超管可见，普通 user 隐藏 */
-  const write=(ms.submitEnabled&&isAdmin)?MCP_WRITE_TOOLS:MCP_WRITE_PREVIEW_TOOLS;
+  const write=(ms.submitEnabled&&ms.hasToken&&isAdmin)?MCP_WRITE_TOOLS:MCP_WRITE_PREVIEW_TOOLS;
+  /* next52 C-A1 submit 上架须门禁开+已有凭证+超管 */
   const all=[...MCP_COLLECT_TOOLS,...write];
   /* next47 用超管店铺凭证的工具（类目搜索/属性/直读核验）普通 user 清单隐藏 */
   if(!isAdmin)return all.filter(t=>!["glimmer_category_search",
@@ -32275,8 +32635,8 @@ const MCP_WRITE_TOOLS = Object.freeze([
         idempotencyKey: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$' },
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
         action: { type: 'string', enum: ['generate_sample', 'approve_sample', 'reject_sample', 'generate_batch'] },
-        sampleUrl: { type: 'string' },
-        expectedSampleUrl: { type: 'string', description: 'approve_sample 时 approver 所见样张 URL，须与当前待批样张一致' },
+        sampleUrl: { type: 'string', pattern: '\\S' },
+        expectedSampleUrl: { type: 'string', pattern: '\\S', description: 'approve_sample 时 approver 所见样张 URL，须与当前待批样张一致' },
         sourceImages: { type: 'array', items: { type: 'string' }, maxItems: 8 },
         fidelityCheck: { type: 'object' },
         cleanMasterSaved: { type: 'boolean' },
@@ -32286,7 +32646,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         approvalNote: { type: 'string', maxLength: 300 },
         evidence: { type: 'object', description: '显式证据自报（降级 pending 走既有证据门禁，不直接 ready）：{sku,files:[{kind,name}]}' },
         rejectReason: { type: 'string', maxLength: 300 },
-        actorType: { type: 'string', enum: ['user', 'assistant'] },
+        actorType: { type: 'string', enum: ['user', 'human', 'assistant'] },
       },
     },
   },
@@ -34181,6 +34541,9 @@ function createMcpWriteDraftRuntime(options = {}) {
         ? safeGet(args, 'sampleContentHash').trim().toLowerCase() : '';
       if (sampleHash49 && !/^[0-9a-f]{64}$/.test(sampleHash49))
         return { err: [-32602, 'sampleContentHash 须为 64 位十六进制 sha256'] };
+      /* next52 C-B1 driveFileId 格式先验（10-128 位字母数字_-），畸形不呈交不留孤儿 */
+      if (driveFileId49 && !DRIVE_ID_RE.test(driveFileId49))
+        return { err: [-32602, 'driveFileId 格式无效（须 10-128 位字母/数字/下划线/连字符的网盘文件 ID），未呈交样张'] };
       if (!sampleUrl && !driveFileId49)
         return { err: [-32602, 'generate_sample 须提供有效 https sampleUrl 或 driveFileId'] };
       const cleanMasterSaved = safeGet(args, 'cleanMasterSaved') === true;
@@ -34366,8 +34729,9 @@ function createMcpWriteDraftRuntime(options = {}) {
       if (!seenRef49) {
         return { err: [-32602, 'EXPECTED_SAMPLE_URL_REQUIRED: approve_sample 须带 expectedSampleRef 或 expectedSampleUrl（approver 所见样张，drive 型带 drive:<id>），防批 A 见 B'] };
       }
-      if (seenRef49.trim() !== curRef49) {
-        return { err: [-32012, 'SAMPLE_URL_MISMATCH: 批图所见样张与当前待批样张不一致，未批准，请刷新核对再批'] };
+      if (seenRef49.trim() !== curRef49
+          || expectedSampleRefsOf52(args).some((x) => x !== curRef49)) {
+        return { err: [-32012, 'SAMPLE_URL_MISMATCH: 批图所见样张（或其别名字段）与当前待批样张不一致，未批准，请刷新核对再批'] };
       }
       const curHash49 = typeof curState.sampleContentHash === 'string'
         ? curState.sampleContentHash : '';
@@ -34413,6 +34777,10 @@ function createMcpWriteDraftRuntime(options = {}) {
     }
 
     if (action === 'reject_sample') {
+      /* next52 C-B2 MCP reject 同查 actorType，助手通道不得驳回 */
+      {const na52=typeof argActorType==='string'?argActorType.trim().toLowerCase():'';
+       if(na52&&na52!=='user'&&na52!=='human')
+         return { err: [-32013, '禁止 AI/助手自动驳回样张，必须由用户本人确认'] };}
       if (!['sample_ready', 'approved', 'done'].includes(curState.status)) {
         return { err: [-32012, '当前状态不可驳回样张'] };
       }
@@ -34431,8 +34799,9 @@ function createMcpWriteDraftRuntime(options = {}) {
           ? 'drive:' + safeGet(args, 'expectedDriveFileId').trim() : '');
       if (!seenRefR49)
         return { err: [-32602, 'EXPECTED_SAMPLE_URL_REQUIRED: reject_sample 须带 expectedSampleRef 或 expectedSampleUrl（所见样张），防错位驳回'] };
-      if (seenRefR49.trim() !== curRefR49)
-        return { err: [-32012, 'SAMPLE_URL_MISMATCH: 驳回所见样张与当前样张不一致，未驳回，请刷新核对'] };
+      if (seenRefR49.trim() !== curRefR49
+          || expectedSampleRefsOf52(args).some((x) => x !== curRefR49))
+        return { err: [-32012, 'SAMPLE_URL_MISMATCH: 驳回所见样张（或其别名字段）与当前样张不一致，未驳回，请刷新核对'] };
       const curHashR49 = typeof curState.sampleContentHash === 'string'
         ? curState.sampleContentHash : '';
       const seenHashR49 = typeof safeGet(args, 'expectedSampleContentHash') === 'string'
@@ -35989,6 +36358,16 @@ function parseWeightFromTextValue(valStr, defaultUnit) {
   }
   const s = normalizeFullWidth(String(valStr || "")).trim();
   if (!s) return null;
+  /* next52 B-F1/F2 整箱/合计重不是单件重、负重拒绝，不取绝对值实采 */
+  if (/整箱|一箱|箱重|整盒|合计|共重|\d+\s*件共/.test(s)) return null;
+  if (/^[-−–]\s*\d/.test(s)) return null;
+  const jinLiang52 = s.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*斤\s*(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*两/);
+  if (jinLiang52) {
+    const d52 = {"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+    const num52 = t => /^\d/.test(t) ? parseFloat(t) : d52[t];
+    const g52 = num52(jinLiang52[1]) * 500 + num52(jinLiang52[2]) * 50;
+    return g52 >= 1 && g52 <= 500000 ? Math.ceil(g52) : null;
+  }
   // 显式单位优先: 0.35kg / 350g / 1斤 / 1kg200g
   const compound = s.match(/(\d+(?:\.\d+)?)\s*(kg|千克|公斤)\s*(\d+(?:\.\d+)?)\s*(g|克)/i);
   if (compound) {
@@ -36411,12 +36790,15 @@ function parseThreeNumbersFromCapture(item) {
         if (w !== null) {
           commonWeightG = w;
           commonWeightSource = "page_attributes";
-          const range50=String(a.value).match(/(\d+(?:\.\d+)?)\s*(?:-|~|到|至)\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克|斤|两)?/i);
-          const approx50=/约|大概|左右|上下|前后/.test(String(a.value));
+          /* next52 B-F2 区间双边带单位 300g-350g 同口径按上限估算；
+             ≤/以上/估计为界限/约数标 estimated 明示 */
+          const range50=String(a.value).match(/(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克|斤|两)?\s*(?:-|~|到|至)\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克|斤|两)?/i);
+          const approx50=/约|大概|左右|上下|前后|估计|估算|≤|<=|≥|>=|以上|以下/.test(String(a.value));
           if(range50){
-            const lo50=parseWeightFromTextValue(range50[1]+(range50[3]||"g"));
-            const hi50=parseWeightFromTextValue(range50[2]+(range50[3]||"g"));
-            if(lo50&&hi50)commonWeightRange50={minG:Math.min(lo50,hi50),maxG:Math.max(lo50,hi50),approx:approx50};
+            const lo50=parseWeightFromTextValue(range50[1]+(range50[2]||range50[4]||"g"));
+            const hi50=parseWeightFromTextValue(range50[3]+(range50[4]||range50[2]||"g"));
+            if(lo50&&hi50){commonWeightRange50={minG:Math.min(lo50,hi50),maxG:Math.max(lo50,hi50),approx:approx50};
+              commonWeightG=Math.max(lo50,hi50)}
           }else if(approx50)commonWeightRange50={minG:w,maxG:w,approx:true};
         }
       }
