@@ -1096,16 +1096,18 @@ function loadMcp(){if(currentRole!=="superadmin")return;
   /* next70 G17 脱节/残留状态明示：读服务端 live/desync/residual/
      ownerState，不让脱节 session 在页面上不可见 */
   var desyncNote70="";
-  if((r.j.desyncMcpSessions||0)>0||r.j.ownerState==="desync"
-   ||(!hasToken73&&(r.j.liveMcpSessions||0)>0))
-   desyncNote70=" ⚠ 脱节 MCP session "+(r.j.desyncMcpSessions||0)
-    +" 枚（活 session 共 "+(r.j.liveMcpSessions||0)
+  /* next80 C5e session 计数未知明示未知，不读成 0 枚 */
+  var cnt80=function(v){return Number.isInteger(v)&&v>=0?String(v):"未知"};
+  if((Number.isInteger(r.j.desyncMcpSessions)&&r.j.desyncMcpSessions>0)||r.j.ownerState==="desync"
+   ||(!hasToken73&&Number.isInteger(r.j.liveMcpSessions)&&r.j.liveMcpSessions>0))
+   desyncNote70=" ⚠ 脱节 MCP session "+cnt80(r.j.desyncMcpSessions)
+    +" 枚（活 session 共 "+cnt80(r.j.liveMcpSessions)
     +" 枚，与凭证元数据脱节、不可用）：请生成新凭证轮换或撤销凭证清理脱节 session";
   else if(r.j.residualTokenHash===true||r.j.ownerState==="expired")
-   desyncNote70=" · 凭证已过期残留（活 session "+(r.j.liveMcpSessions||0)
+   desyncNote70=" · 凭证已过期残留（活 session "+cnt80(r.j.liveMcpSessions)
     +" 枚），可生成新凭证接管"+(r.j.gateResidual===true?"，门禁残留打开须关闭或轮换":"");
   if(inconsistent74)desyncNote70+=" ⚠ 不一致：hasToken=true 但活 MCP session "
-   +(r.j.liveMcpSessions||0)+" 枚/ownerState="+(r.j.ownerState||"未明示")
+   +cnt80(r.j.liveMcpSessions)+" 枚/ownerState="+(r.j.ownerState||"未明示")
    +"，凭证状态未核实，打开门禁已禁用，请生成新凭证或撤销后刷新核对";
   /* next54 C7-1 显示凭证 owner，他超管明示门禁不可用 */
   /* next68 G1 本人标注须与 currentUser 比对；过期残留 owner 非本人不误标 */
@@ -1261,7 +1263,7 @@ function loadOnlineProducts(storeName){
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
   var items=r.j.items||[];
-  box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+esc(r.j.total)+" 款（只读，已加载 "+items.length+" 款"+(r.j.truncated?"，分页未翻完":"")+"）"+
+  box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+(r.j.total==null?"未知":esc(r.j.total))+" 款（只读，已加载 "+items.length+" 款"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5a total 未知明示 */
    (r.j.enrichNote?'<div>'+esc(errZh(r.j.enrichNote))+'</div>':"")+
    items.map(function(x){var img=(x.primaryImage&&/^https:\/\//.test(x.primaryImage))?'<img src="'+esc(x.primaryImage)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="44" height="44" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">':"";
     return '<div>'+img+'<span class="tag">'+(x.archived===true?"已归档":x.archived===false?"在售":"状态未知")+'</span><b>'+esc(x.name||x.offerId||"—")+'</b>'+
@@ -1316,7 +1318,7 @@ function loadOrders(storeName){
   var dist={};items.forEach(function(x){var k=x.status||"—";dist[k]=(dist[k]||0)+1});
   var dkeys=Object.keys(dist),dtot=items.length||1,cols=["var(--accent)","var(--chart-1)","var(--chart-2)","var(--chart-3)","var(--chart-4)","var(--chart-5)"];
   var chart=items.length?'<div class="dist">'+dkeys.map(function(k,i){return '<i data-w="'+(dist[k]/dtot*100)+'" data-c="'+cols[i%cols.length]+'"></i>'}).join("")+'</div><div class="legend">'+dkeys.map(function(k,i){return '<span><b>'+esc(dist[k])+'</b> '+esc(statusZh(k))+'</span>'}).join("")+'</div>':"";
-  box.innerHTML="<b>"+storeNameZh(storeName)+"订单</b> 近30天 "+esc(r.j.total)+" 单（只读，已加载 "+items.length+" 单"+(r.j.truncated?"，分页未翻完，未显示全部":"，已加载全部")+"）"+chart+
+  box.innerHTML="<b>"+storeNameZh(storeName)+"订单</b> 近30天 "+(r.j.total==null?"未知":esc(r.j.total))+" 单（只读，已加载 "+items.length+" 单"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+chart+ /* next80 C5b */
    (items.length?items.map(function(x){
     var prods=(x.products||[]).map(function(pr){return esc(pr.offerId||pr.name||"—")+" ×"+(pr.quantity===null||pr.quantity===undefined?"—":esc(pr.quantity))}).join("、");
     var amt=cnyOf(x.amount,x.amountCurrency);if(amt===null){var _ps=x.products||[],_c0=null,_mix=false,_hasP=false,_overCap=false;function _wbQ(qv){if(typeof qv==="number")return isFinite(qv)&&qv>=0&&qv<=1e9&&Math.floor(qv)===qv?qv:1;if(typeof qv==="string"){var qs=qv.trim();if(!/^\d+(\.\d+)?$/.test(qs))return 1;var qt=Number(qs);return isFinite(qt)&&qt>=0&&qt<=1e9&&Math.floor(qt)===qt?qt:1}return 1}function _wbP(pv){if(typeof pv==="number")return isFinite(pv)&&pv>=0;if(typeof pv==="string"){var ps=pv.trim();if(!/^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(ps))return false;var pt=Number(ps);return isFinite(pt)&&pt>=0}return false}function _wbNF(pv){return(typeof pv==="number"&&!isFinite(pv))||(typeof pv==="string"&&/^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(pv.trim())&&!isFinite(Number(pv.trim())))}for(var _i=0;_i<_ps.length;_i++){if(!_wbP(_ps[_i].price)&&!_wbNF(_ps[_i].price))continue;if(_wbQ(_ps[_i].quantity)===0)continue;var _cc=String(_ps[_i].currency||"").trim().toUpperCase();if(_c0===null)_c0=_cc;else if(_cc!==_c0){_mix=true;break}}if(!_mix){amt=_ps.reduce(function(a,pr){if(!_wbP(pr.price)){if(_wbNF(pr.price)){if(_wbQ(pr.quantity)>0){var _nc=String(pr.currency||"").trim().toUpperCase();if(_nc==="CNY"||_nc==="RMB"||_nc==="¥"||_nc===""||_nc==="?"||_nc==="RUB"||_nc==="₽")_overCap=true}}return a}var q=_wbQ(pr.quantity);var c=cnyOf(pr.price,pr.currency);if(c===null){if(q>0){var _rc=String(pr.currency||"").trim().toUpperCase();if(_rc==="CNY"||_rc==="RMB"||_rc==="¥"||_rc===""||_rc==="?"||_rc==="RUB"||_rc==="₽")_overCap=true}return a}_hasP=true;return a+c*q},0);if(_overCap||!isFinite(amt)||Math.abs(amt)>1e15)amt=null;if(!_hasP)amt=null}}
@@ -1343,7 +1345,7 @@ function loadReturns(storeName){
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
   var items=r.j.items||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+esc(r.j.total)+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完，未显示全部":"，已加载全部")+"）"+
+  box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+(r.j.total==null?"未知":esc(r.j.total))+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5c */
    (items.length?items.map(function(x){
     return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||x.returnId||"—")+'</b> · '+
      esc((x.product&&x.product.offerId)||(x.product&&x.product.name)||"—")+
@@ -1588,8 +1590,10 @@ function loadChats(storeName){
  api("/api/v1/lotmi/chats?store="+encodeURIComponent(storeName)+"&limit=50").then(function(r){
   if(seq!==chatsSeq)return;
   if(!r.j.ok){var d=r.j.diag||{};box.textContent=[errZh(r.j.message),r.j.upstreamMessage?("上游原文："+r.j.upstreamMessage):"",d.clientIdLast4?("Client-Id 末4位："+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹："+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间："+d.updatedAt):""].filter(Boolean).join("；");return}
+  /* next80 C5d 未读数未知不读成 0/暂无未读 */
+  var unread80=function(x){return x.unreadCount==null||!isFinite(Number(x.unreadCount))?null:Math.max(0,Number(x.unreadCount))};
   var items=(r.j.items||[]).slice().sort(function(a,b){
-   var ua=Number(a.unreadCount)||0,ub=Number(b.unreadCount)||0;
+   var ua=unread80(a)||0,ub=unread80(b)||0;
    if((ub>0)!==(ua>0))return ub>0?1:-1;
    return String(b.createdAt||"").localeCompare(String(a.createdAt||""))});
   var activeCat="all";
@@ -1598,26 +1602,28 @@ function loadChats(storeName){
    var unreads={all:0,buyer:0,support:0,notify:0,other:0};
    items.forEach(function(x){
     var c=chatCategory(x.chatType);
-    var u=Number(x.unreadCount)||0;
-    counts[c]++;if(u>0){unreads[c]+=u;unreads.all+=u}
+    var u=unread80(x);
+    counts[c]++;if(u!==null&&u>0){unreads[c]+=u;unreads.all+=u}
+    if(u===null)unreads[c]=null;
    });
+   if(Object.keys(unreads).some(function(k){return k!=="all"&&unreads[k]===null}))unreads.all=null;
    var filtered=activeCat==="all"?items:items.filter(function(x){return chatCategory(x.chatType)===activeCat});
    var tabsHtml='<div class="chat-tabs" role="tablist" aria-label="客服会话分类">'+
     CHAT_CATS.map(function(c){
      var u=unreads[c.id];
      var sel=activeCat===c.id;
      return '<button type="button" id="chat-tab-'+c.id+'" class="chat-tab'+(sel?" on":"")+'" data-chat-cat="'+c.id+'" role="tab" aria-selected="'+(sel?"true":"false")+'" aria-controls="chat-panel" tabindex="'+(sel?"0":"-1")+'">'+
-      esc(c.label)+' ('+counts[c.id]+')'+(u?'<span class="chat-tab-unread">未读 '+u+'</span>':"")+'</button>';
+      esc(c.label)+' ('+counts[c.id]+')'+(u===null?'<span class="chat-tab-unread">未读未知</span>':u?'<span class="chat-tab-unread">未读 '+u+'</span>':"")+'</button>';
     }).join("")+'</div>';
    var panelAttrs=' id="chat-panel" role="tabpanel" aria-labelledby="chat-tab-'+activeCat+'" tabindex="0"';
    var listHtml=filtered.length?'<div'+panelAttrs+' class="chat-list">'+filtered.map(function(x){
     var catZh=chatCategoryZh(x.chatType);
     var stZh=chatStatusZh(x.status);
-    var u=Number(x.unreadCount)||0;
-    var summary=u?("未读 "+u+" 条 · "+stZh):("暂无未读 · "+stZh);
+    var u=unread80(x);
+    var summary=u===null?("未读未知 · "+stZh):u?("未读 "+u+" 条 · "+stZh):("暂无未读 · "+stZh);
     return '<button type="button" class="chat-row" data-chat-history="'+esc(x.chatId||"")+'" data-chat-shop="'+esc(storeName)+'" data-chat-cat-zh="'+esc(catZh)+'" data-chat-status-zh="'+esc(stZh)+'">'+
      '<div class="chat-row-top"><div class="chat-row-meta"><span class="tag">'+esc(catZh)+'</span><span class="tag">'+esc(stZh)+'</span><span>'+esc(fmtChatDate(x.createdAt))+'</span></div>'+
-     (u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
+     (u===null?'<span class="chat-badge">未读未知</span>':u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
      '<div class="chat-row-summary">'+esc(summary)+'</div></button>';
    }).join("")+'</div>':'<div'+panelAttrs+' class="chat-empty">该分类暂无会话</div>';
    box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> '+(r.j.total==null?'总数未知':('共 '+esc(r.j.total)+' 个'))+'（只读，已加载 '+items.length+' 个'+(r.j.truncated?'，分页未翻完，未显示全部':'，已加载全部')+(r.j.shapeUnknown?'，响应形状未识别':'')+'）</div>'+tabsHtml+listHtml; /* next79 C4a 客服截断披露 */
