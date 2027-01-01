@@ -3506,6 +3506,7 @@ function render(items){
   '<div title="'+esc(note)+'"><span class="lab">备注</span>'+(note?'<span class="note">'+esc(note)+'</span>':'<span class="note empty-note">—</span>')+'</div></td>'+
   '<td class="time">'+esc(t.date)+(t.time?'<br>'+esc(t.time):'')+'</td>'+
   '<td class="ops"><div class="inbox-ops"><button type="button" class="ghost inbox-detail-btn" data-detail="'+detailId+'" aria-expanded="false">详情</button>'+
+  '<button type="button" class="ghost inbox-delete-btn" data-id="'+esc(it.id)+'" data-title="'+esc(dispTitle.slice(0,80))+'">删除</button>'+
   '<a href="'+esc(safeUrl(it.url||it.canonicalUrl))+'" target="_blank" rel="noreferrer">货源页 ↗</a></div></td></tr>'+
   '<tr class="inbox-detail" id="'+detailId+'" hidden><td colspan="6"><div class="inbox-detail-grid">'+
   '<div>'+specInfo(it)+(_pb?'<div>'+_pb+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+
@@ -3521,6 +3522,19 @@ function render(items){
   var row=document.getElementById(b.getAttribute("data-detail"));if(!row)return;
   row.hidden=!row.hidden;b.setAttribute("aria-expanded",String(!row.hidden));
   b.textContent=row.hidden?"详情":"收起"}});
+ box.querySelectorAll(".inbox-delete-btn").forEach(function(b){b.onclick=function(){
+  if(b.disabled)return;
+  var id=b.getAttribute("data-id"),title=b.getAttribute("data-title")||"该商品";
+  b.disabled=true;
+  uiConfirm("删除采集箱商品「"+title+"」？删除后可重新采集同一链接（先删后采）。",{title:"删除采集箱商品",okText:"删除",danger:true}).then(function(yes){
+  if(!yes){b.disabled=false;return}
+  b.textContent="删除中…";
+  api("/api/v1/inbox/"+encodeURIComponent(id),{method:"DELETE"}).then(function(r){
+   var j=(r&&r.j)||{};
+   if(r.status===200&&j.ok&&j.status==="deleted"){msg(j.message||"已删除，可重新采集");load()}
+   else{b.disabled=false;b.textContent="删除";msg(j.message||("删除失败（HTTP "+r.status+"），商品仍在采集箱"),true)}
+  }).catch(function(err){b.disabled=false;b.textContent="删除";msg("删除失败："+((err&&err.message)||"连不上服务")+"，商品仍在采集箱",true)});
+  });}});
  var pv=$("inboxPrev"),nx=$("inboxNext");
  if(pv)pv.onclick=function(){if(inboxPage>1){inboxPage--;render()}};
  if(nx)nx.onclick=function(){inboxPage++;render()};
