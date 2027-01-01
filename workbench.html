@@ -995,7 +995,7 @@ function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!curr
  var ap=$("adminPanel");if(ap)ap.classList.toggle("is-hidden",currentRole!=="superadmin");
  var pp=$("presetPanel");if(pp)pp.classList.toggle("is-hidden",currentRole!=="superadmin");
  var acp=$("accountPanel");if(acp)acp.classList.toggle("is-hidden",!currentUser);
- if(currentRole==="superadmin"){loadAdmin();loadMcp();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
+ if(currentRole==="superadmin"){loadAdmin();loadMcp();loadCreditRecords();loadLotmiStores();if(typeof loadOpsConfig==="function")loadOpsConfig();loadAiSettings();if(typeof loadPresets==="function")loadPresets()}}
 /* next48 账号安全入口：改密/撤销 session（带 confirm） */
 if($("changePasswordBtn"))$("changePasswordBtn").onclick=async function(){
  var cur=$("curPassword").value,nw=$("newPassword").value;
@@ -2251,7 +2251,8 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   var freshRef=(freshSt.sampleUrl||(freshSt.sample&&freshSt.sample.sampleUrl)||"")
     ||(((freshSt.driveFileId||(freshSt.sample&&freshSt.sample.driveFileId)||""))
       ?"drive:"+(freshSt.driveFileId||freshSt.sample.driveFileId):"");
-  if(freshRef!==shownRef){box.textContent="样张已更新（与所见不一致），已中止批准，请重新核对后再批";return}
+  var freshHash=freshSt.sampleContentHash||(freshSt.sample&&freshSt.sample.sampleContentHash)||"";
+  if(freshRef!==shownRef||freshHash!==shownHash){box.textContent="样张已更新（与所见不一致），已中止批准，请重新核对后再批";return}
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
   var ready=tasks.filter(function(x){return x.status==="sample_ready"});
@@ -2264,7 +2265,7 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   var approvedN=0,approveErr="",remainingPending=null,itemSampleApproved=null;
   for(var i=0;i<matched.length;i++){
     var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
-      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleRef:shownRef,expectedSampleUrl:shownUrl||undefined,sampleUrl:shownUrl||undefined,expectedSampleContentHash:((matched[i].sample&&matched[i].sample.sampleContentHash)||shownHash)||undefined})});
+      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleRef:shownRef,expectedSampleUrl:shownUrl||undefined,sampleUrl:shownUrl||undefined,expectedSampleContentHash:shownHash||undefined})});
     if(!ar.j||ar.j.ok===false){approveErr=(ar.j&&ar.j.message)||"批准失败";break}
     if(typeof ar.j.remainingPending==="number")remainingPending=ar.j.remainingPending;
     if(typeof ar.j.itemSampleApproved==="boolean")itemSampleApproved=ar.j.itemSampleApproved;
@@ -2292,7 +2293,8 @@ if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
   var fresh2=(freshSt2.sampleUrl||(freshSt2.sample&&freshSt2.sample.sampleUrl)||"")
     ||(((freshSt2.driveFileId||(freshSt2.sample&&freshSt2.sample.driveFileId)||""))
       ?"drive:"+(freshSt2.driveFileId||freshSt2.sample.driveFileId):"");
-  if(shown2&&fresh2!==shown2){box.textContent="样张已更新（与所见不一致），已中止驳回，请重新核对";return}
+  var freshHash=(freshSt2.sampleContentHash||(freshSt2.sample&&freshSt2.sample.sampleContentHash)||"");
+  if(shown2&&(fresh2!==shown2||freshHash!==shownHash2)){box.textContent="样张已更新（与所见不一致），已中止驳回，请重新核对";return}
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
   var ready2=tasks.filter(function(x){var r=((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
@@ -2302,7 +2304,7 @@ if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
   if(!ready2.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
   for(var i=0;i<ready2.length;i++){
     var rr=await api("/api/v1/image-jobs/"+encodeURIComponent(ready2[i].taskId)+"/reject",
-      {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleRef:shown2,expectedSampleContentHash:((ready2[i].sample&&ready2[i].sample.sampleContentHash)||shownHash2)||undefined})});
+      {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleRef:shown2,expectedSampleContentHash:shownHash2||undefined})});
     if(!rr.j||rr.j.ok===false)throw new Error((rr.j&&rr.j.message)||"驳回失败")}
   box.textContent="样张已驳回（"+ready2.length+" 个任务），等待重新生图呈交";load();
  }catch(e){box.textContent="驳回失败："+((e&&e.message)||e)}
@@ -2667,8 +2669,9 @@ var SEC2CAP={};for(var c in CAP2SEC)SEC2CAP[CAP2SEC[c]]=c;
 function show(key){
   var push=arguments[1]===true;
   if(!TITLES[key])key="inbox";
-  var ap0=document.getElementById("adminPanel");
-  if(ap0&&ap0.querySelector('.sec[data-sec="'+key+'"]')&&(typeof currentRole==="undefined"||currentRole!=="superadmin")){
+  /* next50 C-W1 show 按 currentRole 拦截超管板块，不依赖已裁 DOM */
+  var ADMIN_KEYS50=["stores","admin","offer","watermark","ai","preset","suffix","ogl","automsg"];
+  if(ADMIN_KEYS50.indexOf(key)>=0&&(typeof currentRole==="undefined"||currentRole!=="superadmin")){
     if(typeof currentRole!=="undefined"&&currentRole&&typeof msg==="function")msg("该板块仅超管可见");key="inbox"}
   document.querySelectorAll(".sec").forEach(function(el){
     el.classList.toggle("on",el.getAttribute("data-sec")===key)});
