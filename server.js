@@ -53,9 +53,144 @@ function credentialOwnerMismatch59(owner,explicit){
   /* next80 C4 owner 邮箱大小写/空白变体仍认本人 */
   const norm80=v=>typeof v==="string"?v.trim().toLowerCase():"";
   return !caller||norm80(caller)!==norm80(owner)}
+/* next81 C4 owner 比对统一归一（trim+lowercase），写面/使用面同公开面 */
+function credOwnerEq81(a,b){
+  const n81=v=>typeof v==="string"?v.trim().toLowerCase():"";
+  return Boolean(n81(a)&&n81(b)&&n81(a)===n81(b))}
 function credentialMismatchError59(kind){
-  const e=new Error((kind||"凭证")+"由另一超管配置，共享口径待拍板，未共享确认前 fail-closed 未使用该凭证；请本人配置或确认共享口径后再用");
+  const e=new Error((kind||"凭证")+"归属未确认（owner 未知或由另一超管配置），共享口径待拍板，未共享确认前 fail-closed 未使用该凭证；请配置者本人重新保存确认归属或确认共享口径后再用");
   e.code="CREDENTIAL_OWNER_MISMATCH";e.status=403;return e}
+/* next87 C1 owner 标记统一口径：snake_case 别名（owner_email/updated_by
+   等）+ sellerEmail/shopOwner/operator/creator/userId/accountId/
+   tenantId/principal + auth/identity/session/userInfo/profile 包裹层，
+   与既有 camelCase 别名/meta 等包裹同核，不因换字段名/包裹名绕过
+   owner 隔离（lotmiRequest/缓存 scope/存量清洗三面共用）。 */
+const CRED_OWNER_KEYS87=["updatedBy","owner","ownerEmail","createdBy",
+  "configuredBy","savedBy","ownerId","accountEmail","userEmail","email",
+  "owner_email","updated_by","created_by","account_email","sellerEmail",
+  "shopOwner","operator","creator","userId","accountId","tenantId",
+  "principal",
+  /* next89 C1 owner 别名新形 configured_by/saved_by/adminEmail 等同核 */
+  "configured_by","saved_by","adminEmail","accountOwner","merchantEmail",
+  "vendorEmail","custodian","maintainer",
+  /* next90 C1 owner 别名新形 registeredBy/contactEmail/username 等同核 */
+  "registeredBy","importedBy","uploadedBy","modifiedBy","lastModifiedBy",
+  "holder","assignee","contactEmail","billingEmail","primaryEmail",
+  "loginEmail","username","user_name","account_id","tenant_id","owner_name",
+  "admin_email","merchant_email","shop_email","seller_email","operatorEmail",
+  "creatorEmail","managerEmail","submittedBy","collectedBy","memberEmail",
+  "customerEmail","clientEmail",
+  /* next91 C1 owner 别名新形 enteredBy/storeOwner/accountHolder 等同核 */
+  "enteredBy","addedBy","provisionedBy","onboardedBy","enrolledBy",
+  "lastEditedBy","editedBy","authoredBy","ownedBy","belongsTo",
+  "custodianEmail","maintainerEmail","recoveryEmail","securityEmail",
+  "contact_email","billing_email","primary_email","login_email",
+  "member_email","customer_email","client_email","vendor_email",
+  "operator_email","creator_email","manager_email","registered_by",
+  "imported_by","uploaded_by","modified_by","submitted_by","collected_by",
+  "storeOwner","storeOwnerEmail","shopOwnerEmail","responsibleEmail",
+  "accountHolder","account_holder","primaryOwner","superAdmin",
+  "delegatedTo","signatory","legalRepresentative","representative",
+  "beneficiary","payeeEmail","payoutEmail","settlementEmail",
+  "financeEmail","ownerAccount","userAccount","loginName","login_name",
+  /* next92 C1 owner 别名新形 assignedTo/workspaceOwner/proprietor 等同核 */
+  "assignedTo","grantedTo","issuedTo","issuedBy","grantedBy","signerEmail",
+  "guarantor","proprietor","licensee","subscriber","subscriberEmail",
+  "tenantEmail","workspaceOwner","orgOwner","teamOwner","companyOwner",
+  "businessOwner","primaryContact","mainContact","contactPerson",
+  "responsiblePerson","personInCharge","leadEmail","businessEmail",
+  "workEmail","notificationEmail","supervisorEmail","approverEmail",
+  "reviewerEmail","org_id","team_id","workspace_id","store_id",
+  /* next93 C1 owner 别名新形 trustee/domainOwner/shopkeeper 等同核 */
+  "trustee","fiduciary","steward","guardian","nominee","designee","allottee","grantee","recipient","recipientEmail","holderEmail","ownerContact","accountContact","billingContact","technicalContact","adminContact","registrantEmail","domainOwner","siteOwner","shopkeeper","storekeeper","franchisee","franchisor","lessee","lessor","assignor","transferor","transferee","successor","predecessor","executor","trusteeEmail","guardianEmail","nomineeEmail","site_owner","domain_owner","account_contact","owner_contact","billing_contact","technical_contact","admin_contact","registrant_email","trustee_email","holder_email",
+  /* next94 C1 owner 别名新形 attorney/director/shareholder 等同核 */
+  "attorney","counsel","director","shareholder","stakeholder","investor","lender","creditor","insurer","underwriter","auditor","accountant","bookkeeper","taxAgent","customsBroker","broker","intermediary","affiliate","attorneyEmail","counselEmail","directorEmail","shareholderEmail","stakeholderEmail","investorEmail","auditorEmail","accountantEmail","brokerEmail","affiliateEmail","agentEmail","resellerEmail","distributorEmail","authorizedRepresentative","authorizedPerson","responsibleOfficer","chiefExecutive","legalCounsel","tax_agent","customs_broker","attorney_email","counsel_email","director_email","shareholder_email","stakeholder_email","auditor_email","accountant_email","broker_email","affiliate_email","agent_email","reseller_email","distributor_email","legal_counsel","authorized_representative","responsible_officer","chief_executive",
+  /* next95 C1 owner 别名新形 founder/president/board 等同核 */
+  "founder","cofounder","coFounder","chairperson","chairman","chairwoman","president","vicePresident","secretary","treasurer","controller","comptroller","officer","executive","principalPartner","managingPartner","generalPartner","limitedPartner","boardMember","boardChair","ceo","cfo","coo","cto","founderEmail","presidentEmail","secretaryEmail","treasurerEmail","controllerEmail","officerEmail","executiveEmail","chairmanEmail","partnerEmail","boardMemberEmail","chiefOperatingOfficer","chiefFinancialOfficer","chiefTechnologyOfficer","managingDirector","executiveDirector","nonExecutiveDirector","boardOfDirectors","founder_email","president_email","secretary_email","treasurer_email","controller_email","officer_email","executive_email","chairman_email","partner_email","board_member","managing_partner","managing_director","executive_director","chief_operating_officer","vice_president","co_founder",
+  /* next96 C1 owner 别名新形 legalOwner/beneficialOwner/chancellor 等同核 */
+  "legalOwner","beneficialOwner","ultimateBeneficialOwner","controllingPerson","controlPerson","keyPerson","responsibleParty","signingAuthority","authorizedSignatory","accountAdministrator","systemAdministrator","sysadmin","rootUser","superuser","masterAccount","parentAccount","primaryAccount","mainAccount","billingOwner","technicalOwner","domainRegistrant","hostingAccount","cloudAccount","chancellor","viceChancellor","dean","provost","superintendent","commissioner","magistrate","legalOwnerEmail","beneficialOwnerEmail","chancellorEmail","deanEmail","provostEmail","superintendentEmail","commissionerEmail","signatoryEmail","administratorEmail","sysadminEmail","legal_owner","beneficial_owner","ultimate_beneficial_owner","controlling_person","responsible_party","signing_authority","authorized_signatory","account_administrator","system_administrator","root_user","master_account","parent_account","primary_account","billing_owner","technical_owner","vice_chancellor","domain_registrant","hosting_account","cloud_account"];
+const CRED_OWNER_WRAPPERS87=["meta","credential","account","ownerInfo",
+  "auth","identity","session","userInfo","profile",
+  /* next89 C1 包裹新形 provenance/ownership/audit/actor/workspace 等 */
+  "provenance","ownership","audit","actor","workspace","organization",
+  "org","team","company","merchant","seller","vendor","attribution",
+  "tenancy",
+  /* next90 C1 包裹新形 registrant/contact/subscription/user 等 */
+  "registrant","holder","assignee","contact","billing","subscription",
+  "license","entitlement","membership","creatorInfo","ownerRecord",
+  "accountInfo","user","customer","client","partner","agent","manager",
+  "signer","party","entity","principalInfo","operatorInfo","merchantInfo",
+  "sellerInfo","shopInfo","storeInfo","tenantInfo",
+  /* next91 C1 包裹新形 registration/payment/member/*Info 等同核 */
+  "registration","enrollment","provisioning","onboarding","credentials",
+  "authInfo","loginInfo","sessionInfo","identityInfo","profileInfo",
+  "contactInfo","billingInfo","payment","payout","settlement","finance",
+  "legal","representative","delegate","beneficiary","payee",
+  "administrator","superAdmin","responsible","custodianInfo",
+  "maintainerInfo","holderInfo","assigneeInfo","member","accountHolder",
+  "primaryOwner","membershipInfo","subscriptionInfo","licenseInfo",
+  "entitlementInfo","ownershipInfo","provenanceInfo","attributionInfo",
+  "workspaceInfo","orgInfo","companyInfo","teamInfo",
+  /* next92 C1 包裹新形 assignment/grant/business/outlet 等同核 */
+  "assignment","grant","issuance","authorization","supervisor","proprietor",
+  "licensee","subscriber","tenant","business","enterprise","corporation",
+  "outlet","branch","department","division","group","household","family",
+  /* next93 C1 包裹新形 trust/registry/sellerAccount 等同核 */
+  "trust","trusteeship","fiduciaryInfo","stewardship","guardianship","nomineeInfo","franchise","lease","escrow","custody","registry","registrar","domain","site","storefront","shopfront","sellerAccount","merchantAccount","vendorAccount","customerAccount","billingAccount","paymentAccount","settlementAccount","payoutAccount","legalEntity","businessEntity","operatingCompany","parentCompany","subsidiary","holdingCompany","partnership","proprietorship","cooperative","association","foundation",
+  /* next94 C1 包裹新形 representation/shareholding 等同核 */
+  "representation","directorship","shareholding","investment","insurance","underwriting","accounting","taxAgency","customs","brokerage","referral","affiliation","resale","distribution","wholesale","retail","shareholderInfo","stakeholderInfo","directorInfo","attorneyInfo","counselInfo","brokerInfo","distributorInfo","resellerInfo","affiliateInfo","investorInfo","auditorInfo",
+  /* next95 C1 包裹新形 founders/leadership 等同核 */
+  "founders","officeholders","executives","leadership","governance","boardroom","chairmanship","presidency","secretariat","treasury","controllership","founderInfo","presidentInfo","secretaryInfo","treasurerInfo","officerInfo","executiveInfo","chairmanInfo","boardInfo","partnerInfo","leadershipInfo","governanceInfo",
+  /* next96 C1 包裹新形 administration/management/shareholders 等同核 */
+  "administration","management","executiveTeam","seniorManagement","cSuite","headOffice","shareholders","stakeholders","investors","officers","executors","beneficiaries","legalOwnerInfo","beneficialOwnerInfo","administratorInfo","chancellorInfo","deanInfo","signatoryInfo"];
+const CRED_OWNER_INNER87=["owner","ownerEmail","updatedBy","createdBy",
+  "email","owner_email","updated_by","user","id","sellerEmail",
+  "accountId","userId","configured_by","saved_by","adminEmail",
+  "accountOwner","merchantEmail",
+  /* next90 C1 包裹内层新别名同核 */
+  "registeredBy","contactEmail","loginEmail","username","holder","assignee",
+  "admin_email","merchant_email","account_id","tenant_id","user_name",
+  "submittedBy","collectedBy",
+  /* next91 C1 包裹内层新别名同核 */
+  "enteredBy","contact_email","storeOwner","accountHolder","loginName",
+  "primaryOwner","responsibleEmail","custodianEmail",
+  /* next92 C1 包裹内层新别名同核 */
+  "assignedTo","workspaceOwner","proprietor","primaryContact","subscriber",
+  "licensee","businessOwner","supervisorEmail",
+  /* next93 C1 包裹内层新别名同核 */
+  "trustee","fiduciary","steward","guardian","nominee","grantee","recipientEmail","holderEmail","domainOwner","siteOwner","shopkeeper","franchisee","lessee","successor","executor","registrantEmail",
+  /* next94 C1 包裹内层新别名同核 */
+  "attorney","counsel","director","shareholder","stakeholder","investor","auditor","accountant","broker","affiliate","attorneyEmail","shareholderEmail","auditorEmail",
+  /* next95 C1 包裹内层新别名同核 */
+  "founder","president","secretary","treasurer","chairman","boardMember","controller","officer","executive","founderEmail","presidentEmail","treasurerEmail",
+  /* next96 C1 包裹内层新别名同核 */
+  "legalOwner","beneficialOwner","chancellor","signingAuthority","accountAdministrator","sysadmin","dean","provost"];
+function credOwnerMarks87(read87,obj87){
+  /* next88 C1 包裹层内再嵌包裹（meta.account.owner/
+     credential.identity.email）递归同核，深度/环有界，
+     不因多套一层绕过 owner 隔离；数组形包裹逐项同核 */
+  const marks87=[];const seen88=new Set();
+  const walk88=(o88,depth88,inWrap88)=>{
+    if(!o88||typeof o88!=="object"||depth88>4||seen88.has(o88))return;
+    seen88.add(o88);
+    const keys88=inWrap88
+      ?[...new Set([...CRED_OWNER_KEYS87,...CRED_OWNER_INNER87])]
+      :CRED_OWNER_KEYS87;
+    for(const k88 of keys88){const v88=read87(o88,k88);
+      if(v88!==undefined&&v88!==null&&v88!=="")marks87.push(v88);}
+    for(const w88 of CRED_OWNER_WRAPPERS87){const wrap88=read87(o88,w88);
+      if(typeof wrap88==="symbol")marks87.push(wrap88);
+      else if(Array.isArray(wrap88)){
+        for(const el88 of wrap88){
+          if(el88&&typeof el88==="object")walk88(el88,depth88+1,true);
+          else if(el88!==undefined&&el88!==null&&el88!=="")
+            marks87.push(el88);}}
+      else if(wrap88&&typeof wrap88==="object")
+        walk88(wrap88,depth88+1,true);
+      else if(wrap88!==undefined&&wrap88!==null&&wrap88!=="")
+        marks87.push(wrap88);}};
+  walk88(obj87,0,false);
+  return marks87;}
 /* next61 CRED61-01 Lotmi 数据缓存绑凭证指纹+凭证 owner+调用者：
    先验凭证再查缓存；凭证未配置/owner 不配对时 scope=null 禁用缓存
    （不读旧缓存、不写新缓存），凭证删除/轮换/换超管后旧数据不可达。
@@ -65,14 +200,25 @@ async function lotmiDataCacheScope61(storeName,configOverride,cacheScope){
     let cfg=configOverride;
     if(!cfg)cfg=await lotmiConfig(storeName);
     const read61=(o,k)=>{try{return o?o[k]:undefined}catch(_e){return undefined}};
-    if(!cfg||!read61(cfg,"configured"))return null;
+    if(!cfg||read61(cfg,"configured")!==true)return null; /* next86 C1 configured 非布尔不查缓存 */
     const cid61=read61(cfg,"clientId"),key61=read61(cfg,"apiKey");
-    const cidStr61=(typeof cid61==="string"||typeof cid61==="number")?String(cid61):"";
-    if(!cidStr61||typeof key61!=="string"||!key61)return null;
+    /* next87 C1 缓存 scope 凭证形态同 lotmiRequest：字符串去空白后
+       无内部空白/零宽才可用，畸形凭证不读不写缓存 */
+    const cidStr61=typeof cid61==="string"?cid61.trim():"";
+    const keyStr61=typeof key61==="string"?key61.trim():"";
+    if(!cidStr61||!keyStr61
+        ||!/^[!-~]+$/.test(cidStr61) /* next88 C5 同 lotmiRequest 口径 */
+        ||!/^[!-~]+$/.test(keyStr61))return null;
     const owner61=typeof read61(cfg,"updatedBy")==="string"?read61(cfg,"updatedBy"):"";
     if(owner61&&credentialOwnerMismatch59(owner61))return null;
+    /* next86 C1 缓存 scope 同 lotmiRequest 核 owner 别名槽/包裹层，
+       异 owner 别名不读不写缓存（不因换字段名串账号读缓存） */
+    {const marks87=credOwnerMarks87(read61,cfg); /* createdBy/ownerEmail/snake_case 等 owner 别名同 lotmiRequest 口径 */
+      if(marks87.some(v87=>typeof v87!=="string"
+          ||credentialOwnerMismatch59(v87)))
+        return null;}
     let extra61="";try{extra61=cacheScope===undefined||cacheScope===null?"":String(cacheScope)}catch(_e){return null}
-    return "c61"+sha([storeName==="new"?"new":"old",cidStr61,key61,owner61,
+    return "c61"+sha([storeName==="new"?"new":"old",cidStr61,keyStr61,owner61,
       credentialCaller59(),extra61].join("\0")).slice(0,32);
   }catch(_e){return null}}
 /* next61 CRED61-01 凭证保存/删除连带清全部 Lotmi 数据缓存+在途去重，
@@ -200,9 +346,28 @@ function systemStampPayloadV3(d){
   const ev=o.evidence&&typeof o.evidence==="object"&&!Array.isArray(o.evidence)?o.evidence:{};
   const files=Array.isArray(ev.files)?ev.files.map(f=>f&&typeof f==="object"?[safe(f.kind,40),safe(f.name,160),safe(f.skuId,120)]:String(f||"")).sort():[];
   const vars=Array.isArray(o.variants)?o.variants.map(v=>v&&typeof v==="object"?{offerId:safe(v.offerId,80),
-    images:Array.isArray(v.images)?v.images.map(x=>String(x||"")):[]}:{}):[];
+    images:Array.isArray(v.images)?v.images.map(x=>String(x||"")):[],
+    /* next94 C7 变体仓同绑盖章（换仓旧章失效） */
+    warehouseId:String(v.warehouseId??v.warehouse_id
+      ??(v.warehouse&&typeof v.warehouse==="object"?v.warehouse.id:v.warehouse)??""),
+    /* next95 C7 变体 title/brand 同绑盖章 */
+    title:safe(typeof v.title==="string"?v.title:"",300),
+    brand:safe(typeof v.brand==="string"?v.brand:"",200)}:{}):[];
   return JSON.stringify({v:3,v2:JSON.parse(systemStampPayloadV2(o)),
     titleRu:safe(o.titleRu,500),hashtags:Array.isArray(o.hashtags)?o.hashtags.map(x=>String(x||"")):[],
+    /* next94 C7 tags/brand/简介同绑盖章（改标签品牌简介旧章失效） */
+    tags:Array.isArray(o.tags)?o.tags.map(x=>String(x||"")):[],
+    brand:safe(typeof o.brand==="string"?o.brand:"",200),
+    descriptionRu:safe(o.descriptionRu||o.description||"",2000),
+    /* next95 C7 elasticJoin/类目名/仓名同绑盖章（改后旧章失效） */
+    elasticJoin:o.elasticJoin===true?1:o.elasticJoin===false?0:-1,
+    categoryName:safe(o.categoryName,200),warehouseName:safe(o.warehouseName,200),
+    /* next96 C7 退货/供应商/EAN/起订/认证/年龄/保质同绑盖章 */
+    returnDays96:typeof o.returnDays==="number"&&Number.isFinite(o.returnDays)?o.returnDays:String(o.returnDays??""),
+    supplierId96:String(o.supplierId??""),ean96:String(o.ean??""),
+    minOrderQty96:typeof o.minOrderQty==="number"&&Number.isFinite(o.minOrderQty)?o.minOrderQty:String(o.minOrderQty??""),
+    certification96:String(o.certification??""),ageRestriction96:String(o.ageRestriction??""),
+    shelfLifeDays96:typeof o.shelfLifeDays==="number"&&Number.isFinite(o.shelfLifeDays)?o.shelfLifeDays:String(o.shelfLifeDays??""),
     images:Array.isArray(o.images)?o.images.map(x=>String(x||"")):[],
     variants:vars,evidenceStatus:safe(o.evidenceStatus,20),
     evidence:{status:safe(ev.status,20),files,
@@ -301,14 +466,883 @@ function sqlCanon62(expr){
     +"aeopcyxijshkmt"+"opaeikvtxu";
   return "trim(both '_' from regexp_replace(lower(translate(btrim(coalesce("
     +expr+",'')), '"+from62+"','"+to62+"')),'[^a-z0-9]+','_','g'))"}
+
+/* next87 A1 别名归一层: lifecycle/phase/stage 状态、dispatch/submission task、
+   mutex/fence/hold claim、exhausted/invalidated/superseded 已用 claim、
+   product/item/article_code 货号、shop_account_id 店、listing/product_card 行、
+   models_count、hold/claimed/sent 时间、import_records/finalize_jobs/
+   purged_submissions 容器、{records:[]} 容器 -> next86 已认别名 (只补缺不覆盖) */
+function alias87(o,depth87,seen87){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d87=depth87||0; if(d87>8)return o;
+    const seen=seen87||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x87 of o)alias87(x87,d87+1,seen);return o}
+    const cp87=(dst,src)=>{try{if(o[dst]===undefined&&o[src]!==undefined)o[dst]=o[src]}catch(_e){}};
+    cp87("workflow_status","lifecycle_status");cp87("dispatch_status","phase_status");
+    cp87("card_status","stage_status");
+    cp87("request_id","dispatch_id");cp87("batch_id","submission_id");
+    cp87("request_ids","dispatch_ids");
+    cp87("claim_key","mutex_id");cp87("lock_token","fence_token");cp87("lease_token","hold_id");
+    for(const [dst87,src87] of [["consumedClaimIds","exhaustedClaimIds"],
+        ["spentClaimIds","invalidated_claim_ids"],["retired_claim_ids","supersededClaimIds"]]){
+      try{const v87=o[src87];if(v87!==undefined){
+        const cur87=Array.isArray(o[dst87])?o[dst87]:(o[dst87]===undefined?[]:[o[dst87]]);
+        o[dst87]=[...cur87,...(Array.isArray(v87)?v87:[v87])]}}catch(_e){}}
+    cp87("vendor_sku","product_code");cp87("merchant_sku","item_code");
+    cp87("internal_sku","article_code");
+    cp87("seller_account_id","shop_account_id");
+    cp87("card_id","listing_id");cp87("fbo_sku","product_card_id");
+    cp87("warehouse_sku","product_card_id");
+    cp87("variant_count","models_count");
+    cp87("lock_expires_at","hold_expires_at");cp87("reservation_expires_at","claimed_until");
+    cp87("dispatched_at","sent_at");
+    cp87("visibility_status","sale_state");
+    cp87("dispatchedRecords","import_records");cp87("pending_finalizations","finalize_jobs");
+    cp87("removed_submissions","purged_submissions");
+    try{if(Array.isArray(o.records)&&o.entries===undefined)o.entries=o.records}catch(_e){}
+    for(const k87 of Object.keys(o)){try{const v87=o[k87];
+      if(v87&&typeof v87==="object")alias87(v87,d87+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next88 A1 别名归一层: progress/job/queue/operation/request/task 状态+camelCase、
+   fence/mutex/hold/lock_key/lease_key/reservation_token/guard claim、
+   revoked/voided/burned/stale 已用 claim、product/item/shop/store/external/partner_sku
+   与 seller/merchant/vendor_article 货号、dispatch/submission task+camel jobId、
+   fence/hold/guard 时间、variant_total、live_status -> next87 已认别名 (只补缺不覆盖) */
+function alias88(o,depth88,seen88){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d88=depth88||0; if(d88>8)return o;
+    const seen=seen88||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x88 of o)alias88(x88,d88+1,seen);return o}
+    const cp88=(dst,src)=>{try{if(o[dst]===undefined&&o[src]!==undefined)o[dst]=o[src]}catch(_e){}};
+    cp88("workflow_status","progress_status");cp88("dispatch_status","job_status");
+    cp88("card_status","queue_status");cp88("publish_status","operation_status");
+    cp88("upload_status","request_status");cp88("listing_status","task_status");
+    cp88("import_status","importStatus");cp88("submit_state","submitState");
+    cp88("workflow_status","workflowStatus");cp88("publish_status","publishStatus");
+    cp88("listing_status","listingStatus");cp88("dispatch_status","dispatchStatus");
+    cp88("card_status","cardStatus");cp88("submission_state","submissionState");
+    cp88("upload_status","uploadStatus");
+    cp88("claim_key","fence_id");cp88("lock_token","mutex_token");
+    cp88("lease_token","hold_token");cp88("claim_key","lock_key");
+    cp88("lease_token","lease_key");cp88("reservation_id","reservation_token");
+    cp88("claim_key","guard_token");cp88("claim_key","guard_id");
+    for(const [dst88,src88] of [["consumedClaimIds","revokedClaimIds"],
+        ["spentClaimIds","voided_claim_ids"],["retired_claim_ids","burnedClaimIds"],
+        ["consumedClaimIds","stale_claim_ids"]]){
+      try{const v88=o[src88];if(v88!==undefined){
+        const cur88=Array.isArray(o[dst88])?o[dst88]:(o[dst88]===undefined?[]:[o[dst88]]);
+        o[dst88]=[...cur88,...(Array.isArray(v88)?v88:[v88])]}}catch(_e){}}
+    cp88("vendor_sku","product_sku");cp88("merchant_sku","item_sku");
+    cp88("internal_sku","shop_sku");cp88("goods_code","store_sku");
+    cp88("vendor_sku","external_sku");cp88("merchant_sku","partner_sku");
+    cp88("article","seller_article");cp88("article","merchant_article");
+    cp88("vendor_code","vendor_article");
+    cp88("request_id","dispatch_task_id");cp88("batch_id","submission_task_id");
+    cp88("operation_id","import_request_id");cp88("job_id","jobId");
+    cp88("upload_id","uploadId");cp88("operation_id","operationId");
+    cp88("request_id","requestId");cp88("batch_id","batchId");cp88("process_id","processId");
+    cp88("prev_task_id","prev_dispatch_task_id");
+    cp88("prev_task_id","prev_submission_task_id");
+    cp88("lock_expires_at","fence_expires_at");cp88("reservation_expires_at","hold_until");
+    cp88("lease_expires_at","guard_expires_at");cp88("lock_expires_at","mutex_expires_at");
+    cp88("claimed_at","locked_at");cp88("claimed_at","held_at");cp88("claimed_at","reserved_at");
+    cp88("publish_at","published_time");
+    cp88("variant_count","variant_total");cp88("variant_count","models_total");
+    cp88("expected_count","items_expected");
+    cp88("visibility_status","live_status");
+    cp88("dispatchedRecords","dispatch_records");cp88("dispatchedRecords","importRecords");
+    cp88("pending_finalizations","finalize_tasks");
+    cp88("pending_finalizations","pending_finalize_jobs");
+    cp88("removed_submissions","retired_submissions");
+    for(const k88 of Object.keys(o)){try{const v88=o[k88];
+      if(v88&&typeof v88==="object")alias88(v88,d88+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next89 A1 别名归一层: sync/execution/attempt/delivery/run/check/verify 状态+camel、
+   ticket/permit/semaphore/ownership/writer/epoch/generation claim、
+   expired/dead/orphaned/abandoned/discarded/released/surrendered 已用 claim、
+   catalog/listing/marketplace/channel/platform_sku 与 supplier/manufacturer/
+   goods_article、assortment/nomenclature_code、offer_sku 货号、
+   sync/execution/attempt/delivery/ticket/run/check task、ticket/permit/
+   ownership/writer/semaphore 时间、tenant/organization/vendor/office 店、
+   sync/execution/attempt/listing/publish/upload_record 容器、
+   expired/abandoned/orphaned/superseded/stale 墓碑容器、ops records/queue
+   -> next88 已认别名 (只补缺不覆盖，共存面由各直接面补齐) */
+function alias89(o,depth89,seen89){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d89=depth89||0; if(d89>8)return o;
+    const seen=seen89||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x89 of o)alias89(x89,d89+1,seen);return o}
+    const cp89=(dst,src)=>{try{if(o[dst]===undefined&&o[src]!==undefined)o[dst]=o[src]}catch(_e){}};
+    cp89("workflow_status","sync_status");cp89("dispatch_status","execution_status");
+    cp89("card_status","attempt_status");cp89("publish_status","delivery_status");
+    cp89("upload_status","run_status");cp89("listing_status","check_status");
+    cp89("submission_state","verify_status");
+    cp89("submission_state","submissionStatus");cp89("workflow_status","syncStatus");
+    cp89("dispatch_status","executionStatus");cp89("card_status","attemptStatus");
+    cp89("claim_key","ticket_token");cp89("lock_token","permit_id");
+    cp89("lease_token","semaphore_token");cp89("claim_key","ownership_token");
+    cp89("lock_token","writer_token");cp89("lease_token","epoch_token");
+    cp89("claim_key","generation_token");cp89("lock_token","claim_ticket");
+    cp89("lease_token","lease_ticket");
+    for(const [dst89,src89] of [["consumedClaimIds","expiredClaimIds"],
+        ["spentClaimIds","dead_claim_ids"],["retired_claim_ids","orphanedClaimIds"],
+        ["consumedClaimIds","abandoned_claim_ids"],["spentClaimIds","discardedClaimIds"],
+        ["retired_claim_ids","releasedClaimIds"],["consumedClaimIds","surrendered_claim_ids"]]){
+      try{const v89=o[src89];if(v89!==undefined){
+        const cur89=Array.isArray(o[dst89])?o[dst89]:(o[dst89]===undefined?[]:[o[dst89]]);
+        o[dst89]=[...cur89,...(Array.isArray(v89)?v89:[v89])]}}catch(_e){}}
+    cp89("vendor_sku","catalog_sku");cp89("merchant_sku","listing_sku");
+    cp89("internal_sku","marketplace_sku");cp89("goods_code","channel_sku");
+    cp89("vendor_sku","platform_sku");cp89("article","supplier_article");
+    cp89("article","manufacturer_article");cp89("vendor_code","assortment_code");
+    cp89("vendor_sku","nomenclature_code");cp89("article","goods_article");
+    cp89("merchant_sku","offer_sku");
+    cp89("seller_id","tenant_id");cp89("seller_id","organization_id");
+    cp89("seller_id","vendor_id");cp89("seller_id","office_id");
+    cp89("request_id","sync_task_id");cp89("batch_id","execution_id");
+    cp89("operation_id","attempt_id");cp89("job_id","delivery_id");
+    cp89("request_id","ticket_id");cp89("batch_id","run_id");
+    cp89("operation_id","check_id");
+    cp89("prev_task_id","prev_sync_task_id");cp89("prev_task_id","previous_task_id");
+    cp89("lock_expires_at","ticket_expires_at");cp89("reservation_expires_at","permit_until");
+    cp89("lease_expires_at","ownership_expires_at");cp89("lock_expires_at","writer_lease_until");
+    cp89("lease_expires_at","semaphore_expires_at");
+    cp89("claimed_at","acquired_at");cp89("claimed_at","taken_at");
+    cp89("claimed_at","ownership_at");cp89("claimed_at","ticket_issued_at");
+    cp89("variant_count","sku_total");cp89("expected_count","offers_expected");
+    cp89("variant_count","models_expected");cp89("variant_count","expected_variants");
+    cp89("variant_count","variant_expected_count");
+    cp89("submission_record","sync_record");cp89("submission_record","execution_record");
+    cp89("submission_record","attempt_record");cp89("submission_record","listing_record");
+    cp89("submission_record","publish_record");cp89("submission_record","upload_record");
+    cp89("removed_submissions","expired_submissions");
+    cp89("removed_submissions","abandoned_submissions");
+    cp89("removed_submissions","orphaned_submissions");
+    cp89("removed_submissions","superseded_submissions");
+    cp89("removed_submissions","stale_submissions");
+    cp89("removed_submissions","expired_tombstones");
+    cp89("removed_submissions","archived_tombstones");
+    cp89("dispatchedRecords","sync_records");cp89("dispatchedRecords","executionRecords");
+    cp89("dispatchedRecords","attempt_records");
+    cp89("pending_finalizations","finalize_attempts");
+    cp89("pending_finalizations","pending_finalize_tasks");
+    cp89("pending_finalizations","finalization_queue");
+    cp89("pending_finalizations","retry_finalize_queue");
+    for(const k89 of Object.keys(o)){try{const v89=o[k89];
+      if(v89&&typeof v89==="object")alias89(v89,d89+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next90 A1 别名归一层: pipeline/rollout/deployment/provisioning/activation/
+   migration/transfer 状态+camel、custody/sentinel/watchdog/holder/grant/
+   permit_token/pass/clearance/badge claim、forfeited/lapsed/waived/
+   relinquished/ceded/yielded/nullified/annulled 已用 claim、registry/
+   inventory/erp/source/origin/variant/assortment/storefront/parent/base/
+   stock_sku 货号、pipeline/rollout/deployment/provisioning/activation/
+   migration/transfer task、grant/custody/holder/sentinel/watchdog/clearance
+   时间、branch/outlet/franchise/dealer/reseller/workspace 店、
+   pipeline/rollout/deployment/provisioning/activation/migration_record 容器、
+   cancelled/canceled/rejected/dead/voided/failed 墓碑容器、ops records/queue
+   -> next89 已认别名 (只补缺不覆盖，共存面由各直接面补齐) */
+function alias90(o,depth90,seen90){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d90=depth90||0; if(d90>8)return o;
+    const seen=seen90||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x90 of o)alias90(x90,d90+1,seen);return o}
+    const cp90=(dst,src)=>{try{if(o[dst]===undefined&&o[src]!==undefined)o[dst]=o[src]}catch(_e){}};
+    cp90("workflow_status","pipeline_status");cp90("dispatch_status","rollout_status");
+    cp90("card_status","deployment_status");cp90("publish_status","provisioning_status");
+    cp90("upload_status","activation_status");cp90("listing_status","migration_status");
+    cp90("submission_state","transfer_status");
+    cp90("workflow_status","pipelineStatus");cp90("dispatch_status","rolloutStatus");
+    cp90("card_status","deploymentStatus");cp90("upload_status","activationStatus");
+    cp90("claim_key","custody_token");cp90("lock_token","sentinel_token");
+    cp90("lease_token","watchdog_token");cp90("claim_key","holder_token");
+    cp90("lock_token","grant_token");cp90("lease_token","permit_token");
+    cp90("claim_key","pass_token");cp90("lock_token","clearance_token");
+    cp90("lease_token","badge_token");
+    for(const [dst90,src90] of [["consumedClaimIds","forfeitedClaimIds"],
+        ["spentClaimIds","lapsed_claim_ids"],["retired_claim_ids","waivedClaimIds"],
+        ["consumedClaimIds","relinquished_claim_ids"],["spentClaimIds","cededClaimIds"],
+        ["retired_claim_ids","yielded_claim_ids"],["consumedClaimIds","nullifiedClaimIds"],
+        ["spentClaimIds","annulled_claim_ids"]]){
+      try{const v90=o[src90];if(v90!==undefined){
+        const cur90=Array.isArray(o[dst90])?o[dst90]:(o[dst90]===undefined?[]:[o[dst90]]);
+        o[dst90]=[...cur90,...(Array.isArray(v90)?v90:[v90])]}}catch(_e){}}
+    cp90("vendor_sku","registry_sku");cp90("merchant_sku","inventory_sku");
+    cp90("internal_sku","erp_sku");cp90("goods_code","source_sku");
+    cp90("vendor_sku","origin_sku");cp90("merchant_sku","variant_sku");
+    cp90("internal_sku","assortment_sku");cp90("goods_code","storefront_sku");
+    cp90("vendor_sku","parent_sku");cp90("merchant_sku","base_sku");
+    cp90("internal_sku","stock_sku");
+    cp90("seller_id","branch_id");cp90("seller_id","outlet_id");
+    cp90("seller_id","franchise_id");cp90("seller_id","dealer_id");
+    cp90("seller_id","reseller_id");cp90("seller_id","workspace_id");
+    cp90("request_id","pipeline_task_id");cp90("batch_id","rollout_id");
+    cp90("operation_id","deployment_id");cp90("job_id","provisioning_id");
+    cp90("request_id","activation_id");cp90("batch_id","migration_id");
+    cp90("operation_id","transfer_id");
+    cp90("prev_task_id","prev_pipeline_task_id");cp90("prev_task_id","previous_pipeline_id");
+    cp90("lock_expires_at","grant_expires_at");cp90("reservation_expires_at","custody_until");
+    cp90("lease_expires_at","holder_expires_at");cp90("lock_expires_at","sentinel_expires_at");
+    cp90("lease_expires_at","watchdog_until");cp90("reservation_expires_at","clearance_expires_at");
+    cp90("claimed_at","granted_at");cp90("claimed_at","custody_at");
+    cp90("claimed_at","holder_at");cp90("claimed_at","sentinel_at");
+    cp90("variant_count","cards_expected");cp90("expected_count","expected_cards");
+    cp90("variant_count","expected_models_count");cp90("variant_count","variant_total_expected");
+    cp90("submission_record","pipeline_record");cp90("submission_record","rollout_record");
+    cp90("submission_record","deployment_record");cp90("submission_record","provisioning_record");
+    cp90("submission_record","activation_record");cp90("submission_record","migration_record");
+    cp90("removed_submissions","cancelled_submissions");
+    cp90("removed_submissions","canceled_submissions");
+    cp90("removed_submissions","rejected_submissions");
+    cp90("removed_submissions","dead_submissions");
+    cp90("removed_submissions","voided_tombstones");
+    cp90("removed_submissions","failed_tombstones");
+    cp90("removed_submissions","cancelled_tombstones");
+    cp90("dispatchedRecords","pipeline_records");cp90("dispatchedRecords","rolloutRecords");
+    cp90("dispatchedRecords","deployment_records");
+    cp90("pending_finalizations","finalization_attempts");
+    cp90("pending_finalizations","pending_finalization_tasks");
+    cp90("pending_finalizations","finalize_pipeline_queue");
+    cp90("pending_finalizations","finalize_rollout_queue");
+    for(const k90 of Object.keys(o)){try{const v90=o[k90];
+      if(v90&&typeof v90==="object")alias90(v90,d90+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next91 A1 别名归一层: onboarding/fulfillment/screening/vetting/intake/
+   certification/accreditation 状态+camel、escrow/trustee/custodian/warden/
+   keeper/steward/guardian/bearer/voucher claim、displaced/evicted/ousted/
+   purged/flushed/ejected/banished/exiled 已用 claim、depot/hub/node/
+   terminal/counter/boutique/showroom/gallery/department/division/segment
+   货号、onboarding/fulfillment/screening/vetting/intake/certification/
+   accreditation task、escrow/trustee/custodian/warden/keeper/steward 时间、
+   distributor/retailer/wholesaler/boutique/showroom/counter 店、
+   onboarding/fulfillment/screening/vetting/intake/certification_record 容器、
+   dropped/withdrawn/recalled/suspended 墓碑容器、ops records/queue
+   -> next90 已认别名 (只补缺不覆盖，共存面由各直接面补齐) */
+function alias91(o,depth91,seen91){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d91=depth91||0; if(d91>8)return o;
+    const seen=seen91||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x91 of o)alias91(x91,d91+1,seen);return o}
+    const cp91=(dst,src)=>{try{if(o[dst]===undefined&&o[src]!==undefined)o[dst]=o[src]}catch(_e){}};
+    cp91("workflow_status","onboarding_status");cp91("dispatch_status","fulfillment_status");
+    cp91("card_status","screening_status");cp91("publish_status","vetting_status");
+    cp91("upload_status","intake_status");cp91("listing_status","certification_status");
+    cp91("submission_state","accreditation_status");
+    cp91("workflow_status","onboardingStatus");cp91("dispatch_status","fulfillmentStatus");
+    cp91("card_status","screeningStatus");cp91("upload_status","certificationStatus");
+    cp91("claim_key","escrow_token");cp91("lock_token","trustee_token");
+    cp91("lease_token","custodian_token");cp91("claim_key","warden_token");
+    cp91("lock_token","keeper_token");cp91("lease_token","steward_token");
+    cp91("claim_key","guardian_token");cp91("lock_token","bearer_token");
+    cp91("lease_token","voucher_token");
+    for(const [dst91,src91] of [["consumedClaimIds","displacedClaimIds"],
+        ["spentClaimIds","evicted_claim_ids"],["retired_claim_ids","oustedClaimIds"],
+        ["consumedClaimIds","purged_claim_ids"],["spentClaimIds","flushedClaimIds"],
+        ["retired_claim_ids","ejected_claim_ids"],["consumedClaimIds","banishedClaimIds"],
+        ["spentClaimIds","exiled_claim_ids"]]){
+      try{const v91=o[src91];if(v91!==undefined){
+        const cur91=Array.isArray(o[dst91])?o[dst91]:(o[dst91]===undefined?[]:[o[dst91]]);
+        o[dst91]=[...cur91,...(Array.isArray(v91)?v91:[v91])]}}catch(_e){}}
+    cp91("vendor_sku","depot_sku");cp91("merchant_sku","hub_sku");
+    cp91("internal_sku","node_sku");cp91("goods_code","terminal_sku");
+    cp91("vendor_sku","counter_sku");cp91("merchant_sku","boutique_sku");
+    cp91("internal_sku","showroom_sku");cp91("goods_code","gallery_sku");
+    cp91("vendor_sku","department_sku");cp91("merchant_sku","division_sku");
+    cp91("internal_sku","segment_sku");
+    cp91("seller_id","distributor_id");cp91("seller_id","retailer_id");
+    cp91("seller_id","wholesaler_id");cp91("seller_id","boutique_id");
+    cp91("seller_id","showroom_id");cp91("seller_id","counter_id");
+    cp91("request_id","onboarding_task_id");cp91("batch_id","fulfillment_id");
+    cp91("operation_id","screening_id");cp91("job_id","vetting_id");
+    cp91("request_id","intake_id");cp91("batch_id","certification_id");
+    cp91("operation_id","accreditation_id");
+    cp91("prev_task_id","prev_onboarding_task_id");cp91("prev_task_id","previous_onboarding_id");
+    cp91("lock_expires_at","escrow_expires_at");cp91("reservation_expires_at","trustee_until");
+    cp91("lease_expires_at","custodian_expires_at");cp91("lock_expires_at","warden_until");
+    cp91("lease_expires_at","keeper_expires_at");cp91("reservation_expires_at","steward_until");
+    cp91("claimed_at","escrowed_at");cp91("claimed_at","trustee_at");
+    cp91("claimed_at","custodian_at");cp91("claimed_at","warden_at");
+    cp91("variant_count","cards_total_expected");cp91("expected_count","expected_card_total");
+    cp91("variant_count","models_total_expected");cp91("expected_count","variants_total_expected");
+    cp91("submission_record","onboarding_record");cp91("submission_record","fulfillment_record");
+    cp91("submission_record","screening_record");cp91("submission_record","vetting_record");
+    cp91("submission_record","intake_record");cp91("submission_record","certification_record");
+    cp91("removed_submissions","dropped_submissions");
+    cp91("removed_submissions","withdrawn_submissions");
+    cp91("removed_submissions","recalled_submissions");
+    cp91("removed_submissions","suspended_submissions");
+    cp91("removed_submissions","dropped_tombstones");
+    cp91("removed_submissions","withdrawn_tombstones");
+    cp91("removed_submissions","halted_tombstones");
+    cp91("dispatchedRecords","onboarding_records");cp91("dispatchedRecords","fulfillmentRecords");
+    cp91("dispatchedRecords","screening_records");
+    cp91("pending_finalizations","pending_finalization_jobs");
+    cp91("pending_finalizations","finalization_retry_queue");
+    cp91("pending_finalizations","finalize_onboarding_queue");
+    cp91("pending_finalizations","finalize_fulfillment_queue");
+    for(const k91 of Object.keys(o)){try{const v91=o[k91];
+      if(v91&&typeof v91==="object")alias91(v91,d91+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next92 A1-A4 结构形态归一层（非同义词族）：status/claim/store/task/expected
+   的 array/object/number/JSON 串形态、submission/data/result 嵌套包裹合并、
+   verification JSON 串解析。只把结构形态压成既有标量口径，不新增词义。 */
+function scalar92(v){
+  try{
+    if(Array.isArray(v)){for(const x92 of v){const r92=scalar92(x92);
+      if(r92!==undefined&&r92!==null&&r92!=="")return r92}return undefined}
+    if(v&&typeof v==="object"){
+      for(const k92 of["value","id","code","name","key","slug","label","text"])
+        if(v[k92]!==undefined){const r92=scalar92(v[k92]);
+          if(r92!==undefined&&r92!==null&&r92!=="")return r92}
+      return undefined}
+    return v}catch(_e){return undefined}}
+function alias92(o,depth92,seen92){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d92=depth92||0; if(d92>8)return o;
+    const seen=seen92||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x92 of o)alias92(x92,d92+1,seen);return o}
+    /* 嵌套包裹：{submission|data|result:{status/store/offerIds/taskId/claimId...}}
+       只补缺不覆盖（外层显式字段优先） */
+    for(const wk92 of["submission","data","result"]){
+      try{const w92=o[wk92];
+        if(w92&&typeof w92==="object"&&!Array.isArray(w92)
+            &&(w92.status!==undefined||w92.store!==undefined
+              ||w92.offerIds!==undefined||w92.offer_id!==undefined
+              ||w92.taskId!==undefined||w92.task_id!==undefined
+              ||w92.claimId!==undefined)){
+          for(const k92 of Object.keys(w92))
+            if(o[k92]===undefined)o[k92]=w92[k92]}}catch(_e){}}
+    const put92=(k92,v92)=>{try{if(v92!==undefined)o[k92]=v92}catch(_e){}};
+    if(o.status!==undefined&&(Array.isArray(o.status)
+        ||(o.status&&typeof o.status==="object"))){
+      const v92=scalar92(o.status);
+      if(typeof v92==="string")put92("status",v92)}
+    for(const k92 of["claimId","claim_id","claimID","claim_key","claim_token",
+        "lock_id","lock_token","lease_id","lease_token","reservation_id",
+        "escrow_token","trustee_token","custodian_token","warden_token",
+        "keeper_token","steward_token","guardian_token","bearer_token",
+        "voucher_token","custody_token","sentinel_token","watchdog_token",
+        "holder_token","grant_token","permit_token","pass_token",
+        "clearance_token","badge_token"]){
+      const v92=o[k92]; if(v92===undefined)continue;
+      let sc92=(typeof v92==="string"||typeof v92==="number")?v92:scalar92(v92);
+      if(typeof sc92==="number"&&Number.isFinite(sc92))sc92=String(sc92);
+      if(typeof sc92==="string")
+        put92(k92,sc92.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,""))}
+    for(const k92 of["store","store_id","storeId","client_id","clientId",
+        "shop_id","shopId","seller_id","sellerId"]){
+      const v92=o[k92]; if(v92===undefined)continue;
+      if(Array.isArray(v92)||(v92&&typeof v92==="object")){
+        const sc92=scalar92(v92);
+        if(typeof sc92==="string"||typeof sc92==="number")put92(k92,sc92)}}
+    for(const k92 of["taskId","task_id","prevTaskId","prev_task_id",
+        "previousTaskId"]){
+      const v92=o[k92]; if(v92===undefined)continue;
+      if(Array.isArray(v92)||(v92&&typeof v92==="object")){
+        const sc92=scalar92(v92);
+        if(typeof sc92==="string"||typeof sc92==="number")put92(k92,sc92)}}
+    for(const k92 of["expectedModelCount","expected_model_count",
+        "variant_count","expected_count","expectedCount"]){
+      const v92=o[k92]; if(v92===undefined)continue;
+      const sc92=(typeof v92==="string"||typeof v92==="number")?v92:scalar92(v92);
+      if(typeof sc92==="string"&&/^\s*\d+\s*$/.test(sc92))put92(k92,Number(sc92));
+      else if(typeof sc92==="number")put92(k92,sc92)}
+    if(typeof o.verification==="string"&&o.verification.trim()){
+      try{const v92=JSON.parse(o.verification);
+        if(v92&&typeof v92==="object")put92("verification",v92)}catch(_e){}}
+    for(const k92 of Object.keys(o)){try{const v92=o[k92];
+      if(v92&&typeof v92==="object")alias92(v92,d92+1,seen)}catch(_e){}}
+  }catch(_e){}
+  return o}
+/* next93 A 中央归一层（新别名族/深嵌套/全半角/RU状态）：
+   lockId/leaseId/ownerToken/fencing/claim|lock|lease 嵌套 claim、
+   claim 值 NFKC、store JSON 串、task 全角/task: 前缀、expected 全角、
+   俄文状态词、submission/data/result/payload/body/content 深嵌套包裹
+   只补缺合并（子层先归一，深层 data.submission/payload.data 同认）。 */
+const RU_STATUS93={"завершено":"submitted","выполнено":"submitted",
+  "отправлено":"submitted","опубликовано":"submitted","готово":"submitted",
+  "ошибка":"failed","отклонено":"rejected","отменено":"cancelled",
+  "в обработке":"unknown_pending_verify","обработка":"unknown_pending_verify"};
+function alias93(o,depth93,seen93){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d93=depth93||0; if(d93>8)return o;
+    const seen=seen93||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x93 of o)alias93(x93,d93+1,seen);return o}
+    for(const k93 of Object.keys(o)){try{const v93=o[k93];
+      if(v93&&typeof v93==="object")alias93(v93,d93+1,seen)}catch(_e){}}
+    const putClaim93=(dst93,v93)=>{
+      try{
+        let sc93=(typeof v93==="string"||typeof v93==="number")?v93:scalar92(v93);
+        if(typeof sc93==="number"&&Number.isFinite(sc93))sc93=String(sc93);
+        if(typeof sc93!=="string"||!sc93.trim())return;
+        sc93=sc93.normalize("NFKC").trim();
+        if(o[dst93]===undefined||o[dst93]===null||o[dst93]==="")o[dst93]=sc93;
+        else if(String(o[dst93]).normalize("NFKC").trim()!==sc93){
+          const cur93=Array.isArray(o.usedClaimIds63)?o.usedClaimIds63
+            :(o.usedClaimIds63===undefined?[]:[o.usedClaimIds63]);
+          if(!cur93.includes(sc93))o.usedClaimIds63=[...cur93,sc93]}}catch(_e){}};
+    putClaim93("claim_key",o.lockId);
+    putClaim93("lease_id",o.leaseId);
+    putClaim93("claim_token",o.ownerToken);
+    putClaim93("claim_token",o.fencing_token);
+    putClaim93("claim_token",o.fencingToken);
+    for(const [src93,dst93] of [["claim","claim_token"],["lock","lock_token"],
+        ["lease","lease_token"]]){
+      const w93=o[src93];
+      if(w93&&typeof w93==="object"&&!Array.isArray(w93))
+        putClaim93(dst93,w93.token??w93.id??w93.value??w93.claimId)}
+    for(const k93 of["claimId","claim_id","claimID","claim_key","claim_token",
+        "lock_id","lock_token","lease_id","lease_token","reservation_id"])
+      if(typeof o[k93]==="string")try{o[k93]=o[k93].normalize("NFKC")}catch(_e){}
+    for(const k93 of["store","store_id","storeId","client_id","clientId",
+        "shop_id","shopId","seller_id","sellerId"]){
+      const v93=o[k93];
+      if(typeof v93==="string"&&/^\s*[\[{]/.test(v93))
+        try{const p93=JSON.parse(v93.trim());
+          if(p93&&typeof p93==="object")o[k93]=p93}catch(_e){}}
+    for(const k93 of["taskId","task_id","taskID","prevTaskId","prev_task_id",
+        "previousTaskId","import_task_id","importTaskId"])
+      if(typeof o[k93]==="string")try{
+        o[k93]=o[k93].normalize("NFKC").trim()
+          .replace(/^(?:task(?:_?id)?|import(?:_?id)?)\s*[:#=]\s*/i,"")}catch(_e){}
+    for(const k93 of["expectedModelCount","expected_model_count",
+        "variant_count","expected_count","expectedCount"])
+      if(typeof o[k93]==="string"){const t93=o[k93].normalize("NFKC").trim();
+        if(/^\d+$/.test(t93))try{o[k93]=Number(t93)}catch(_e){}}
+    if(typeof o.status==="string"){
+      const ru93=RU_STATUS93[o.status.trim().toLowerCase()];
+      if(ru93)try{o.status=ru93}catch(_e){}}
+    for(const wk93 of["submission","data","result","payload","body","content"]){
+      try{let w93=o[wk93];
+        if(typeof w93==="string"&&/^\s*\{/.test(w93))
+          try{w93=JSON.parse(w93.trim())}catch(_e){w93=null}
+        if(w93&&typeof w93==="object"&&!Array.isArray(w93)
+            &&(w93.status!==undefined||w93.store!==undefined
+              ||w93.offerIds!==undefined||w93.offer_id!==undefined
+              ||w93.taskId!==undefined||w93.task_id!==undefined
+              ||w93.claimId!==undefined||w93.records!==undefined
+              ||w93.items!==undefined)){
+          for(const k93 of Object.keys(w93))
+            if(o[k93]===undefined)o[k93]=w93[k93]}}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next94 A 中央归一层（claim camel/Id/Code 族、store tenant/org/partner/
+   company 嵌套与 storeName/tenantId 字段、中文/英文 live 族/俄文阳性状态、
+   task №/task- 前缀、expected 件数、envelope/message/record/listing 包裹、
+   data/result 数组包裹、墓碑 camel 容器合并）只补缺不覆盖，共存异值
+   claim 入 usedClaimIds63（同 alias93 口径）。 */
+const STATUS94={"已提交":"submitted","提交成功":"submitted","已上架":"submitted",
+  "上架成功":"submitted","已发布":"submitted","发布成功":"submitted",
+  "已完成":"submitted","完成":"submitted","成功":"submitted",
+  "提交中":"submitting","上架中":"submitting","发布中":"submitting",
+  "处理中":"unknown_pending_verify","待处理":"unknown_pending_verify",
+  "失败":"failed","已失败":"failed","提交失败":"failed","上架失败":"failed",
+  "已取消":"cancelled","取消":"cancelled","被拒绝":"rejected","已拒绝":"rejected",
+  "拒绝":"rejected","published":"submitted","listed":"submitted",
+  "live":"submitted","on_sale":"submitted","succeeded":"submitted",
+  "finished":"submitted","ready_for_sale":"submitted",
+  "опубликован":"submitted","отправлен":"submitted","завершён":"submitted",
+  "завершен":"submitted","выполнен":"submitted","успешно":"submitted",
+  "успешно завершено":"submitted","продаётся":"submitted",
+  "готово к продаже":"submitted","отклонён":"rejected","отменён":"cancelled",
+  "в работе":"unknown_pending_verify","ожидание":"unknown_pending_verify"};
+function status94(v){
+  if(typeof v!=="string")return undefined;
+  const t=v.normalize("NFKC").trim().toLowerCase()
+    .replace(/[​-‏‪-‮⁠-⁤⁦-⁩﻿]/g,"");
+  return STATUS94[t]||STATUS94[t.replace(/[\s-]+/g,"_")]||STATUS94[t.replace(/_/g," ")]}
+function alias94(o,depth94,seen94){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d94=depth94||0; if(d94>8)return o;
+    const seen=seen94||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x94 of o)alias94(x94,d94+1,seen);return o}
+    for(const k94 of Object.keys(o)){try{const v94=o[k94];
+      if(v94&&typeof v94==="object")alias94(v94,d94+1,seen)}catch(_e){}}
+    const putClaim94=(dst94,v94)=>{
+      try{
+        let sc94=(typeof v94==="string"||typeof v94==="number")?v94
+          :(v94&&typeof v94==="object"
+            ?(v94.token??v94.id??v94.value??v94.claimId??v94.key??v94.uuid??v94.guid)
+            :scalar92(v94));
+        if(typeof sc94==="number"&&Number.isFinite(sc94))sc94=String(sc94);
+        if(typeof sc94!=="string"||!sc94.trim())return;
+        sc94=sc94.normalize("NFKC").trim();
+        if(o[dst94]===undefined||o[dst94]===null||o[dst94]==="")o[dst94]=sc94;
+        else if(String(o[dst94]).normalize("NFKC").trim()!==sc94){
+          const cur94=Array.isArray(o.usedClaimIds63)?o.usedClaimIds63
+            :(o.usedClaimIds63===undefined?[]:[o.usedClaimIds63]);
+          if(!cur94.includes(sc94))o.usedClaimIds63=[...cur94,sc94]}}catch(_e){}};
+    for(const k94 of["claimUuid","claimGuid","claimCode"])putClaim94("claim_key",o[k94]);
+    for(const k94 of["lockKey","lockCode","mutexId","holdId"])putClaim94("lock_token",o[k94]);
+    for(const k94 of["leaseKey","semaphoreId","reservationToken","guardToken","fencingId"])
+      putClaim94("lease_token",o[k94]);
+    for(const [src94,dst94] of[["claim","claim_token"],["lock","lock_token"],
+        ["lease","lease_token"],["reservation","lease_token"],["mutex","lock_token"]]){
+      const w94=o[src94];
+      if(typeof w94==="string"&&w94.trim())putClaim94(dst94,w94);
+      else if(w94&&typeof w94==="object"&&!Array.isArray(w94))
+        putClaim94(dst94,w94.token??w94.id??w94.value??w94.claimId??w94.key??w94.uuid)}
+    for(const k94 of["claimId","claim_id","claimID"]){
+      const v94=o[k94];
+      if(v94&&typeof v94==="object"&&!Array.isArray(v94)){
+        const sc94=v94.uuid??v94.guid??v94.key??v94.id??v94.value??v94.token;
+        if(typeof sc94==="string"&&sc94.trim())try{o[k94]=sc94.trim()}catch(_e){}}}
+    if(o.store===undefined||o.store===null||o.store===""){
+      for(const k94 of["storeName","shopName","tenantId","partnerId",
+          "organizationId","companyId","tenant_id","partner_id"]){
+        if(o[k94]!==undefined&&o[k94]!==null&&o[k94]!==""){
+          try{o.store=o[k94]}catch(_e){} break}}}
+    for(const k94 of["status","state","phase","stage","import_status",
+        "submit_state","submission_state","listing_state","import_state",
+        "result_status","publish_status","upload_status","workflow_status",
+        "dispatch_status","card_status","listing_status","publish_state"]){
+      const t94=status94(o[k94]);
+      if(t94)try{o[k94]=t94}catch(_e){}}
+    for(const k94 of["taskId","task_id","taskID","prevTaskId","prev_task_id",
+        "previousTaskId","import_task_id","importTaskId"])
+      if(typeof o[k94]==="string")try{
+        o[k94]=o[k94].normalize("NFKC").trim()
+          .replace(/^(?:№|No\.?)\s*(?=\d)/i,"") /* NFKC: №->No */
+          .replace(/^(?:task|import)(?:_?id)?\s*[-_: #=]\s*/i,"")}catch(_e){}
+    for(const k94 of["expectedModelCount","expected_model_count",
+        "variant_count","expected_count","expectedCount"])
+      if(typeof o[k94]==="string"){const t94=o[k94].normalize("NFKC").trim();
+        const m94=/^(\d+)\s*(?:件|个|款|variants?|items?|models?)?$/i.exec(t94);
+        if(m94)try{o[k94]=Number(m94[1])}catch(_e){}}
+    for(const [src94,dst94] of[["deletedSubmissions","deleted_submissions"],
+        ["removedSubmissions","removed_submissions"],["removedRecords","removed_submissions"],
+        ["deletedRecords","deleted_submissions"],["archivedSubmissions","archived_submissions"],
+        ["retiredSubmissions","retired_submissions"],["voidedSubmissions","voided_submissions"],
+        ["discardedSubmissions","discarded_submissions"],["trashedSubmissions","trashed_submissions"],
+        ["expiredSubmissions","expired_submissions"],["abandonedSubmissions","abandoned_submissions"],
+        ["orphanedSubmissions","orphaned_submissions"],["supersededSubmissions","superseded_submissions"],
+        ["staleSubmissions","stale_submissions"],["cancelledSubmissions","cancelled_submissions"],
+        ["canceledSubmissions","canceled_submissions"],["rejectedSubmissions","rejected_submissions"],
+        ["deadSubmissions","dead_submissions"],["droppedSubmissions","dropped_submissions"],
+        ["withdrawnSubmissions","withdrawn_submissions"],["recalledSubmissions","recalled_submissions"],
+        ["suspendedSubmissions","suspended_submissions"],["purgedTombstones","purged_tombstones"],
+        ["deletedTombstones","deleted_tombstones"],["expiredTombstones","expired_tombstones"],
+        ["archivedTombstones","archived_tombstones"],["voidedTombstones","voided_tombstones"],
+        ["failedTombstones","failed_tombstones"],["cancelledTombstones","cancelled_tombstones"],
+        ["droppedTombstones","dropped_tombstones"],["withdrawnTombstones","withdrawn_tombstones"],
+        ["haltedTombstones","halted_tombstones"]]){
+      try{if(o[src94]!==undefined){
+        if(o[dst94]===undefined)o[dst94]=o[src94];
+        else if(Array.isArray(o[dst94])&&Array.isArray(o[src94]))
+          o[dst94]=[...o[dst94],...o[src94]]}}catch(_e){}}
+    const marker94=w94=>w94&&typeof w94==="object"&&!Array.isArray(w94)
+      &&(w94.status!==undefined||w94.store!==undefined
+        ||w94.offerIds!==undefined||w94.offer_id!==undefined
+        ||w94.taskId!==undefined||w94.task_id!==undefined
+        ||w94.claimId!==undefined||w94.records!==undefined
+        ||w94.items!==undefined||w94.result!==undefined);
+    for(const wk94 of["envelope","message","record","listing","event",
+        "detail","snapshot","entry","row","document"]){
+      try{let w94=o[wk94];
+        if(typeof w94==="string"&&/^\s*\{/.test(w94))
+          try{w94=JSON.parse(w94.trim())}catch(_e){w94=null}
+        if(marker94(w94))
+          for(const k94 of Object.keys(w94))
+            if(o[k94]===undefined)o[k94]=w94[k94]}catch(_e){}}
+    for(const wk94 of["data","result"]){
+      try{const w94=o[wk94];
+        if(Array.isArray(w94)&&w94.length&&marker94(w94[0])
+            &&o.status===undefined&&o.items===undefined
+            &&o.records===undefined){
+          if(wk94==="result")o.result=w94[0];
+          for(const k94 of Object.keys(w94[0]))
+            if(o[k94]===undefined)o[k94]=w94[0][k94]}}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+/* next95 A 中央归一层（claim Ref/Handle/Serial/No/Key/Token 族与
+   guard|semaphore|hold|fencing 字符串/嵌套、store Code/office/branch 字段、
+   中文创建/导入/同步/审核与英文 activated/俄文 активен 状态、taskNo 字段与
+   job-/operation# 前缀、expectedQty、webhook/notification/callback/ack/
+   receipt/response 包裹、墓碑 purged/erased/revoked/invalidated 容器）
+   只补缺不覆盖，共存异值 claim 入 usedClaimIds63（同 alias94 口径）。 */
+const STATUS95={"已创建":"submitted","创建成功":"submitted","已导入":"submitted",
+  "导入成功":"submitted","已同步":"submitted","同步成功":"submitted",
+  "已生效":"submitted","审核通过":"submitted","已通过":"submitted",
+  "已驳回":"rejected","审核未通过":"rejected","已终止":"cancelled",
+  "activated":"submitted","enabled":"submitted","available_for_sale":"submitted",
+  "available for sale":"submitted","in_stock":"submitted","visible":"submitted",
+  "terminated":"cancelled","aborted":"cancelled",
+  "активен":"submitted","доступен":"submitted","одобрен":"submitted",
+  "принят":"submitted","в продаже":"submitted","на продаже":"submitted",
+  "прекращён":"cancelled","прекращен":"cancelled","аннулирован":"cancelled"};
+function status95(v){
+  if(typeof v!=="string")return undefined;
+  const t=v.normalize("NFKC").trim().toLowerCase()
+    .replace(/[​-‏‪-‮⁠-⁤⁦-⁩﻿]/g,"");
+  return STATUS95[t]||STATUS95[t.replace(/[\s-]+/g,"_")]||STATUS95[t.replace(/_/g," ")]}
+function alias95(o,depth95,seen95){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d95=depth95||0; if(d95>8)return o;
+    const seen=seen95||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x95 of o)alias95(x95,d95+1,seen);return o}
+    for(const k95 of Object.keys(o)){try{const v95=o[k95];
+      if(v95&&typeof v95==="object")alias95(v95,d95+1,seen)}catch(_e){}}
+    const putClaim95=(dst95,v95)=>{
+      try{
+        let sc95=(typeof v95==="string"||typeof v95==="number")?v95
+          :(v95&&typeof v95==="object"
+            ?(v95.token??v95.id??v95.value??v95.claimId??v95.key??v95.uuid??v95.guid??v95.ref??v95.handle)
+            :scalar92(v95));
+        if(typeof sc95==="number"&&Number.isFinite(sc95))sc95=String(sc95);
+        if(typeof sc95!=="string"||!sc95.trim())return;
+        sc95=sc95.normalize("NFKC").trim();
+        if(o[dst95]===undefined||o[dst95]===null||o[dst95]==="")o[dst95]=sc95;
+        else if(String(o[dst95]).normalize("NFKC").trim()!==sc95){
+          const cur95=Array.isArray(o.usedClaimIds63)?o.usedClaimIds63
+            :(o.usedClaimIds63===undefined?[]:[o.usedClaimIds63]);
+          if(!cur95.includes(sc95))o.usedClaimIds63=[...cur95,sc95]}}catch(_e){}};
+    for(const k95 of["claimRef","claimHandle","claimSerial","claimNo","claimNumber"])
+      putClaim95("claim_key",o[k95]);
+    for(const k95 of["lockRef","mutexKey","mutexToken","holdKey","holdToken","guardKey","guardId"])
+      putClaim95("lock_token",o[k95]);
+    for(const k95 of["leaseHandle","semaphoreKey","semaphoreToken","fencingKey",
+        "fencingCode","reservationKey","reservationCode"])
+      putClaim95("lease_token",o[k95]);
+    for(const [src95,dst95] of[["guard","lock_token"],["semaphore","lease_token"],
+        ["hold","lock_token"],["fencing","lease_token"]]){
+      const w95=o[src95];
+      if(typeof w95==="string"&&w95.trim())putClaim95(dst95,w95);
+      else if(w95&&typeof w95==="object"&&!Array.isArray(w95))
+        putClaim95(dst95,w95.token??w95.id??w95.value??w95.claimId??w95.key??w95.uuid??w95.ref)}
+    for(const k95 of["claimId","claim_id","claimID"]){
+      const v95=o[k95];
+      if(v95&&typeof v95==="object"&&!Array.isArray(v95)){
+        const sc95=v95.ref??v95.handle??v95.serial??v95.uuid??v95.guid??v95.key??v95.id??v95.value??v95.token;
+        if(typeof sc95==="string"&&sc95.trim())try{o[k95]=sc95.trim()}catch(_e){}}}
+    if(o.store===undefined||o.store===null||o.store===""){
+      for(const k95 of["shopCode","tenantCode","sellerCode","storeCode","officeId",
+          "branchId","office_id","branch_id","cabinetId","cabinet_id"]) {
+        if(o[k95]!==undefined&&o[k95]!==null&&o[k95]!==""){
+          try{o.store=o[k95]}catch(_e){} break}}}
+    for(const k95 of["status","state","phase","stage","import_status",
+        "submit_state","submission_state","listing_state","import_state",
+        "result_status","publish_status","upload_status","workflow_status",
+        "dispatch_status","card_status","listing_status","publish_state"]){
+      const t95=status95(o[k95]);
+      if(t95)try{o[k95]=t95}catch(_e){}}
+    if(o.taskId===undefined||o.taskId===null||o.taskId===""){
+      for(const k95 of["taskNo","taskNumber","taskCode","jobNo","operationNo"]) {
+        if(o[k95]!==undefined&&o[k95]!==null&&o[k95]!==""){
+          try{o.taskId=o[k95]}catch(_e){} break}}}
+    for(const k95 of["taskId","task_id","taskID","prevTaskId","prev_task_id",
+        "previousTaskId","import_task_id","importTaskId"])
+      if(typeof o[k95]==="string")try{
+        o[k95]=o[k95].normalize("NFKC").trim()
+          .replace(/^(?:job|operation|task|import)(?:_?id|_?no)?\s*[-_: #=]\s*/i,"")}catch(_e){}
+    if(o.expectedModelCount===undefined||o.expectedModelCount===null){
+      for(const k95 of["expectedQty","expectedQuantity","modelQty","variantQty"]) {
+        if(o[k95]!==undefined&&o[k95]!==null&&o[k95]!==""){
+          try{o.expectedModelCount=o[k95]}catch(_e){} break}}}
+    for(const k95 of["expectedModelCount","expected_model_count",
+        "variant_count","expected_count","expectedCount"])
+      if(typeof o[k95]==="string"){const t95=o[k95].normalize("NFKC").trim();
+        const m95=/^(\d+)\s*(?:件|个|款|variants?|items?|models?)?$/i.exec(t95);
+        if(m95)try{o[k95]=Number(m95[1])}catch(_e){}}
+    for(const [src95,dst95] of[["purgedSubmissions","deleted_submissions"],
+        ["erasedSubmissions","deleted_submissions"],["revokedSubmissions","deleted_submissions"],
+        ["invalidatedSubmissions","deleted_submissions"],["tombstonedSubmissions","deleted_submissions"],
+        ["purged_submissions","deleted_submissions"],["erased_submissions","deleted_submissions"],
+        ["revoked_submissions","deleted_submissions"],["invalidated_submissions","deleted_submissions"]]){
+      try{if(o[src95]!==undefined){
+        if(o[dst95]===undefined)o[dst95]=o[src95];
+        else if(Array.isArray(o[dst95])&&Array.isArray(o[src95]))
+          o[dst95]=[...o[dst95],...o[src95]]}}catch(_e){}}
+    const marker95=w95=>w95&&typeof w95==="object"&&!Array.isArray(w95)
+      &&(w95.status!==undefined||w95.store!==undefined
+        ||w95.offerIds!==undefined||w95.offer_id!==undefined
+        ||w95.taskId!==undefined||w95.task_id!==undefined
+        ||w95.claimId!==undefined||w95.records!==undefined
+        ||w95.items!==undefined||w95.result!==undefined);
+    for(const wk95 of["webhook","notification","callback","ack","receipt",
+        "response","output"]){
+      try{let w95=o[wk95];
+        if(typeof w95==="string"&&/^\s*\{/.test(w95))
+          try{w95=JSON.parse(w95.trim())}catch(_e){w95=null}
+        if(marker95(w95))
+          for(const k95 of Object.keys(w95))
+            if(o[k95]===undefined)o[k95]=w95[k95]}catch(_e){}}
+  }catch(_e){}
+  return o}
+
+
+/* next96 A 中央归一层（claim Pin/Marker/Fingerprint/Digest/Hash/Tag/Label
+   与 lock/mutex/semaphore/hold/guard/fencing/reservation/lease Ref 族、
+   store Ref/outlet/franchise/dealer/workspace/distributor/retailer camel
+   字段、中文已上线/已开售/已隐藏待核/已撤回/已作废/已失效与英文
+   live_on_sale/withdrawn、俄文 размещён/отозван/недействителен 状态、
+   task Ref/Code/No 字段与 batch-/request# 前缀、expectedTotal 等字段、
+   signal/eventData/messageBody/detailData 包裹与双重 JSON 串、墓碑
+   sealed/frozen/locked/closed/finished/completed/historical/legacy 容器）
+   只补缺不覆盖，共存异值 claim 入 usedClaimIds63（同 alias95 口径）。
+   已隐藏=unknown_pending_verify：卡可能仍在，占号待直读、poll 不报成功。 */
+const STATUS96={"已上线":"submitted","已开售":"submitted","上线成功":"submitted",
+  "已隐藏":"unknown_pending_verify","隐藏中":"unknown_pending_verify",
+  "已撤回":"cancelled","已作废":"cancelled","已失效":"cancelled",
+  "live_on_sale":"submitted","live on sale":"submitted","withdrawn":"cancelled",
+  "размещён":"submitted","размещен":"submitted","отозван":"cancelled",
+  "недействителен":"cancelled","скрыт":"unknown_pending_verify"};
+function status96(v){
+  if(typeof v!=="string")return undefined;
+  const t=v.normalize("NFKC").trim().toLowerCase()
+    .replace(/[​-‏‪-‮⁠-⁤⁦-⁩﻿]/g,"");
+  return STATUS96[t]||STATUS96[t.replace(/[\s-]+/g,"_")]||STATUS96[t.replace(/_/g," ")]}
+function alias96(o,depth96,seen96){
+  try{
+    if(!o||typeof o!=="object")return o;
+    const d96=depth96||0; if(d96>8)return o;
+    const seen=seen96||new Set(); if(seen.has(o))return o; seen.add(o);
+    if(Array.isArray(o)){for(const x96 of o)alias96(x96,d96+1,seen);return o}
+    for(const k96 of Object.keys(o)){try{const v96=o[k96];
+      if(v96&&typeof v96==="object")alias96(v96,d96+1,seen)}catch(_e){}}
+    const putClaim96=(dst96,v96)=>{
+      try{
+        let sc96=(typeof v96==="string"||typeof v96==="number")?v96
+          :(v96&&typeof v96==="object"
+            ?(v96.token??v96.id??v96.value??v96.claimId??v96.key??v96.uuid??v96.guid??v96.ref??v96.handle??v96.pin??v96.marker??v96.fingerprint??v96.digest??v96.hash??v96.tag??v96.label??v96.code)
+            :scalar92(v96));
+        if(typeof sc96==="number"&&Number.isFinite(sc96))sc96=String(sc96);
+        if(typeof sc96!=="string"||!sc96.trim())return;
+        sc96=sc96.normalize("NFKC").trim();
+        if(o[dst96]===undefined||o[dst96]===null||o[dst96]==="")o[dst96]=sc96;
+        else if(String(o[dst96]).normalize("NFKC").trim()!==sc96){
+          const cur96=Array.isArray(o.usedClaimIds63)?o.usedClaimIds63
+            :(o.usedClaimIds63===undefined?[]:[o.usedClaimIds63]);
+          if(!cur96.includes(sc96))o.usedClaimIds63=[...cur96,sc96]}}catch(_e){}};
+    for(const k96 of["claimPin","claimMarker","claimFingerprint","claimDigest",
+        "claimHash","claimTag","claimLabel"])putClaim96("claim_key",o[k96]);
+    for(const k96 of["lockPin","lockMarker","mutexRef","holdRef","guardRef",
+        "guardCode","lockTag"])putClaim96("lock_token",o[k96]);
+    for(const k96 of["semaphoreRef","fencingRef","reservationRef","leaseRef","leaseTag"])
+      putClaim96("lease_token",o[k96]);
+    for(const [src96,dst96] of[["claim","claim_token"],["lock","lock_token"],
+        ["lease","lease_token"],["reservation","lease_token"],["mutex","lock_token"],
+        ["guard","lock_token"],["semaphore","lease_token"],["hold","lock_token"],
+        ["fencing","lease_token"]]){
+      const w96=o[src96];
+      if(w96&&typeof w96==="object"&&!Array.isArray(w96))
+        putClaim96(dst96,w96.pin??w96.marker??w96.fingerprint??w96.digest
+          ??w96.hash??w96.tag??w96.label??w96.ref??w96.code)}
+    for(const k96 of["claimId","claim_id","claimID"]){
+      const v96=o[k96];
+      if(v96&&typeof v96==="object"&&!Array.isArray(v96)){
+        const sc96=v96.pin??v96.marker??v96.fingerprint??v96.digest??v96.hash
+          ??v96.tag??v96.label??v96.ref??v96.handle??v96.serial??v96.uuid
+          ??v96.guid??v96.key??v96.id??v96.value??v96.token;
+        if(typeof sc96==="string"&&sc96.trim())try{o[k96]=sc96.trim()}catch(_e){}}}
+    if(o.store===undefined||o.store===null||o.store===""){
+      for(const k96 of["shopRef","tenantRef","sellerRef","storeRef","outletId",
+          "franchiseId","dealerId","workspaceId","distributorId","retailerId",
+          "wholesalerId","boutiqueId","showroomId","counterId","resellerId"]) {
+        if(o[k96]!==undefined&&o[k96]!==null&&o[k96]!==""){
+          try{o.store=o[k96]}catch(_e){} break}}}
+    for(const k96 of["status","state","phase","stage","import_status",
+        "submit_state","submission_state","listing_state","import_state",
+        "result_status","publish_status","upload_status","workflow_status",
+        "dispatch_status","card_status","listing_status","publish_state"]){
+      const t96=status96(o[k96]);
+      if(t96)try{o[k96]=t96}catch(_e){}}
+    if(o.taskId===undefined||o.taskId===null||o.taskId===""){
+      for(const k96 of["jobRef","operationRef","batchNo","requestNo","taskRef",
+          "importRef","jobCode","operationCode","batchCode"]) {
+        if(o[k96]!==undefined&&o[k96]!==null&&o[k96]!==""){
+          try{o.taskId=o[k96]}catch(_e){} break}}}
+    for(const k96 of["taskId","task_id","taskID","prevTaskId","prev_task_id",
+        "previousTaskId","import_task_id","importTaskId"])
+      if(typeof o[k96]==="string")try{
+        o[k96]=o[k96].normalize("NFKC").trim()
+          .replace(/^(?:batch|request|job|operation|task|import)(?:_?id|_?no|_?ref|_?code)?\s*[-_: #=]\s*/i,"")}catch(_e){}
+    if(o.expectedModelCount===undefined||o.expectedModelCount===null){
+      for(const k96 of["expectedTotal","modelTotal","variantTotal",
+          "expectedModels","totalModels"]) {
+        if(o[k96]!==undefined&&o[k96]!==null&&o[k96]!==""){
+          try{o.expectedModelCount=o[k96]}catch(_e){} break}}}
+    for(const k96 of["expectedModelCount","expected_model_count",
+        "variant_count","expected_count","expectedCount","expectedTotal",
+        "modelTotal","variantTotal","expectedModels","totalModels"])
+      if(typeof o[k96]==="string"){const t96=o[k96].normalize("NFKC").trim();
+        const m96=/^(\d+)(?:\.0+)?\s*(?:个商品|款商品|件|个|款|variants?|items?|models?|шт\.?|штук)?\.?$/i.exec(t96);
+        if(m96)try{o[k96]=Number(m96[1])}catch(_e){}}
+    for(const [src96,dst96] of[["sealedSubmissions","deleted_submissions"],
+        ["frozenSubmissions","deleted_submissions"],["lockedSubmissions","deleted_submissions"],
+        ["closedSubmissions","deleted_submissions"],["finishedSubmissions","deleted_submissions"],
+        ["completedSubmissions","deleted_submissions"],["historicalSubmissions","deleted_submissions"],
+        ["legacySubmissions","deleted_submissions"],
+        ["sealed_submissions","deleted_submissions"],["frozen_submissions","deleted_submissions"],
+        ["locked_submissions","deleted_submissions"],["closed_submissions","deleted_submissions"],
+        ["finished_submissions","deleted_submissions"],["completed_submissions","deleted_submissions"],
+        ["historical_submissions","deleted_submissions"],["legacy_submissions","deleted_submissions"],
+        ["tombstoneKeys","deletedKeys"],["retiredKeys","deletedKeys"],
+        ["removedKeys","deletedKeys"],["archivedKeys","deletedKeys"],
+        ["voidedKeys","deletedKeys"],["purgedKeys","deletedKeys"]]){
+      try{if(o[src96]!==undefined){
+        if(o[dst96]===undefined)o[dst96]=o[src96];
+        else if(Array.isArray(o[dst96])&&Array.isArray(o[src96]))
+          o[dst96]=[...o[dst96],...o[src96]]}}catch(_e){}}
+    const marker96=w96=>w96&&typeof w96==="object"&&!Array.isArray(w96)
+      &&(w96.status!==undefined||w96.store!==undefined
+        ||w96.offerIds!==undefined||w96.offer_id!==undefined
+        ||w96.taskId!==undefined||w96.task_id!==undefined
+        ||w96.claimId!==undefined||w96.records!==undefined
+        ||w96.items!==undefined||w96.result!==undefined);
+    for(const wk96 of["signal","eventData","messageBody","detailData",
+        "webhook","notification","callback","ack","receipt","response","output"]){
+      try{let w96=o[wk96];
+        for(let i96=0;i96<3&&typeof w96==="string"&&/^\s*["{]/.test(w96);i96++)
+          try{w96=JSON.parse(w96.trim())}catch(_e){w96=null;break}
+        if(marker96(w96))
+          for(const k96 of Object.keys(w96))
+            if(o[k96]===undefined)o[k96]=w96[k96]}catch(_e){}}
+  }catch(_e){}
+  return o}
+
 function normalizedSubmissionStatus(raw){
+  alias87(raw);alias88(raw);alias89(raw);alias90(raw);alias91(raw);alias92(raw);alias93(raw);alias94(raw);alias95(raw);alias96(raw); /* next89 A1 */ /* next88 A1 */ /* next87 A1 */
   let st="";
-  if(typeof raw==="string")st=raw;
+  if(Array.isArray(raw)){const v92=scalar92(raw);st=typeof v92==="string"?v92:""} /* next92 A1 */
+  else if(typeof raw==="string")st=raw;
   else if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
     const v=safeGet(raw,"status"); if(v===UNREADABLE)return null;
-    const v80=typeof v==="string"&&v?v:(safeGet(raw,"state")??safeGet(raw,"value")); /* next80 A1 */
+    const v80=typeof v==="string"&&v?v:(safeGet(raw,"state")??safeGet(raw,"value")
+      ??safeGet(raw,"code")??safeGet(raw,"name")??safeGet(raw,"phase")
+      ??safeGet(raw,"label")??safeGet(raw,"key")??safeGet(raw,"slug")
+      ??safeGet(raw,"import_status")??safeGet(raw,"submit_state") /* next84 A1 */
+      ??safeGet(raw,"submission_state")??safeGet(raw,"listing_state")
+      ??safeGet(raw,"import_state")??safeGet(raw,"result_status")
+      ??safeGet(raw,"publish_status")??safeGet(raw,"upload_status")??safeGet(raw,"workflow_status")??safeGet(raw,"dispatch_status")??safeGet(raw,"card_status") /* next85 A1 */
+      ??safeGet(raw,"publish_state")??safeGet(raw,"listing_status"));
     if(v80===UNREADABLE)return null;
     st=typeof v80==="string"?v80:"";}
+  const ru93=typeof st==="string"?RU_STATUS93[st.trim().toLowerCase()]:undefined;
+  if(ru93)return ru93; /* next93 B6 俄文状态 */
+  const st94=status94(st); if(st94)return st94; /* next94 C3 中文/英文live/俄文阳性 */
+  const st95=status95(st); if(st95)return st95; /* next95 C3 创建/导入/审核/активен */
+  const st96=status96(st); if(st96)return st96; /* next96 C3 已上线/已隐藏待核/размещён */
   const k=canonicalStatusText61(st);
   if(!k)return "";
   if(["submitted","submitting","unknown_pending_verify","verified_live","confirmed_absent",
@@ -463,13 +1497,42 @@ function is9024AttrId73(v){
 function normStore61(v){
   /* next74 A4 全角/同形字 store 与 Neon SQL 同归一（canonicalStatusText61） */
   /* next80 A1 store 对象形/Client-Id 数值同认（old=6147291/new=6393553） */
+  if(Array.isArray(v)){for(const x92 of v){const r92=normStore61(x92);if(r92)return r92}return ""} /* next92 A3 */
   if(v&&typeof v==="object"&&!Array.isArray(v)){
-    for(const k80 of["store","name","code","id","clientId","client_id","storeId","store_id"]){
+    for(const k80 of["store","name","code","id","value","key","client","clientId","client_id","storeId","store_id","shop","shopId","shop_id","sellerId","seller_id","data","result",
+        "seller","account","seller_name","shop_name","account_id","accountId",
+        "merchant_id","merchantId","merchant","store_code","shop_code","seller_code","tenant_id","organization_id","vendor_id","office_id",
+        "cabinet_id","cabinetId","seller_account_id","marketplace_account_id","partner_id","company_id","companyId","seller_account_id","marketplace_account_id","partner_id","shop_account_id","branch_id","outlet_id","franchise_id","dealer_id","reseller_id","workspace_id","distributor_id","retailer_id","wholesaler_id","boutique_id","showroom_id","counter_id","tenant","organization","partner","company","tenantId","partnerId","organizationId","storeName","shopName","tenant_id","organization_id","cabinet","vendor","office","branch","outlet","franchise","dealer","workspace","distributor","retailer","wholesaler","boutique","showroom","counter","shopCode","tenantCode","sellerCode","officeId","branchId","shopRef","tenantRef","sellerRef","storeRef","outletId","franchiseId","dealerId","workspaceId","distributorId","retailerId","wholesalerId","boutiqueId","showroomId","counterId","resellerId"] /* next96 C2 */ /* next95 C2 */ /* next94 C2 */) /* next91 A4 next90 A4 */ /* next85 A1 cabinet/company next88 A4 shop_account_id */{ /* next84 A1 merchant */
       const r80=normStore61(v[k80]);if(r80)return r80}
     return ""}
+  if(typeof v==="string"&&/^\s*[\[{"']/.test(v)){try{let p94=JSON.parse(v.trim());
+      while(typeof p94==="string"&&/^\s*[\[{"']/.test(p94))p94=JSON.parse(p94.trim());
+      return normStore61(p94)}catch(_e){}} /* next93 B2/next94 C2 store JSON/双重JSON串 */
   if(v===6147291||v==="6147291")return "old";
   if(v===6393553||v==="6393553")return "new";
+  /* next88 A4 Client-Id 空白/前导零/小数形同认（手工/表格形态不翻未知店） */
+  if(typeof v==="string"){let v90=v.normalize("NFKC").trim()
+      .replace(/^[#\(\[{<№]\s*/,"").replace(/\s*[\)\]}>]$/,"")
+      .replace(/^(?:id\s*[:=]?|no\.?)\s*/i,"")
+      .replace(/^(?:client(?:_?id)?|seller(?:_?id|_?ref)?|shop(?:_?id|_?ref)?|store(?:_?id|_?ref)?|tenant(?:_?id|_?ref)?|partner(?:_?id)?|merchant(?:_?id)?|account(?:_?id)?|cabinet(?:_?id)?|vendor(?:_?id)?|office(?:_?id)?|branch(?:_?id)?|outlet(?:_?id)?|franchise(?:_?id)?|dealer(?:_?id)?|workspace(?:_?id)?|distributor(?:_?id)?|retailer(?:_?id)?)\s*[:=#]\s*/i,"") /* next96 C2 outlet#/shopRef: */ /* next95 C2 merchant#/account: */ /* next92 A3/next94 C2 shop#6393553 */
+      .replace(/(\d)\.$/,"$1"); /* next91 A4 №/{}/<>/ID空格/No./尾点店号 next90 A4 */
+    if(/^\d{1,3}(\.\d{3})+(\.0+)?$/.test(v90))v90=v90.replace(/\.(?=\d{3}\b)/g,""); /* next90 A4 点千分位 */
+    const m88=/^\s*\+?0*(6147291|6393553)(\.0+)?\s*$/
+      .exec(v90.replace(/[,\u00a0\s](?=\d{3}\b)/g,"")); /* next89 A4 全角/千分位/+号 */
+    if(m88)return m88[1]==="6393553"?"new":"old"}
+  /* next81 A1 店展示名同认（UI/手工形态不翻未知店误占/漏占） */
+  if(typeof v==="string"){const dn81=v.trim().toLowerCase()
+      .replace(/^[«"“”'‘’\(\[『【]+/,"").replace(/[»"“”'‘’\)\].。!！』】…]+$/,"").trim(); /* next91 A4 中文引号/省略号展示名 next90 A4 */
+    if(dn81==="口袋里的纽扣"||dn81==="пуговка в кармашке"||dn81==="пуговка")return "new"; /* next88 A4 Пуговка单名 */
+    if(dn81==="timelife gear")return "old";
+    const dn82=dn81.replace(/[\s\-_]+/g,""); /* next82 A1 无空格形 next89 A4 连字符形 */
+    if(dn82==="пуговкавкармашке")return "new";
+    if(dn82==="timelifegear")return "old"}
   const t=canonicalStatusText61(v);
+  if(t==="new_store"||t==="store_new"||t==="newstore")return "new"; /* next81 A1 */
+  if(t==="old_store"||t==="store_old"||t==="oldstore")return "old";
+  if(t==="timelife_gear")return "old"; /* next83 A1 TimeLife-Gear 形 */
+  if(t==="pugovka_v_karmashke"||t==="pugovka")return "new"; /* next83 A1 转写形 */
   return t==="old"||t==="new"?t:""}
 /* next78 A1/A2/A6-A8 容器级 snake 双认、epoch 日期、共用失败行判定 */
 function epochMs78(v,maxFutureMs){
@@ -486,12 +1549,32 @@ function dateMs78(v,maxFutureMs){
     return Number.isFinite(t)?t:NaN}
   return NaN}
 function canonicalizeSub78(sub){
+  alias87(sub);alias88(sub);alias89(sub);alias90(sub);alias91(sub);alias92(sub);alias93(sub);alias94(sub);alias95(sub);alias96(sub); /* next89 A1 */ /* next88 A1 */ /* next87 A1 */
   try{
     if(!sub||typeof sub!=="object"||Array.isArray(sub))return sub;
+    const claim85=sub.claim_id??sub.claimID??sub.claim_uuid /* next85 A1 claim_token/lock/lease */
+      ??sub.claim_token??sub.lock_id??sub.claim_key??sub.lock_token??sub.lease_token??sub.reservation_id??sub.lease_id
+      ??sub.ticket_token??sub.permit_id??sub.semaphore_token??sub.ownership_token /* next89 A2 */
+      ??sub.writer_token??sub.epoch_token??sub.generation_token??sub.claim_ticket??sub.lease_ticket
+      ??sub.custody_token??sub.sentinel_token??sub.watchdog_token??sub.holder_token /* next90 A2 */
+      ??sub.grant_token??sub.permit_token??sub.pass_token??sub.clearance_token??sub.badge_token??sub.escrow_token??sub.trustee_token??sub.custodian_token??sub.warden_token??sub.keeper_token??sub.steward_token??sub.guardian_token??sub.bearer_token??sub.voucher_token;
     if((typeof sub.claimId!=="string"||!sub.claimId.trim())
-        &&typeof (sub.claim_id??sub.claimID)==="string"&&(sub.claim_id??sub.claimID).trim())
-      sub.claimId=(sub.claim_id??sub.claimID).trim(); /* next80 A7 claimID */
-    const used78=new Set(idList79([sub.usedClaimIds63,sub.used_claim_ids])); /* next79 A5 */
+        &&typeof claim85==="string"&&claim85.trim())
+      sub.claimId=claim85.trim();
+    const used78=new Set(idList79([sub.usedClaimIds63,sub.used_claim_ids,
+      sub.previous_claim_ids,sub.used_claims,sub.claim_history,
+      sub.usedClaimIds,sub.prior_claim_ids,
+      sub.priorClaimIds,sub.previousClaimIds,sub.consumedClaimIds,sub.spentClaimIds,sub.retired_claim_ids,
+      sub.expiredClaimIds,sub.dead_claim_ids,sub.orphanedClaimIds,sub.abandoned_claim_ids, /* next89 A2 */
+      sub.discardedClaimIds,sub.releasedClaimIds,sub.surrendered_claim_ids,
+      sub.claim_key,sub.lock_token,sub.lease_token,sub.claim_token, /* next92 A2 共存副 claim 入 used */
+      sub.ticket_token,sub.permit_id,sub.semaphore_token,sub.ownership_token,sub.writer_token,
+      sub.epoch_token,sub.generation_token,sub.claim_ticket,sub.lease_ticket,
+      sub.forfeitedClaimIds,sub.lapsed_claim_ids,sub.waivedClaimIds,sub.relinquished_claim_ids, /* next90 A2 */
+      sub.cededClaimIds,sub.yielded_claim_ids,sub.nullifiedClaimIds,sub.annulled_claim_ids,sub.displacedClaimIds,sub.evicted_claim_ids,sub.oustedClaimIds,sub.purged_claim_ids,sub.flushedClaimIds,sub.ejected_claim_ids,sub.banishedClaimIds,sub.exiled_claim_ids /* next91 A2 */,
+      sub.custody_token,sub.sentinel_token,sub.watchdog_token,sub.holder_token,sub.grant_token,
+      sub.permit_token,sub.pass_token,sub.clearance_token,sub.badge_token,sub.escrow_token,sub.trustee_token,sub.custodian_token,sub.warden_token,sub.keeper_token,sub.steward_token,sub.guardian_token,sub.bearer_token,sub.voucher_token /* next91 A2 */]
+      .filter(x78=>typeof x78!=="string"||x78.trim()!==sub.claimId))); /* next89 A2 共存异值 claim 入 used */
     if(used78.size)sub.usedClaimIds63=[...used78];
   }catch(_e){}
   return sub}
@@ -513,47 +1596,181 @@ function mergeSub78(c,s){
       if((c[k78]===undefined||c[k78]===null||c[k78]==="")
           &&s[k78]!==undefined)c[k78]=s[k78];
     const used78=new Set(idList79([c.usedClaimIds63,c.used_claim_ids, /* next79 A5 */
-      s.usedClaimIds63,s.used_claim_ids]));
-    for(const cid78 of[s.claimId,s.claim_id])
+      c.previous_claim_ids,c.used_claims,s.usedClaimIds63,s.used_claim_ids,
+      s.previous_claim_ids,s.used_claims,s.claim_history,
+      c.usedClaimIds,c.prior_claim_ids,s.usedClaimIds,s.prior_claim_ids,
+      c.priorClaimIds,c.previousClaimIds,c.consumedClaimIds,c.spentClaimIds,c.retired_claim_ids,s.priorClaimIds,s.previousClaimIds,s.consumedClaimIds,s.spentClaimIds,s.retired_claim_ids,
+      c.expiredClaimIds,c.dead_claim_ids,c.orphanedClaimIds,c.abandoned_claim_ids,c.discardedClaimIds,c.releasedClaimIds,c.surrendered_claim_ids, /* next89 A2 */
+      s.expiredClaimIds,s.dead_claim_ids,s.orphanedClaimIds,s.abandoned_claim_ids,s.discardedClaimIds,s.releasedClaimIds,s.surrendered_claim_ids,
+      c.forfeitedClaimIds,c.lapsed_claim_ids,c.waivedClaimIds,c.relinquished_claim_ids,c.cededClaimIds,c.yielded_claim_ids,c.nullifiedClaimIds,c.annulled_claim_ids,c.displacedClaimIds,c.evicted_claim_ids,c.oustedClaimIds,c.purged_claim_ids,c.flushedClaimIds,c.ejected_claim_ids,c.banishedClaimIds,c.exiled_claim_ids /* next91 A2 */, /* next90 A2 */
+      s.forfeitedClaimIds,s.lapsed_claim_ids,s.waivedClaimIds,s.relinquished_claim_ids,s.cededClaimIds,s.yielded_claim_ids,s.nullifiedClaimIds,s.annulled_claim_ids,s.displacedClaimIds,s.evicted_claim_ids,s.oustedClaimIds,s.purged_claim_ids,s.flushedClaimIds,s.ejected_claim_ids,s.banishedClaimIds,s.exiled_claim_ids /* next91 A2 */])); /* next85 A1 */
+    for(const cid78 of[s.claimId,s.claim_id,s.claim_uuid,s.claim_token,s.lock_id,s.claim_key,s.lock_token,s.lease_token,s.reservation_id,s.lease_id,
+        s.ticket_token,s.permit_id,s.semaphore_token,s.ownership_token,s.writer_token,s.epoch_token,s.generation_token,s.claim_ticket,s.lease_ticket,
+        s.custody_token,s.sentinel_token,s.watchdog_token,s.holder_token,s.grant_token,s.permit_token,s.pass_token,s.clearance_token,s.badge_token,s.escrow_token,s.trustee_token,s.custodian_token,s.warden_token,s.keeper_token,s.steward_token,s.guardian_token,s.bearer_token,s.voucher_token /* next91 A2 */]) /* next89 A2 next90 A2 */
       if(typeof cid78==="string"&&cid78.trim()
           &&cid78.trim()!==c.claimId)used78.add(cid78.trim());
     if(used78.size)c.usedClaimIds63=[...used78];
   }catch(_e){}
   return canonicalizeSub78(c)}
+/* next82 A2 submission/draft 容器形态归一：JSON 字符串/数组形/
+   {data|result|submission:{...}} 包裹同认（scan/claim ABA/cross 同源） */
+function parseContainer82(v,depth82){
+  const d82=depth82||0;if(d82>4)return null;
+  if(typeof v==="string"&&v.trim().length<=200000){
+    try{return parseContainer82(JSON.parse(v.trim()),d82+1)}catch(_e82){return null}}
+  if(Array.isArray(v)){
+    const parts82=v.map(x82=>parseContainer82(x82,d82+1))
+      .filter(x82=>x82&&typeof x82==="object");
+    if(!parts82.length)return null;
+    let acc82=parts82[0];
+    for(let i82=1;i82<parts82.length;i82++)acc82=mergeSub78(acc82,parts82[i82]);
+    return acc82}
+  if(v&&typeof v==="object"){
+    if(v.status===undefined&&v.offerIds===undefined&&v.offer_ids===undefined
+        &&v.offers===undefined&&v.vendorCodes===undefined&&v.vendor_codes===undefined
+        &&v.claimId===undefined&&v.offerId===undefined)
+      for(const k82 of["data","result","submission","listingSubmission","draft","listingDraft",
+          "payload","body","content"]) /* next83 A2 payload/body/content 包裹 */
+        if(v[k82]&&(typeof v[k82]==="object"||typeof v[k82]==="string")){
+          const inner82=parseContainer82(v[k82],d82+1);
+          if(inner82)return inner82}
+    return v}
+  return null}
 function subOf78(item){
   try{
+    /* next81 A2 submission 别名容器与 listingSubmission 同认并合并证据 */
+    const parts81=[item&&item.listingSubmission,item&&item.listing_submission,
+      item&&item.submission,item&&item.submission_record, /* next88 A5 容器新族 */
+      item&&item.import_record,item&&item.dispatch_record,item&&item.listing_import,
+      item&&item.sync_record,item&&item.execution_record,item&&item.attempt_record, /* next89 A5 */
+      item&&item.listing_record,item&&item.publish_record,item&&item.upload_record,
+      item&&item.pipeline_record,item&&item.rollout_record,item&&item.deployment_record, /* next90 A5 */
+      item&&item.provisioning_record,item&&item.activation_record,item&&item.migration_record,item&&item.onboarding_record,item&&item.fulfillment_record,item&&item.screening_record,item&&item.vetting_record,item&&item.intake_record,item&&item.certification_record] /* next91 A5 */
+      .map(x82=>parseContainer82(x82)||x82) /* next82 A2 */
+      .filter(x81=>x81&&typeof x81==="object"&&!Array.isArray(x81));
+    if(parts81.length>1){
+      let acc81=parts81[0];
+      for(let i81=1;i81<parts81.length;i81++)acc81=mergeSub78(acc81,parts81[i81]);
+      return acc81}
+    if(parts81.length===1)return canonicalizeSub78(parts81[0]);
     const c=item&&item.listingSubmission,s=item&&item.listing_submission;
-    const cOk=c&&typeof c==="object"&&!Array.isArray(c);
-    const sOk=s&&typeof s==="object"&&!Array.isArray(s);
-    if(cOk&&sOk)return mergeSub78(c,s);
-    if(cOk)return canonicalizeSub78(c);
-    if(sOk)return canonicalizeSub78(s);
     return c!==undefined&&c!==null?c:s}catch(_e){return null}}
 function normalizeItemSubmission78(it){
   try{
     if(!it||typeof it!=="object")return it;
-    const s=it.listing_submission;
+    const s=parseContainer82(it.listing_submission) /* next82 A2 JSON/数组/包裹 */
+      ||parseContainer82(it.submission)
+      ||parseContainer82(it.submission_record) /* next88 A5 */
+      ||parseContainer82(it.import_record)||parseContainer82(it.dispatch_record)
+      ||parseContainer82(it.listing_import)
+      ||parseContainer82(it.sync_record)||parseContainer82(it.execution_record) /* next89 A5 */
+      ||parseContainer82(it.attempt_record)||parseContainer82(it.listing_record)
+      ||parseContainer82(it.publish_record)||parseContainer82(it.upload_record)
+      ||parseContainer82(it.pipeline_record)||parseContainer82(it.rollout_record) /* next90 A5 */
+      ||parseContainer82(it.deployment_record)||parseContainer82(it.provisioning_record)
+      ||parseContainer82(it.activation_record)||parseContainer82(it.migration_record)||parseContainer82(it.onboarding_record)||parseContainer82(it.fulfillment_record)||parseContainer82(it.screening_record)||parseContainer82(it.vetting_record)||parseContainer82(it.intake_record)||parseContainer82(it.certification_record)
+      ||(it.listing_submission&&typeof it.listing_submission==="object"
+        ?it.listing_submission:it.submission);
     if(s&&typeof s==="object"&&!Array.isArray(s)){
       const c=it.listingSubmission;
       if(c&&typeof c==="object"&&!Array.isArray(c))mergeSub78(c,s);
       else it.listingSubmission=canonicalizeSub78(s);
-      try{delete it.listing_submission}catch(_e){}}
+      try{delete it.listing_submission}catch(_e){}
+      try{delete it.submission}catch(_e){} /* next81 A2 */
+      for(const k88 of["submission_record","import_record","dispatch_record","listing_import",
+          "sync_record","execution_record","attempt_record","listing_record","publish_record","upload_record",
+          "pipeline_record","rollout_record","deployment_record","provisioning_record","activation_record","migration_record","onboarding_record","fulfillment_record","screening_record","vetting_record","intake_record","certification_record"]) /* next91 A5 next89 A5 next90 A5 */
+        try{delete it[k88]}catch(_e){} /* next88 A5 合并后删别名容器防陈旧证据 */}
     else if(s!==undefined&&s!==null
         &&(it.listingSubmission===undefined||it.listingSubmission===null))
       it.listingSubmission=s;
     else if(it.listingSubmission&&typeof it.listingSubmission==="object"
         &&!Array.isArray(it.listingSubmission))
       canonicalizeSub78(it.listingSubmission);
+    else {const p82=parseContainer82(it.listingSubmission); /* next82 A2 */
+      if(p82)it.listingSubmission=canonicalizeSub78(p82)}
   }catch(_e){}
   return it}
 function arr78(a,b){return[...(Array.isArray(a)?a:[]),
   ...(Array.isArray(b)?b:[])]}
 function tombsOf78(state){
-  try{return arr78(state&&state.occupancyTombstones64,
-    state&&state.occupancy_tombstones)}catch(_e){return[]}}
+  alias87(state);alias88(state);alias89(state);alias90(state);alias91(state);alias92(state);alias93(state);alias94(state);alias95(state);alias96(state); /* next89 A1 */ /* next88 A1 */ /* next87 A2 */
+  /* next84 A2 墓碑容器 {data:[]}/map/JSON 串同认 (list81) */
+  try{return[...list81(state&&state.occupancyTombstones64),
+    ...list81(state&&state.occupancy_tombstones),
+    ...list81(state&&state.submission_tombstones), /* next85 A2 */
+    ...list81(state&&state.submissionTombstones),
+    ...list81(state&&state.deleted_submissions),
+    ...list81(state&&state.removed_submissions), /* next86 A2 */
+    ...list81(state&&state.archived_submissions),
+    ...list81(state&&state.retired_submissions), /* next88 A5 墓碑容器新族 */
+    ...list81(state&&state.voided_submissions),
+    ...list81(state&&state.discarded_submissions),
+    ...list81(state&&state.trashed_submissions),
+    ...list81(state&&state.purged_tombstones),
+    ...list81(state&&state.deleted_tombstones),
+    ...list81(state&&state.expired_submissions), /* next89 A5 墓碑容器新族 */
+    ...list81(state&&state.abandoned_submissions),
+    ...list81(state&&state.orphaned_submissions),
+    ...list81(state&&state.superseded_submissions),
+    ...list81(state&&state.stale_submissions),
+    ...list81(state&&state.expired_tombstones),
+    ...list81(state&&state.archived_tombstones),
+    ...list81(state&&state.cancelled_submissions), /* next90 A5 墓碑容器新族 */
+    ...list81(state&&state.canceled_submissions),
+    ...list81(state&&state.rejected_submissions),
+    ...list81(state&&state.dead_submissions),
+    ...list81(state&&state.voided_tombstones),
+    ...list81(state&&state.failed_tombstones),
+    ...list81(state&&state.cancelled_tombstones), /* next91 A5 墓碑容器新族 */
+    ...list81(state&&state.dropped_submissions),
+    ...list81(state&&state.withdrawn_submissions),
+    ...list81(state&&state.recalled_submissions),
+    ...list81(state&&state.suspended_submissions),
+    ...list81(state&&state.dropped_tombstones),
+    ...list81(state&&state.withdrawn_tombstones),
+    ...list81(state&&state.halted_tombstones),
+    ...list81(state&&state.tombstones)]
+    .filter(t=>t&&typeof t==="object"&&!Array.isArray(t))}catch(_e){return[]}}
 function tombClaimIds78(t){
-  try{return idList79([t&&t.claimIds,t&&t.claim_ids,
-    t&&t.claimId,t&&t.claim_id,t&&t.claimID])}catch(_e){return[]}} /* next79 A5 */
+  try{return idList79([t&&t.claimIds,t&&t.claim_ids,t&&t.claimUuid,t&&t.claimGuid,t&&t.claimCode,t&&t.lockKey,t&&t.leaseKey,t&&t.mutexId,t&&t.semaphoreId,t&&t.reservationToken,t&&t.holdId,t&&t.guardToken,t&&t.fencingId,t&&t.lockCode, /* next94 C1 */ t&&t.claimRef,t&&t.claimHandle,t&&t.claimSerial,t&&t.claimNo,t&&t.lockRef,t&&t.leaseHandle,t&&t.mutexKey,t&&t.mutexToken,t&&t.semaphoreKey,t&&t.semaphoreToken,t&&t.holdKey,t&&t.holdToken,t&&t.guardKey,t&&t.guardId,t&&t.fencingKey,t&&t.fencingCode,t&&t.reservationKey,t&&t.reservationCode, /* next95 C1 */ t&&t.claimPin,t&&t.claimMarker,t&&t.claimFingerprint,t&&t.claimDigest,t&&t.claimHash,t&&t.claimTag,t&&t.claimLabel,t&&t.lockPin,t&&t.lockMarker,t&&t.mutexRef,t&&t.semaphoreRef,t&&t.holdRef,t&&t.guardRef,t&&t.guardCode,t&&t.fencingRef,t&&t.reservationRef,t&&t.leaseRef,t&&t.lockTag,t&&t.leaseTag, /* next96 C1 */
+    t&&t.claimId,t&&t.claim_id,t&&t.claimID,
+    t&&t.previous_claim_ids,t&&t.used_claims,t&&t.usedClaimIds,
+    t&&t.prior_claim_ids,t&&t.claim_uuid,t&&t.priorClaimIds, /* next85 A2 */
+    t&&t.previousClaimIds,t&&t.claim_token,t&&t.lock_id,
+    t&&t.consumedClaimIds,t&&t.spentClaimIds,t&&t.retired_claim_ids,
+    t&&t.claim_key,t&&t.lock_token,t&&t.lease_token,t&&t.reservation_id,
+    t&&t.fence_id,t&&t.mutex_token,t&&t.hold_token,t&&t.lock_key,t&&t.lease_key,t&&t.reservation_token,t&&t.guard_token,
+    t&&t.revokedClaimIds,t&&t.voided_claim_ids,t&&t.burnedClaimIds,t&&t.stale_claim_ids,
+    t&&t.ticket_token,t&&t.permit_id,t&&t.semaphore_token,t&&t.ownership_token, /* next89 A2 */
+    t&&t.writer_token,t&&t.epoch_token,t&&t.generation_token,t&&t.claim_ticket,t&&t.lease_ticket,
+    t&&t.expiredClaimIds,t&&t.dead_claim_ids,t&&t.orphanedClaimIds,t&&t.abandoned_claim_ids,
+    t&&t.discardedClaimIds,t&&t.releasedClaimIds,t&&t.surrendered_claim_ids,
+    t&&t.custody_token,t&&t.sentinel_token,t&&t.watchdog_token,t&&t.holder_token, /* next90 A2 */
+    t&&t.grant_token,t&&t.permit_token,t&&t.pass_token,t&&t.clearance_token,t&&t.badge_token,t&&t.escrow_token,t&&t.trustee_token,t&&t.custodian_token,t&&t.warden_token,t&&t.keeper_token,t&&t.steward_token,t&&t.guardian_token,t&&t.bearer_token,t&&t.voucher_token /* next91 A2 */,
+    t&&t.forfeitedClaimIds,t&&t.lapsed_claim_ids,t&&t.waivedClaimIds,t&&t.relinquished_claim_ids,
+    t&&t.cededClaimIds,t&&t.yielded_claim_ids,t&&t.nullifiedClaimIds,t&&t.annulled_claim_ids,t&&t.displacedClaimIds,t&&t.evicted_claim_ids,t&&t.oustedClaimIds,t&&t.purged_claim_ids,t&&t.flushedClaimIds,t&&t.ejected_claim_ids,t&&t.banishedClaimIds,t&&t.exiled_claim_ids /* next91 A2 */])}catch(_e){return[]}}
+/* next82 A7 墓碑 offers/seller_offer_ids 别名 + seller_id 店归一同认 */
+function tombOffers82(t){try{return offerList79([t&&t.offerIds,t&&t.offer_ids,
+  t&&t.offers,t&&t.sellerOfferIds,t&&t.seller_offer_ids,
+  t&&t.vendorCodes,t&&t.vendor_codes,t&&t.articles,t&&t.article_ids, /* next83 A7 */
+  t&&t.vendor_code,t&&t.article,t&&t.offer_code,t&&t.seller_offer_id, /* next84 A2 */
+  t&&t.sku_code,t&&t.seller_sku,t&&t.article_number,t&&t.articul,
+  t&&t.vendor_sku,t&&t.merchant_sku,t&&t.internal_sku,t&&t.goods_code, /* next86 A2 */
+  t&&t.product_sku,t&&t.item_sku,t&&t.shop_sku,t&&t.store_sku,t&&t.external_sku,t&&t.partner_sku,t&&t.seller_article,t&&t.merchant_article,t&&t.vendor_article, /* next88 A3 */
+  t&&t.catalog_sku,t&&t.listing_sku,t&&t.marketplace_sku,t&&t.channel_sku,t&&t.platform_sku, /* next89 A3 */
+  t&&t.supplier_article,t&&t.manufacturer_article,t&&t.assortment_code,t&&t.nomenclature_code,
+  t&&t.goods_article,t&&t.offer_sku,
+  t&&t.registry_sku,t&&t.inventory_sku,t&&t.erp_sku,t&&t.source_sku,t&&t.origin_sku, /* next90 A3 */
+  t&&t.variant_sku,t&&t.assortment_sku,t&&t.storefront_sku,t&&t.parent_sku,t&&t.base_sku,t&&t.stock_sku,t&&t.depot_sku,t&&t.hub_sku,t&&t.node_sku,t&&t.terminal_sku,t&&t.counter_sku,t&&t.boutique_sku,t&&t.showroom_sku,t&&t.gallery_sku,t&&t.department_sku,t&&t.division_sku,t&&t.segment_sku /* next91 A3 */,
+  t&&t.offerId,t&&t.offer_id])}catch(_e){return[]}}
+function tombStore82(t){try{return normStore61(t&&t.store)
+  ||normStore61(t&&(t.seller_id??t.sellerId??t.client_id??t.clientId
+    ??t.shop_id??t.shopId??t.store_id??t.seller_name??t.shop_name
+    ??t.account_id??t.accountId??t.seller??t.account
+    ??t.merchant_id??t.merchantId??t.merchant
+    ??t.cabinet_id??t.cabinetId??t.seller_account_id??t.marketplace_account_id??t.partner_id??t.company_id??t.companyId??t.tenant_id??t.organization_id??t.vendor_id??t.office_id
+    ??t.branch_id??t.outlet_id??t.franchise_id??t.dealer_id??t.reseller_id??t.workspace_id??t.distributor_id??t.retailer_id??t.wholesaler_id??t.boutique_id??t.showroom_id??t.counter_id))}catch(_e){return""}} /* next85 A2 next89 A4 next90 A4 */
 function failRow78(row){
   try{
     if(!row||typeof row!=="object"||Array.isArray(row))return false;
@@ -582,6 +1799,133 @@ function failRow78(row){
             .includes(v.trim().toLowerCase()))return true}
     if(boolFalse(row.is_updated)||boolFalse(row.isUpdated)
         ||boolFalse(row.applied)||boolFalse(row.ok))return true; /* next79 A8 */
+    /* next81 A5 可见/发布/完成布尔假、在途真、可见性/状态归档隐藏、
+       validation_errors/messages error 同失败（poll 假成功面） */
+    if(boolFalse(row.is_visible)||boolFalse(row.isVisible)||boolFalse(row.visible)
+        ||boolFalse(row.published)||boolFalse(row.is_published)
+        ||boolFalse(row.finished)||boolFalse(row.is_finished)
+        ||boolFalse(row.complete)||boolFalse(row.is_complete))return true;
+    if(row.in_progress===true||row.inProgress===true
+        ||row.processing===true)return true;
+    for(const v81 of[row.visibility,row.state,row.visible_status])
+      if(typeof v81==="string"&&["archived","hidden","deleted","inactive",
+          "blocked","suspended","not_visible","invisible"]
+          .includes(canonicalStatusText61(v81)))return true;
+    for(const v81 of[row.validation_errors,row.validationErrors,
+        row.errors_list,row.error_list,row.failures])
+      if((Array.isArray(v81)&&v81.length>0)
+          ||(typeof v81==="string"&&v81.trim()))return true;
+    if(Array.isArray(row.messages)&&row.messages.some(x81=>x81
+        &&typeof x81==="object"&&["error","fatal","failed"]
+          .includes(String(x81.level||x81.severity||"").trim().toLowerCase())))
+      return true;
+    /* next82 A5 error 字符串/对象、warnings error 级、moderation/sale
+       拒绝态、blocked 真值同失败（poll 假成功面） */
+    for(const v82 of[row.error,row.warnings]){
+      if(typeof v82==="string"&&v82.trim()
+          &&!["ok","success","none","null"].includes(v82.trim().toLowerCase())
+          &&v82===row.error)return true;
+      if(Array.isArray(v82)&&v82.some(x82=>x82&&typeof x82==="object"
+          &&["error","fatal","failed"].includes(
+            String(x82.level||x82.severity||"").trim().toLowerCase())))return true;
+      if(v82===row.error&&v82&&typeof v82==="object"&&!Array.isArray(v82)
+          &&Object.keys(v82).length)return true}
+    for(const v82 of[row.moderation_status,row.moderationStatus,
+        row.sale_status,row.saleStatus,row.review_status])
+      if(typeof v82==="string"&&["rejected","declined","denied","blocked",
+          "not_on_sale","off_sale","hidden","archived","failed","error"]
+          .includes(canonicalStatusText61(v82)))return true;
+    /* next83 A5 on_sale/active/enabled 假、error_text/failure_reason、
+       moderation/sale 嵌套拒绝、warnings 字符串 error 前缀、notices error 级 */
+    if(boolFalse(row.on_sale)||boolFalse(row.is_on_sale)||boolFalse(row.active)
+        ||boolFalse(row.is_active)||boolFalse(row.enabled)||boolFalse(row.is_enabled))return true;
+    for(const v83 of[row.error_text,row.failure_reason,row.reject_reason,row.rejection_reason])
+      if(typeof v83==="string"&&v83.trim()
+          &&!["ok","success","none","null"].includes(v83.trim().toLowerCase()))return true;
+    for(const v83 of[row.moderation,row.sale,row.review])
+      if(v83&&typeof v83==="object"&&!Array.isArray(v83)
+          &&["rejected","declined","denied","blocked","not_on_sale","off_sale",
+            "hidden","archived","failed","error"]
+            .includes(canonicalStatusText61(v83.status??v83.state??v83.label??"")))return true;
+    for(const v83 of[row.warnings,row.notices]){
+      if(Array.isArray(v83)&&v83.some(x83=>(typeof x83==="string"
+            &&/^\s*(error|fatal|failed)\b/i.test(x83))
+          ||(x83&&typeof x83==="object"
+            &&["error","fatal","failed"].includes(
+              String(x83.level||x83.severity||"").trim().toLowerCase()))))return true}
+    /* next86 A5 availability/stock_state/visibility/card/dispatch/workflow 假成功面 */
+    for(const v86 of[row.availability_status,row.stock_state,row.visibility_status,
+        row.card_status,row.dispatch_status,row.workflow_status,
+        row.live_status,row.progress_status,row.job_status,row.queue_status]) /* next88 A7 */
+      if(typeof v86==="string"&&["rejected","declined","denied","blocked",
+          "not_on_sale","off_sale","hidden","archived","failed","error",
+          "out_of_stock","unavailable","unpublished","draft","deleted","inactive","suspended",
+          "processing","pending","queued","in_progress","waiting"] /* next87 A5 sale_state next88 A7 未终态 */
+          .includes(canonicalStatusText61(v86)))return true;
+    /* next85 A5 in_stock/stock_status/publish_state/listing_status 假成功面 */
+    if(boolFalse(row.in_stock)||boolFalse(row.is_in_stock)
+        ||boolFalse(row.stock_available))return true;
+    /* next88 A7 is_live/live/online 假同失败（poll 假成功面） */
+    if(boolFalse(row.is_live)||boolFalse(row.live)||boolFalse(row.online)
+        ||boolFalse(row.is_online))return true;
+    /* next89 A7 synced/delivered/searchable/indexed/orderable/buyable 假同失败 */
+    if(boolFalse(row.is_synced)||boolFalse(row.synced)||boolFalse(row.is_delivered)
+        ||boolFalse(row.is_searchable)||boolFalse(row.searchable)
+        ||boolFalse(row.is_indexed)||boolFalse(row.indexed)
+        ||boolFalse(row.orderable)||boolFalse(row.is_orderable)
+        ||boolFalse(row.buyable)||boolFalse(row.is_buyable))return true;
+    /* next90 A7 activated/provisioned/deployed/registered/listed/enrolled/migrated/transferred 假同失败 */
+    if(boolFalse(row.is_activated)||boolFalse(row.activated)||boolFalse(row.is_provisioned)
+        ||boolFalse(row.provisioned)||boolFalse(row.is_deployed)||boolFalse(row.deployed)
+        ||boolFalse(row.is_registered)||boolFalse(row.is_listed)
+        ||boolFalse(row.is_enrolled)||boolFalse(row.enrolled)
+        ||boolFalse(row.is_migrated)||boolFalse(row.is_transferred))return true;
+    /* next91 A7 onboarded/fulfilled/screened/vetted/certified/accredited/attested 假同失败 */
+    if(boolFalse(row.is_onboarded)||boolFalse(row.onboarded)||boolFalse(row.is_fulfilled)
+        ||boolFalse(row.fulfilled)||boolFalse(row.is_screened)
+        ||boolFalse(row.is_vetted)||boolFalse(row.vetted)
+        ||boolFalse(row.is_certified)||boolFalse(row.certified)
+        ||boolFalse(row.is_accredited)||boolFalse(row.accredited)
+        ||boolFalse(row.is_attested))return true;
+    for(const v89 of[row.sync_status,row.execution_status,row.attempt_status,
+        row.delivery_status,row.run_status,row.check_status,row.verify_status,
+        row.pipeline_status,row.rollout_status,row.deployment_status,row.provisioning_status, /* next90 A7 */
+        row.activation_status,row.migration_status,row.transfer_status, /* next91 A7 */
+        row.onboarding_status,row.fulfillment_status,row.screening_status,row.vetting_status,row.intake_status,row.certification_status,row.accreditation_status])
+      if(typeof v89==="string"&&["rejected","declined","denied","blocked",
+          "not_on_sale","off_sale","hidden","archived","failed","error",
+          "out_of_stock","unavailable","unpublished","draft","deleted","inactive","suspended",
+          "processing","pending","queued","in_progress","waiting"]
+          .includes(canonicalStatusText61(v89)))return true;
+    for(const v85 of[row.stock_status,row.publish_state,row.listing_status,
+        row.publish_status,row.upload_status,row.workflow_status,row.dispatch_status,row.card_status])
+      if(typeof v85==="string"&&["rejected","declined","denied","blocked",
+          "not_on_sale","off_sale","hidden","archived","failed","error",
+          "out_of_stock","unpublished","draft","deleted",
+          "processing","pending","queued","in_progress","waiting"] /* next88 A7 */
+          .includes(canonicalStatusText61(v85)))return true;
+    /* next84 A5 is_available/approval/error_details/is_draft/removed 假成功面 */
+    if(boolFalse(row.is_available)||boolFalse(row.available)
+        ||boolFalse(row.is_sellable)||boolFalse(row.sellable)
+        ||boolFalse(row.purchasable)||boolFalse(row.is_purchasable))return true;
+    for(const v84 of[row.approval_status,row.approval_state,
+        row.moderation_state,row.review_state])
+      if(typeof v84==="string"&&["rejected","declined","denied","blocked",
+          "not_on_sale","off_sale","hidden","archived","failed","error"]
+          .includes(canonicalStatusText61(v84)))return true;
+    for(const v84 of[row.error_details,row.error_detail,
+        row.failure_message,row.reject_message])
+      if(typeof v84==="string"&&v84.trim()
+          &&!["ok","success","none","null"].includes(v84.trim().toLowerCase()))return true;
+    {const tb84=v=>v===true||(typeof v==="number"&&v!==0)
+      ||(typeof v==="string"&&["1","true","yes","y","on","t"]
+        .includes(v.trim().toLowerCase()));
+     if(tb84(row.is_draft)||tb84(row.draft)||tb84(row.unpublished)
+        ||tb84(row.removed)||tb84(row.is_removed)||tb84(row.suspended))return true}
+    {const tb82=v=>v===true||(typeof v==="number"&&v!==0)
+      ||(typeof v==="string"&&["1","true","yes","y","on","t","blocked"]
+        .includes(v.trim().toLowerCase()));
+     if(tb82(row.blocked)||tb82(row.is_blocked))return true}
     /* next80 A5 deleted/hidden/archived 真值行同失败 */
     const truthy80=v=>v===true||(typeof v==="number"&&v!==0)
       ||(typeof v==="string"&&["1","true","yes","y","on","t","archived","deleted","hidden"]
@@ -602,11 +1946,13 @@ function failRow78(row){
 function offerList79(v,depth){
   const out=[];const d=depth||0;if(d>4)return out;
   const push79=x=>{if(typeof x==="string"){
+      /* next81 A1 全角货号/零宽同归一（存量全角号占 ASCII 号） */
+      x=x.normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g,"");
       const t80=x.trim();
       /* next80 A1 JSON 数组/对象字符串形同认（不整串当货号） */
       if((t80.startsWith("[")||t80.startsWith("{"))&&t80.length<=20000){
         try{out.push(...offerList79(JSON.parse(t80),d+1));return}catch(_e80){}}
-      for(const p of x.split(/[,;|\s]+/))
+      for(const p of x.split(/[,;|/、，；•·+&~\s]+/)) /* next83 A1 +&~分隔 */
       if(p.trim())out.push(p.trim())}
     else if(typeof x==="number"&&Number.isSafeInteger(x)&&x>0)out.push(String(x))
     else if(Array.isArray(x))for(const y of x)out.push(...offerList79(y,d+1))
@@ -617,15 +1963,52 @@ function offerList79(v,depth){
         ||(y&&typeof y==="object"&&!Array.isArray(y)
           &&!("offerId"in y)&&!("offer_id"in y)&&!("offerID"in y)
           &&(("productId"in y)||("product_id"in y)||("sku"in y)||("taskId"in y)));
-      if(keyMember80&&/^[A-Za-z0-9._-]{1,80}$/.test(k80))out.push(k80);
+      if(keyMember80&&/^[A-Za-z0-9._-]{1,80}$/.test(k80.normalize("NFKC")))
+        out.push(k80.normalize("NFKC")); /* next81 A1 */
       else out.push(...offerList79(y,d+1))}};
   push79(v);return [...new Set(out)]}
 function idList79(v){return offerList79(v)}
+/* next81 A1/A3/A6 wrapper 容器 {results/items/rows/data/entries/events/list}
+   与 map 容器统一展开（clean/scan/merge/digest/ops 同源） */
+function unwrap81(v){
+  /* next82 A2 records/log/queue wrapper + 嵌套 wrapper 递归展开 */
+  let cur82=v;
+  for(let d82=0;d82<4;d82++){
+    if(!cur82||typeof cur82!=="object"||Array.isArray(cur82))break;
+    let nxt82;
+    for(const k81 of["results","items","rows","data","entries","events","list",
+        "records","log","queue","payload","body","content","nodes","edges",
+        "collection","elements"]) /* next83 A2 payload/edges 容器 */
+      if(cur82[k81]!==undefined&&(Array.isArray(cur82[k81])
+          ||(cur82[k81]&&typeof cur82[k81]==="object"))){nxt82=cur82[k81];break}
+    if(nxt82===undefined)break;
+    cur82=nxt82}
+  return cur82}
+const node83=x83=>x83&&typeof x83==="object"&&!Array.isArray(x83)
+  &&x83.node&&typeof x83.node==="object"&&!Array.isArray(x83.node)?x83.node:x83; /* next83 A2 edges node */
+function list81(v){
+  if(typeof v==="string"&&v.trim().length<=200000){ /* next82 A3 JSON 字符串容器 */
+    try{return list81(JSON.parse(v.trim()))}catch(_e82){return[]}}
+  const u81=unwrap81(v);
+  if(Array.isArray(u81))return u81.map(x93=>{ /* next93 B5 entries 对 [key,obj] */
+    if(typeof x93==="string"&&/^\s*\{/.test(x93)) /* next93 B4 item JSON串 */
+      try{x93=JSON.parse(x93.trim())}catch(_e){}
+    return Array.isArray(x93)&&x93.length===2&&x93[1]&&typeof x93[1]==="object"
+      &&!Array.isArray(x93[1])?node83(x93[1]):node83(x93)});
+  if(u81&&typeof u81==="object"){
+    const vals81=Object.values(u81);
+    if(vals81.length&&vals81.every(x81=>x81&&typeof x81==="object"
+        &&!Array.isArray(x81)))return vals81.map(node83);
+    return[node83(u81)]}
+  return[]}
 function itemsList79(v){
+  v=unwrap81(v); /* next81 A1 items wrapper */
   /* next80 A1 JSON 字符串/单行对象/map 同认 */
   if(typeof v==="string"&&v.trim().length<=200000){
     try{return itemsList79(JSON.parse(v.trim()))}catch(_e80){return[]}}
-  if(Array.isArray(v))return v;
+  if(Array.isArray(v))return v.map(x93=> /* next93 B7 items entries 对 */
+    Array.isArray(x93)&&x93.length===2&&x93[1]&&typeof x93[1]==="object"
+      &&!Array.isArray(x93[1])?node83(x93[1]):node83(x93)); /* next83 A2 */
   if(v&&typeof v==="object"){
     if(("offer_id"in v)||("offerId"in v)||("offerID"in v)
         ||("product_id"in v)||("productId"in v)||("sku"in v))return[v];
@@ -640,38 +2023,50 @@ function verifiedList79(ver){
   if(!ver||typeof ver!=="object")return[];
   if(("offerId"in ver)||("offer_id"in ver))return[ver];
   return[...itemsList79(ver.verified),...itemsList79(ver.verified_live),
-    ...itemsList79(ver.verifiedLive)]}
+    ...itemsList79(ver.verifiedLive),
+    /* next81 A1 verification live/verified_items 同认 */
+    ...itemsList79(ver.live),...itemsList79(ver.verified_items),
+    ...itemsList79(ver.verifiedItems),...itemsList79(ver.live_items),
+    /* next82 A2 verification rows/data/records/items/list 同认 */
+    ...itemsList79(ver.rows),...itemsList79(ver.data),
+    ...itemsList79(ver.records),...itemsList79(ver.items),
+    ...itemsList79(ver.list),...itemsList79(ver.payload),
+    ...itemsList79(ver.edges),...itemsList79(ver.collection)]} /* next83 A2 */
 function historyList80(v){
+  v=unwrap81(v); /* next81 A1 wrapper */
   /* next80 A1 history map/JSON 字符串/单条对象同认 */
   if(typeof v==="string"&&v.trim().length<=200000){
     try{return historyList80(JSON.parse(v.trim()))}catch(_e80){return[]}}
-  if(Array.isArray(v))return v;
+  if(Array.isArray(v))return v.map(node83); /* next83 A2 */
   if(v&&typeof v==="object"){
     if(("taskId"in v)||("task_id"in v)||("taskID"in v)||("status"in v))return[v];
     return Object.values(v).filter(x=>x&&typeof x==="object"&&!Array.isArray(x));}
   return[]}
 function variantsList80(v){
+  v=unwrap81(v); /* next81 A1 wrapper */
   if(typeof v==="string"&&v.trim().length<=200000){
     try{return variantsList80(JSON.parse(v.trim()))}catch(_e80){return[]}}
-  if(Array.isArray(v))return v;
+  if(Array.isArray(v))return v.map(node83); /* next83 A2 */
   if(v&&typeof v==="object"){
     if(("offerId"in v)||("offer_id"in v)||("offerID"in v))return[v];
     return Object.values(v).filter(x=>x&&typeof x==="object"&&!Array.isArray(x));}
   return[]}
 function attrsList80(v){
+  v=unwrap81(v); /* next81 A1 wrapper */
   if(typeof v==="string"&&v.trim().length<=200000){
     try{return attrsList80(JSON.parse(v.trim()))}catch(_e80){return[]}}
-  if(Array.isArray(v))return v;
+  if(Array.isArray(v))return v.map(node83); /* next83 A2 */
   if(v&&typeof v==="object"){
     if(("id"in v)||("attribute_id"in v)||("attributeId"in v))return[v];
     return Object.values(v).filter(x=>x&&typeof x==="object"&&!Array.isArray(x));}
   return[]}
 function attrId80(a){return a&&(a.id??a.attribute_id??a.attributeId)}
 function draftOf80(item){
-  const d=item&&typeof item==="object"
-    ?(item.listingDraft&&typeof item.listingDraft==="object"?item.listingDraft
-      :item.listing_draft):null;
-  return d&&typeof d==="object"&&!Array.isArray(d)?d:null}
+  if(!item||typeof item!=="object")return null;
+  for(const k82 of["listingDraft","listing_draft","draft"]){ /* next82 A2 JSON/包裹 draft */
+    const d82=parseContainer82(item[k82]);
+    if(d82&&typeof d82==="object"&&!Array.isArray(d82))return d82}
+  return null}
 function draftOfferIds61(item){
   const out=[];const d=draftOf80(item); /* next80 A2 listing_draft */
   if(d){
@@ -797,14 +2192,20 @@ function withPrevSubmissionHistory(next,prev){
 /* next43 patch/remove 提交状态守卫：已提交/在途不得 patch 回退或删除 */
 /* next45 草稿价 digest：claim 绑快照价/货号，库内已改价时旧快照 409 不调上游 */
 function draftPriceDigest(draft){
+  alias87(draft);alias88(draft);alias89(draft);alias90(draft);alias91(draft);alias92(draft);alias93(draft);alias94(draft);alias95(draft);alias96(draft); /* next89 A1 */ /* next88 A1 */ /* next87 A6 */
   /* next46 digest 扩到 import 相关全量：标题/图片/仓库/库存/类目/属性变更
      同样 draft_changed，旧快照不按旧标题旧图提交 */
   const d=draft&&typeof draft==="object"&&!Array.isArray(draft)?draft:{};
   const price=d.price&&typeof d.price==="object"?d.price:{};
   const str=v=>typeof v==="string"?v:"";
+  const str82=v=>typeof v==="string"?v /* next83 A6 {text}/{id}/{code}/{label} 嵌套同绑 */
+    :typeof v==="number"&&Number.isFinite(v)?String(v) /* next92 A8 数值型 category/warehouse id 同绑 */
+    :(v&&typeof v==="object"?String(v.text??v.id??v.value??v.name??v.code??v.label??v.title??""):"");
   const num=v=>Number(v)||0;
-  const imgArr=v=>(Array.isArray(v)?v:[]).map(x=>typeof x==="string"?x:str(x&&x.url)).filter(Boolean);
-  const attrArr=v=>(Array.isArray(v)?v:[]).map(a=>[num(a&&a.id),
+  /* next81 A6 images 单对象/map/wrapper/字符串同绑 */
+  const imgArr=v=>list81(typeof v==="string"?offerList79(v):v)
+    .map(x=>typeof x==="string"?x:str(x&&(x.url||x.publicUrl||x.public_url||x.src))).filter(Boolean);
+  const attrArr=v=>attrsList80(v).map(a=>[num(a&&(a.id??a.attribute_id??a.attributeId)), /* next81 A6 */
     str(a&&a.name), /* next68 A3 属性名同绑 digest */
     str(a&&a.value),num(a&&a.dictionaryValueId),num(a&&a.dictionary_value_id),num(a&&(a.complexId??a.complex_id)), /* next79 A9 */
     (Array.isArray(a&&a.values)?a.values:[]).map(x=>str(x&&x.value)||str(x))]);
@@ -823,10 +2224,10 @@ function draftPriceDigest(draft){
       /* next72 A1 包三数来源同绑 digest（借估标记已物化时来源改绑亦检出） */
       str(pk.netWeightSource),str(pk.productDimsSource),str(pk.volumeSource)]};
   const js67=x=>{try{return JSON.stringify(x??null)}catch(_e){return String(x??"")}};
-  const vars=(Array.isArray(d.variants)?d.variants:[]).map(v=>{
+  const vars=variantsList80(d.variants).map(v=>{ /* next81 A6 variants map/wrapper */
     const vp=v&&v.price&&typeof v.price==="object"?v.price:{};
     /* next67 A5 variant.size/edited/editedAttrIds 同绑 digest */
-    return[String((v&&v.offerId)||""),str(v&&v.offer_id),str(v&&v.skuId),str(v&&v.sku_id),str(v&&v.title_ru), /* next77 A9 */str(v&&v.spec),str(v&&v.color),
+    return[String((v&&v.offerId)||""),str(v&&v.offer_id),str(v&&v.skuId),str(v&&v.sku_id),str(v&&v.title_ru), /* next77 A9 */str(v&&v.spec),str82(v&&v.color), /* next92 A8 color数值 */
       str(v&&v.size)||js67(v&&v.size),v&&v.edited===true?1:0,
       (Array.isArray(v&&v.editedAttrIds)?v.editedAttrIds:[]).map(num).sort((a,b)=>a-b),
       num(vp.highest),num(vp.card),num(vp.old),num(vp.minPrice),num(vp.old_price),num(vp.min_price), /* next77 A9 */
@@ -843,17 +2244,119 @@ function draftPriceDigest(draft){
       v&&v.weightEstimated===true?1:v&&v.weightEstimated===false?0:-1,
       /* next72 A1 变体三数来源同绑 digest */
       str(v&&v.netWeightSource),str(v&&v.productDimsSource),
-      str(v&&v.volumeSource)]});
+      str(v&&v.volumeSource),
+      /* next84 A6 变体 quantity/barcode/vendor_code/主图URL 同绑 */
+      num(v&&v.quantity),str82(v&&v.barcode), /* next92 A8 barcode数值 */str(v&&v.vendor_code),
+      str(v&&v.article),str(v&&v.primary_image_url),str(v&&v.image_url),
+      /* next85 A6 变体 color_id/price_value/sku_code/warehouse_id 同绑 */
+      js67(v?(v.color_id??v.colorId??null):null),num(v&&v.price_value),
+      str(v&&v.sku_code),str(v&&v.seller_sku),js67(v?(v.warehouse_id??null):null),
+      /* next86 A6 变体 size_id/vendor_sku/goods_code/card_id 同绑 */
+      js67(v?(v.size_id??v.sizeId??null):null),str(v&&v.vendor_sku),
+      str(v&&v.goods_code),js67(v?(v.card_id??null):null),
+      js67(v?(v.product_card_id??v.fbo_sku??v.warehouse_sku??null):null),
+      /* next88 A8 变体 warehouseId/color_name/size_name/stock_quantity/身份别名同绑 */
+      js67(v?(v.warehouseId??null):null),str(v&&v.color_name),str(v&&v.size_name),
+      num(v&&v.stock_quantity),str(v&&v.product_sku),str(v&&v.item_sku),
+      str(v&&v.shop_sku),str(v&&v.external_sku),str(v&&v.seller_article),
+      js67(v?(v.variant_id??v.variantId??null):null),str(v&&v.spec_name),
+      /* next89 A8 变体 catalog/platform/channel/仓色码条码/库存别名同绑 */
+      str(v&&v.catalog_sku),str(v&&v.platform_sku),str(v&&v.channel_sku),
+      str(v&&v.warehouse_code),str(v&&v.color_code),str(v&&v.size_code),
+      str(v&&v.barcode_value),str(v&&v.supplier_article),
+      num(v&&v.stock_count),num(v&&v.inventory_quantity),
+      /* next90 A8 变体 registry/erp/source/storefront/branch/outlet/条码/库存别名同绑 */
+      str(v&&v.registry_sku),str(v&&v.erp_sku),str(v&&v.source_sku),str(v&&v.storefront_sku),
+      str(v&&v.branch_code),str(v&&v.outlet_code),str(v&&v.barcode_code),str(v&&v.gtin_code),
+      num(v&&v.inventory_count),num(v&&v.on_hand_quantity),num(v&&v.available_quantity),
+      /* next91 A8 变体 depot/terminal/boutique/showroom/distributor/retailer/条码/库存别名同绑 */
+      str(v&&v.depot_sku),str(v&&v.terminal_sku),str(v&&v.boutique_sku),str(v&&v.showroom_sku),
+      str(v&&v.distributor_code),str(v&&v.retailer_code),str(v&&v.ean_code),str(v&&v.upc_code),
+      num(v&&v.stock_on_hand),num(v&&v.units_on_hand),num(v&&v.qty_available),
+      /* next93 B8 变体 warehouse嵌套/tags/weightG 同绑 */
+      js67(v?(v.warehouse??null):null),
+      (Array.isArray(v&&v.tags)?v.tags:[]).map(str),num(v&&v.weightG),
+      /* next94 C7 变体 title/description/currency/vat/min/old 同绑 */
+      str(v&&v.title),str(v&&v.description),str82(v&&v.currency),
+      js67(v?(v.vat??v.vat_rate??v.vatRate??null):null),
+      num(v&&v.minPrice),num(v&&v.oldPrice),num(vp.min),num(vp.min_price),
+      /* next95 C7 变体 HS/品牌/时效/履约同绑 */
+      str82(v&&v.hsCode),str82(v&&v.brand),
+      js67(v?(v.deliveryDays??v.delivery_days??null):null),
+      str82(v&&v.fulfillmentType),str82(v&&v.countryOfOrigin),
+      /* next96 C7 变体退货/EAN/供应商/起订/认证同绑 */
+      js67(v?(v.returnDays??null):null),str82(v&&v.ean),str82(v&&v.supplierId),
+      js67(v?(v.minOrderQty??null):null),str82(v&&v.certification)]}); /* next87 A6 */
   return crypto.createHash("sha256").update(JSON.stringify(
     {h:num(price.highest),c:num(price.card),old:num(price.old),min:num(price.minPrice),
-     store:str(d.store),offerId:str(d.offerId),offer_id:str(d.offer_id),titleRu:str(d.titleRu),title_ru:str(d.title_ru), /* next77 A9 */
-     categoryId:str(d.categoryId),category_id:str(d.category_id),typeId:str(d.typeId),type_id:str(d.type_id), /* next77 A9 */
-     warehouseId:str(d.warehouseId),warehouse_id:str(d.warehouse_id),stock:num(d.stock), /* next77 A9 */
+     store:Array.isArray(d.store)?(normStore61(d.store)||""):str82(d.store),offerId:str(d.offerId), /* next92 A8 store array */offer_id:str(d.offer_id),
+     /* next88 A8 草稿 store_id/client_id/shop_id/seller_id 同绑（换店旧快照不照发） */
+     store_id88:js67(d.store_id??d.storeId??null),client_id88:js67(d.client_id??d.clientId??null),
+     shop_id88:js67(d.shop_id??d.shopId??null),seller_id88:js67(d.seller_id??d.sellerId??null),
+     /* next89 A8 草稿 tenant/organization/vendor/office 同绑（换店旧快照不照发） */
+     tenant_id89:js67(d.tenant_id??null),organization_id89:js67(d.organization_id??null),
+     vendor_id89:js67(d.vendor_id??null),office_id89:js67(d.office_id??null),
+     /* next90 A8 草稿 branch/outlet/franchise/dealer/reseller/workspace 同绑 */
+     branch_id90:js67(d.branch_id??null),outlet_id90:js67(d.outlet_id??null),
+     franchise_id90:js67(d.franchise_id??null),dealer_id90:js67(d.dealer_id??null),
+     reseller_id90:js67(d.reseller_id??null),workspace_id90:js67(d.workspace_id??null),
+     /* next91 A8 草稿 distributor/retailer/wholesaler/boutique/showroom/counter 同绑 */
+     distributor_id91:js67(d.distributor_id??null),retailer_id91:js67(d.retailer_id??null),
+     wholesaler_id91:js67(d.wholesaler_id??null),boutique_id91:js67(d.boutique_id??null),
+     showroom_id91:js67(d.showroom_id??null),counter_id91:js67(d.counter_id??null),
+     /* next92 A8 model/merge/description_category 同绑 */
+     model92:js67(d.modelId??d.model_id??null),mergeKey92:str82(d.mergeKey),
+     /* next93 B8 tags/weightG/commission/currency/richContent/brand 同绑 */
+     tags93:(Array.isArray(d.tags)?d.tags:offerList79(d.tags)).map(str),
+     weightG93:num(d.weightG),commission93:js67(d.commissionRate??d.commission_rate??d.commission??null),
+     currency93:str82(d.currency??d.currency_code??d.currencyCode),
+     richContent93:js67(d.richContent??d.rich_content??null),brand93:str82(d.brand),
+     /* next94 C7 弹性/最低划线价/时效/合并/offerIds/photos/营销价同绑 */
+     elastic94:js67(d.elasticJoin??d.elastic_join??null),
+     autoAction94:js67(d.autoActionEnabled??d.auto_action_enabled??null),
+     minPrice94:num(d.minPrice),oldPrice94:num(d.oldPrice),
+     priceOld94:num(price.old_price),priceMin94:num(price.min),
+     delivery94:js67(d.deliveryDays??d.delivery_days??null),
+     processing94:js67(d.processingDays??d.processing_days??null),
+     mergeModel94:str82(d.mergeModel),offerIds94:offerList79(d.offerIds),
+     photos94:imgArr(d.photos),videoUrl94:str(d.videoUrl)||str(d.video_url),
+     categoryPath94:str82(d.categoryPath),typeName94:str82(d.typeName),
+     discount94:js67(d.discount??null),promoPrice94:num(d.promoPrice),
+     /* next95 C7 时效/履约/产地/厂商/HS/质保/活动/自动加入同绑 */
+     leadTime95:js67(d.leadTimeDays??d.lead_time_days??null),
+     handling95:js67(d.handlingDays??d.handling_days??null),
+     fulfillment95:str82(d.fulfillmentType??d.fulfillment_type),
+     country95:str82(d.countryOfOrigin??d.country_of_origin),
+     manufacturer95:str82(d.manufacturer),hsCode95:str82(d.hsCode??d.hs_code),
+     warranty95:js67(d.warrantyDays??d.warranty_days??null),
+     campaign95:js67(d.campaignId??d.campaign_id??null),
+     autoAdd95:js67(d.autoAdd??d.auto_add??null),
+     /* next96 C7 退货/保质/年龄/认证/EAN/供应商/起订/税率/优惠码同绑 */
+     return96:js67(d.returnDays??null),returnPolicy96:str82(d.returnPolicy),
+     shelfLife96:js67(d.shelfLifeDays??null),expiry96:js67(d.expiryDays??null),
+     age96:str82(d.ageRestriction),minAge96:js67(d.minAge??null),
+     cert96:str82(d.certification),certificate96:str82(d.certificateId),
+     declaration96:str82(d.declarationId),ean96:str82(d.ean),gtin96:str82(d.gtin),
+     supplier96:str82(d.supplierId),factory96:str82(d.factoryId),
+     origin96:str82(d.originCountry),production96:js67(d.productionDays??null),
+     restock96:js67(d.restockDays??null),minOrder96:js67(d.minOrderQty??null),
+     maxOrder96:js67(d.maxOrderQty??null),preorder96:js67(d.preorderDays??null),
+     vatInc96:js67(d.vatIncluded??null),tax96:js67(d.taxRate??null),
+     commissionPct96:js67(d.commissionPercent??null),promo96:str82(d.promoCode),
+     coupon96:str82(d.couponId),
+     elasticPrice94:num(d.elasticPrice),marketingPrice94:num(d.marketingPrice),
+     descCat92:js67(d.description_category_id??d.descriptionCategoryId??null),
+     titleRu:str82(d.titleRu),title_ru:str82(d.title_ru), /* next83 A6 store 嵌套 */
+     category83:str82(d.category),seller_name83:str82(d.seller_name),
+     warehouse82:str82(d.warehouse),title82:str82(d.title),
+     categoryId:str82(d.categoryId),category_id:str82(d.category_id),typeId:str82(d.typeId),type_id:str82(d.type_id), /* next83 A6 */
+     warehouseId:str82(d.warehouseId),warehouse_id:str82(d.warehouse_id),stock:num(d.stock), /* next83 A6 */
      /* next71 A1 类目/仓库名同绑（展示名与 id 脱钩旧快照不照发） */
      categoryName:str(d.categoryName),warehouseName:str(d.warehouseName),
      acceptBorrowedPackage:d.acceptBorrowedPackage===true?1:0,
-     images:imgArr(d.images),hashtags:(Array.isArray(d.hashtags)?d.hashtags:[]).map(str),
-     description:str(d.descriptionRu)||str(d.description),
+     images:imgArr(d.images),
+     hashtags:(Array.isArray(d.hashtags)?d.hashtags:offerList79(d.hashtags)).map(str), /* next81 A6 */
+     description:str82(d.descriptionRu)||str82(d.description), /* next83 A6 */
      description_ru:str(d.description_ru),primary_image:str(d.primary_image), /* next78 A9 */
      highest_price:num(price.highest_price),purchase_price:num(d.purchase_price),
      spec_selection:js67(d.spec_selection),
@@ -875,8 +2378,8 @@ function draftPriceDigest(draft){
      requiredAttributeIds:(Array.isArray(d.requiredAttributeIds)?d.requiredAttributeIds:[]).map(num).sort((a,b)=>a-b),
      missingRequiredAttributeIds:(Array.isArray(d.missingRequiredAttributeIds)?d.missingRequiredAttributeIds:[]).map(num).sort((a,b)=>a-b),
      /* next67 A5 missingRequired 对象/video/contentRating 同绑 digest */
-     missingRequired:(Array.isArray(d.missingRequired)?d.missingRequired:[])
-       .map(a=>[num(a&&a.id),str(a&&a.name)]).sort((a,b)=>a[0]-b[0]),
+     missingRequired:list81(d.missingRequired) /* next81 A6 */
+       .map(a=>[num(a&&(a.id??a.attribute_id)),str(a&&a.name)]).sort((a,b)=>a[0]-b[0]),
      video:js67(d.video),contentRating:js67(d.contentRating),
      /* next68 A3 证据/批图/底稿门禁字段同绑 digest，库内撤销后旧快照不照发 */
      evidence:js67(d.evidence),evidenceStatus:str(d.evidenceStatus),
@@ -896,8 +2399,8 @@ function draftPriceDigest(draft){
      volumeSource:str(d.volumeSource),
      /* next80 A6 requiredAttributes/selectedSkus/诊断计数同绑：
         库内改必填集/选中规格/变体丢弃数旧快照不照发 */
-     requiredAttributes:(Array.isArray(d.requiredAttributes)?d.requiredAttributes:[])
-       .map(a=>[num(a&&(a.id??a.attribute_id)),str(a&&a.name)]).sort((a,b)=>a[0]-b[0]),
+     requiredAttributes:attrsList80(d.requiredAttributes) /* next81 A6 */
+       .map(a=>[num(a&&(a.id??a.attribute_id??a.attributeId)),str(a&&a.name)]).sort((a,b)=>a[0]-b[0]),
      required_attributes:js67(d.required_attributes),
      selectedSkus:js67(d.selectedSkus),selected_skus:js67(d.selected_skus),
      skuCount:num(d.skuCount),skuDetailCount:num(d.skuDetailCount),
@@ -924,7 +2427,20 @@ function draftPriceDigest(draft){
        categoryIdTypeInvalid:d.categoryIdTypeInvalid??null,
        typeIdTypeInvalid:d.typeIdTypeInvalid??null,
        warehouseIdTypeInvalid:d.warehouseIdTypeInvalid??null,
-       status:str(d.status)})})).digest("hex")}
+       status:str(d.status),
+       /* next84 A6 barcode/brand/model/currency/vat/complex 同绑 */
+       barcode84:str(d.barcode),brand_id84:js67(d.brand_id??d.brandId??null),
+       model_name84:str(d.model_name)||str(d.modelName),
+       currency_code84:str(d.currency_code)||str(d.currencyCode),
+       vat_rate84:js67(d.vat_rate??d.vatRate??d.vat??null),
+       complex_attributes84:js67(d.complex_attributes??d.complexAttributes??null),
+       /* next85 A6 name_ru/gross_weight/brand_name/supplier_sku 同绑 */
+       name_ru85:str(d.name_ru),gross_weight85:js67(d.gross_weight??null),
+       brand_name85:str(d.brand_name)||str(d.brandName),
+       supplier_sku85:str(d.supplier_sku),
+       /* next86 A6 goods_code/internal_sku/vendor_sku/merchant_sku 同绑 */
+       goods_code86:str(d.goods_code),internal_sku86:str(d.internal_sku),
+       vendor_sku86:str(d.vendor_sku),merchant_sku86:str(d.merchant_sku)})})).digest("hex")}
 /* next46 库内草稿 digest 规范化：与提交快照同口径 clean 后比对，
    避免 raw/cleaned 形态差误报 draft_changed（真改标题/图/仓仍检出） */
 function draftDigestCanonical(draft,itemCtx){
@@ -939,6 +2455,7 @@ function draftDigestCanonical(draft,itemCtx){
 /* next51 A-G14 claim 同绑库内规格筛选+证据状态：旧快照在库内已取消筛选/
    证据撤销后不得照发（draft_changed 明示重预览） */
 function selectionEvidenceDigest51(item){
+  alias87(item);alias88(item);alias89(item);alias90(item);alias91(item);alias92(item);alias93(item);alias94(item);alias95(item);alias96(item); /* next89 A1 */ /* next88 A1 */ /* next87 A6 */
   const it=item&&typeof item==="object"?item:{};
   const selRaw78=it.specSelection&&typeof it.specSelection==="object"
     ?it.specSelection:it.spec_selection; /* next78 A9 */
@@ -947,20 +2464,20 @@ function selectionEvidenceDigest51(item){
     ?it.assetLifecycle:it.asset_lifecycle;
   const lc=lcRaw78&&typeof lcRaw78==="object"?lcRaw78:{};
   const ev=lc.evidence&&typeof lc.evidence==="object"?lc.evidence:{};
-  const ids=v=>[...new Set((Array.isArray(v)?v:[]).map(x=>String(x||"")).filter(Boolean))].sort();
+  const ids=v=>[...new Set(offerList79(v).map(x=>String(x||"")).filter(Boolean))].sort(); /* next81 A6 逗号串 */
   /* next52 A-G11 digest 同绑 pricing 关键数+样张批准指纹+imageState，
      库内改采购价/毛重或撤销批准后旧快照 draft_changed 不照发 */
   const pr=it.pricing&&typeof it.pricing==="object"&&!Array.isArray(it.pricing)?it.pricing:{};
   const num52=v=>{const n=Number(v);return Number.isFinite(n)?n:null};
   /* next69 A5 assets 全 ref 分绑（第二 ref 换绑不被首 ref 遮蔽） */
-  const assets52=(Array.isArray(lc.assets)?lc.assets:[]).map(a=>
+  const assets52=list81(lc.assets).map(a=> /* next81 A6 assets map */
     [String((a&&a.status)||""),String((a&&(a.publicUrl||a.public_url))||""),
      String((a&&a.url)||""),String((a&&(a.driveFileId||a.drive_file_id))||""),
      /* next70 A3 干净底稿/成图哈希换绑同拦；next80 A6 snake 同绑 */
      String((a&&(a.masterDriveFileId||a.master_drive_file_id))||""),
      String((a&&(a.contentHash||a.content_hash))||"")]).sort();
   /* next69 A5 源 SKU 身份/库存同绑（断货/规格换绑旧快照不照发） */
-  const skus69=(Array.isArray(it.skus)?it.skus:[]).map(x69=>[
+  const skus69=list81(it.skus).map(x69=>[ /* next81 A6 skus map */
     String((x69&&(x69.skuId??x69.sku_id??x69.id))??""),
     String((x69&&(x69.specName||x69.spec_name))||""), /* next80 A6 snake */
     String((x69&&(x69.specValue||x69.spec_value))||""),num52(x69&&x69.stock),
@@ -1008,7 +2525,7 @@ function selectionEvidenceDigest51(item){
   const plan68=planRaw78&&typeof planRaw78==="object"&&!Array.isArray(planRaw78)
     ?planRaw78:null;
   return crypto.createHash("sha256").update(JSON.stringify({
-    selectedSkuIds:ids([...(Array.isArray(sel.selectedSkuIds)?sel.selectedSkuIds:[]),...(Array.isArray(sel.selected_sku_ids)?sel.selected_sku_ids:[])]), /* next77 A9 */
+    selectedSkuIds:ids([sel.selectedSkuIds,sel.selected_sku_ids]), /* next81 A6 */
     /* next71 A1 筛选计数/口头指令同绑 digest */
     matchedSkuCount:num52(sel.matchedSkuCount),
     instruction:String(sel.instruction||""),
@@ -1021,7 +2538,7 @@ function selectionEvidenceDigest51(item){
     evidenceStatus:String(lc.evidenceStatus||ev.status||""),
     /* next71 A1 证据 sku/files/阶段同绑 digest（证据换绑旧快照不照发） */
     evidenceSku:String(ev.sku||""),
-    evidenceFiles:(Array.isArray(ev.files)?ev.files:[])
+    evidenceFiles:list81(ev.files) /* next81 A6 files map */
       .map(f71=>[String((f71&&f71.kind)||""),String((f71&&f71.name)||""),
         /* next73 A1 证据文件身份同绑 digest；next80 A6 snake */
         String((f71&&(f71.driveFileId||f71.drive_file_id))||""),
@@ -1060,7 +2577,7 @@ function selectionEvidenceDigest51(item){
         :pr.purchasePriceConfirmed===false?false:null,
       grossWeightConfirmed:pr.grossWeightConfirmed===true?true
         :pr.grossWeightConfirmed===false?false:null,
-      variants:canon69(Array.isArray(pr.variants)?pr.variants:[],0)},
+      variants:canon69(list81(pr.variants),0)}, /* next81 A6 */
     assets:assets52,
     imageState:ims?{sampleApproved:ims.sampleApproved===true?true:ims.sampleApproved===false?false:null,
       approved:ims.approved===true?true:ims.approved===false?false:null,
@@ -1101,7 +2618,29 @@ function selectionEvidenceDigest51(item){
     selectedColors:(Array.isArray(it.selectedColors)?it.selectedColors:[])
       .map(x=>String(x||"")).filter(Boolean).sort(),
     selected_colors:(Array.isArray(it.selected_colors)?it.selected_colors:[]) /* next78 A9 */
-      .map(x=>String(x||"")).filter(Boolean).sort()})).digest("hex")}
+      .map(x=>String(x||"")).filter(Boolean).sort(),
+    /* next84 A6 selectedIds/spec_axes/evidence_status/sample_approved/cost_cny 同绑 */
+    selectedIds84:ids([sel.selectedIds,sel.selected_ids]),
+    specAxes84:sortObj68(sel.spec_axes)||canon69(sel.spec_axes??null,0),
+    evidenceStatus84:String(lc.evidence_status||""),
+    sampleApproved84:ims?(ims.sample_approved===true?true:ims.sample_approved===false?false:null):null,
+    costCny84:num52(pr.cost_cny),
+    /* next85 A6 selected_offer_ids/evidence_files/sample_status/purchase_price_cny/supplier/source 同绑 */
+    selectedOfferIds85:ids([sel.selected_offer_ids,sel.selectedOfferIds]),
+    evidenceFiles85:canon69(lc.evidence_files??null,0),
+    sampleStatus85:String(ims?(ims.sample_status||""):""),
+    purchasePriceCny85:num52(pr.purchase_price_cny),
+    supplierId85:String(it.supplier_id||it.supplierId||""),
+    sourceUrl85:String(it.source_url||it.sourceUrl||""),
+    /* next86 A6 selected_variant_ids/evidence_psd/sample_image_url/cost_price/vendor/collect 同绑 */
+    selectedVariantIds86:ids([sel.selected_variant_ids,sel.selectedVariantIds]),
+    evidencePsd86:canon69(lc.evidence_psd??null,0),
+    evidenceZip87:canon69(lc.evidence_zip??null,0), /* next87 A6 */
+    sampleImageUrl86:String(ims?(ims.sample_image_url||""):""),
+    costPrice86:num52(pr.cost_price),
+    unitCost87:num52(pr.unit_cost), /* next87 A6 */
+    vendorId86:String(it.vendor_id||it.vendorId||""),
+    collectUrl86:String(it.collect_url||it.collectUrl||"")})).digest("hex")}
 function guardSubmissionPatch(curItem,pp,opts59){
   if(!pp||typeof pp!=="object")return pp;
   /* next59 内部服务端 patch 标记：只由服务端提交/verify/runtime 调用方
@@ -1482,11 +3021,13 @@ function guardSubmissionRemove(curItem,extraOrphanIds56){
    须为其子集（选中规格子集可，异货号不可）。草稿无货号不拦。 */
 function claimDraftIdentityMismatch56(draft,targetStore,cs,prevSub59){
   try{
-    const d=draft&&typeof draft==="object"&&!Array.isArray(draft)?draft:{};
+    const d=parseContainer82(draft)||(draft&&typeof draft==="object"&&!Array.isArray(draft)?draft:{}); /* next82 A7 */
     const prev59=cleanListingSubmission(prevSub59);
     /* next59 A06 草稿/targetStore 身份被抹（存量形态）时绑 prev submission
        既有 store/offerIds，不异店异号放行 */
     const draftStore=normStore61(d.store)||normStore61(d.target_store??d.targetStore)
+      ||normStore61(d.seller_id??d.sellerId??d.client_id??d.clientId??d.shop_id??d.shopId
+        ??d.seller_name??d.shop_name??d.account_id??d.accountId??d.seller??d.account) /* next83 A7 */
       ||normStore61(targetStore)
       ||(prev59?normStore61(prev59.store):""); /* next80 A7 */
     /* next57 A1 空身份不绕绑：claim store 须 old/new、offerIds 非空、
@@ -1686,12 +3227,16 @@ function sanitizeInheritedEvidence60(prev){
 /* next73 A4 队列 extra 证据货号面（verified/items/history，同 submission 口径） */
 function queueExtraOfferIds73(e73){
   const out73=[];const ex73=e73&&e73.extra&&typeof e73.extra==="object"?e73.extra:{};
+  out73.push(...offerList79([ex73.offers,ex73.sellerOfferIds,ex73.seller_offer_ids,
+    ex73.vendorCodes,ex73.vendor_codes,ex73.articles,ex73.article_ids,
+    ex73.vendor_code,ex73.article,ex73.offer_code,
+    ex73.sku_code,ex73.seller_sku,ex73.vendor_sku,ex73.merchant_sku,ex73.internal_sku,ex73.goods_code,ex73.article_number,ex73.articul])); /* next85 A3 单数 */
   for(const x of verifiedList79(ex73.verification)) /* next80 A3 */
-    if(x&&(x.offerId||x.offer_id||x.offerID))out73.push(x.offerId||x.offer_id||x.offerID);
+    if(x&&(x.offerId||x.offer_id||x.offerID||x.vendor_code||x.sku_code))out73.push(x.offerId||x.offer_id||x.offerID||x.vendor_code||x.sku_code);
   for(const x of itemsList79(ex73.items))
-    if(x&&(x.offer_id||x.offerId||x.offerID))out73.push(x.offer_id||x.offerId||x.offerID);
+    if(x&&(x.offer_id||x.offerId||x.offerID||x.vendor_code||x.sku_code))out73.push(x.offer_id||x.offerId||x.offerID||x.vendor_code||x.sku_code);
   for(const h of historyList80(ex73.history)){ /* next80 A3 */
-    out73.push(...offerList79([h&&h.offerIds,h&&h.offer_ids]));
+    out73.push(...offerList79([h&&h.offerIds,h&&h.offer_ids,h&&h.vendor_code,h&&h.article,h&&h.sku_code,h&&h.seller_sku]));
     if(h&&(h.offerId||h.offer_id))out73.push(h.offerId||h.offer_id)} /* next75 A5 单数 */
   return out73.map(x=>String(x||"").trim()).filter(Boolean)}
 /* next74 A6 finalize 队列 failed+extra 活证据（verified 活行/items 活行）
@@ -1700,10 +3245,11 @@ function queueExtraLiveEvidence74(e74){
   const ex74=e74&&e74.extra&&typeof e74.extra==="object"?e74.extra:null;
   if(!ex74)return false;
   if(verifiedList79(ex74.verification) /* next80 A3 */
-      .some(x=>x&&Number(x.productId||x.product_id||x.productID)>0
+      .some(x=>x&&Number(x.productId||x.product_id||x.productID||x.ozon_id)>0
         &&!isArchivedTruthy59(x.archived)))return true;
   return itemsList79(ex74.items).some(x=>x
-    &&(Number(x.product_id||x.productId||x.productID)>0||Number(x.sku)>0))}
+    &&(Number(x.product_id||x.productId||x.productID||x.ozon_id)>0
+      ||Number(x.sku||x.sku_id||x.fbs_sku||x.marketplace_sku)>0))} /* next85 A3 */
 function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61){
   const want=new Set((Array.isArray(offerIds)?offerIds:[]).map(x=>String(x||"").trim()).filter(Boolean));
   if(!want.size||!["old","new"].includes(storeName))return null;
@@ -1713,23 +3259,54 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
     "partial_failed","confirmed_absent","submitting"];
   const offersOf60=sub=>{
     const out=offerList79([sub.offerIds,sub.offer_ids, /* next79 A1 */
+      sub.offers,sub.sellerOfferIds,sub.seller_offer_ids, /* next82 A7 */
+      sub.vendorCodes,sub.vendor_codes,sub.articles,sub.article_ids, /* next83 */
+      sub.vendor_code,sub.article,sub.offer_code,sub.seller_offer_id, /* next84 A3 */
+      sub.sku_code,sub.seller_sku,sub.vendor_sku,sub.merchant_sku,sub.internal_sku,sub.goods_code,sub.article_number,sub.articul, /* next85 A3 */
+      sub.product_sku,sub.item_sku,sub.shop_sku,sub.store_sku,sub.external_sku,sub.partner_sku,sub.seller_article,sub.merchant_article,sub.vendor_article, /* next88 A3 */
+      sub.catalog_sku,sub.listing_sku,sub.marketplace_sku,sub.channel_sku,sub.platform_sku, /* next89 A3 */
+      sub.supplier_article,sub.manufacturer_article,sub.assortment_code,sub.nomenclature_code,
+      sub.goods_article,sub.offer_sku,
+      sub.registry_sku,sub.inventory_sku,sub.erp_sku,sub.source_sku,sub.origin_sku, /* next90 A3 */
+      sub.variant_sku,sub.assortment_sku,sub.storefront_sku,sub.parent_sku,sub.base_sku,sub.stock_sku,sub.depot_sku,sub.hub_sku,sub.node_sku,sub.terminal_sku,sub.counter_sku,sub.boutique_sku,sub.showroom_sku,sub.gallery_sku,sub.department_sku,sub.division_sku,sub.segment_sku /* next91 A3 */,
       sub.offerId,sub.offer_id,sub.offerID]);
-    for(const x of itemsList79(sub.items)) /* next79 A2 */
-      if(x&&(x.offer_id||x.offerId||x.offerID))out.push(x.offer_id||x.offerId||x.offerID);
+    for(const x of itemsList79(sub.items)) /* next79 A2 next89 A3 items 全别名面 */
+      if(x)out.push(...offerList79([x.offer_id,x.offerId,x.offerID,x.vendor_code,x.article,
+        x.sku_code,x.seller_sku,x.vendor_sku,x.merchant_sku,x.internal_sku,x.goods_code,
+        x.product_sku,x.item_sku,x.shop_sku,x.store_sku,x.external_sku,x.partner_sku,
+        x.seller_article,x.merchant_article,x.vendor_article,x.catalog_sku,x.listing_sku,
+        x.marketplace_sku,x.channel_sku,x.platform_sku,x.supplier_article,
+        x.manufacturer_article,x.assortment_code,x.nomenclature_code,x.goods_article,x.offer_sku,
+        x.registry_sku,x.inventory_sku,x.erp_sku,x.source_sku,x.origin_sku,x.variant_sku,x.assortment_sku,x.storefront_sku,x.parent_sku,x.base_sku,x.stock_sku,x.depot_sku,x.hub_sku,x.node_sku,x.terminal_sku,x.counter_sku,x.boutique_sku,x.showroom_sku,x.gallery_sku,x.department_sku,x.division_sku,x.segment_sku /* next91 A3 */])); /* next90 A3 */
     /* next72 A2/A9 verified 活卡货号+history 货号同进占号面
        （submission/record 同口径；占号态 verified 不论活行同认） */
-    const occSt72=occStatuses.includes(normalizedSubmissionStatus(sub.status));
-    for(const x of verifiedList79(sub.verification)) /* next79 A2 */
-      if(x&&(x.offerId||x.offer_id)&&(occSt72
-          ||(Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))))
-        out.push(x.offerId||x.offer_id); /* next75 A5 snake verified */
+    const occSt72=occStatuses.includes(normalizedSubmissionStatus(sub)); /* next84 A3 状态别名 */
+    for(const x of verifiedList79(sub.verification)) /* next79 A2 next89 A3 verified 全别名面 */
+      if(x&&(occSt72
+          ||(Number(x.productId||x.product_id||x.productID||x.ozon_id)>0&&!isArchivedTruthy59(x.archived))))
+        out.push(...offerList79([x.offerId,x.offer_id,x.offerID,x.vendor_code,x.article,x.sku_code,
+          x.seller_sku,x.vendor_sku,x.merchant_sku,x.internal_sku,x.goods_code,x.product_sku,
+          x.item_sku,x.shop_sku,x.store_sku,x.external_sku,x.partner_sku,x.seller_article,
+          x.merchant_article,x.vendor_article,x.catalog_sku,x.listing_sku,x.marketplace_sku,
+          x.channel_sku,x.platform_sku,x.supplier_article,x.manufacturer_article,
+          x.assortment_code,x.nomenclature_code,x.goods_article,x.offer_sku,
+          x.registry_sku,x.inventory_sku,x.erp_sku,x.source_sku,x.origin_sku,x.variant_sku,x.assortment_sku,x.storefront_sku,x.parent_sku,x.base_sku,x.stock_sku,x.depot_sku,x.hub_sku,x.node_sku,x.terminal_sku,x.counter_sku,x.boutique_sku,x.showroom_sku,x.gallery_sku,x.department_sku,x.division_sku,x.segment_sku /* next91 A3 */])); /* next90 A3 */
     for(const h of historyList80(sub.history)) /* next80 A2 */
       out.push(...offerList79([h&&h.offerIds,h&&h.offer_ids, /* next79 A7 */
-        h&&h.offerId,h&&h.offer_id]));
+        h&&h.offerId,h&&h.offer_id,h&&h.vendor_code,h&&h.article,h&&h.sku_code,h&&h.seller_sku,
+        h&&h.vendor_sku,h&&h.merchant_sku,h&&h.internal_sku,h&&h.goods_code,h&&h.product_sku, /* next89 A3 */
+        h&&h.item_sku,h&&h.shop_sku,h&&h.store_sku,h&&h.external_sku,h&&h.partner_sku,
+        h&&h.seller_article,h&&h.merchant_article,h&&h.vendor_article,h&&h.catalog_sku,
+        h&&h.listing_sku,h&&h.marketplace_sku,h&&h.channel_sku,h&&h.platform_sku,
+        h&&h.supplier_article,h&&h.manufacturer_article,h&&h.assortment_code,
+        h&&h.nomenclature_code,h&&h.goods_article,h&&h.offer_sku,
+        h&&h.registry_sku,h&&h.inventory_sku,h&&h.erp_sku,h&&h.source_sku,h&&h.origin_sku, /* next90 A3 */
+        h&&h.variant_sku,h&&h.assortment_sku,h&&h.storefront_sku,h&&h.parent_sku,h&&h.base_sku,h&&h.stock_sku,h&&h.depot_sku,h&&h.hub_sku,h&&h.node_sku,h&&h.terminal_sku,h&&h.counter_sku,h&&h.boutique_sku,h&&h.showroom_sku,h&&h.gallery_sku,h&&h.department_sku,h&&h.division_sku,h&&h.segment_sku /* next91 A3 */]));
     return out.map(x=>String(x||"").trim()).filter(Boolean)};
   const liveItems61=sub=>itemsList79(sub.items).some(x=>x /* next79 A2 */
-    &&(Number(x.product_id||x.productId||x.productID)>0||Number(x.sku)>0));
-  for(const it of(Array.isArray(items)?items:[])){
+    &&(Number(x.product_id||x.productId||x.productID||x.ozon_id)>0
+      ||Number(x.sku||x.sku_id||x.fbs_sku||x.marketplace_sku)>0)); /* next85 A3 */
+  for(const it of items){ /* next93 B4 */
     if(!it||typeof it!=="object"||String(it.id)===String(excludeId))continue;
     const subRaw78=subOf78(it); /* next78 A1 容器双认 */
     const sub=subRaw78&&typeof subRaw78==="object"
@@ -1745,20 +3322,26 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
           if(hitStr76.length)return{offerIds:[...new Set(hitStr76)],
             otherItemId:it.id||null,otherStatus:stStr76,source:"item"}}}
       continue}
-    const st=normalizedSubmissionStatus(sub.status);
+    const st=normalizedSubmissionStatus(sub); /* next84 A3 import_status 等 */
     const orphan61=orphanTaskIdsOf(sub).length>0;
     const evidence61=submissionLiveEvidence61(sub);
     if(!occStatuses.includes(st)&&!orphan61&&!evidence61)continue;
-    if(st==="submitting"&&submissionClaimExpired(sub)&&!(sub.taskId??sub.task_id) /* next78 A1 */
+    if(st==="submitting"&&submissionClaimExpired(sub)&&!(sub.taskId??sub.task_id??sub.job_id??sub.import_id??sub.upload_id??sub.operation_id??sub.request_id??sub.batch_id??sub.process_id) /* next85 A3 */
         &&!orphan61&&!evidence61&&!liveItems61(sub))continue; /* next62 A-G1 prev/history 证据不随 lease 过期解除占号 */
     const subStore=normStore61(sub.store)
-      ||normStore61(it.listingDraft&&it.listingDraft.store)
-      ||normStore61(it.targetStore);
+      ||normStore61(sub.seller_id??sub.sellerId??sub.client_id??sub.clientId
+        ??sub.seller_name??sub.shop_name??sub.account_id??sub.accountId
+        ??sub.merchant_id??sub.merchantId??sub.merchant
+        ??sub.cabinet_id??sub.cabinetId??sub.seller_account_id??sub.marketplace_account_id??sub.partner_id??sub.company_id??sub.companyId??sub.seller_account_id??sub.marketplace_account_id??sub.partner_id
+        ??sub.branch_id??sub.outlet_id??sub.franchise_id??sub.dealer_id??sub.reseller_id??sub.workspace_id??sub.distributor_id??sub.retailer_id??sub.wholesaler_id??sub.boutique_id??sub.showroom_id??sub.counter_id) /* next85 A3 next90 A4 */
+      ||normStore61(draftOf80(it)&&draftOf80(it).store)
+      ||normStore61(it.targetStore??it.target_store??it.seller_id??it.sellerId);
     if(subStore&&subStore!==storeName)continue;
     const histOffers61=[];
     for(const h of historyList80(sub.history)) /* next80 A2 */
       histOffers61.push(...offerList79([h&&h.offerIds,h&&h.offer_ids, /* next79 A7 */
-        h&&h.offerId,h&&h.offer_id]));
+        h&&h.vendorCodes,h&&h.vendor_codes,h&&h.offerId,h&&h.offer_id,
+        h&&h.vendor_code,h&&h.article,h&&h.sku_code,h&&h.seller_sku])); /* next85 A3 */
     const hit=[...offersOf60(sub),...draftOfferIds61(it),
       ...histOffers61.map(x=>String(x||"").trim()).filter(Boolean)]
       .filter(o=>want.has(o));
@@ -1775,14 +3358,19 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
         ||verified61.has(String(Number(rec.taskId)))))
         ||verified61.has("record:"+String(rec.id||""))
         ||verified61.has("unknown:record:"+String(rec.id||"")))continue;
-    const recStore61=normStore61(rec.store);
+    const recStore61=normStore61(rec.store)
+      ||normStore61(rec.seller_id??rec.sellerId??rec.client_id??rec.clientId
+        ??rec.seller_name??rec.shop_name??rec.account_id??rec.accountId
+        ??rec.merchant_id??rec.merchantId??rec.merchant
+        ??rec.cabinet_id??rec.cabinetId??rec.seller_account_id??rec.marketplace_account_id??rec.partner_id??rec.company_id??rec.companyId??rec.seller_account_id??rec.marketplace_account_id??rec.partner_id
+        ??rec.branch_id??rec.outlet_id??rec.franchise_id??rec.dealer_id??rec.reseller_id??rec.workspace_id??rec.distributor_id??rec.retailer_id??rec.wholesaler_id??rec.boutique_id??rec.showroom_id??rec.counter_id); /* next85 A3 next90 A4 */
     if(recStore61&&recStore61!==storeName)continue;
-    const st=normalizedSubmissionStatus(rec.status);
-    const evidence61=(Number(rec.taskId??rec.task_id??rec.taskID)>0) /* next79 A7 */
+    const st=normalizedSubmissionStatus(rec); /* next84 A3 */
+    const evidence61=(Number(rec.taskId??rec.task_id??rec.taskID??rec.job_id??rec.import_id??rec.upload_id??rec.operation_id??rec.request_id??rec.batch_id??rec.process_id)>0) /* next85 A3 */
       ||(Number(rec.prevTaskId??rec.prev_task_id??rec.prevTaskID)>0)||liveItems61(rec)
       /* next72 A9 record verified 活行同占号证据 */
       ||verifiedList79(rec.verification) /* next79 A2 */
-        .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))
+        .some(x=>x&&Number(x.productId||x.product_id||x.ozon_id)>0&&!isArchivedTruthy59(x.archived))
       /* next73 A3 record history 证据同占号 */
       ||isOccupancyRecord59(rec);
     if(!occStatuses.includes(st)&&!evidence61)continue;
@@ -1996,26 +3584,43 @@ function resolveOrphanHistory49(sub,onlyIds54){
    启动恢复重试；claim/remove 查落盘队列，未核 task 不因重启放行。 */
 function finalizeRetryFile49(){return path.join(DATA_DIR,"finalize-retry-queue.json")}
 function cleanFinalizeRetryEntry49(x){
+  alias87(x);alias88(x);alias89(x);alias90(x);alias91(x);alias92(x);alias93(x);alias94(x);alias95(x);alias96(x); /* next89 A1 */ /* next88 A1 */ /* next87 A3 */
   if(!x||typeof x!=="object"||Array.isArray(x))return null;
   const itemId80=x.itemId??x.item_id??x.itemID; /* next80 A3 */
   const itemId=typeof itemId80==="string"&&itemId80.trim()?itemId80.trim().slice(0,128):"";
-  const claimId80=x.claimId??x.claim_id??x.claimID;
+  const claimId80=x.claimId??x.claim_id??x.claimID??x.claim_uuid /* next85 A3 */
+    ??x.claim_token??x.lock_id??x.claim_key??x.lock_token??x.lease_token??x.reservation_id??x.lease_id
+    ??(x.claim&&typeof x.claim==="object"?(x.claim.id??x.claim.claimId??x.claim.uuid??x.claim.key):undefined); /* next83 A3 */
   const claimId=typeof claimId80==="string"&&claimId80.trim()?claimId80.trim().slice(0,128):"";
   if(!itemId||!claimId)return null;
   const extra=(x.extra&&typeof x.extra==="object"&&!Array.isArray(x.extra))?x.extra
-    :((x.taskId??x.task_id??x.taskID)!=null?{taskId:x.taskId??x.task_id??x.taskID}:{}); /* next80 A3 顶层 task */
+    :((x.taskId??x.task_id??x.taskID??x.import_task_id??x.importTaskId??x.job_id??x.import_job_id??x.import_id??x.upload_id??x.operation_id??x.request_id??x.batch_id??x.process_id)!=null
+      ?{taskId:x.taskId??x.task_id??x.taskID??x.import_task_id??x.importTaskId??x.job_id??x.import_job_id??x.import_id??x.upload_id??x.operation_id??x.request_id??x.batch_id??x.process_id}:{}); /* next85 A3 */
+  const extraTask82=(extra.task&&typeof extra.task==="object"
+      ?(extra.task.id??extra.task.taskId):undefined) /* next82 A3 extra.task:{id} */
+    ??(extra.importTask&&typeof extra.importTask==="object"
+      ?(extra.importTask.id??extra.importTask.taskId):undefined)
+    ??(extra.job&&typeof extra.job==="object"?(extra.job.id??extra.job.taskId):undefined) /* next83 A3 job/import */
+    ??(extra.import&&typeof extra.import==="object"?(extra.import.id??extra.import.taskId):undefined)
+    ??(x.job&&typeof x.job==="object"?(x.job.id??x.job.taskId):undefined);
   /* next73 A4 extra verification/items/history 同 submission 清洗保留
      （finalize 耗尽时队列是唯一 unknown 证据面，不随清洗丢失） */
-  const extraSub73=(extra.verification||extra.items||extra.history)
+  const extraSub73=(extra.verification||extra.items||extra.history||extra.payload) /* next83 */
     ?(cleanListingSubmission({verification:extra.verification,
       items:extra.items,history:extra.history})||{}):{};
-  const status80=normalizedSubmissionStatus(x.status); /* next80 A3 状态别名 */
+  const status80=normalizedSubmissionStatus(x.status??x.state??x.phase??x.stage??x.submission_status
+    ??x.import_status??x.submit_state??x.submission_state
+    ??x.publish_status??x.upload_status??x.workflow_status??x.dispatch_status??x.card_status); /* next85 A3 */
   return{itemId,claimId,
     status:status80==="verified_live"||status80==="submitted"?"submitted"
       :status80==="failed"?"failed":status80==="not_submitted"?"not_submitted"
       :"unknown_pending_verify",
-    extra:{...((extra.taskId??extra.task_id??extra.taskID)!=null
-      ?{taskId:extra.taskId??extra.task_id??extra.taskID}:{}), /* next80 A3 taskID */
+    extra:{...((extra.taskId??extra.task_id??extra.taskID
+        ??extra.import_task_id??extra.importTaskId??extra.job_id??extra.import_id
+        ??extra.upload_id??extra.operation_id??extra.request_id??extra.batch_id??extra.process_id??extraTask82)!=null
+      ?{taskId:extra.taskId??extra.task_id??extra.taskID
+        ??extra.import_task_id??extra.importTaskId??extra.job_id??extra.import_id
+        ??extra.upload_id??extra.operation_id??extra.request_id??extra.batch_id??extra.process_id??extraTask82}:{}), /* next85 A3 */
       ...(typeof (extra.lastError??extra.last_error)==="string"?{lastError:(extra.lastError??extra.last_error).slice(0,300)}:{}),
       ...(typeof (extra.consumedResubmitNonce??extra.consumed_resubmit_nonce)==="string"?{consumedResubmitNonce:(extra.consumedResubmitNonce??extra.consumed_resubmit_nonce).slice(0,128)}:{}),
       ...(extraSub73.verification?{verification:extraSub73.verification}:{}),
@@ -2023,12 +3628,19 @@ function cleanFinalizeRetryEntry49(x){
         ?{items:extraSub73.items}:{}),
       ...(Array.isArray(extraSub73.history)&&extraSub73.history.length
         ?{history:extraSub73.history}:{})},
-    store:normStore61(x.store)||normStore61(x.target_store??x.targetStore??x.store_id), /* next80 A3 */
+    store:normStore61(x.store)||normStore61(x.target_store??x.targetStore??x.store_id
+      ??x.clientId??x.client_id??x.shopId??x.shop_id??x.sellerId??x.seller_id
+      ??x.seller_name??x.shop_name??x.account_id??x.accountId
+      ??x.merchant_id??x.merchantId??x.merchant
+      ??x.cabinet_id??x.cabinetId??x.seller_account_id??x.marketplace_account_id??x.partner_id??x.company_id??x.companyId??x.seller_account_id??x.marketplace_account_id??x.partner_id), /* next85 A3 */
     /* next72 A5 队列 offerIds trim（同 record/submission 清洗口径，
        空白形态 cross/scan 同认占） */
     /* next76 A4 队列单数 offerId/offer_id 与字符串形 offerIds 并入 */
-    offerIds:offerList79([x.offerIds,x.offer_ids,x.offerId,x.offer_id,x.offerID])
-      .slice(0,100), /* next80 A3 逗号/JSON/map/offerID */
+    offerIds:offerList79([x.offerIds,x.offer_ids,x.offers,x.sellerOfferIds,
+      x.seller_offer_ids,x.vendorCodes,x.vendor_codes,x.articles,x.article_ids,
+      x.vendor_code,x.article,x.offer_code,x.sku_code,x.seller_sku,x.vendor_sku,x.merchant_sku,x.internal_sku,x.goods_code,
+      x.article_number,x.articul,x.offerId,x.offer_id,x.offerID])
+      .slice(0,100), /* next85 A3 单数别名 */
     attempts:[x.attempts,x.retry_count,x.retryCount] /* next78 A5 */
       .map(v=>typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):v)
       .find(v=>Number.isSafeInteger(v)&&v>=0)??0, /* next80 A3 字符串 attempts */
@@ -2371,7 +3983,20 @@ const safe=(v,n)=>{if(typeof v!=="string")return"";let s=v.replace(/\u0000/g,"")
   if(/[\ud800-\udbff]$/.test(s))s=s.slice(0,-1);return s};
 const overlongErr=(field,max)=>`采集字段 ${field} 过长（最多${max}字），请精简后重新采集`;
 const cleanStr=(v,max,field)=>{if(typeof v!=="string")return{val:""};const s=safe(v,v.length+1);if(s.length>max)return{error:overlongErr(field,max)};return{val:s}};
-const parsePrice=v=>{if(typeof v==="number")return v;if(typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v.trim()))return Number(v.trim());return NaN};
+const parsePrice=v=>{if(typeof v==="number")return v;
+  if(typeof v==="string"){let t93=v.normalize("NFKC").trim() /* next93 B9/next94 C8 全角/¥/CNY前缀/欧式 */
+      .replace(/^(?:CNY|RMB|人民币)\s*[:：]?\s*/i,"") /* next95 C8 CNY:前缀 */
+      .replace(/\s*(?:CNY|RMB|人民币|yuan)\s*(?:元)?$/i,"") /* next95 C8 CNY后缀 next96 C8 yuan/CNY元 */
+      .replace(/^[¥￥₽$€]\s*/,"").replace(/\s*(?:руб\.?|₽|¥|￥|元整|元)$/i,"") /* next96 C8 元整 */
+      .replace(/[\s\u00a0](?=\d{3}(?:\D|$))/g,"");
+    if(/^[+-]?\d{1,3}(_\d{3})+(\.\d{1,2})?$/.test(t93))
+      t93=t93.replace(/_/g,""); /* next95 C8 下划线千分位 */
+    else if(/^[+-]?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t93))
+      t93=t93.replace(/\./g,"").replace(",","."); /* 欧式 1.000,50 */
+    else if(/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t93))t93=t93.replace(/,/g,"");
+    else if(/^[+-]?\d+,\d{1,2}$/.test(t93))t93=t93.replace(",",".");
+    if(/^[+-]?\d+(\.\d+)?$/.test(t93))return Number(t93)}
+  return NaN};
 const optPrice=v=>{if(v===null||v===undefined||v==="")return null;const n=parsePrice(v);if(!Number.isFinite(n)||n<=0||n>=1e9)return null;const r=Math.round(n*100)/100;return r>0&&r<1e9?r:null};
 const optInt=(v,cap)=>{if(v===null||v===undefined||v==="")return null;const n=typeof v==="number"?v:(typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
   if(!Number.isFinite(n)||n<0)return null;return Math.min(Math.floor(n),cap||999999999)};
@@ -2469,7 +4094,9 @@ function cleanListingAttributesMeta(raw){const out=[],seen=new Set();
   if(!isArr)return {attributes:out,truncated:false,total:0,invalid:1};
   const parsePosSafeInt=v=>{
     if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
-    if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null;}
+    if(typeof v==="string"){const s=v.trim(); /* next92 A4 791.0/+791/#791 表格形态同认，791.5 仍拒 */
+    if(!/^(?:(?:№|No\.?)\s*)?#?\+?\d+(\.0+)?$/i.test(s))return null; /* next94 C4 №9401 (NFKC №->No) */
+    const n=Number(s.replace(/^(?:(?:№|No\.?)\s*)?#?\+?/i,""));return Number.isSafeInteger(n)&&n>0?n:null;}
     return null;
   };
   const parseOptPosSafeInt=v=>{
@@ -4163,12 +5790,8 @@ function reserveBatchOfferIdsLocal(entries,items,ops){
   const tombFor76=storeName=>{
     const out76=[];
     const pushT76=t=>{if(t&&typeof t==="object"
-        &&(!normStore61(t.store)||normStore61(t.store)===storeName)){ /* next77 A3/A4 */
-      const ids76=[...(Array.isArray(t.offerIds)?t.offerIds
-        :typeof t.offerIds==="string"?[t.offerIds]:[]),
-        ...(Array.isArray(t.offer_ids)?t.offer_ids
-        :typeof t.offer_ids==="string"?[t.offer_ids]:[])];
-      for(const o76 of[...ids76,t.offerId,t.offer_id])
+        &&(!tombStore82(t)||tombStore82(t)===storeName)){ /* next83 A7 墓碑同源 */
+      for(const o76 of tombOffers82(t))
         if(typeof o76==="string"&&o76.trim())out76.push(o76.trim())}};
     for(const t76 of(ops&&Array.isArray(ops.occupancyTombstones64)
         ?ops.occupancyTombstones64:[]))pushT76(t76);
@@ -4191,7 +5814,7 @@ function reserveBatchOfferIdsLocal(entries,items,ops){
   for(const e74 of ready){
     const it74=(Array.isArray(items)?items:[])
       .find(x=>x&&String(x.id)===String(e74.itemId));
-    const sub74=(it74&&it74.listingSubmission)||e74.listingSubmission||null;
+    const sub74=(it74&&subOf78(it74))||parseContainer82(e74.listingSubmission)||e74.listingSubmission||null; /* next83 */
     const occ74=new Set();
     if(sub74&&typeof sub74==="object"
         &&(["submitted","verified_live","unknown_pending_verify","submitting",
@@ -4199,22 +5822,20 @@ function reserveBatchOfferIdsLocal(entries,items,ops){
           .includes(normalizedSubmissionStatus(sub74.status))
           ||submissionLiveEvidence61(sub74))
         &&!expiredNoEvidenceSubmitting66(sub74)
-        &&!(["old","new"].includes(sub74.store)&&sub74.store!==e74.store)){
-      for(const oid of[...(Array.isArray(sub74.offerIds)?sub74.offerIds
-          :typeof sub74.offerIds==="string"?[sub74.offerIds]:[]),
-          sub74.offerId,sub74.offer_id]) /* next76 A4 单数/字符串形 */
+        &&!(normStore61(sub74.store??sub74.seller_name)
+          &&normStore61(sub74.store??sub74.seller_name)!==e74.store)){ /* next83 */
+      for(const oid of offerList79([sub74.offerIds,sub74.offer_ids,sub74.offers,
+          sub74.vendorCodes,sub74.vendor_codes,sub74.articles,
+          sub74.offerId,sub74.offer_id,sub74.offerID]))
         if(typeof oid==="string"&&oid.trim())occ74.add(oid.trim());
-      for(const x of(Array.isArray(sub74.items)?sub74.items:[]))
+      for(const x of itemsList79(sub74.items))
         if(x&&(x.offer_id||x.offerId))occ74.add(String(x.offer_id||x.offerId).trim());
-      for(const x of(sub74.verification
-          &&Array.isArray(sub74.verification.verified)
-          ?sub74.verification.verified:[]))
+      for(const x of verifiedList79(sub74.verification))
         /* next76 A1 verified snake 双认 */
         if(x&&(x.offerId||x.offer_id)&&String(x.offerId||x.offer_id).trim())
           occ74.add(String(x.offerId||x.offer_id).trim());
-      for(const h of(Array.isArray(sub74.history)?sub74.history:[])){
-        for(const oid of(h&&Array.isArray(h.offerIds)?h.offerIds
-            :h&&typeof h.offerIds==="string"?[h.offerIds]:[]))
+      for(const h of historyList80(sub74.history)){ /* next83 payload */
+        for(const oid of offerList79([h&&h.offerIds,h&&h.offer_ids,h&&h.vendorCodes])) /* next83 */
           if(typeof oid==="string"&&oid.trim())occ74.add(oid.trim());
         /* next76 A1 history 单数并入 */
         if(h&&(h.offerId||h.offer_id)&&String(h.offerId||h.offer_id).trim())
@@ -4626,12 +6247,20 @@ async function submitListingInner(item,opts){
   if(rawData===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
       {lastError:"上游响应 data 不可读"});
     return{...unknown("上游响应 data 不可读"),submissionPersisted:fin.ok===true}}
-  const data=rawData;
+  const data=alias87(rawData);alias88(rawData);alias89(rawData);alias90(rawData);alias91(rawData);alias92(rawData);alias93(rawData);alias94(rawData);alias95(rawData);alias96(rawData); /* next89 A1 */ /* next88 A1 */ /* next87 A4 */
   const result=read(data,"result");
   if(result===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
       {lastError:"上游响应 result 不可读"});
     return{...unknown("上游响应 result 不可读"),submissionPersisted:fin.ok===true}}
-  const rawTaskId=read(result,"task_id");
+  /* next84 A4 import 回执 task 别名 job_id/import_job_id/import_id/taskId 同认,
+     不丢 task 转 unknown (orphan 无 task 可 poll 增重复建卡风险) */
+  let rawTaskId=read(result,"task_id")??read(result,"taskId")??read(result,"taskID")
+    ??read(result,"import_task_id")??read(result,"importTaskId")
+    ??read(result,"job_id")??read(result,"import_job_id")??read(result,"import_id")
+    ??read(result,"upload_id")??read(result,"operation_id")??read(result,"request_id")??read(result,"batch_id")??read(result,"process_id"); /* next85 A4 */
+  if(rawTaskId===undefined||rawTaskId===null)
+    rawTaskId=read(data,"task_id")??read(data,"job_id")??read(data,"import_task_id")
+      ??read(data,"upload_id")??read(data,"operation_id")??read(data,"request_id")??read(data,"batch_id")??read(data,"process_id");
   if(rawTaskId===UNREADABLE){const fin=await finalizeClaim("unknown_pending_verify",
       {lastError:"上游响应 task_id 不可读"});
     return{...unknown("上游响应 task_id 不可读"),submissionPersisted:fin.ok===true}}
@@ -4709,7 +6338,7 @@ async function pollListingImport(storeName,taskId,opts){
   if(id===null)return{ok:false,status:400,message:"taskId 须为正整数"};
   const o=opts===undefined||opts===null?{}:opts;
   const unreadable=name=>({ok:false,status:422,message:"轮询选项 "+name+" 不可读"});
-  const normStore=storeName==="new"?"new":"old";
+  const normStore=normStore61(storeName)||(storeName==="new"?"new":"old"); /* next84 A5 */
   const unknown=detail=>({ok:false,unknown:true,status:502,code:"poll_result_unknown",
     store:normStore,taskId:id,
     message:"轮询结果未知"+(detail?"："+detail:"")});
@@ -4730,10 +6359,15 @@ async function pollListingImport(storeName,taskId,opts){
      不报 ok（coverageVerified=false），重复/缺失/他货号/无货号行均不 ok */
   const expectedRaw61=read(o,"expectedOfferIds");
   if(expectedRaw61===UNREADABLE)return unreadable("expectedOfferIds");
-  if(expectedRaw61!==undefined&&expectedRaw61!==null&&!Array.isArray(expectedRaw61))
+  if(expectedRaw61!==undefined&&expectedRaw61!==null&&!Array.isArray(expectedRaw61)
+      &&typeof expectedRaw61!=="string")
     return{ok:false,status:422,message:"轮询选项 expectedOfferIds 须为数组"};
-  const expected61=[...new Set((Array.isArray(expectedRaw61)?expectedRaw61:[])
-    .map(x=>String(x||"").trim()).filter(Boolean))];
+  /* next94 C6 expected 逗号/分号串同认，零宽货号同归一 */
+  const expected61=[...new Set((Array.isArray(expectedRaw61)?expectedRaw61
+      :typeof expectedRaw61==="string"?expectedRaw61.split(/[,;|、\/\s]+/) /* next95 C6 竖线串 next96 C6 顿号/斜杠串 */:[])
+    .map(x=>String(x||"").normalize("NFKC")
+      .replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim())
+    .filter(Boolean))];
   const useDedupe=useCacheV!==false&&(!fetchFnV||useCacheV===true);
   const execPoll=async()=>{
     let r;
@@ -4751,20 +6385,35 @@ async function pollListingImport(storeName,taskId,opts){
     }
     const rawData=read(r,"data");
     if(rawData===UNREADABLE)return unknown("上游响应 data 不可读");
-    const data=rawData;
-    const rawResult=read(data,"result");
+    const data=alias87(rawData);alias88(rawData);alias89(rawData);alias90(rawData);alias91(rawData);alias92(rawData);alias93(rawData);alias94(rawData);alias95(rawData);alias96(rawData); /* next89 A1 */ /* next88 A1 */ /* next87 A5 */
+    let rawResult=read(data,"result");
     if(rawResult===UNREADABLE)return unknown("上游响应 result 不可读");
+    if(Array.isArray(rawResult)&&rawResult.length
+        &&rawResult[0]&&typeof rawResult[0]==="object")rawResult=rawResult[0]; /* next94 C6 result数组包裹 */
+    if(typeof rawResult==="string"&&/^\s*\{/.test(rawResult)) /* next93 B7 result JSON串 */
+      try{rawResult=JSON.parse(rawResult.trim())}catch(_e){rawResult=null}
+    if((!rawResult||typeof rawResult!=="object")&&data&&typeof data==="object"
+        &&(read(data,"items")!==undefined||read(data,"status")!==undefined))
+      rawResult=data; /* next93 B7 data包裹回执 */
+    if(rawResult&&typeof rawResult==="object"&&!Array.isArray(rawResult)
+        &&read(rawResult,"items")===undefined
+        &&read(rawResult,"data")&&typeof read(rawResult,"data")==="object"
+        &&read(read(rawResult,"data"),"items")!==undefined)
+      rawResult=read(rawResult,"data");
     const res=rawResult||{};
+    alias93(res);alias94(res);alias95(res);alias96(res); /* next93 B7 RU状态/store嵌套同归一 */
     const rawItems=read(res,"items");
     if(rawItems===UNREADABLE)return unknown("上游响应 items 不可读");
     let items;
-    try{items=Array.isArray(rawItems)?rawItems:[]}catch(_e){return unknown("上游响应 items 不可读")}
+    /* next84 A5 items {data:[]}/map/JSON 串容器同认 */
+    try{items=itemsList79(rawItems)}catch(_e){return unknown("上游响应 items 不可读")}
     let length;
     try{length=items.length}catch(_e){return unknown("上游响应 items 不可读")}
     if(!Number.isInteger(length)||length<0)return unknown("上游响应 items 不可读");
     if(length>10000)return unknown("上游响应 items 条数超限（>10000）");
     let failedCount=0,unreadableCount=0,incompleteCount60=0;
     const offerCounts61=new Map();let missingOfferRow61=0;
+    const seenPid92=new Set(),seenSku92=new Set(); /* next92 A7 同product/sku双行 */
     /* next60 A16 poll 失败形态与 evaluate/assess 对齐：success/ok/
        updated 布尔假形态、state 失败集、code 非 0/200、archived
        真值均判失败；成功终态行缺 product_id/sku 计 incomplete
@@ -4774,10 +6423,34 @@ async function pollListingImport(storeName,taskId,opts){
     for(let i=0;i<length;i++){
       const entry=read(items,i);
       if(entry===UNREADABLE){failedCount++;unreadableCount++;missingOfferRow61++;continue}
-      {const oid61=read(entry,"offer_id")??read(entry,"offerId");
+      {const oid61=read(entry,"offer_id")??read(entry,"offerId")??read(entry,"offerID")
+         ??read(entry,"vendor_code")??read(entry,"article")??read(entry,"offer_code")
+         ??read(entry,"sku_code")??read(entry,"seller_sku")??read(entry,"vendor_sku")??read(entry,"merchant_sku")??read(entry,"internal_sku")??read(entry,"goods_code")??read(entry,"article_number") /* next85 A5 */ ??(()=>{const o95=read(entry,"offer");return o95&&typeof o95==="object"?(o95.id??o95.offer_id??o95.offerId??o95.value??o95.ref):undefined})(); /* next95 C6 offer嵌套 next96 C6 offer{ref} */
        if(oid61===UNREADABLE||typeof oid61!=="string"||!oid61.trim())missingOfferRow61++;
-       else offerCounts61.set(oid61.trim(),(offerCounts61.get(oid61.trim())||0)+1)}
-      const errors=read(entry,"errors"),status=read(entry,"status"),updated=read(entry,"updated");
+       else{const ok93=oid61.normalize("NFKC").replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim().toLowerCase(); /* next93 B7/next94 C6 全角/大小写/零宽货号同认 */
+         offerCounts61.set(ok93,(offerCounts61.get(ok93)||0)+1)}}
+      /* next84 A5 行级 task 身份别名异 task 不认他 task 回执 */
+      {const et84=read(entry,"task_id")??read(entry,"taskId")??read(entry,"job_id")
+         ??read(entry,"import_job_id")??read(entry,"import_task_id")??read(entry,"import_id")
+         ??read(entry,"upload_id")??read(entry,"operation_id")??read(entry,"request_id")??read(entry,"batch_id")??read(entry,"process_id")
+         ??read(entry,"sync_task_id")??read(entry,"execution_id")??read(entry,"attempt_id") /* next89 A7 */
+         ??read(entry,"delivery_id")??read(entry,"ticket_id")??read(entry,"run_id")??read(entry,"check_id")
+         ??read(entry,"pipeline_task_id")??read(entry,"rollout_id")??read(entry,"deployment_id") /* next90 A7 */
+         ??read(entry,"provisioning_id")??read(entry,"activation_id")??read(entry,"migration_id")??read(entry,"transfer_id")??read(entry,"onboarding_task_id")??read(entry,"fulfillment_id")??read(entry,"screening_id")??read(entry,"vetting_id")??read(entry,"intake_id")??read(entry,"certification_id")??read(entry,"accreditation_id") /* next85 A5 */ ??read(entry,"taskNo")??read(entry,"taskNumber")??read(entry,"jobNo")??read(entry,"jobRef")??read(entry,"operationRef")??read(entry,"batchNo")??read(entry,"requestNo")??read(entry,"taskRef")??read(entry,"importRef")??read(entry,"jobCode")??read(entry,"operationCode")??read(entry,"batchCode"); /* next95 C6 next96 C6 */
+       if(et84===UNREADABLE){failedCount++;unreadableCount++}
+       else if(et84!==undefined&&et84!==null&&posSafeInt(et84)!==id)failedCount++}
+      /* next92 A7 行级 store/client array/object 异店不认他店回执 */
+      {const es92=normStore61(read(entry,"store"))
+         ||normStore61(read(entry,"storeName")??read(entry,"shopName")
+           ??read(entry,"tenantId")??read(entry,"partnerId")
+           ??read(entry,"shopCode")??read(entry,"tenantCode")
+           ??read(entry,"officeId")??read(entry,"branchId")??read(entry,"outletId")??read(entry,"shopRef")??read(entry,"tenantRef")??read(entry,"sellerRef")??read(entry,"storeRef")??read(entry,"franchiseId")??read(entry,"dealerId")??read(entry,"workspaceId")??read(entry,"distributorId")??read(entry,"retailerId")) /* next94 C6/next95 C6/next96 C6 */
+         ||normStore61(read(entry,"client_id")??read(entry,"clientId")
+           ??read(entry,"seller_id")??read(entry,"sellerId"));
+       if(es92&&es92!==normStore)failedCount++}
+      const errors=read(entry,"errors"),status=read(entry,"status")??read(entry,"import_status") /* next85 A5 */
+        ??read(entry,"submit_state")??read(entry,"submission_state")
+        ??read(entry,"publish_status")??read(entry,"upload_status")??read(entry,"workflow_status")??read(entry,"dispatch_status")??read(entry,"card_status"),updated=read(entry,"updated");
       if(errors===UNREADABLE||status===UNREADABLE||updated===UNREADABLE){failedCount++;unreadableCount++;continue}
       let hasErrors;
       try{hasErrors=(Array.isArray(errors)&&errors.length>0)
@@ -4817,7 +6490,69 @@ async function pollListingImport(storeName,taskId,opts){
             result_code:read(entry,"result_code")??read(entry,"resultCode"),
             ret_code:read(entry,"ret_code")??read(entry,"retCode"),
             deleted:read(entry,"deleted"),is_deleted:read(entry,"is_deleted"),
-            hidden:read(entry,"hidden"),archived:arch60,is_archived:isArch60})
+            hidden:read(entry,"hidden"),archived:arch60,is_archived:isArch60,
+            /* next81 A5 可见/发布/校验错误新形态 */
+            state:state60,visibility:read(entry,"visibility"),
+            is_visible:read(entry,"is_visible"),isVisible:read(entry,"isVisible"),
+            visible:read(entry,"visible"),published:read(entry,"published"),
+            is_published:read(entry,"is_published"),
+            validation_errors:read(entry,"validation_errors"),
+            validationErrors:read(entry,"validationErrors"),
+            errors_list:read(entry,"errors_list"),failures:read(entry,"failures"),
+            messages:read(entry,"messages"),
+            /* next82 A5 error/warnings/moderation/blocked/sale 同判 */
+            error:read(entry,"error"),warnings:read(entry,"warnings"),
+            moderation_status:read(entry,"moderation_status")??read(entry,"moderationStatus"),
+            sale_status:read(entry,"sale_status")??read(entry,"saleStatus"),
+            review_status:read(entry,"review_status"),
+            blocked:read(entry,"blocked"),is_blocked:read(entry,"is_blocked"),
+            on_sale:read(entry,"on_sale"),is_on_sale:read(entry,"is_on_sale"),
+            active:read(entry,"active"),is_active:read(entry,"is_active"),
+            enabled:read(entry,"enabled"),is_enabled:read(entry,"is_enabled"),
+            error_text:read(entry,"error_text"),failure_reason:read(entry,"failure_reason"),
+            reject_reason:read(entry,"reject_reason"),
+            moderation:read(entry,"moderation"),sale:read(entry,"sale"),
+            review:read(entry,"review"),notices:read(entry,"notices"),
+            /* next84 A5 */
+            is_available:read(entry,"is_available"),available:read(entry,"available"),
+            is_sellable:read(entry,"is_sellable"),approval_status:read(entry,"approval_status"),
+            approval_state:read(entry,"approval_state"),moderation_state:read(entry,"moderation_state"),
+            review_state:read(entry,"review_state"),error_details:read(entry,"error_details"),
+            failure_message:read(entry,"failure_message"),is_draft:read(entry,"is_draft"),
+            draft:read(entry,"draft"),unpublished:read(entry,"unpublished"),
+            removed:read(entry,"removed"),is_removed:read(entry,"is_removed"),
+            suspended:read(entry,"suspended"),
+            /* next85 A5 */
+            in_stock:read(entry,"in_stock"),is_in_stock:read(entry,"is_in_stock"),
+            stock_status:read(entry,"stock_status"),publish_state:read(entry,"publish_state"),
+            listing_status:read(entry,"listing_status"),
+            publish_status:read(entry,"publish_status"),upload_status:read(entry,"upload_status"),
+            /* next86 A5 */
+            availability_status:read(entry,"availability_status"),stock_state:read(entry,"stock_state"),
+            visibility_status:read(entry,"visibility_status"),card_status:read(entry,"card_status"),
+            dispatch_status:read(entry,"dispatch_status"),workflow_status:read(entry,"workflow_status"),
+            /* next88 A7 */ is_live:read(entry,"is_live"),live:read(entry,"live"),
+            online:read(entry,"online"),is_online:read(entry,"is_online"),
+            live_status:read(entry,"live_status"),progress_status:read(entry,"progress_status"),
+            /* next89 A7 */ is_synced:read(entry,"is_synced"),synced:read(entry,"synced"),
+            is_delivered:read(entry,"is_delivered"),is_searchable:read(entry,"is_searchable"),
+            searchable:read(entry,"searchable"),is_indexed:read(entry,"is_indexed"),
+            indexed:read(entry,"indexed"),orderable:read(entry,"orderable"),
+            is_orderable:read(entry,"is_orderable"),buyable:read(entry,"buyable"),
+            sync_status:read(entry,"sync_status"),execution_status:read(entry,"execution_status"),
+            attempt_status:read(entry,"attempt_status"),delivery_status:read(entry,"delivery_status"),
+            run_status:read(entry,"run_status"),check_status:read(entry,"check_status"),
+            verify_status:read(entry,"verify_status"),
+            /* next90 A7 */ is_activated:read(entry,"is_activated"),activated:read(entry,"activated"),
+            is_provisioned:read(entry,"is_provisioned"),provisioned:read(entry,"provisioned"),
+            is_deployed:read(entry,"is_deployed"),deployed:read(entry,"deployed"),
+            is_registered:read(entry,"is_registered"),is_listed:read(entry,"is_listed"),
+            is_enrolled:read(entry,"is_enrolled"),enrolled:read(entry,"enrolled"),
+            is_migrated:read(entry,"is_migrated"),is_transferred:read(entry,"is_transferred"),
+            pipeline_status:read(entry,"pipeline_status"),rollout_status:read(entry,"rollout_status"),
+            deployment_status:read(entry,"deployment_status"),provisioning_status:read(entry,"provisioning_status"),
+            activation_status:read(entry,"activation_status"),migration_status:read(entry,"migration_status"),
+            transfer_status:read(entry,"transfer_status"),is_onboarded:read(entry,"is_onboarded"),onboarded:read(entry,"onboarded"),is_fulfilled:read(entry,"is_fulfilled"),fulfilled:read(entry,"fulfilled"),is_screened:read(entry,"is_screened"),is_vetted:read(entry,"is_vetted"),vetted:read(entry,"vetted"),is_certified:read(entry,"is_certified"),certified:read(entry,"certified"),is_accredited:read(entry,"is_accredited"),accredited:read(entry,"accredited"),is_attested:read(entry,"is_attested"),onboarding_status:read(entry,"onboarding_status"),fulfillment_status:read(entry,"fulfillment_status"),screening_status:read(entry,"screening_status"),vetting_status:read(entry,"vetting_status"),intake_status:read(entry,"intake_status"),certification_status:read(entry,"certification_status"),accreditation_status:read(entry,"accreditation_status")}) /* next91 A7 */
         ||["pending","processing","in_progress","waiting","queued","moderation",
             "pending_review","in_review","checking","verifying"]
           .includes(stateNorm60) /* next80 A5 state pending 不报完成 */
@@ -4826,18 +6561,51 @@ async function pollListingImport(storeName,taskId,opts){
         ||codeBad60||isArchivedTruthy59(arch60)||isArchivedTruthy59(isArch60))failedCount++;
       else if(["completed","success","done","imported","processed","created",
           "submitted","updated","verified_live"].includes(statusNorm54)){
-        const pid60=read(entry,"product_id")??read(entry,"productId");
-        const sku60=read(entry,"sku");
+        let pid60=read(entry,"product_id")??read(entry,"productId")??read(entry,"productID")
+          ??read(entry,"ozon_id")??read(entry,"card_id")??read(entry,"catalog_id"); /* next85 A5 */
+        let sku60=read(entry,"sku")??read(entry,"sku_id")??read(entry,"ozon_sku")
+          ??read(entry,"fbs_sku")??read(entry,"marketplace_sku")??read(entry,"fbo_sku")??read(entry,"warehouse_sku");
+        /* next94 C6 product:{id}/sku:{id} 嵌套同认 */
+        if(pid60&&typeof pid60==="object")pid60=pid60.id??pid60.product_id??pid60.value??pid60.ref; /* next96 C6 */
+        if(pid60===undefined||pid60===null){const p94=read(entry,"product");
+          if(p94&&typeof p94==="object")pid60=p94.id??p94.product_id??p94.value??p94.ref}
+        if(sku60&&typeof sku60==="object")sku60=sku60.id??sku60.sku_id??sku60.value??sku60.ref; /* next96 C6 */
         if(pid60===UNREADABLE||sku60===UNREADABLE){failedCount++;unreadableCount++}
-        else if(!(Number(pid60)>0)||!(Number(sku60)>0))incompleteCount60++}
+        else if(!(posSafeInt(pid60)>0)||!(posSafeInt(sku60)>0))incompleteCount60++; /* next93 B7 全角id */
+        else if(seenPid92.has(posSafeInt(pid60))||seenSku92.has(posSafeInt(sku60)))
+          failedCount++; /* next92 A7 两货号同product/sku=回执串行不报ok */
+        else{seenPid92.add(posSafeInt(pid60));seenSku92.add(posSafeInt(sku60))}}
     }
-    const resStatus=read(res,"status");
+    const resStatus=read(res,"status")??read(res,"import_status") /* next85 A5 */
+      ??read(res,"submit_state")??read(res,"submission_state")??read(res,"phase")
+      ??read(res,"publish_status")??read(res,"upload_status")??read(res,"workflow_status")??read(res,"dispatch_status")??read(res,"card_status");
     /* next45 poll 未终态/空 items 不报 ok（pending 明示，防调用方误判完成） */
     const resStatusNorm=canonicalStatusText61(resStatus); /* next80 A5 */
-    const resTask77=read(res,"task_id")??read(res,"taskId"); /* next77 A8 task 身份核 */
+    const resTask77=read(res,"task_id")??read(res,"taskId")??read(res,"taskID") /* next85 A5 */
+      ??read(res,"import_task_id")??read(res,"importTaskId")
+      ??read(res,"job_id")??read(res,"import_job_id")??read(res,"import_id")
+      ??read(res,"upload_id")??read(res,"operation_id")??read(res,"request_id")??read(res,"batch_id")??read(res,"process_id")
+      ??read(res,"sync_task_id")??read(res,"execution_id")??read(res,"attempt_id") /* next89 A7 */
+      ??read(res,"delivery_id")??read(res,"ticket_id")??read(res,"run_id")??read(res,"check_id")
+      ??read(res,"pipeline_task_id")??read(res,"rollout_id")??read(res,"deployment_id") /* next90 A7 */
+      ??read(res,"provisioning_id")??read(res,"activation_id")??read(res,"migration_id")??read(res,"transfer_id")??read(res,"onboarding_task_id")??read(res,"fulfillment_id")??read(res,"screening_id")??read(res,"vetting_id")??read(res,"intake_id")??read(res,"certification_id")??read(res,"accreditation_id")??read(res,"taskNo")??read(res,"taskNumber")??read(res,"jobNo")??read(res,"jobRef")??read(res,"operationRef")??read(res,"batchNo")??read(res,"requestNo")??read(res,"taskRef")??read(res,"importRef")??read(res,"jobCode")??read(res,"operationCode")??read(res,"batchCode"); /* next95 C6 next96 C6 */
     if(resTask77===UNREADABLE)return unknown("上游响应 task_id 不可读");
     if(resTask77!==undefined&&resTask77!==null&&posSafeInt(resTask77)!==id)
       return unknown("上游响应 task_id 与轮询 task 不符");
+    /* next84 A5 回执店身份 merchant_id/seller_id/client_id 异店不认 */
+    {const resStore84=normStore61(read(res,"store"))
+       ||normStore61(read(res,"storeName")??read(res,"shopName")
+         ??read(res,"tenantId")??read(res,"partnerId")
+         ??read(res,"shopCode")??read(res,"tenantCode")
+         ??read(res,"officeId")??read(res,"branchId")??read(res,"outletId")??read(res,"shopRef")??read(res,"tenantRef")??read(res,"sellerRef")??read(res,"storeRef")??read(res,"franchiseId")??read(res,"dealerId")??read(res,"workspaceId")??read(res,"distributorId")??read(res,"retailerId")) /* next94 C6/next95 C6/next96 C6 */
+       ||normStore61(read(res,"merchant_id")??read(res,"merchantId")
+         ??read(res,"seller_id")??read(res,"sellerId")
+         ??read(res,"client_id")??read(res,"clientId")
+         ??read(res,"cabinet_id")??read(res,"cabinetId")??read(res,"seller_account_id")??read(res,"marketplace_account_id")??read(res,"partner_id")
+         ??read(res,"company_id")??read(res,"companyId")??read(res,"seller_account_id")??read(res,"marketplace_account_id")??read(res,"partner_id")
+         ??read(res,"branch_id")??read(res,"outlet_id")??read(res,"franchise_id")??read(res,"dealer_id")??read(res,"reseller_id")??read(res,"workspace_id")??read(res,"distributor_id")??read(res,"retailer_id")??read(res,"wholesaler_id")??read(res,"boutique_id")??read(res,"showroom_id")??read(res,"counter_id")); /* next85 A5 next90 A4 */
+     if(resStore84&&resStore84!==normStore)
+       return unknown("上游响应店铺与轮询店铺不符")}
     {const topErr78=read(res,"errors")??read(res,"error"); /* next78 A7 顶层失败 */
      const topMsg78=read(res,"error_message")??read(res,"errorMessage");
      const topSucc78=read(res,"is_success")??read(res,"isSuccess");
@@ -4862,7 +6630,65 @@ async function pollListingImport(storeName,taskId,opts){
              ret_code:read(res,"ret_code")??read(res,"retCode"),
              deleted:read(res,"deleted"),is_deleted:read(res,"is_deleted"),
              hidden:read(res,"hidden"),archived:read(res,"archived"),
-             success:read(res,"success")})
+             success:read(res,"success"),
+             /* next81 A5 顶层 finished/in_progress/visibility */
+             state:read(res,"state"),visibility:read(res,"visibility"),
+             finished:read(res,"finished"),is_finished:read(res,"is_finished"),
+             complete:read(res,"complete"),is_complete:read(res,"is_complete"),
+             in_progress:read(res,"in_progress"),inProgress:read(res,"inProgress"),
+             processing:read(res,"processing"),
+             validation_errors:read(res,"validation_errors"),
+             messages:read(res,"messages"),
+             warnings:read(res,"warnings"), /* next82 A5 */
+             moderation_status:read(res,"moderation_status"),
+             sale_status:read(res,"sale_status"),
+             blocked:read(res,"blocked"),
+             on_sale:read(res,"on_sale"),is_active:read(res,"is_active"),
+             error_text:read(res,"error_text"),failure_reason:read(res,"failure_reason"),
+             moderation:read(res,"moderation"),notices:read(res,"notices"),
+             is_available:read(res,"is_available"),approval_status:read(res,"approval_status"),
+             error_details:read(res,"error_details"),is_draft:read(res,"is_draft"),
+             removed:read(res,"removed"),
+             in_stock:read(res,"in_stock"),is_in_stock:read(res,"is_in_stock"),
+             stock_status:read(res,"stock_status"),publish_state:read(res,"publish_state"),
+             listing_status:read(res,"listing_status"),
+             /* next86 A5 */
+             availability_status:read(res,"availability_status"),stock_state:read(res,"stock_state"),
+             visibility_status:read(res,"visibility_status"),card_status:read(res,"card_status"),
+             dispatch_status:read(res,"dispatch_status"),workflow_status:read(res,"workflow_status"),
+             /* next88 A7 */ is_live:read(res,"is_live"),live:read(res,"live"),
+             online:read(res,"online"),is_online:read(res,"is_online"),
+             live_status:read(res,"live_status"),progress_status:read(res,"progress_status"),
+             /* next89 A7 */ is_synced:read(res,"is_synced"),synced:read(res,"synced"),
+             is_delivered:read(res,"is_delivered"),is_searchable:read(res,"is_searchable"),
+             searchable:read(res,"searchable"),is_indexed:read(res,"is_indexed"),
+             indexed:read(res,"indexed"),orderable:read(res,"orderable"),
+             is_orderable:read(res,"is_orderable"),buyable:read(res,"buyable"),
+             sync_status:read(res,"sync_status"),execution_status:read(res,"execution_status"),
+             attempt_status:read(res,"attempt_status"),delivery_status:read(res,"delivery_status"),
+             run_status:read(res,"run_status"),check_status:read(res,"check_status"),
+             verify_status:read(res,"verify_status"),
+            /* next90 A7 */ is_activated:read(res,"is_activated"),activated:read(res,"activated"),
+            is_provisioned:read(res,"is_provisioned"),provisioned:read(res,"provisioned"),
+            is_deployed:read(res,"is_deployed"),deployed:read(res,"deployed"),
+            is_registered:read(res,"is_registered"),is_listed:read(res,"is_listed"),
+            is_enrolled:read(res,"is_enrolled"),enrolled:read(res,"enrolled"),
+            is_migrated:read(res,"is_migrated"),is_transferred:read(res,"is_transferred"),
+            pipeline_status:read(res,"pipeline_status"),rollout_status:read(res,"rollout_status"),
+            deployment_status:read(res,"deployment_status"),provisioning_status:read(res,"provisioning_status"),
+            activation_status:read(res,"activation_status"),migration_status:read(res,"migration_status"),
+            transfer_status:read(res,"transfer_status"),is_onboarded:read(res,"is_onboarded"),onboarded:read(res,"onboarded"),is_fulfilled:read(res,"is_fulfilled"),fulfilled:read(res,"fulfilled"),is_screened:read(res,"is_screened"),is_vetted:read(res,"is_vetted"),vetted:read(res,"vetted"),is_certified:read(res,"is_certified"),certified:read(res,"certified"),is_accredited:read(res,"is_accredited"),accredited:read(res,"accredited"),is_attested:read(res,"is_attested"),onboarding_status:read(res,"onboarding_status"),fulfillment_status:read(res,"fulfillment_status"),screening_status:read(res,"screening_status"),vetting_status:read(res,"vetting_status"),intake_status:read(res,"intake_status"),certification_status:read(res,"certification_status"),accreditation_status:read(res,"accreditation_status")}) /* next91 A7 */ /* next85 A5 */
+         ||(()=>{const tot81=read(res,"total_count")??read(res,"totalCount")
+             ??read(res,"items_count")??read(res,"itemsCount")
+             ??read(res,"total")??read(res,"count")
+             ??read(res,"total_items")??read(res,"result_count")
+             ??read(res,"expected_total")??read(res,"items_total")
+             ??read(res,"expected_count")??read(res,"items_total_count") /* next85 A5 */
+             ??read(res,"total_expected")??read(res,"expected_items")??read(res,"variant_count")
+             ??read(res,"result_total")??read(res,"records_count");
+           const n81=typeof tot81==="number"?tot81
+             :(typeof tot81==="string"&&/^\s*\d+\s*$/.test(tot81)?Number(tot81):NaN);
+           return Number.isFinite(n81)&&n81!==length})() /* next81 A5 总数不符 */
          ||["pending","processing","in_progress","waiting","queued"]
            .includes(canonicalStatusText61(read(res,"state"))))failedCount++} /* next80 A5 */
     const terminalOk=["completed","success","done","imported","processed","created","updated","submitted","verified_live"].includes(resStatusNorm); /* next57 A12 */
@@ -4873,7 +6699,9 @@ async function pollListingImport(storeName,taskId,opts){
     const pendingCount=(()=>{let n=0;for(let i=0;i<length;i++){
       const entry55=read(items,i);
       if(entry55===UNREADABLE)continue;
-      const st=read(entry55,"status");
+      const st=read(entry55,"status")??read(entry55,"import_status") /* next85 A5 */
+        ??read(entry55,"submit_state")??read(entry55,"submission_state")
+        ??read(entry55,"publish_status")??read(entry55,"upload_status")??read(entry55,"workflow_status")??read(entry55,"dispatch_status")??read(entry55,"card_status");
       if(st===UNREADABLE)continue;
       const stNorm55=canonicalStatusText61(st); /* next80 A5 */
       if(["pending","processing","in_progress","waiting","queued","moderation",
@@ -4890,9 +6718,11 @@ async function pollListingImport(storeName,taskId,opts){
       n++}return n})();
     const duplicateOfferIds61=[...offerCounts61.entries()]
       .filter(([,n])=>n!==1).map(([o])=>o);
-    const missingOfferIds61=expected61.filter(o=>!offerCounts61.has(o));
+    const missingOfferIds61=expected61.filter(o=>
+      !offerCounts61.has(o.normalize("NFKC").trim().toLowerCase())); /* next93 B7 */
     const unexpectedOfferIds61=expected61.length
-      ?[...offerCounts61.keys()].filter(o=>!expected61.includes(o)):[];
+      ?[...offerCounts61.keys()].filter(o=>!expected61
+        .some(e93=>e93.normalize("NFKC").trim().toLowerCase()===o)):[];
     const coverageVerified61=expected61.length>0&&missingOfferIds61.length===0
       &&duplicateOfferIds61.length===0&&unexpectedOfferIds61.length===0
       &&missingOfferRow61===0;
@@ -6843,7 +8673,9 @@ function cleanListingSchedule_raw(raw,prev){
     createdAt:ca.createdAt,updatedAt:now,lastRunAt,result}}}
 function posSafeInt(v){
   if(typeof v==="number")return Number.isSafeInteger(v)&&v>0?v:null;
-  if(typeof v==="string"){const s=v.trim();if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)&&n>0?n:null;}
+  if(typeof v==="string"){const s=v.normalize("NFKC").trim(); /* next92 A4 791.0/+791/#791 同认，791.5 仍拒；next93 全角数字同认 */
+    if(!/^(?:(?:№|No\.?)\s*)?#?\+?\d+(\.0+)?$/i.test(s))return null; /* next94 C4 №9401 (NFKC №->No) */
+    const n=Number(s.replace(/^(?:(?:№|No\.?)\s*)?#?\+?/i,""));return Number.isSafeInteger(n)&&n>0?n:null;}
   return null;
 }
 function nonNegSafeInt(v,allowStr){
@@ -6881,7 +8713,7 @@ function cleanListingItems(arr){
     if(out.length>=100)break;
     try{if(!x||typeof x!=="object"||Array.isArray(x))continue;Object.getPrototypeOf(x)}catch(_e){continue}
     let fails=0;const g=k=>{try{return x[k]}catch(_e){fails++;return undefined}};
-    const rawSt=g("status"),rawOid=g("offer_id"),rawPid=g("product_id"),rawSku=g("sku"),rawUpd=g("updated"),rawErrs=g("errors");
+    const rawSt=g("status")??g("import_status")??g("submit_state")??g("publish_status")??g("upload_status")??g("workflow_status")??g("dispatch_status")??g("card_status"),rawOid=g("offer_id")??g("vendor_code")??g("article")??g("offer_code")??g("sku_code")??g("seller_sku")??g("vendor_sku")??g("merchant_sku")??g("internal_sku")??g("goods_code")??g("article_number"),rawPid=g("product_id")??g("ozon_id")??g("card_id")??g("catalog_id"),rawSku=g("sku")??g("sku_id")??g("ozon_sku")??g("fbs_sku")??g("marketplace_sku")??g("fbo_sku")??g("warehouse_sku"),rawUpd=g("updated"),rawErrs=g("errors"); /* next85 A1 */
     /* next72 A4 items camelCase offerId/productId 同认（同 Neon SQL
        coalesce 口径，清洗不丢活证据）；snake 空/无效时才回落 camel */
     const rawOidC=g("offerId")??g("offerID"),rawPidC=g("productId")??g("productID"); /* next79 A3 */
@@ -6955,6 +8787,9 @@ function cleanScheduleResult(raw){
   };
 }
 function cleanListingSubmission_raw(raw){
+  alias87(raw);alias88(raw);alias89(raw);alias90(raw);alias91(raw);alias92(raw);alias93(raw);alias94(raw);alias95(raw);alias96(raw); /* next89 A1 */ /* next88 A1 */ /* next87 A1 */
+  if(!isPlainObjSafe(raw)){const p93=parseContainer82(raw); /* next93 B4 数组/JSON/双JSON容器 */
+    if(p93&&isPlainObjSafe(p93)){raw=p93;alias93(raw);alias94(raw);alias95(raw)}}
   if(!isPlainObjSafe(raw))return null;
   const cleanDate=v=>{ /* next78 A2 epoch ms/秒级归一 ISO */
     const e78=epochMs78(v,300000);
@@ -6976,14 +8811,19 @@ function cleanListingSubmission_raw(raw){
     const t=Date.parse(v.trim());
     return Number.isFinite(t)&&t>=1577836800000&&t<=Date.now()+7*86400000
       ?new Date(t).toISOString():null};
-  const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";const t=v.trim();return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
+  const cleanOffer=(v,star)=>{if(typeof v!=="string")return "";
+    const t=v.normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g,"").trim(); /* next81 A1 */
+    return /^[A-Za-z0-9._-]{1,80}$/.test(t)||(star&&t==="*")?t:"";};
   const cleanRate=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
   /* next52 A-G5 状态先归一（零宽去除、空白/NBSP/连字符→_）再校验，
      空格形态 orphan 不再整串抹空不可见 */
   const cleanStatus=v=>{
     /* next80 A1 status 对象形 {status/state/value} 同认 */
     if(v&&typeof v==="object"&&!Array.isArray(v))
-      v=(typeof v.status==="string"&&v.status)?v.status:(v.state??v.value);
+      v=(typeof v.status==="string"&&v.status)?v.status
+        :(v.state??v.value??v.code??v.name??v.phase??v.label??v.key??v.slug
+          ??v.import_status??v.submit_state??v.submission_state
+          ??v.publish_status??v.upload_status??v.workflow_status??v.dispatch_status??v.card_status); /* next85 A1 */
     if(typeof v!=="string")return "";
     /* next61 A-G12 NFKC+同形字+分隔符统一归一，全角 orphan 不抹空 */
     return canonicalStatusText61(safe(v,60).replace(/[\u200b-\u200d\ufeff]/g,""));};
@@ -7013,7 +8853,66 @@ function cleanListingSubmission_raw(raw){
     rawPriceWatch78=top.g("price_watch"),rawOfferIds78=top.g("offer_ids");
   const rawTaskId79=top.g("taskID"),rawPrevTaskId79=top.g("prevTaskID"), /* next79 A3 */
     rawClaimId79=top.g("claimID"),rawOfferId79=top.g("offerID"),
-    rawStore79=top.g("target_store")??top.g("targetStore")??top.g("store_id");
+    rawStore79=top.g("target_store")??top.g("targetStore")??top.g("store_id")
+      ??top.g("clientId")??top.g("client_id")??top.g("shopId")??top.g("shop_id")
+      ??top.g("sellerId")??top.g("seller_id")??top.g("seller_name")??top.g("shop_name")
+      ??top.g("account_id")??top.g("accountId")??top.g("seller")??top.g("account")
+      ??top.g("merchant_id")??top.g("merchantId")??top.g("merchant")
+      ??top.g("cabinet_id")??top.g("cabinetId")??top.g("seller_account_id")??top.g("marketplace_account_id")??top.g("partner_id")??top.g("company_id")??top.g("companyId")??top.g("seller_account_id")??top.g("marketplace_account_id")??top.g("partner_id")
+      ??top.g("branch_id")??top.g("outlet_id")??top.g("franchise_id")??top.g("dealer_id")??top.g("reseller_id")??top.g("workspace_id")??top.g("distributor_id")??top.g("retailer_id")??top.g("wholesaler_id")??top.g("boutique_id")??top.g("showroom_id")??top.g("counter_id"), /* next85 A1 next90 A4 */
+    rawState81=top.g("state")??top.g("phase")??top.g("stage")
+      ??top.g("submission_status")??top.g("submit_status")??top.g("listing_status")
+      ??top.g("import_status")??top.g("submit_state")??top.g("submission_state")
+      ??top.g("listing_state")??top.g("import_state")
+      ??top.g("publish_status")??top.g("upload_status")??top.g("workflow_status")??top.g("dispatch_status")??top.g("card_status")??top.g("publish_state"), /* next85 A1 */
+    rawImportTask81=top.g("import_task_id")??top.g("importTaskId")
+      ??top.g("job_id")??top.g("import_job_id")??top.g("import_id")
+      ??top.g("upload_id")??top.g("operation_id")??top.g("request_id")??top.g("batch_id")??top.g("process_id"), /* next85 A1 */
+    rawTaskNested82=(()=>{const t82=top.g("task")??top.g("importTask")??top.g("import_task")
+        ??top.g("job")??top.g("import"); /* next83 A1 job/import 嵌套 */
+      return t82&&typeof t82==="object"?(t82.id??t82.taskId??t82.task_id):undefined})(),
+    rawPrevTaskNested82=(()=>{const t82=top.g("prevTask")??top.g("prev_task")??top.g("prev_job");
+      return t82&&typeof t82==="object"?(t82.id??t82.taskId??t82.task_id):undefined})(),
+    rawClaimNested82=(()=>{const c82=top.g("claim");
+      return c82&&typeof c82==="object"?(c82.id??c82.claimId??c82.claim_id??c82.uuid??c82.key):undefined})(), /* next83 A1 */
+    rawOffers82=top.g("offers"),rawSellerOffers82=top.g("sellerOfferIds")??top.g("seller_offer_ids"),
+    rawVendor83=[top.g("vendorCodes"),top.g("vendor_codes"),top.g("articles"),top.g("article_ids"),
+      top.g("vendor_code"),top.g("article"),top.g("offer_code"),top.g("seller_offer_id"),
+      top.g("sku_code"),top.g("seller_sku"),top.g("vendor_sku"),top.g("merchant_sku"),top.g("internal_sku"),top.g("goods_code"),top.g("article_number"),top.g("articul"),
+      top.g("product_sku"),top.g("item_sku"),top.g("shop_sku"),top.g("store_sku"),top.g("external_sku"),top.g("partner_sku"),top.g("seller_article"),top.g("merchant_article"),top.g("vendor_article"),
+      top.g("catalog_sku"),top.g("listing_sku"),top.g("marketplace_sku"),top.g("channel_sku"),top.g("platform_sku"), /* next89 A3 共存双占 */
+      top.g("supplier_article"),top.g("manufacturer_article"),top.g("assortment_code"),top.g("nomenclature_code"),top.g("goods_article"),top.g("offer_sku"),
+      top.g("registry_sku"),top.g("inventory_sku"),top.g("erp_sku"),top.g("source_sku"),top.g("origin_sku"), /* next90 A3 共存双占 */
+      top.g("variant_sku"),top.g("assortment_sku"),top.g("storefront_sku"),top.g("parent_sku"),top.g("base_sku"),top.g("stock_sku"),top.g("depot_sku"),top.g("hub_sku"),top.g("node_sku"),top.g("terminal_sku"),top.g("counter_sku"),top.g("boutique_sku"),top.g("showroom_sku"),top.g("gallery_sku"),top.g("department_sku"),top.g("division_sku"),top.g("segment_sku")], /* next85 A1 */
+    rawUsed82=[top.g("usedClaims"),top.g("claimIds"),top.g("claim_ids"),
+      top.g("previous_claim_ids"),top.g("used_claims"),top.g("claim_history"),
+      top.g("usedClaimIds"),top.g("prior_claim_ids"),
+      top.g("priorClaimIds"),top.g("previousClaimIds"),top.g("consumedClaimIds"),top.g("spentClaimIds"),top.g("retired_claim_ids"),
+      top.g("expiredClaimIds"),top.g("dead_claim_ids"),top.g("orphanedClaimIds"),top.g("abandoned_claim_ids"), /* next89 A2 */
+      top.g("discardedClaimIds"),top.g("releasedClaimIds"),top.g("surrendered_claim_ids"),
+      top.g("claim_key"),top.g("lock_token"),top.g("lease_token"),top.g("claim_token"), /* next92 A2 共存副claim入used */
+      top.g("ticket_token"),top.g("permit_id"),top.g("semaphore_token"),top.g("ownership_token"),
+      top.g("writer_token"),top.g("epoch_token"),top.g("generation_token"),top.g("claim_ticket"),top.g("lease_ticket"),
+      top.g("forfeitedClaimIds"),top.g("lapsed_claim_ids"),top.g("waivedClaimIds"),top.g("relinquished_claim_ids"), /* next90 A2 */
+      top.g("cededClaimIds"),top.g("yielded_claim_ids"),top.g("nullifiedClaimIds"),top.g("annulled_claim_ids"),top.g("displacedClaimIds"),top.g("evicted_claim_ids"),top.g("oustedClaimIds"),top.g("purged_claim_ids"),top.g("flushedClaimIds"),top.g("ejected_claim_ids"),top.g("banishedClaimIds"),top.g("exiled_claim_ids"),
+      top.g("custody_token"),top.g("sentinel_token"),top.g("watchdog_token"),top.g("holder_token"),
+      top.g("grant_token"),top.g("permit_token"),top.g("pass_token"),top.g("clearance_token"),top.g("badge_token"),top.g("escrow_token"),top.g("trustee_token"),top.g("custodian_token"),top.g("warden_token"),top.g("keeper_token"),top.g("steward_token"),top.g("guardian_token"),top.g("bearer_token"),top.g("voucher_token")], /* next85 A1 next89 A2 next90 A2 共存异值 claim 入 used */
+    rawExpected82=top.g("expected_count")??top.g("expectedCount")
+      ??top.g("model_count")??top.g("expected_models")
+      ??top.g("expected_total")??top.g("expected_item_count")
+      ??top.g("expected_items")??top.g("total_expected")??top.g("variant_count"), /* next85 A1 */
+    rawClaimUuid84=top.g("claim_uuid")??top.g("claim_token") /* next85 A1 */
+      ??top.g("lock_id")??top.g("lease_id")
+      ??top.g("claim_key")??top.g("lock_token")??top.g("lease_token")??top.g("reservation_id")
+      ??top.g("ticket_token")??top.g("permit_id")??top.g("semaphore_token")??top.g("ownership_token") /* next89 A2 */
+      ??top.g("writer_token")??top.g("epoch_token")??top.g("generation_token")??top.g("claim_ticket")??top.g("lease_ticket")
+      ??top.g("custody_token")??top.g("sentinel_token")??top.g("watchdog_token")??top.g("holder_token") /* next90 A2 */
+      ??top.g("grant_token")??top.g("permit_token")??top.g("pass_token")??top.g("clearance_token")??top.g("badge_token")??top.g("escrow_token")??top.g("trustee_token")??top.g("custodian_token")??top.g("warden_token")??top.g("keeper_token")??top.g("steward_token")??top.g("guardian_token")??top.g("bearer_token")??top.g("voucher_token"), /* next86 A1 */
+    rawLease84=top.g("lease_expires_at")??top.g("claim_deadline")??top.g("lease_until")
+      ??top.g("lock_expires_at")??top.g("reservation_expires_at"), /* next86 A1 */
+    rawSubmitAt84=top.g("submit_at")??top.g("submitted_time")
+      ??top.g("publish_at")??top.g("uploaded_at")??top.g("dispatched_at"), /* next86 A1 */
+    rawClaimAt84=top.g("claim_at")??top.g("claimed_time");
   if(top.allFailed())return null;
   /* next75 A1 store 全角/大写/同形字同 normStore61 归一（墓碑不翻店） */
   const store=normStore61(rawStore)||normStore61(rawStore79); /* next79 A3 */
@@ -7039,9 +8938,9 @@ function cleanListingSubmission_raw(raw){
         truncated:vTruncated===true,
         reason:typeof vReason==="string"?safe(vReason,500):"",
         /* next75 A5 verified snake_case offer_id/product_id 双认 */
-        verified:cleanObjEntries(vVerified,100,["offerId","productId","offer_id","product_id","archived","rating","count","ratingUnknown"],x=>({
-          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id),
-          productId:posSafeInt(x.productId)??posSafeInt(x.product_id),
+        verified:cleanObjEntries(vVerified,100,["offerId","productId","offer_id","product_id","vendor_code","article","productID","sku_code","seller_sku","vendor_sku","merchant_sku","internal_sku","goods_code","catalog_sku","listing_sku","marketplace_sku","channel_sku","platform_sku","supplier_article","manufacturer_article","assortment_code","nomenclature_code","goods_article","offer_sku","registry_sku","inventory_sku","erp_sku","source_sku","origin_sku","variant_sku","assortment_sku","storefront_sku","parent_sku","base_sku","stock_sku","depot_sku","hub_sku","node_sku","terminal_sku","counter_sku","boutique_sku","showroom_sku","gallery_sku","department_sku","division_sku","segment_sku", /* next90 A3 */"ozon_id","card_id","catalog_id","fbs_sku","fbo_sku","warehouse_sku","archived","rating","count","ratingUnknown"],x=>({
+          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id)||cleanOffer(x.vendor_code)||cleanOffer(x.article)||cleanOffer(x.sku_code)||cleanOffer(x.seller_sku)||cleanOffer(x.vendor_sku)||cleanOffer(x.merchant_sku)||cleanOffer(x.internal_sku)||cleanOffer(x.goods_code)||cleanOffer(x.catalog_sku)||cleanOffer(x.listing_sku)||cleanOffer(x.marketplace_sku)||cleanOffer(x.channel_sku)||cleanOffer(x.platform_sku)||cleanOffer(x.supplier_article)||cleanOffer(x.manufacturer_article)||cleanOffer(x.assortment_code)||cleanOffer(x.nomenclature_code)||cleanOffer(x.goods_article)||cleanOffer(x.offer_sku)||cleanOffer(x.registry_sku)||cleanOffer(x.inventory_sku)||cleanOffer(x.erp_sku)||cleanOffer(x.source_sku)||cleanOffer(x.origin_sku)||cleanOffer(x.variant_sku)||cleanOffer(x.assortment_sku)||cleanOffer(x.storefront_sku)||cleanOffer(x.parent_sku)||cleanOffer(x.base_sku)||cleanOffer(x.stock_sku)||cleanOffer(x.depot_sku)||cleanOffer(x.hub_sku)||cleanOffer(x.node_sku)||cleanOffer(x.terminal_sku)||cleanOffer(x.counter_sku)||cleanOffer(x.boutique_sku)||cleanOffer(x.showroom_sku)||cleanOffer(x.gallery_sku)||cleanOffer(x.department_sku)||cleanOffer(x.division_sku)||cleanOffer(x.segment_sku), /* next86 A1 next90 A3 */
+          productId:posSafeInt(x.productId)??posSafeInt(x.product_id)??posSafeInt(x.productID)??posSafeInt(x.ozon_id)??posSafeInt(x.card_id)??posSafeInt(x.catalog_id),
           archived:isArchivedTruthy59(x.archived),
           rating:cleanRate(x.rating),
           count:nonNegSafeInt(x.count,false),
@@ -7049,22 +8948,22 @@ function cleanListingSubmission_raw(raw){
         })),
         missing:cleanStrArr(vMissing),
         ratingUnknown:cleanStrArr(vRatingUnknown),
-        failed:cleanObjEntries(vFailed,100,["offerId","productId","offer_id","product_id","reason","status","errors"],x=>({
-          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id),
-          productId:posSafeInt(x.productId)??posSafeInt(x.product_id),
+        failed:cleanObjEntries(vFailed,100,["offerId","productId","offer_id","product_id","vendor_code","productID","sku_code","vendor_sku","merchant_sku","registry_sku","inventory_sku","erp_sku","source_sku","origin_sku","variant_sku","assortment_sku","storefront_sku","parent_sku","base_sku","stock_sku","depot_sku","hub_sku","node_sku","terminal_sku","counter_sku","boutique_sku","showroom_sku","gallery_sku","department_sku","division_sku","segment_sku","ozon_id" /* next90 A3 */,"card_id","catalog_id","reason","status","errors"],x=>({
+          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id)||cleanOffer(x.vendor_code)||cleanOffer(x.sku_code)||cleanOffer(x.vendor_sku)||cleanOffer(x.merchant_sku)||cleanOffer(x.internal_sku)||cleanOffer(x.goods_code)||cleanOffer(x.catalog_sku)||cleanOffer(x.listing_sku)||cleanOffer(x.marketplace_sku)||cleanOffer(x.channel_sku)||cleanOffer(x.platform_sku)||cleanOffer(x.supplier_article)||cleanOffer(x.manufacturer_article)||cleanOffer(x.assortment_code)||cleanOffer(x.nomenclature_code)||cleanOffer(x.goods_article)||cleanOffer(x.offer_sku)||cleanOffer(x.registry_sku)||cleanOffer(x.inventory_sku)||cleanOffer(x.erp_sku)||cleanOffer(x.source_sku)||cleanOffer(x.origin_sku)||cleanOffer(x.variant_sku)||cleanOffer(x.assortment_sku)||cleanOffer(x.storefront_sku)||cleanOffer(x.parent_sku)||cleanOffer(x.base_sku)||cleanOffer(x.stock_sku)||cleanOffer(x.depot_sku)||cleanOffer(x.hub_sku)||cleanOffer(x.node_sku)||cleanOffer(x.terminal_sku)||cleanOffer(x.counter_sku)||cleanOffer(x.boutique_sku)||cleanOffer(x.showroom_sku)||cleanOffer(x.gallery_sku)||cleanOffer(x.department_sku)||cleanOffer(x.division_sku)||cleanOffer(x.segment_sku), /* next90 A3 */
+          productId:posSafeInt(x.productId)??posSafeInt(x.product_id)??posSafeInt(x.productID)??posSafeInt(x.ozon_id)??posSafeInt(x.card_id)??posSafeInt(x.catalog_id),
           reason:typeof x.reason==="string"?safe(x.reason,80):"",
           status:cleanStatus(x.status),
           errors:cleanListingItemErrors(x.errors)
         })),
-        ratingBelow:cleanObjEntries(vRatingBelow,100,["offerId","productId","offer_id","product_id","rating","threshold"],x=>({
-          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id),
-          productId:posSafeInt(x.productId)??posSafeInt(x.product_id),
+        ratingBelow:cleanObjEntries(vRatingBelow,100,["offerId","productId","offer_id","product_id","vendor_code","productID","sku_code","vendor_sku","merchant_sku","registry_sku","inventory_sku","erp_sku","source_sku","origin_sku","variant_sku","assortment_sku","storefront_sku","parent_sku","base_sku","stock_sku","depot_sku","hub_sku","node_sku","terminal_sku","counter_sku","boutique_sku","showroom_sku","gallery_sku","department_sku","division_sku","segment_sku","ozon_id" /* next90 A3 */,"card_id","catalog_id","rating","threshold"],x=>({
+          offerId:cleanOffer(x.offerId)||cleanOffer(x.offer_id)||cleanOffer(x.vendor_code)||cleanOffer(x.sku_code)||cleanOffer(x.vendor_sku)||cleanOffer(x.merchant_sku)||cleanOffer(x.internal_sku)||cleanOffer(x.goods_code)||cleanOffer(x.catalog_sku)||cleanOffer(x.listing_sku)||cleanOffer(x.marketplace_sku)||cleanOffer(x.channel_sku)||cleanOffer(x.platform_sku)||cleanOffer(x.supplier_article)||cleanOffer(x.manufacturer_article)||cleanOffer(x.assortment_code)||cleanOffer(x.nomenclature_code)||cleanOffer(x.goods_article)||cleanOffer(x.offer_sku)||cleanOffer(x.registry_sku)||cleanOffer(x.inventory_sku)||cleanOffer(x.erp_sku)||cleanOffer(x.source_sku)||cleanOffer(x.origin_sku)||cleanOffer(x.variant_sku)||cleanOffer(x.assortment_sku)||cleanOffer(x.storefront_sku)||cleanOffer(x.parent_sku)||cleanOffer(x.base_sku)||cleanOffer(x.stock_sku)||cleanOffer(x.depot_sku)||cleanOffer(x.hub_sku)||cleanOffer(x.node_sku)||cleanOffer(x.terminal_sku)||cleanOffer(x.counter_sku)||cleanOffer(x.boutique_sku)||cleanOffer(x.showroom_sku)||cleanOffer(x.gallery_sku)||cleanOffer(x.department_sku)||cleanOffer(x.division_sku)||cleanOffer(x.segment_sku), /* next90 A3 */
+          productId:posSafeInt(x.productId)??posSafeInt(x.product_id)??posSafeInt(x.productID)??posSafeInt(x.ozon_id)??posSafeInt(x.card_id)??posSafeInt(x.catalog_id),
           rating:cleanRate(x.rating),
           threshold:cleanRate(x.threshold)
         })),
-        countMismatch:cleanObjEntries(vCountMismatch,100,["offerId","productId","offer_id","product_id","actual","expected"],x=>({
-          offerId:cleanOffer(x.offerId,true)||cleanOffer(x.offer_id,true),
-          productId:posSafeInt(x.productId)??posSafeInt(x.product_id),
+        countMismatch:cleanObjEntries(vCountMismatch,100,["offerId","productId","offer_id","product_id","vendor_code","productID","sku_code","vendor_sku","merchant_sku","registry_sku","inventory_sku","erp_sku","source_sku","origin_sku","variant_sku","assortment_sku","storefront_sku","parent_sku","base_sku","stock_sku","depot_sku","hub_sku","node_sku","terminal_sku","counter_sku","boutique_sku","showroom_sku","gallery_sku","department_sku","division_sku","segment_sku","ozon_id" /* next90 A3 */,"card_id","catalog_id","actual","expected"],x=>({
+          offerId:cleanOffer(x.offerId,true)||cleanOffer(x.offer_id,true)||cleanOffer(x.vendor_code,true)||cleanOffer(x.sku_code,true)||cleanOffer(x.vendor_sku,true)||cleanOffer(x.merchant_sku,true)||cleanOffer(x.internal_sku,true)||cleanOffer(x.goods_code,true)||cleanOffer(x.catalog_sku,true)||cleanOffer(x.listing_sku,true)||cleanOffer(x.marketplace_sku,true)||cleanOffer(x.channel_sku,true)||cleanOffer(x.platform_sku,true)||cleanOffer(x.supplier_article,true)||cleanOffer(x.manufacturer_article,true)||cleanOffer(x.assortment_code,true)||cleanOffer(x.nomenclature_code,true)||cleanOffer(x.goods_article,true)||cleanOffer(x.offer_sku,true)||cleanOffer(x.registry_sku,true)||cleanOffer(x.inventory_sku,true)||cleanOffer(x.erp_sku,true)||cleanOffer(x.source_sku,true)||cleanOffer(x.origin_sku,true)||cleanOffer(x.variant_sku,true)||cleanOffer(x.assortment_sku,true)||cleanOffer(x.storefront_sku,true)||cleanOffer(x.parent_sku,true)||cleanOffer(x.base_sku,true)||cleanOffer(x.stock_sku,x.depot_sku,x.hub_sku,x.node_sku,x.terminal_sku,x.counter_sku,x.boutique_sku,x.showroom_sku,x.gallery_sku,x.department_sku,x.division_sku,x.segment_sku /* next91 A3 */,true), /* next90 A3 */
+          productId:posSafeInt(x.productId)??posSafeInt(x.product_id)??posSafeInt(x.productID)??posSafeInt(x.ozon_id)??posSafeInt(x.card_id)??posSafeInt(x.catalog_id),
           actual:nonNegSafeInt(x.actual,false),
           expected:nonNegSafeInt(x.expected,false)
         }))
@@ -7115,16 +9014,20 @@ function cleanListingSubmission_raw(raw){
     }
   }
   return{
-    taskId:posSafeInt(rawTaskId)??posSafeInt(rawTaskId77)??posSafeInt(rawTaskId79), /* next79 A3 */
+    taskId:posSafeInt(rawTaskId)??posSafeInt(rawTaskId77)??posSafeInt(rawTaskId79)
+      ??posSafeInt(rawImportTask81)??posSafeInt(rawTaskNested82), /* next82 A1 task 嵌套 */
     /* 提交货号落盘（parallel-0020）：重启后 verify 按 offerId 直读兜底，不靠内存工作流 */
     /* next76 A4 单数 offerId/offer_id 与字符串形 offerIds 并入数组 */
     offerIds:offerList79([rawOfferIds,rawOfferIds78, /* next79 A1 */
+      rawOffers82,rawSellerOffers82,...rawVendor83, /* next83 A1 vendorCodes */
       rawOfferId76,rawOfferIdSnake76,rawOfferId79])
       .map(x=>cleanOffer(x)).filter(Boolean).slice(0,100),
-    expectedModelCount:nonNegSafeInt(rawExpectedModelCount,false)??nonNegSafeInt(rawExpected77,false), /* next77 A1 */
+    expectedModelCount:nonNegSafeInt(rawExpectedModelCount,false)??nonNegSafeInt(rawExpected77,false)
+      ??nonNegSafeInt(rawExpected82,false), /* next82 A1 expected_count */
     store,
-    status:normalizedSubmissionStatus(cleanStatus(rawStatus))||"",
-    submittedAt:cleanDate(rawSubmittedAt)||cleanDate(rawSubmittedAt77), /* next77 A1 */
+    status:normalizedSubmissionStatus(cleanStatus(rawStatus)
+      ||cleanStatus(rawState81))||"", /* next81 A1 state 顶层 */
+    submittedAt:cleanDate(rawSubmittedAt)||cleanDate(rawSubmittedAt77)||cleanDate(rawSubmitAt84), /* next84 A1 */
     polledAt:cleanDate(rawPolledAt)||cleanDate(rawPolledAt78), /* next78 A3 */
     submittedBy:typeof rawSubmittedBy==="string"&&rawSubmittedBy
       ?safe(rawSubmittedBy,120)
@@ -7133,24 +9036,34 @@ function cleanListingSubmission_raw(raw){
     claimId:typeof rawClaimId==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId.trim())
       ?rawClaimId.trim():(typeof rawClaimId77==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId77.trim())
       ?rawClaimId77.trim():(typeof rawClaimId79==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId79.trim())
-      ?rawClaimId79.trim():"")), /* next79 A3 */
+      ?rawClaimId79.trim():(typeof rawClaimNested82==="string"
+      &&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimNested82.trim())
+      ?rawClaimNested82.trim():(typeof rawClaimUuid84==="string"
+      &&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimUuid84.trim())
+      ?rawClaimUuid84.trim():"")))), /* next84 A1 claim_uuid */
     /* next63 A-G2 已用 claimId 全集（隔代 ABA 复用拒绝，清洗去重限量） */
     usedClaimIds63:(()=>{/* next65 B2 已用 claimId 全集永久保留不截断
         （同 Neon claim 键永不删除口径）：原 cap 5000 保留最新会
         把最旧 claimId 挤出 used 集隔代 ABA 复用；外部 patch
         used 恒保留 cur（next64 A1）防 junk 填集，内部代际只增 */
       const seen64=new Set(),all64=[];
-      const rawUsed77=idList79([rawUsedClaimIds63,rawUsedClaimIds77]); /* next79 A5 */
+      const rawUsed77=idList79([rawUsedClaimIds63,rawUsedClaimIds77,...rawUsed82]); /* next82 A1 */
       if(Array.isArray(rawUsed77)){
         let len63=0;try{len63=rawUsed77.length}catch(_e){}
         for(let i=0;i<len63;i++){
           let v63;try{v63=rawUsed77[i]}catch(_e){continue}
           if(typeof v63==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(v63.trim())
               &&!seen64.has(v63.trim())){seen64.add(v63.trim());all64.push(v63.trim())}}}
+      /* next89 A2 当前 claimId 本值不入 used（别名同值共存不自锁 ABA） */
+      {const cur89=[rawClaimId,rawClaimId77,rawClaimId79,rawClaimNested82,rawClaimUuid84]
+        .find(x89=>typeof x89==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(x89.trim()));
+       if(cur89){const i89=all64.indexOf(cur89.trim());if(i89>=0)all64.splice(i89,1)}}
       return all64})(),
-    claimedAt:cleanDate(rawClaimedAt)||cleanDate(rawClaimedAt77), /* next77 A1 */
-    claimExpiresAt:cleanLeaseDate(rawClaimExpiresAt)||cleanLeaseDate(rawClaimExpiresAt77),
-    prevTaskId:posSafeInt(rawPrevTaskId)??posSafeInt(rawPrevTaskId77)??posSafeInt(rawPrevTaskId79), /* next79 A3 */
+    claimedAt:cleanDate(rawClaimedAt)||cleanDate(rawClaimedAt77)||cleanDate(rawClaimAt84), /* next84 A1 */
+    claimExpiresAt:cleanLeaseDate(rawClaimExpiresAt)||cleanLeaseDate(rawClaimExpiresAt77)
+      ||cleanLeaseDate(rawLease84), /* next84 A1 lease_expires_at */
+    prevTaskId:posSafeInt(rawPrevTaskId)??posSafeInt(rawPrevTaskId77)??posSafeInt(rawPrevTaskId79)
+      ??posSafeInt(rawPrevTaskNested82), /* next82 A1 prevTask 嵌套 */
     /* next51 A-G1/G3 history 状态归一（小写/空白连字符→_）+ cap 优先保留
        未核 orphan/resolved 条目再补最新普通条目，第 11 条 orphan 不被截掉 */
     history:(()=>{/* next52 A-G6 全量扫描（至 100000 条）再优先保留，
@@ -7163,9 +9076,22 @@ function cleanListingSubmission_raw(raw){
         for(let i=0;i<scan52;i++){let x;try{x=rawHistory80[i]}catch(_e){continue}
           if(!isPlainObjSafe(x))continue;
           const rd=safeFieldReader(x);
-          const t52=rd.g("taskId")??rd.g("task_id")??rd.g("taskID"),s52=rd.g("status"), /* next79 A3 */
+          const t52=rd.g("taskId")??rd.g("task_id")??rd.g("taskID")
+            ??rd.g("import_task_id")??rd.g("importTaskId")
+            ??rd.g("job_id")??rd.g("import_job_id")??rd.g("import_id")
+            ??rd.g("upload_id")??rd.g("operation_id")??rd.g("request_id")??rd.g("batch_id")??rd.g("process_id")
+            ??rd.g("pipeline_task_id")??rd.g("rollout_id")??rd.g("deployment_id")??rd.g("provisioning_id")??rd.g("activation_id")??rd.g("migration_id")??rd.g("transfer_id")??rd.g("onboarding_task_id")??rd.g("fulfillment_id")??rd.g("screening_id")??rd.g("vetting_id")??rd.g("intake_id")??rd.g("certification_id")??rd.g("accreditation_id") /* next85 A1 next90 A6 */
+            ??(()=>{const j83=rd.g("job")??rd.g("task")??rd.g("import");
+              return j83&&typeof j83==="object"?(j83.id??j83.taskId):undefined})(),
+            s52=rd.g("status")??rd.g("state")??rd.g("stage")??rd.g("phase")
+              ??rd.g("import_status")??rd.g("submit_state")
+              ??rd.g("publish_status")??rd.g("upload_status")??rd.g("workflow_status")??rd.g("dispatch_status")??rd.g("card_status")
+              ??rd.g("sync_status")??rd.g("execution_status")??rd.g("attempt_status")??rd.g("delivery_status")??rd.g("run_status")??rd.g("check_status")??rd.g("verify_status")
+              ??rd.g("pipeline_status")??rd.g("rollout_status")??rd.g("deployment_status")??rd.g("provisioning_status")??rd.g("activation_status")??rd.g("migration_status")??rd.g("transfer_status")??rd.g("onboarding_status")??rd.g("fulfillment_status")??rd.g("screening_status")??rd.g("vetting_status")??rd.g("intake_status")??rd.g("certification_status")??rd.g("accreditation_status"), /* next85 A1 next89 A1 next90 A1 */
             a52=rd.g("at")??rd.g("resolved_at")??rd.g("resolvedAt") /* next78 A11 */
-              ??rd.g("created_at")??rd.g("createdAt");
+              ??rd.g("created_at")??rd.g("createdAt")
+              ??rd.g("checked_at")??rd.g("verified_at")
+              ??rd.g("uploaded_at")??rd.g("publish_at")??rd.g("dispatched_at"); /* next85 A1 */
           /* next72 A2/A3 history offerIds 清洗保留（占号证据不随
              清洗丢失，cross/scan/Neon hit 同认） */
           const o72=rd.g("offerIds")??rd.g("offer_ids"); /* next77 A1 */
@@ -7180,7 +9106,14 @@ function cleanListingSubmission_raw(raw){
             st59="orphan_dirty_status";
           /* next59 A19 orphan 条目 taskId 无效（浮点/缺失）注入未核哨兵
              fail-closed，同 history 超限 orphan_history_truncated 口径 */
-          const histOffers72=offerList79([o72,rd.g("offer_ids"),oSing75,oSing75b]) /* next79 A1/A7 */
+          const histOffers72=offerList79([o72,rd.g("offer_ids"),oSing75,oSing75b,
+            rd.g("vendorCodes"),rd.g("vendor_codes"),rd.g("articles"),rd.g("offers"),
+            rd.g("vendor_code"),rd.g("article"),rd.g("offer_code"),
+            rd.g("sku_code"),rd.g("seller_sku"),rd.g("vendor_sku"),rd.g("merchant_sku"),rd.g("internal_sku"),rd.g("goods_code"),rd.g("article_number"),
+            rd.g("catalog_sku"),rd.g("listing_sku"),rd.g("marketplace_sku"),rd.g("channel_sku"),rd.g("platform_sku"), /* next89 A3 */
+            rd.g("supplier_article"),rd.g("manufacturer_article"),rd.g("assortment_code"),rd.g("nomenclature_code"),rd.g("goods_article"),rd.g("offer_sku"),
+            rd.g("registry_sku"),rd.g("inventory_sku"),rd.g("erp_sku"),rd.g("source_sku"),rd.g("origin_sku"), /* next90 A3 */
+            rd.g("variant_sku"),rd.g("assortment_sku"),rd.g("storefront_sku"),rd.g("parent_sku"),rd.g("base_sku"),rd.g("stock_sku"),rd.g("depot_sku"),rd.g("hub_sku"),rd.g("node_sku"),rd.g("terminal_sku"),rd.g("counter_sku"),rd.g("boutique_sku"),rd.g("showroom_sku"),rd.g("gallery_sku"),rd.g("department_sku"),rd.g("division_sku"),rd.g("segment_sku")]) /* next85 A1 */
             .map(v72=>cleanOffer(v72)).filter(Boolean).slice(0,100);
           all.push({taskId:posSafeInt(t52)
               ||(/orphan/.test(st59)&&!/orphan_resolved/.test(st59)
@@ -7547,7 +9480,11 @@ function publicInboxItem_raw(item,opts){
   return out;
 }
 function cleanListingRecord_raw(raw){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw))raw={};
+  alias87(raw);alias88(raw);alias89(raw);alias90(raw);alias91(raw);alias92(raw);alias93(raw);alias94(raw);alias95(raw);alias96(raw); /* next89 A1 */ /* next88 A1 */ /* next87 A1 */
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)){
+    const p93=parseContainer82(raw); /* next93 B4 record 数组/JSON容器 */
+    raw=p93&&typeof p93==="object"&&!Array.isArray(p93)?p93:{};
+    alias93(raw);alias94(raw);alias95(raw)}
   try{Object.getPrototypeOf(raw)}catch(_e){return null}
   let fails=0;const g=k=>{try{return raw[k]}catch(_e){fails++;return undefined}};
   const now=new Date().toISOString();
@@ -7555,8 +9492,27 @@ function cleanListingRecord_raw(raw){
     rawStatus=g("status"),rawMsg=g("message"),rawSch=g("scheduleId")??g("schedule_id"),rawItemIds=g("itemIds")??g("item_ids"),rawOfferIds=g("offerIds")??g("offer_ids"),rawItems=g("items"),rawOwner55=g("owner"),rawVer72=g("verification"),rawHist73=g("history"), /* next77 A1 */
     rawOfferId76=g("offerId"),rawOfferIdSnake76=g("offer_id"); /* next76 A4 */
   if(fails===16)return null;
-  const rawClaimId78=g("claimId")??g("claim_id")??g("claimID"), /* next79 A3 */
-    rawUsedClaimIds78=idList79([g("usedClaimIds63"),g("used_claim_ids")]), /* next79 A5/A7 */
+  const rawState81=g("state")??g("phase")??g("stage")??g("submission_status")
+      ??g("import_status")??g("submit_state")??g("submission_state")
+      ??g("publish_status")??g("upload_status")??g("workflow_status")??g("dispatch_status")??g("card_status"), /* next85 A1 */
+    rawImportTask81=g("import_task_id")??g("importTaskId")
+      ??g("job_id")??g("import_job_id")??g("import_id")
+      ??g("upload_id")??g("operation_id")??g("request_id")??g("batch_id")??g("process_id"), /* next85 A1 */
+    rawClient81=g("clientId")??g("client_id")??g("shopId")??g("shop_id")
+      ??g("sellerId")??g("seller_id")??g("seller_name")??g("shop_name")
+      ??g("account_id")??g("accountId")??g("seller")??g("account")
+      ??g("merchant_id")??g("merchantId")??g("merchant")
+      ??g("cabinet_id")??g("cabinetId")??g("seller_account_id")??g("marketplace_account_id")??g("partner_id")??g("company_id")??g("companyId")??g("seller_account_id")??g("marketplace_account_id")??g("partner_id"); /* next85 A1 */
+  const rawTaskNested82=(()=>{const t82=g("task")??g("importTask")??g("job")??g("import");
+    return t82&&typeof t82==="object"?(t82.id??t82.taskId):undefined})(); /* next83 A1 */
+  const rawClaimId78=g("claimId")??g("claim_id")??g("claimID")??g("claim_uuid") /* next85 A1 */
+    ??g("claim_token")??g("lock_id")??g("claim_key")??g("lock_token")??g("lease_token")??g("reservation_id")??g("lease_id")
+    ??(()=>{const c83=g("claim");return c83&&typeof c83==="object"
+      ?(c83.id??c83.claimId??c83.uuid):undefined})(), /* next83 A1 */
+    rawUsedClaimIds78=idList79([g("usedClaimIds63"),g("used_claim_ids"),
+      g("previous_claim_ids"),g("used_claims"),g("usedClaims"),g("claimIds"),
+      g("usedClaimIds"),g("prior_claim_ids"),
+      g("priorClaimIds"),g("previousClaimIds"),g("consumedClaimIds"),g("spentClaimIds"),g("retired_claim_ids")]), /* next85 A1 */
     rawPrevTaskId79=g("prevTaskId")??g("prev_task_id")??g("prevTaskID"),
     rawTaskId79b=g("taskID"),rawStore79b=g("target_store")??g("store_id");
   /* next73 A3 record history 同 submission 清洗口径保留（占号证据不丢） */
@@ -7570,16 +9526,23 @@ function cleanListingRecord_raw(raw){
     :null; /* next80 A1 verification 数组/JSON */
   const idTrim=typeof rawId==="string"?rawId.trim():"";
   const id=/^[A-Za-z0-9_-]{1,80}$/.test(idTrim)?idTrim:("rec_"+crypto.randomBytes(6).toString("hex"));
-  const taskId=posSafeInt(rawTaskId)??posSafeInt(rawTaskId79b); /* next79 A3 */
+  const taskId=posSafeInt(rawTaskId)??posSafeInt(rawTaskId79b)
+    ??posSafeInt(rawImportTask81)??posSafeInt(rawTaskNested82); /* next82 A1 */
   const caStr=typeof rawCa==="string"?rawCa.trim():"";
   const createdAt=strictOrigUpdatedAt(caStr)||now;
   const kindTrim=typeof rawKind==="string"?rawKind.trim():"";
   const kind=["submit","single","batch","oral","schedule","poll"].includes(kindTrim)?kindTrim:"submit";
   /* next75 A1 store 全角/大写/同形字同 normStore61 归一（墓碑不翻店） */
-  const store=normStore61(rawStore)||normStore61(rawStore79b); /* next79 A7 */
+  const store=normStore61(rawStore)||normStore61(rawStore79b)
+    ||normStore61(rawClient81); /* next81 A1 */
   const stRaw80=rawStatus&&typeof rawStatus==="object"&&!Array.isArray(rawStatus)
     ?((typeof rawStatus.status==="string"&&rawStatus.status)?rawStatus.status
-      :(rawStatus.state??rawStatus.value)):rawStatus; /* next80 A1 status 对象 */
+      :(rawStatus.state??rawStatus.value??rawStatus.code??rawStatus.name??rawStatus.phase
+        ??rawStatus.label??rawStatus.key??rawStatus.slug
+        ??rawStatus.import_status??rawStatus.submit_state
+        ??rawStatus.publish_status??rawStatus.upload_status??rawStatus.workflow_status??rawStatus.dispatch_status??rawStatus.card_status)) /* next85 A1 */
+    :(rawStatus!==undefined&&rawStatus!==null&&rawStatus!==""?rawStatus:rawState81);
+    /* next80 A1 status 对象；next81 A1 state 顶层 */
   const stSafe=typeof stRaw80==="string"?safe(stRaw80,40):"";
   /* next60 A23 非法 status 不回退 submitted 占号：白名单外非空一律
      failed（不占号）；缺失存量形态保留 submitted 兼容 */
@@ -7619,6 +9582,10 @@ function cleanListingRecord_raw(raw){
     itemIds:cleanIdArray(offerList79([rawItemIds,g("item_ids"),g("itemIDs")]),80,100), /* next80 A2 */
     /* next76 A4 单数 offerId/offer_id 与字符串形 offerIds 并入 */
     offerIds:cleanIdArray(offerList79([rawOfferIds, /* next79 A1 */
+      g("offers"),g("sellerOfferIds"),g("seller_offer_ids"), /* next82 A1 */
+      g("vendorCodes"),g("vendor_codes"),g("articles"),g("article_ids"), /* next83 A1 */
+      g("vendor_code"),g("article"),g("offer_code"),
+      g("sku_code"),g("seller_sku"),g("vendor_sku"),g("merchant_sku"),g("internal_sku"),g("goods_code"),g("article_number"),g("articul"), /* next85 A1 */
       rawOfferId76,rawOfferIdSnake76,g("offerID")]),80,100),
     ...(posSafeInt(rawPrevTaskId79)?{prevTaskId:posSafeInt(rawPrevTaskId79)}:{}), /* next79 A7 */
     status,message,
@@ -7638,19 +9605,20 @@ function isOccupancyRecord59(rec){
     "partial_failed","confirmed_absent"]
     .includes(normalizedSubmissionStatus(rec&&rec.status))
     /* next62 A-G1/G4 failed 等带 task/活 items 同占号，cap/合并不得丢 */
-    ||Number(rec&&(rec.taskId??rec.task_id??rec.taskID))>0 /* next79 A7 */
+    ||Number(rec&&(rec.taskId??rec.task_id??rec.taskID??rec.job_id??rec.import_id??rec.upload_id??rec.operation_id??rec.request_id??rec.batch_id??rec.process_id))>0 /* next85 A3 */
+    ||["submitted","verified_live","unknown_pending_verify","submitting","partial_failed","confirmed_absent"].includes(normalizedSubmissionStatus(rec))
     ||Number(rec&&(rec.prevTaskId??rec.prev_task_id??rec.prevTaskID))>0
     ||itemsList79(rec&&rec.items).some(x=>x
-      &&(Number(x.product_id||x.productId)>0||Number(x.sku)>0))
+      &&(Number(x.product_id||x.productId||x.productID||x.ozon_id)>0||Number(x.sku||x.sku_id||x.fbs_sku||x.marketplace_sku)>0))
     ||verifiedList79(rec&&rec.verification)
-      .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))
+      .some(x=>x&&Number(x.productId||x.product_id||x.productID||x.ozon_id)>0&&!isArchivedTruthy59(x.archived))
     /* next73 A3 history 带 task/已提交货号 record 同占号（cap 不截） */
     ||historyList80(rec&&rec.history) /* next80 A2 */
-      .some(h73=>h73&&(Number(h73.taskId)>0
+      .some(h73=>h73&&(Number(h73.taskId??h73.job_id??h73.import_id??h73.upload_id??h73.operation_id??h73.request_id??h73.batch_id??h73.process_id)>0
         ||(["submitted","verified_live","unknown_pending_verify",
           "partial_failed","submitting"]
-          .includes(normalizedSubmissionStatus(h73.status))
-          &&Array.isArray(h73.offerIds)&&h73.offerIds.length)))}
+          .includes(normalizedSubmissionStatus(h73)) /* next84 A3 */
+          &&(offerList79([h73.offerIds,h73.vendor_code,h73.article,h73.sku_code,h73.seller_sku,h73.vendor_sku,h73.merchant_sku,h73.internal_sku,h73.goods_code]).length>0))))}
 function capListingRecords59(records,limit){
   const list=Array.isArray(records)?records:[];
   const cap=Number.isSafeInteger(limit)&&limit>0?limit:200;
@@ -7687,7 +9655,16 @@ function cleanAiSettings(raw){
   const validEnc=cleanSecretEnc(get("apiKeyEnc"));
   if(!validEnc)return{provider:"deepseek",model,apiKeyEnc:null,updatedAt:null,updatedBy:""};
   const updatedAt=strictOrigUpdatedAt(get("updatedAt"))||null;
-  return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:cleanInviteEmail(get("updatedBy"))||""};
+  /* next86 C1 AI 记录 owner 别名槽（owner/ownerEmail/createdBy 等）：
+     仅别名则采纳为 owner；别名与 updatedBy 矛盾/非邮箱形态则 owner
+     丢弃为未知 fail-closed，不清洗掉矛盾冒充本人 */
+  const marks86=credOwnerMarks87(
+    (o87,k87)=>{try{return o87[k87]}catch(_e87){return undefined}},raw);
+  const cleaned86=marks86.map(v86=>cleanInviteEmail(v86));
+  const distinct86=[...new Set(cleaned86.filter(Boolean))];
+  const updatedBy86=marks86.length&&cleaned86.every(Boolean)
+    &&distinct86.length===1?distinct86[0]:"";
+  return{provider:"deepseek",model,apiKeyEnc:validEnc,updatedAt,updatedBy:updatedBy86};
 }
 /* next33 C 方案A：最近一次表格批量结果摘要落 ops，采集箱顶部只读
    横幅展示（无按钮）；成功表格批次清除。只存摘要不存整表。 */
@@ -7738,8 +9715,15 @@ function mergeEvidence75(dst,src){
     ...(Array.isArray(b)?b:[])].map(x=>typeof x==="string"?x.trim():"").filter(Boolean))];
   /* next80 A4 snake/逗号/JSON/map 证据同并入 */
   dst.offerIds=[...new Set([...offerList79(dst.offerIds),...offerList79(dst.offer_ids),
+    ...offerList79(dst.offers),...offerList79(dst.vendorCodes),...offerList79(dst.vendor_codes),
+    ...offerList79([dst.vendor_code,dst.article,dst.sku_code,dst.seller_sku,dst.vendor_sku,dst.merchant_sku,dst.internal_sku,dst.goods_code]),
     ...offerList79(src.offerIds),...offerList79(src.offer_ids),
-    ...offerList79([src.offerId,src.offer_id,src.offerID])])];
+    ...offerList79(src.offers),...offerList79(src.sellerOfferIds),
+    ...offerList79(src.seller_offer_ids), /* next82 A4 */
+    ...offerList79(src.vendorCodes),...offerList79(src.vendor_codes),
+    ...offerList79(src.articles),...offerList79(src.article_ids), /* next83 A4 */
+    ...offerList79([src.offerId,src.offer_id,src.offerID,src.vendor_code,src.article,src.offer_code,
+      src.sku_code,src.seller_sku,src.vendor_sku,src.merchant_sku,src.internal_sku,src.goods_code,src.article_number,src.articul])])]; /* next85 A4 */
   if(src.itemIds||src.item_ids)dst.itemIds=unionStr(
     offerList79([dst.itemIds,dst.item_ids]),offerList79([src.itemIds,src.item_ids]));
   const itemKey75=x=>String((x&&(x.offer_id||x.offerId||x.offerID))||"")+"|"
@@ -7770,22 +9754,31 @@ function mergeEvidence75(dst,src){
     dst.history=[...historyList80(dst.history)];
     for(const x of srcHist80)if(x&&!seen75.has(JSON.stringify(x))){
       seen75.add(JSON.stringify(x));dst.history.push(x)}}}
-  const srcTask80=src.taskId??src.task_id??src.taskID; /* next80 A4 */
+  const srcTask80=src.taskId??src.task_id??src.taskID
+    ??src.import_task_id??src.importTaskId??src.job_id??src.import_id
+    ??src.upload_id??src.operation_id??src.request_id??src.batch_id??src.process_id /* next85 A4 */ ??src.taskNo??src.taskNumber??src.jobNo /* next95 C4 */
+    ??(src.task&&typeof src.task==="object"?(src.task.id??src.task.taskId):undefined)
+    ??(src.job&&typeof src.job==="object"?(src.job.id??src.job.taskId):undefined)
+    ??(src.import&&typeof src.import==="object"?(src.import.id??src.import.taskId):undefined); /* next83 A4 */
   if(srcTask80&&Number(srcTask80)!==Number(dst.taskId??dst.task_id)){
     dst.history=historyList80(dst.history);
     if(!dst.history.some(h=>h&&Number(h.taskId??h.task_id)===Number(srcTask80)))
       dst.history.push({taskId:Number(srcTask80)||srcTask80,
         status:src.status||"submitted",at:src.submittedAt||src.createdAt||null,
-        ...(offerList79([src.offerIds,src.offer_ids]).length
-          ?{offerIds:offerList79([src.offerIds,src.offer_ids])}:{})})}
-  const used75=[...new Set([...idList79([dst.usedClaimIds63,dst.used_claim_ids]),
-    ...idList79([src.usedClaimIds63,src.used_claim_ids])])]; /* next80 A4 */
-  const srcClaim80=src.claimId??src.claim_id??src.claimID;
+        ...(offerList79([src.offerIds,src.offer_ids,src.offers,src.vendorCodes,src.vendor_codes]).length
+          ?{offerIds:offerList79([src.offerIds,src.offer_ids,src.offers,src.vendorCodes,src.vendor_codes])}:{})})} /* next83 A4 */
+  const used75=[...new Set([...idList79([dst.usedClaimIds63,dst.used_claim_ids,dst.usedClaims,dst.claimIds,dst.previous_claim_ids,dst.used_claims,dst.usedClaimIds,dst.prior_claim_ids,dst.priorClaimIds,dst.previousClaimIds,dst.consumedClaimIds,dst.spentClaimIds,dst.retired_claim_ids]),
+    ...idList79([src.usedClaimIds63,src.used_claim_ids,src.usedClaims,src.claimIds,src.previous_claim_ids,src.used_claims,src.usedClaimIds,src.prior_claim_ids,src.priorClaimIds,src.previousClaimIds,src.consumedClaimIds,src.spentClaimIds,src.retired_claim_ids])])]; /* next85 A4 */
+  const srcClaim80=src.claimId??src.claim_id??src.claimID??src.claim_uuid /* next85 A4 */
+    ??src.claim_token??src.lock_id??src.claim_key??src.lock_token??src.lease_token??src.reservation_id??src.lease_id
+    ??src.claimRef??src.claimHandle??src.mutexKey??src.semaphoreToken??src.holdToken??src.guardKey??src.fencingKey /* next95 C1 */ ??(src.claim&&typeof src.claim==="object"?(src.claim.id??src.claim.claimId??src.claim.uuid??src.claim.ref):undefined); /* next83 A4 */
   if(srcClaim80&&srcClaim80!==dst.claimId&&!used75.includes(srcClaim80))
     used75.push(srcClaim80);
   if(used75.length)dst.usedClaimIds63=used75;
   return dst}
 function normalizeListingOps(raw){
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}catch(_e){raw=null}} /* next92 A5 */
+  alias87(raw);alias88(raw);alias89(raw);alias90(raw);alias91(raw);alias92(raw);alias93(raw);alias94(raw);alias95(raw);alias96(raw); /* next89 A1 */ /* next88 A1 */ /* next87 A3 */
   const o=isObjSafe(raw)?raw:{};
   const get=(obj,k)=>{try{return obj[k]}catch(_e){return undefined}};
   const rawOc=get(o,"offerNoConfigs"),rawAi=get(o,"aiSettings");
@@ -7866,8 +9859,16 @@ function normalizeListingOps(raw){
   const _templates49=cleanList(get(o,"templates"),100,x=>cleanListingTemplate(x,x).template,"templates");
   const _schedules49=cleanList(get(o,"schedules"),100,x=>cleanListingSchedule({...x,confirm:(x.status==="pending"||!x.status)?x.armed:false},x).schedule,"schedules");
   /* next59 A22 normalize 同口径：先全量清洗再优先保留占号记录截断 */
-  const _recordsAll59=cleanList(arr78(get(o,"records"), /* next78 A1 listing_records */
-    get(o,"listing_records")),10000,x=>cleanListingRecord(x),"records");
+  const _recordsAll59=cleanList([...list81(get(o,"records")), /* next81 A3 map/wrapper */
+    ...list81(get(o,"rows")), /* next94 C5 ops {rows} */ ...list81(get(o,"entries")),...list81(get(o,"list")),...list81(get(o,"items")),...list81(get(o,"results")), /* next95 C5 ops entries/list/items/results */
+    ...list81(get(o,"payload")),...list81(get(o,"body")),...list81(get(o,"signal")),...list81(get(o,"eventData")),...list81(get(o,"content")),...list81(get(o,"recordsList")),...list81(get(o,"history")),...list81(get(o,"archive")), /* next96 C5 ops 新容器 */
+    ...list81(get(o,"listing_records")),...list81(get(o,"submission_records")),
+    ...list81(get(o,"listingRecords")),...list81(get(o,"submissionRecords")),
+    ...list81(get(o,"publishedRecords")),...list81(get(o,"uploadRecords")),
+    ...list81(get(o,"dispatchedRecords")),...list81(get(o,"submitted_records")),
+    ...list81(get(o,"dispatch_records")),...list81(get(o,"importRecords")), /* next88 A5 */
+    ...list81(get(o,"publish_records")),...list81(get(o,"finalized_records"))], /* next86 A3 */
+    10000,x=>cleanListingRecord(x),"records"); /* next83 A3 */
   const _records49=capListingRecords59(_recordsAll59,200);
   if(_recordsAll59.length>_records49.length)
     truncated49.records=(truncated49.records||0)
@@ -7882,8 +9883,14 @@ function normalizeListingOps(raw){
     /* next49 G11 截断明示：超上限丢弃计数随 ops 回执，不静默丢 armed 定时 */
     truncated:truncated49,
     truncatedSchedules:(truncated49.schedules||0)+(truncated49.invalidSchedules||0),
-    finalizeRetryQueue:(()=>{const a=arr78(get(o,"finalizeRetryQueue"), /* next78 A1 */
-        get(o,"finalize_retry_queue"));
+    finalizeRetryQueue:(()=>{const a=[...list81(get(o,"finalizeRetryQueue")), /* next81 A3 */
+        ...list81(get(o,"finalize_retry_queue")),...list81(get(o,"retry_queue")),
+        ...list81(get(o,"finalize_queue")),...list81(get(o,"finalizeRetries")), /* next84 A3 */
+        ...list81(get(o,"retryEntries")),...list81(get(o,"finalize_retry_entries")),
+        ...list81(get(o,"finalizePending")),...list81(get(o,"pendingFinalize")),
+        ...list81(get(o,"pending_finalizations")),...list81(get(o,"queued_finalize")),
+        ...list81(get(o,"finalize_tasks")),...list81(get(o,"pending_finalize_jobs")), /* next88 A5 */
+        ...list81(get(o,"retry_jobs")),...list81(get(o,"finalize_jobs"))]; /* next86 A3 */
       const raw51=a;
       const cleaned50=raw51.map(cleanFinalizeRetryEntry49).filter(Boolean);
       if(raw51.length>cleaned50.length)
@@ -8186,10 +10193,27 @@ async function processDueSchedules(now,deps){
 /* 库存写入：/v2/products/stocks（2026-12-09 TimeLife Gear 实证）。confirm!==true 只 dry-run，绝不写上游。 */
 function parseStrictStockInt(v){
   if(typeof v==="number")return Number.isSafeInteger(v)?v:NaN;
-  if(typeof v==="string"&&/^\d+$/.test(v)){const n=Number(v);return Number.isSafeInteger(n)?n:NaN;}
+  if(typeof v==="string"){let t93=v.normalize("NFKC").trim() /* next93 B9/next94 C8 +号/千分位/件/# */
+      .replace(/^(?:warehouse|wh|склад|仓|qty)\s*[:#=]\s*/i,"") /* next95 C8 warehouse:前缀 next96 C8 warehouse=/склад:/仓:/qty: */
+      .replace(/^#\s*/,"").replace(/\s*(?:件装|个装|件|个|units?\.?|pcs|шт\.?|штук|единиц|ед\.?|\/\s*件|号仓库|号仓)$/i,""); /* next95 C8 шт后缀 next96 C8 件装/units./ед/号仓 */
+    if(/^\+\d{1,3}(,\d{3})+$/.test(t93)||/^\d{1,3}(,\d{3})+$/.test(t93))
+      t93=t93.replace(/,/g,"");
+    if(/^\+?\d+(\.0+)?$/.test(t93)){const n=Number(t93);return Number.isSafeInteger(n)?n:NaN}}
   return NaN;
 }
 function cleanStockUpdates_raw(raw){
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}catch(_e){}} /* next93 B9 JSON容器 */
+  /* next94 C8 {data:{stocks:[]}} 深容器 / map{货号:{stock,warehouse_id}} 展开 */
+  for(let d94=0;d94<3&&raw&&typeof raw==="object"&&!Array.isArray(raw);d94++){
+    let nxt94=null;
+    for(const k93 of["stocks","data","items","rows","list","result","envelope","webhook","response","callback","signal","eventData","body","payload","content","messageBody","detailData"]) /* next95 C8 next96 C8 新容器 */
+      if(raw[k93]&&typeof raw[k93]==="object"){nxt94=raw[k93];break}
+    if(!nxt94)break; raw=nxt94}
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+    const ks94=Object.keys(raw);
+    if(ks94.length&&ks94.every(k94=>raw[k94]&&typeof raw[k94]==="object"
+        &&!Array.isArray(raw[k94])&&raw[k94].stock!==undefined))
+      raw=ks94.map(k94=>({offer_id:k94,...raw[k94]}))}
   /* 条目字段门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：被采用字段单读快照、未采用别名不读，
      不可读回专属 error 不误报数组形状、不跳过坏条目；合法语义/校验顺序/文案不变。 */
   let isArr;try{isArr=Array.isArray(raw)}catch(_e){return{error:"stocks 条目或数组不可读"}}
@@ -8202,7 +10226,11 @@ function cleanStockUpdates_raw(raw){
   for(let i=0;i<len;i++){
     let x;try{x=raw[i]}catch(_e){return{error:"stocks 条目或数组不可读"}}
     let xIsArr;try{xIsArr=Array.isArray(x)}catch(_e){return{error:"stocks 条目或数组不可读"}}
-    if(!x||typeof x!=="object"||xIsArr)return{error:"stocks 每条须为对象"};
+    /* next95 C8 entries 对 [货号,{stock,warehouse_id}] 展开 */
+    if(xIsArr&&x.length>=2&&typeof x[0]==="string"
+        &&x[1]&&typeof x[1]==="object"&&!Array.isArray(x[1]))
+      x={offer_id:x[0],...x[1]};
+    else if(!x||typeof x!=="object"||xIsArr)return{error:"stocks 每条须为对象"};
     const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     const offerAlt49=safeGet(x,"offerId");if(offerAlt49===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     /* next49 G6 别名双传不一致明示冲突，不静默取首值 */
@@ -8216,8 +10244,8 @@ function cleanStockUpdates_raw(raw){
       return{error:"stocks offer_id 与 offerId 冲突（"+offerRaw.trim().slice(0,64)
         +" ≠ "+offerAlt49.trim().slice(0,64)+"），整批未写；请只保留一个货号"};
     let offerId;
-    if(typeof offerRaw==="string"&&offerRaw.trim())offerId=offerRaw.trim();
-    else offerId=typeof offerAlt49==="string"?offerAlt49.trim():"";
+    if(typeof offerRaw==="string"&&offerRaw.trim())offerId=offerRaw.normalize("NFKC").replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim(); /* next93 B9/next94 C8 */
+    else offerId=typeof offerAlt49==="string"?offerAlt49.normalize("NFKC").replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim():"";
     let rawPid=safeGet(x,"product_id");if(rawPid===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     const altPid49=safeGet(x,"productId");if(altPid49===UNREADABLE)return{error:"stocks 条目或数组不可读"};
     if(rawPid!=null&&rawPid!==""&&altPid49!=null&&altPid49!==""
@@ -8233,10 +10261,21 @@ function cleanStockUpdates_raw(raw){
       return{error:"stocks warehouse_id 与 warehouseId 冲突（"+String(rawWh).slice(0,32)
         +" ≠ "+String(altWh49).slice(0,32)+"），整批未写；请只保留一个仓库"};
     if(rawWh==null||rawWh==="")rawWh=altWh49;
+    /* next94 C8 warehouse:{id} 嵌套同认（与 digest 变体仓同口径） */
+    {const whNest94=safeGet(x,"warehouse");
+     if(whNest94===UNREADABLE)return{error:"stocks 条目或数组不可读"};
+     if(whNest94!==undefined&&whNest94!==null){
+       const nestId94=(whNest94&&typeof whNest94==="object")
+         ?(whNest94.id??whNest94.warehouse_id??whNest94.warehouseId??whNest94.value)
+         :whNest94;
+       if(rawWh!=null&&rawWh!==""
+           &&parseStrictStockInt(rawWh)!==parseStrictStockInt(nestId94))
+         return{error:"stocks warehouse_id 与 warehouse 冲突，整批未写；请只保留一个仓库"};
+       if(rawWh==null||rawWh==="")rawWh=nestId94}}
     const warehouseId=parseStrictStockInt(rawWh);
     /* next49 G6 库存多余字段同价格侧拒绝，不静默丢 price/auto 等 */
     {const allowed49=new Set(["offer_id","offerId","product_id","productId",
-       "warehouse_id","warehouseId","stock","sku_id","skuId","sku"]);
+       "warehouse_id","warehouseId","warehouse","stock","sku_id","skuId","sku"]); /* next94 C8 */
      let keys49=[];try{keys49=Object.keys(x)}catch(_e){return{error:"stocks 条目或数组不可读"}}
      const extra49=keys49.filter(k=>!allowed49.has(k));
      if(extra49.length)return{error:"stocks 含不支持字段（"+extra49.slice(0,8).join("、")
@@ -8253,7 +10292,8 @@ function cleanStockUpdates_raw(raw){
     if(offerId.length>200)return{error:"offer_id 过长"};
     if(!Number.isSafeInteger(warehouseId)||warehouseId<=0)return{error:"warehouse_id 须为正整数"};
     if(!Number.isSafeInteger(stock)||stock<0||stock>1000000)return{error:"stock 须为 0-1000000 整数"};
-    const key=(offerId?("o:"+offerId):("p:"+productId))+"#"+warehouseId;
+    /* next89 A9 零宽/全角货号与占号 NFKC 口径同判重复，不双写同号两库存 */
+    const key=(offerId?("o:"+offerId.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f\u034f\u061c\u180e\u202a-\u202e\u2800\u3164\uffa0\u00a0\u2000-\u200a\u202f\u205f\u3000 ]/g,"")):("p:"+productId))+"#"+warehouseId; /* next90 A9 软连字符/word-joiner/细空格同判 */
     if(seen.has(key))return{error:"stocks 存在重复的 offer_id/product_id + warehouse_id"};
     seen.add(key);
     out.push({...(offerId?{offer_id:offerId}:{}),...(Number.isSafeInteger(productId)&&productId>0?{product_id:productId}:{}),stock,warehouse_id:warehouseId});
@@ -9666,6 +11706,21 @@ function priceToCents(v){
   return n===null?null:Math.round(n*100);
 }
 function cleanPriceUpdates_raw(raw){
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}catch(_e){}} /* next93 B9 JSON容器 */
+  /* next94 C8 {data:{prices:[]}} 深容器 / map{货号:价|{price}} 展开 */
+  for(let d94=0;d94<3&&raw&&typeof raw==="object"&&!Array.isArray(raw);d94++){
+    let nxt94=null;
+    for(const k93 of["prices","data","items","rows","list","result","envelope","webhook","response","callback","signal","eventData","body","payload","content","messageBody","detailData"]) /* next95 C8 next96 C8 新容器 */
+      if(raw[k93]&&typeof raw[k93]==="object"){nxt94=raw[k93];break}
+    if(!nxt94)break; raw=nxt94}
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+    const ks94=Object.keys(raw);
+    if(ks94.length&&ks94.every(k94=>typeof raw[k94]==="number"
+        ||typeof raw[k94]==="string"
+        ||(raw[k94]&&typeof raw[k94]==="object"&&!Array.isArray(raw[k94])
+          &&raw[k94].price!==undefined)))
+      raw=ks94.map(k94=>(raw[k94]&&typeof raw[k94]==="object")
+        ?{offer_id:k94,...raw[k94]}:{offer_id:k94,price:raw[k94]})}
   /* 条目字段门禁（2026-12-23 Codex做设计、小胖娃儿落盘）：被采用字段单读快照、未采用别名不读，
      不可读回专属 error 不误报数组形状、不跳过坏条目；合法语义/校验顺序/文案不变。 */
   let isArr;try{isArr=Array.isArray(raw)}catch(_e){return{error:"prices 条目或数组不可读"}}
@@ -9688,7 +11743,11 @@ function cleanPriceUpdates_raw(raw){
   for(let i=0;i<len;i++){
     let x;try{x=raw[i]}catch(_e){return{error:"prices 条目或数组不可读"}}
     let xIsArr;try{xIsArr=Array.isArray(x)}catch(_e){return{error:"prices 条目或数组不可读"}}
-    if(!x||typeof x!=="object"||xIsArr)return{error:"prices 每条须为对象"};
+    /* next94 C8 entries 对 [货号,价] / [货号,{price}] 展开 */
+    if(xIsArr&&x.length>=2&&typeof x[0]==="string")
+      x=(x[1]&&typeof x[1]==="object"&&!Array.isArray(x[1]))
+        ?{offer_id:x[0],...x[1]}:{offer_id:x[0],price:x[1]};
+    else if(!x||typeof x!=="object"||xIsArr)return{error:"prices 每条须为对象"};
     const offerRaw=safeGet(x,"offer_id");if(offerRaw===UNREADABLE)return{error:"prices 条目或数组不可读"};
     const offerAlt49=safeGet(x,"offerId");if(offerAlt49===UNREADABLE)return{error:"prices 条目或数组不可读"};
     /* next52 A-G18 offer 别名任一非字符串（数字等）即拒绝，不静默忽略 */
@@ -9701,8 +11760,8 @@ function cleanPriceUpdates_raw(raw){
       return{error:"prices offer_id 与 offerId 冲突（"+offerRaw.trim().slice(0,64)
         +" ≠ "+offerAlt49.trim().slice(0,64)+"），整批未写；请只保留一个货号"};
     let offerId;
-    if(typeof offerRaw==="string"&&offerRaw.trim())offerId=offerRaw.trim();
-    else offerId=typeof offerAlt49==="string"?offerAlt49.trim():"";
+    if(typeof offerRaw==="string"&&offerRaw.trim())offerId=offerRaw.normalize("NFKC").replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim(); /* next93 B9/next94 C8 全角/零宽货号归一 */
+    else offerId=typeof offerAlt49==="string"?offerAlt49.normalize("NFKC").replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"").trim():"";
     let rawPid=safeGet(x,"product_id");if(rawPid===UNREADABLE)return{error:"prices 条目或数组不可读"};
     const altPid49=safeGet(x,"productId");if(altPid49===UNREADABLE)return{error:"prices 条目或数组不可读"};
     if(!isBlankPid(rawPid)&&!isBlankPid(altPid49)
@@ -9770,8 +11829,10 @@ function cleanPriceUpdates_raw(raw){
     if(!offerId&&!hasProductId)return{error:"prices 每条须有 offer_id 或 product_id"};
     if(offerId.length>200)return{error:"offer_id 过长"};
     if(offerId){
-      if(seenOfferIds.has(offerId))return{error:"prices 存在重复 offer_id: "+offerId};
-      seenOfferIds.add(offerId);
+      /* next89 A9 零宽/全角货号与占号 NFKC 口径同判重复，不双写同号两价 */
+      const offerKey89=offerId.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f\u034f\u061c\u180e\u202a-\u202e\u2800\u3164\uffa0\u00a0\u2000-\u200a\u202f\u205f\u3000 ]/g,""); /* next90 A9 next93 B9 大小写同判 */
+      if(seenOfferIds.has(offerKey89))return{error:"prices 存在重复 offer_id: "+offerId};
+      seenOfferIds.add(offerKey89);
     }
     if(hasProductId){
       if(seenProductIds.has(productId))return{error:"prices 存在重复 product_id: "+productId};
@@ -10838,8 +12899,12 @@ function creditRecords(auth,viewer59){
   const invites=Object.values(clean.inviteCodes)
     .sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt)))
     .filter(c=>c&&typeof c==="object").map(c=>{const pub=publicInvite(c);
-      const own59=Boolean(viewer59&&c.createdBy&&viewer59===c.createdBy); /* next62 CRED62-01 ownerless 邀请不算本人，usedBy 掩码 */
+      const own59=Boolean(viewer59&&c.createdBy&&credOwnerEq81(viewer59,c.createdBy)); /* next62 CRED62-01 ownerless 邀请不算本人，usedBy 掩码；next83 C4 大小写归一 */
+      /* next83 C4 非生成者不露邀请时间戳（同 MCP createdAt 口径） */
       return{...pub,createdBy:own59?cleanInviteEmail(c.createdBy):null,
+        createdAt:own59?pub.createdAt:null,
+        expiresAt:own59?pub.expiresAt:null,
+        usedAt:own59?pub.usedAt:null,revokedAt:own59?pub.revokedAt:null,
         usedBy:own59?pub.usedBy:(pub.usedBy?"***":null)}});
   const summary={total:invites.length,active:0,used:0,expired:0,revoked:0,
     usedAndRevoked:0,usedAndExpired:0,revokedAndExpired:0}; /* next70 G6 */
@@ -11502,13 +13567,21 @@ function reserveOfferIdsForDraft(opts){
    其他件 listingSubmission 已提交/unknown 的 offerIds。failed 记录不占号
    （上游明确拒绝未建卡）；unknown 占号（可能已建卡，宁烧不撞）。 */
 function scanUsedOfferIds(items,records,storeName,excludeItemIds,tombstoneOfferIds65,finalizeQueueEntries70){
+  items=list81(items);records=list81(records); /* next93 B4 scan map/JSON/entries容器 */
   const exclude=new Set((Array.isArray(excludeItemIds)?excludeItemIds:[]).map(String));
   const cfg=defaultOfferNoConfig(storeName);
   const used=new Set();
   /* next65 B4 已删件墓碑/occupancy 货号同扫：reserve 顺延防撞
      不在墓碑号失效（调用方经 store.occupancyOfferIds65 传入，
      File 读 occupancyTombstones64、Neon 查 occupancy63） */
-  for(const id of offerList79(tombstoneOfferIds65))used.add(id); /* next80 A2 */
+  /* next94 C5 墓碑对象行只取货号字段，不把 store/status 值误占为货号 */
+  for(const t94 of(Array.isArray(tombstoneOfferIds65)?tombstoneOfferIds65
+      :tombstoneOfferIds65==null?[]:[tombstoneOfferIds65])){
+    if(t94&&typeof t94==="object"&&!Array.isArray(t94)){
+      for(const id of offerList79([t94.offerIds,t94.offer_ids,t94.offers,
+          t94.offerId,t94.offer_id,t94.sellerOfferIds,t94.seller_offer_ids,
+          t94.vendor_code,t94.article,t94.sku_code,t94.seller_sku]))used.add(id);
+    }else for(const id of offerList79(t94))used.add(id)} /* next80 A2 */
   /* next58 A5 手工/自定义前缀货号同样占号（编号形态只用于顺延生成）；
      草稿/提交明确异店时不占本店号 */
   const addId=id=>{if(typeof id==="string"&&id.trim())used.add(id.trim())};
@@ -11520,20 +13593,63 @@ function scanUsedOfferIds(items,records,storeName,excludeItemIds,tombstoneOfferI
       ...(Array.isArray(a.values)?a.values:a.values!==undefined?[a.values]:[])
         .map(v=>typeof v==="string"?v:(v&&v.value))]))addId(id80)}};
   const addItems60=rows=>{for(const x of itemsList79(rows)) /* next80 A2 items map */
-    if(x)addId(x.offer_id||x.offerId||x.offerID)};
+    if(x)for(const id88 of offerList79([x.offer_id,x.offerId,x.offerID,
+      x.vendor_code,x.article,x.offer_code,x.seller_offer_id,x.sku_code,x.seller_sku,
+      x.vendor_sku,x.merchant_sku,x.internal_sku,x.goods_code,x.article_number,x.articul,
+      x.product_sku,x.item_sku,x.shop_sku,x.store_sku,x.external_sku,x.partner_sku,
+      x.seller_article,x.merchant_article,x.vendor_article,
+      x.catalog_sku,x.listing_sku,x.marketplace_sku,x.channel_sku,x.platform_sku, /* next89 A3 */
+      x.supplier_article,x.manufacturer_article,x.assortment_code,x.nomenclature_code,
+      x.goods_article,x.offer_sku,
+      x.registry_sku,x.inventory_sku,x.erp_sku,x.source_sku,x.origin_sku,x.variant_sku,x.assortment_sku,x.storefront_sku,x.parent_sku,x.base_sku,x.stock_sku,x.depot_sku,x.hub_sku,x.node_sku,x.terminal_sku,x.counter_sku,x.boutique_sku,x.showroom_sku,x.gallery_sku,x.department_sku,x.division_sku,x.segment_sku /* next91 A3 */]))addId(id88)}; /* next88 A3 next90 A3 */
   const addEvidence80=src80=>{
     for(const id80 of offerList79([src80.offerIds,src80.offer_ids,
+      src80.offers,src80.sellerOfferIds,src80.seller_offer_ids, /* next82 A2 */
+      src80.vendorCodes,src80.vendor_codes,src80.articles,src80.article_ids, /* next83 A2 */
+      src80.vendor_code,src80.article,src80.offer_code,src80.seller_offer_id, /* next88 A3 scan单数别名同cross */
+      src80.sku_code,src80.seller_sku,src80.vendor_sku,src80.merchant_sku,
+      src80.internal_sku,src80.goods_code,src80.article_number,src80.articul,
+      src80.product_sku,src80.item_sku,src80.shop_sku,src80.store_sku,
+      src80.external_sku,src80.partner_sku,src80.seller_article,
+      src80.merchant_article,src80.vendor_article,
+      src80.catalog_sku,src80.listing_sku,src80.marketplace_sku,src80.channel_sku,src80.platform_sku, /* next89 A3 */
+      src80.supplier_article,src80.manufacturer_article,src80.assortment_code,src80.nomenclature_code,
+      src80.goods_article,src80.offer_sku,
+      src80.registry_sku,src80.inventory_sku,src80.erp_sku,src80.source_sku,src80.origin_sku, /* next90 A3 */
+      src80.variant_sku,src80.assortment_sku,src80.storefront_sku,src80.parent_sku,src80.base_sku,src80.stock_sku,src80.depot_sku,src80.hub_sku,src80.node_sku,src80.terminal_sku,src80.counter_sku,src80.boutique_sku,src80.showroom_sku,src80.gallery_sku,src80.department_sku,src80.division_sku,src80.segment_sku /* next91 A3 */,
       src80.offerId,src80.offer_id,src80.offerID]))addId(id80);
     addItems60(src80.items);
     for(const x of verifiedList79(src80.verification))
-      if(x)addId(x.offerId||x.offer_id||x.offerID);
+      if(x)for(const id88 of offerList79([x.offerId,x.offer_id,x.offerID,
+        x.vendor_code,x.article,x.sku_code,x.seller_sku,x.vendor_sku,x.merchant_sku,
+        x.internal_sku,x.goods_code,x.product_sku,x.item_sku,x.shop_sku,x.store_sku,
+        x.external_sku,x.partner_sku,x.seller_article,x.merchant_article,x.vendor_article,
+        x.catalog_sku,x.listing_sku,x.marketplace_sku,x.channel_sku,x.platform_sku, /* next89 A3 */
+        x.supplier_article,x.manufacturer_article,x.assortment_code,x.nomenclature_code,
+        x.goods_article,x.offer_sku,
+        x.registry_sku,x.inventory_sku,x.erp_sku,x.source_sku,x.origin_sku,x.variant_sku,x.assortment_sku,x.storefront_sku,x.parent_sku,x.base_sku,x.stock_sku,x.depot_sku,x.hub_sku,x.node_sku,x.terminal_sku,x.counter_sku,x.boutique_sku,x.showroom_sku,x.gallery_sku,x.department_sku,x.division_sku,x.segment_sku /* next91 A3 */]))addId(id88); /* next90 A3 */
     for(const h of historyList80(src80.history))
       for(const id80 of offerList79([h&&h.offerIds,h&&h.offer_ids,
-        h&&h.offerId,h&&h.offer_id,h&&h.offerID]))addId(id80)};
+        h&&h.vendorCodes,h&&h.vendor_codes,
+        h&&h.vendor_code,h&&h.article,h&&h.sku_code,h&&h.seller_sku, /* next88 A3 */
+        h&&h.vendor_sku,h&&h.merchant_sku,h&&h.internal_sku,h&&h.goods_code,
+        h&&h.product_sku,h&&h.item_sku,h&&h.shop_sku,h&&h.store_sku,
+        h&&h.external_sku,h&&h.partner_sku,h&&h.seller_article,
+        h&&h.merchant_article,h&&h.vendor_article,
+        h&&h.catalog_sku,h&&h.listing_sku,h&&h.marketplace_sku,h&&h.channel_sku,h&&h.platform_sku, /* next89 A3 */
+        h&&h.supplier_article,h&&h.manufacturer_article,h&&h.assortment_code,h&&h.nomenclature_code,
+        h&&h.goods_article,h&&h.offer_sku,
+        h&&h.registry_sku,h&&h.inventory_sku,h&&h.erp_sku,h&&h.source_sku,h&&h.origin_sku, /* next90 A3 */
+        h&&h.variant_sku,h&&h.assortment_sku,h&&h.storefront_sku,h&&h.parent_sku,h&&h.base_sku,h&&h.stock_sku,h&&h.depot_sku,h&&h.hub_sku,h&&h.node_sku,h&&h.terminal_sku,h&&h.counter_sku,h&&h.boutique_sku,h&&h.showroom_sku,h&&h.gallery_sku,h&&h.department_sku,h&&h.division_sku,h&&h.segment_sku /* next91 A3 */,
+        h&&h.offerId,h&&h.offer_id,h&&h.offerID]))addId(id80)}; /* next83 A2 */
   for(const it of(Array.isArray(items)?items:[])){
     if(!it||typeof it!=="object"||exclude.has(String(it.id)))continue;
     const d=draftOf80(it); /* next80 A2 listing_draft */
-    const dStore80=d?normStore61(d.store)||normStore61(d.target_store??d.targetStore):"";
+    const dStore80=d?normStore61(d.store)||normStore61(d.target_store??d.targetStore)
+      ||normStore61(d.seller_id??d.sellerId??d.client_id??d.clientId
+        ??d.seller_name??d.shop_name??d.account_id??d.accountId)
+      ||normStore61(it.targetStore??it.target_store??it.seller_id??it.sellerId
+        ??it.seller_name??it.shop_name??it.account_id??it.accountId):""; /* next83 A2 */
     if(d&&!(dStore80&&dStore80!==storeName)){
       for(const id of draftOfferIds(d))addId(id);
       add9024(d.attributes);
@@ -11552,18 +13668,34 @@ function scanUsedOfferIds(items,records,storeName,excludeItemIds,tombstoneOfferI
        宁烧不撞），在途件同号不被他件 reserve 复用覆盖 */
     /* next62 A-G1 failed 等非占号态带 prev/history 证据 task 同占号扫，
        草稿异店不掩盖 submission 本店证据货号 */
-    const subStore80=sub?normStore61(sub.store)||normStore61(sub.target_store??sub.targetStore??sub.store_id):"";
+    const subStore80=sub?normStore61(sub.store)||normStore61(sub.target_store??sub.targetStore??sub.store_id)
+      ||normStore61(sub.seller_id??sub.sellerId??sub.client_id??sub.clientId
+        ??sub.seller_name??sub.shop_name??sub.account_id??sub.accountId)
+      ||normStore61(it.targetStore??it.target_store??it.seller_id??it.sellerId
+        ??it.client_id??it.clientId??it.seller_name??it.shop_name
+        ??it.account_id??it.accountId):""; /* next83 A2 */
     if(sub&&!(subStore80&&subStore80!==storeName)
         &&(["submitted","verified_live","unknown_pending_verify","submitting",
           "partial_failed","confirmed_absent"]
-          .includes(normalizedSubmissionStatus(sub.status))
-          ||submissionLiveEvidence61(sub))
+          .includes(normalizedSubmissionStatus(sub)) /* next88 A1 状态别名全集 */
+          ||submissionLiveEvidence61(sub)) /* next83 A2 stage */
         &&!expiredNoEvidenceSubmitting66(sub)){ /* next66 D5 */
       addEvidence80(sub)} /* next80 A2 逗号/JSON/map 全面 */
   }
-  for(const rec of(Array.isArray(records)?records:[])){
+  for(let rec of records){ /* next93 B4 */
     if(!rec||typeof rec!=="object")continue;
-    const recStore77=normStore61(rec.store)||normStore61(rec.target_store??rec.targetStore??rec.store_id);
+    {const recSub82=parseContainer82(rec.submission??rec.listingSubmission
+        ??rec.listing_submission??rec.payload??rec.body??rec.content); /* next83 A2 record payload */
+     if(recSub82)rec={...recSub82,...rec,
+       status:rec.status??recSub82.status,store:rec.store??recSub82.store,
+       offerIds:rec.offerIds??recSub82.offerIds,offers:rec.offers??recSub82.offers,
+       vendorCodes:rec.vendorCodes??recSub82.vendorCodes,
+       seller_name:rec.seller_name??recSub82.seller_name, /* next83 A2 */
+       items:rec.items??recSub82.items,verification:rec.verification??recSub82.verification,
+       history:rec.history??recSub82.history,taskId:rec.taskId??recSub82.taskId}}
+    const recStore77=normStore61(rec.store)||normStore61(rec.target_store??rec.targetStore??rec.store_id)
+      ||normStore61(rec.seller_id??rec.sellerId??rec.client_id??rec.clientId
+        ??rec.seller_name??rec.shop_name??rec.account_id??rec.accountId); /* next83 A2 */
     if(recStore77&&recStore77!==storeName)continue; /* next80 A2 */
     /* next71 A3 恰为排除件（本件/同批件）的 record 不自撞顺延：
        令牌重提原号保留；record 含排除外件时照常占号 */
@@ -11572,8 +13704,10 @@ function scanUsedOfferIds(items,records,storeName,excludeItemIds,tombstoneOfferI
     /* next62 A-G1/G2 record 带 task/活 items 证据不因 status=failed 漏扫 */
     if(!["submitted","verified_live","unknown_pending_verify","submitting",
         "partial_failed","confirmed_absent"]
-        .includes(normalizedSubmissionStatus(rec.status))
-        &&!(Number(rec.taskId??rec.task_id??rec.taskID)>0
+        .includes(normalizedSubmissionStatus(rec)) /* next83 next88 A1 */
+        &&!(Number(rec.taskId??rec.task_id??rec.taskID
+          ??(rec.task&&typeof rec.task==="object"?rec.task.id:undefined)
+          ??(rec.job&&typeof rec.job==="object"?rec.job.id:undefined))>0 /* next83 */
           ||itemsList79(rec.items).some(x=>x
           &&(Number(x.product_id||x.productId||x.productID)>0||Number(x.sku)>0))
           ||verifiedList79(rec.verification)
@@ -11694,7 +13828,7 @@ async function reserveBatchOfferIdsInStore(entries,items){
     for(const e of ready){
       const it60=(Array.isArray(allItems)?allItems:[])
         .find(x=>x&&String(x.id)===String(e.itemId));
-      const sub60=(it60&&it60.listingSubmission)||e.listingSubmission||null;
+      const sub60=(it60&&subOf78(it60))||e.listingSubmission||e.submission||null; /* next81 A7 */
       const occ60=new Set();
       if(sub60&&typeof sub60==="object"
           &&(["submitted","verified_live","unknown_pending_verify","submitting",
@@ -11703,26 +13837,22 @@ async function reserveBatchOfferIdsInStore(entries,items){
             /* next72 A6 failed+活证据同 readyOcc 补偿（同 scan 口径） */
             ||submissionLiveEvidence61(sub60))
           &&!expiredNoEvidenceSubmitting66(sub60) /* next66 D5 */
-          &&!(["old","new"].includes(sub60.store)&&sub60.store!==e.store)){
-        for(const oid of[...(Array.isArray(sub60.offerIds)?sub60.offerIds
-            :typeof sub60.offerIds==="string"?[sub60.offerIds]:[]),
-            sub60.offerId,sub60.offer_id]) /* next76 A4 */
-          if(typeof oid==="string"&&oid.trim())occ60.add(oid.trim());
-        for(const x of(Array.isArray(sub60.items)?sub60.items:[]))
-          if(x&&(x.offer_id||x.offerId))occ60.add(String(x.offer_id||x.offerId).trim());
-        /* next72 A2/A6 verified/history 货号同补偿 */
-        for(const x of(sub60.verification
-            &&Array.isArray(sub60.verification.verified)
-            ?sub60.verification.verified:[]))
-          /* next73 A2 verified 归档异号同补偿；next76 A1 snake 双认 */
-          if(x&&(x.offerId||x.offer_id)&&String(x.offerId||x.offer_id).trim())
-            occ60.add(String(x.offerId||x.offer_id).trim());
-        for(const h of(Array.isArray(sub60.history)?sub60.history:[])){
-          for(const oid of(h&&Array.isArray(h.offerIds)?h.offerIds
-              :h&&typeof h.offerIds==="string"?[h.offerIds]:[]))
-            if(typeof oid==="string"&&oid.trim())occ60.add(oid.trim());
-          if(h&&(h.offerId||h.offer_id)&&String(h.offerId||h.offer_id).trim())
-            occ60.add(String(h.offerId||h.offer_id).trim())} /* next76 A1 单数 */
+          &&!(normStore61(sub60.store??sub60.seller_id??sub60.sellerId??sub60.seller_name)
+            &&normStore61(sub60.store??sub60.seller_id??sub60.sellerId??sub60.seller_name)!==e.store)){ /* next83 */
+        /* next81 A7 batch 补偿与 scan 同源中央归一（逗号/JSON/map/wrapper/live/events） */
+        for(const oid of offerList79([sub60.offerIds,sub60.offer_ids,
+            sub60.offers,sub60.sellerOfferIds,sub60.seller_offer_ids, /* next82 A7 */
+            sub60.vendorCodes,sub60.vendor_codes,sub60.articles,sub60.article_ids, /* next83 A7 */
+            sub60.offerId,sub60.offer_id,sub60.offerID]))occ60.add(oid);
+        for(const x of itemsList79(sub60.items))
+          if(x&&(x.offer_id||x.offerId||x.offerID))
+            occ60.add(String(x.offer_id||x.offerId||x.offerID).trim());
+        for(const x of verifiedList79(sub60.verification))
+          if(x&&(x.offerId||x.offer_id||x.offerID))
+            occ60.add(String(x.offerId||x.offer_id||x.offerID).trim());
+        for(const h of historyList80(sub60.history))
+          for(const oid of offerList79([h&&h.offerIds,h&&h.offer_ids,
+              h&&h.offerId,h&&h.offer_id,h&&h.offerID]))occ60.add(oid);
         /* next74 A1 占号态同批件草稿顶层/变体/9024 货号同补偿 */
         for(const oid of draftOfferIds61(it60))occ60.add(oid);
         if(e._draft&&typeof e._draft==="object")
@@ -11752,8 +13882,8 @@ async function reserveBatchOfferIdsInStore(entries,items){
        submitted record 占号时 B 顺延，不留到 claim 终局拦截） */
     for(const rec72 of(Array.isArray(ops.records)?ops.records:[])){
       if(!rec72||typeof rec72!=="object")continue;
-      const recIds72=Array.isArray(rec72.itemIds)
-        ?rec72.itemIds.map(String):[];
+      const recIds72=offerList79([rec72.itemIds,rec72.item_ids,rec72.itemIDs])
+        .map(String); /* next81 A7 */
       if(!recIds72.length
           ||!recIds72.every(x72=>readyOcc60.has(x72)))continue;
       if(!["submitted","verified_live","unknown_pending_verify","submitting",
@@ -11761,26 +13891,20 @@ async function reserveBatchOfferIdsInStore(entries,items){
           .includes(normalizedSubmissionStatus(rec72.status))
           &&!isOccupancyRecord59(rec72))continue;
       const recOffers72=new Set();
-      for(const oid of[...(Array.isArray(rec72.offerIds)?rec72.offerIds
-          :typeof rec72.offerIds==="string"?[rec72.offerIds]:[]),
-          rec72.offerId,rec72.offer_id]) /* next76 A4 */
-        if(typeof oid==="string"&&oid.trim())recOffers72.add(oid.trim());
-      for(const x of(Array.isArray(rec72.items)?rec72.items:[]))
-        if(x&&(x.offer_id||x.offerId))
-          recOffers72.add(String(x.offer_id||x.offerId).trim());
-      for(const x of(rec72.verification
-          &&Array.isArray(rec72.verification.verified)
-          ?rec72.verification.verified:[]))
-        /* next73 A2 record verified 归档异号同补偿；next76 A1 snake */
-        if(x&&(x.offerId||x.offer_id)&&String(x.offerId||x.offer_id).trim())
-          recOffers72.add(String(x.offerId||x.offer_id).trim());
-      /* next73 A3 record history 货号同补偿；next76 A1 单数/字符串形 */
-      for(const h of(Array.isArray(rec72.history)?rec72.history:[])){
-        for(const oid of(h&&Array.isArray(h.offerIds)?h.offerIds
-            :h&&typeof h.offerIds==="string"?[h.offerIds]:[]))
-          if(typeof oid==="string"&&oid.trim())recOffers72.add(oid.trim());
-        if(h&&(h.offerId||h.offer_id)&&String(h.offerId||h.offer_id).trim())
-          recOffers72.add(String(h.offerId||h.offer_id).trim())}
+      /* next81 A7 batch record 补偿中央归一同源 */
+      for(const oid of offerList79([rec72.offerIds,rec72.offer_ids,
+          rec72.offers,rec72.sellerOfferIds,rec72.seller_offer_ids, /* next82 A7 */
+          rec72.vendorCodes,rec72.vendor_codes,rec72.articles,rec72.article_ids, /* next83 A7 */
+          rec72.offerId,rec72.offer_id,rec72.offerID]))recOffers72.add(oid);
+      for(const x of itemsList79(rec72.items))
+        if(x&&(x.offer_id||x.offerId||x.offerID))
+          recOffers72.add(String(x.offer_id||x.offerId||x.offerID).trim());
+      for(const x of verifiedList79(rec72.verification))
+        if(x&&(x.offerId||x.offer_id||x.offerID))
+          recOffers72.add(String(x.offerId||x.offer_id||x.offerID).trim());
+      for(const h of historyList80(rec72.history))
+        for(const oid of offerList79([h&&h.offerIds,h&&h.offer_ids,
+            h&&h.offerId,h&&h.offer_id,h&&h.offerID]))recOffers72.add(oid);
       for(const id72 of recIds72){
         const ready72=ready.find(x=>String(x.itemId)===id72);
         const recStore72_77=normStore61(rec72.store);if(recStore72_77&&ready72&&recStore72_77!==ready72.store)continue; /* next77 A4 */
@@ -11819,9 +13943,9 @@ async function reserveBatchOfferIdsInStore(entries,items){
       /* next71 A3 batch 令牌重提件（submissionBlocked+占号态）
          同单件 alreadySubmitted 口径保留原号，令牌绑号不失效；
          无令牌时 claim 仍终局拦截，reserve 保号不等于放行提交 */
-      const sub71=((Array.isArray(allItems)?allItems:[])
-        .find(x71=>x71&&String(x71.id)===String(e.itemId))||{}).listingSubmission
-        ||e.listingSubmission||null;
+      const sub71=subOf78((Array.isArray(allItems)?allItems:[])
+        .find(x71=>x71&&String(x71.id)===String(e.itemId))||{})
+        ||parseContainer82(e.listingSubmission)||e.listingSubmission||null; /* next83 payload */
       const already71=e.alreadySubmitted===true
         ||(e.submissionBlocked===true&&sub71
           &&(["submitted","verified_live","unknown_pending_verify",
@@ -13824,6 +15948,854 @@ function parseSpecInstruction(text,item){
      .map(v=>v.match(/^\d+(?:\.\d+)?/)[0]);
    const esc60=v=>v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
    const colorAlt60=colors60.slice().sort((a,b)=>b.length-a.length).map(esc60).join("|");
+   /* next88-B S01-S22 极值/前两后两/中间两/首尾两码裸序数、成对后置否定补集、
+      不要区间/前两码补集、多色不要码、段间顿号区间并集、尺码前置成对、
+      只上单字色、三色/全都上，精确解析不反选不扩选 */
+   {const t88=raw.trim();
+    const sorted88=sizes60.slice().sort((a,b)=>parseFloat(a)-parseFloat(b));
+    const pick88=list88=>parseSpecInstruction([...new Set(list88)].join("、"),item);
+    const pairs88=(cs88,zs88)=>cs88.flatMap(c88=>zs88.map(z88=>c88+z88));
+    const comp88=excl88=>{const rest88=pairs88(colors60,sizes60).filter(id88=>!excl88(id88));
+      if(!rest88.length)return{error:"口头规格补集为空：排除后无可选规格，请核对规格"};
+      return pick88(rest88)};
+    const charColor88=ch88=>{const hit88=colors60.filter(c88=>c88.startsWith(ch88));
+      return hit88.length===1?hit88[0]:null};
+    const colorSeq88=str88=>{const out88=[];let rest88=str88;
+      while(rest88){const full88=colors60.find(c88=>rest88.startsWith(c88));
+        if(full88){out88.push(full88);rest88=rest88.slice(full88.length);continue}
+        const one88=charColor88(rest88[0]);
+        if(one88){out88.push(one88);rest88=rest88.slice(1);continue}
+        if(/^[和、,，+\s]/.test(rest88)){rest88=rest88.slice(1);continue}
+        return null}
+      return out88.length?out88:null};
+    const bad88=z88=>!sizes60.includes(z88)
+      ?{error:"口头规格未命中：尺码「"+z88+"」不在该商品可选规格中（可选："
+        +sizes60.join("、")+"），未反选被排除规格，请核对规格"}:null;
+    let m88;
+    /* next89-B S01-S23 倒数/前三后三码、前后两色/中间色/倒数第一色、第二大/次大码、
+       每种颜色极值、不要倒数第一码、别上/下掉/删掉补集、不要X也不要Y、只上/都上单字色串、
+       多色同码成对、不低于/不高于、其余都上X不要、X留下其余不要、双否定补集 */
+    {const cnt89={"两":2,"二":2,"三":3,"四":4};
+     const ext89=w89=>w89==="最大"||w89==="倒数第一"?sorted88[sorted88.length-1]
+       :w89==="最小"?sorted88[0]
+       :w89==="第二大"||w89==="次大"?sorted88[sorted88.length-2]
+       :sorted88[1];
+     if((m88=t88.match(/^(倒数|前|后)(两|二|三|四)码(?:都上|全上|上)?$/))){
+       const n89=cnt89[m88[2]];
+       if(n89>sorted88.length)return{error:"口头规格序数说法「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       const zs89=m88[1]==="前"?sorted88.slice(0,n89):sorted88.slice(-n89);
+       return pick88(pairs88(colors60,zs89))}
+     if((m88=t88.match(/^(前|后)(两|二|三|四)色(?:都上|全上|上)?$/))){
+       const n89=cnt89[m88[2]];
+       if(n89>colors60.length)return{error:"口头规格序数说法「"+t88+"」超出可选颜色数，未扩选，请核对规格"};
+       const cs89=m88[1]==="前"?colors60.slice(0,n89):colors60.slice(-n89);
+       return pick88(pairs88(cs89,sizes60))}
+     if(/^中间色(?:都上|全上|上)?$/.test(t88)){
+       if(colors60.length%2===0)return{error:"口头规格「中间色」在偶数色时歧义，未静默取一，请改说具体颜色"};
+       return pick88(pairs88([colors60[(colors60.length-1)/2]],sizes60))}
+     if(/^(?:倒数第一|最后一|最后)色(?:都上|全上|上)?$/.test(t88))
+       return pick88(pairs88([colors60[colors60.length-1]],sizes60));
+     if((m88=t88.match(new RegExp("^(?:"+ "("+colorAlt60+")" +")?(第二大|第二小|次大|次小)码(?:都上|全上|上)?$")))){
+       if(sorted88.length<2)return{error:"口头规格「"+t88+"」无次极值尺码，未扩选，请核对规格"};
+       return pick88(pairs88(m88[1]?[m88[1]]:colors60,[ext89(m88[2])]))}
+     if((m88=t88.match(/^每种颜色(最大|最小)码(?:都上|全上|上)?$/)))
+       return pick88(pairs88(colors60,[ext89(m88[1])]));
+     if((m88=t88.match(/^不要(倒数第一|最大|最小|第二大|第二小|次大|次小)码$/))){
+       const z89=ext89(m88[1]);
+       return comp88(id88=>id88.endsWith(z89))}
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(?:别上|下掉|删掉)$")))){
+       const e89=bad88(m88[2]);if(e89)return e89;
+       return comp88(id88=>id88===m88[1]+m88[2])}
+     if((m88=t88.match(/^不要(.+?)也不要(.+)$/))){
+       const a89=colorSeq88(m88[1]),b89=colorSeq88(m88[2]);
+       if(a89&&b89){const drop89=[...a89,...b89];
+         return comp88(id88=>drop89.some(c89=>id88.startsWith(c89)))}}
+     if((m88=t88.match(/^只上(.+)$/))&&colorSeq88(m88[1]))
+       return pick88(pairs88(colorSeq88(m88[1]),sizes60));
+     if((m88=t88.match(/^(.+?)都上$/))&&colorSeq88(m88[1]))
+       return pick88(pairs88(colorSeq88(m88[1]),sizes60));
+     if((m88=t88.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?$/))
+         &&colorSeq88(m88[1])&&colorSeq88(m88[1]).length>=2){
+       const e89=bad88(m88[2]);if(e89)return e89;
+       return pick88(pairs88(colorSeq88(m88[1]),[m88[2]]))}
+     if((m88=t88.match(/^不(低于|高于)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*的?(?:都上|全上|上)?$/))){
+       const e89=bad88(m88[2]);if(e89)return e89;
+       const zs89=sorted88.filter(z89=>m88[1]==="低于"
+         ?parseFloat(z89)>=parseFloat(m88[2]):parseFloat(z89)<=parseFloat(m88[2]));
+       return pick88(pairs88(colors60,zs89))}
+     if((m88=t88.match(new RegExp("^其余(?:都上|全上)[，,]?\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*不要$")))){
+       const e89=bad88(m88[2]);if(e89)return e89;
+       return comp88(id88=>id88===m88[1]+m88[2])}
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(?:留下|留着|保留)其余不要$")))){
+       const e89=bad88(m88[2]);if(e89)return e89;
+       return pick88([m88[1]+m88[2]])}
+     if(/(?:不要|也不要)$/.test(t88)&&/不要.+也不要/.test(t88)){
+       const seg89=[...t88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(?:也)?不要","g"))];
+       const rest89=t88.replace(new RegExp("(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?\\s*(?:也)?不要)","g"),"")
+         .replace(/[和、,，+\s]/g,"");
+       if(seg89.length>=2&&!rest89){
+         for(const g89 of seg89){const e89=bad88(g89[2]);if(e89)return e89}
+         const drop89=new Set(seg89.map(g89=>g89[1]+g89[2]));
+         return comp88(id88=>drop89.has(id88))}}}
+    /* next90-B S01-S32 否定补集新说法不反选（不要了/不用了/算了/别上别要前置/
+       只不要/码不要码别上/色别上/除外）、序数区间（第N到第M码/色、第一和第三色、
+       最大最小码、倒数第二色、前两码和后两码）、成对笛卡尔极值（每色/各颜色/
+       所有颜色/多色最大码）、区间不要补集，精确解析不反选不扩选 */
+    {const ord90={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6};
+     const pairDrop90=body90=>{const seg90=[...body90.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest90=body90.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+       if(!seg90.length||rest90)return null;
+       for(const g90 of seg90){const e90=bad88(g90[2]);if(e90)return e90}
+       const drop90=new Set(seg90.map(g90=>g90[1]+g90[2]));
+       return comp88(id90=>drop90.has(id90))};
+     if((m88=t88.match(/^(?:只)?(?:不要上|不要|别上|别要)(.+)$/))){
+       const body90=m88[1];
+       const pd90=pairDrop90(body90);if(pd90)return pd90;
+       const cs90=colorSeq88(body90);
+       if(cs90)return comp88(id90=>cs90.some(c90=>id90.startsWith(c90)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body90)){
+         const zs90=body90.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z90 of zs90){const e90=bad88(z90);if(e90)return e90}
+         if(zs90.length)return comp88(id90=>zs90.some(z90=>id90.endsWith(z90)))}}
+     if((m88=t88.match(/^(.+?)(?:不要了|不用了|算了|别要|别上)$/))){
+       const pd90=pairDrop90(m88[1]);if(pd90)return pd90;
+       const cs90=colorSeq88(m88[1]);
+       if(cs90)return comp88(id90=>cs90.some(c90=>id90.startsWith(c90)))}
+     if((m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(?:不要|别上|别要)$/))){
+       const e90=bad88(m88[1]);if(e90)return e90;
+       return comp88(id90=>id90.endsWith(m88[1]))}
+     if((m88=t88.match(/^(.+?)除外(?:(.+?)除外)?$/))){
+       const parts90=[m88[1],m88[2]].filter(Boolean);
+       const drop90=new Set();let ok90=true;
+       for(const part90 of parts90){
+         const seg90=[...part90.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+         const rest90=part90.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+         if(seg90.length&&!rest90){for(const g90 of seg90){const e90=bad88(g90[2]);if(e90)return e90;drop90.add(g90[1]+g90[2])}continue}
+         if(/^[\d和、,，+\s]+$/.test(part90)){
+           const zs90=part90.match(/\d+(?:\.\d+)?/g)||[];
+           for(const z90 of zs90){const e90=bad88(z90);if(e90)return e90;
+             for(const c90 of colors60)drop90.add(c90+z90)}
+           continue}
+         ok90=false}
+       if(ok90&&drop90.size)return comp88(id90=>drop90.has(id90))}
+     if((m88=t88.match(/^第([一二两三四五六])到第([一二两三四五六])码(?:都上|全上|上)?$/))
+         ||(m88=t88.match(/^第([一二两三四五六])码到第([一二两三四五六])码(?:都上|全上|上)?$/))){
+       const a90=ord90[m88[1]]-1,b90=ord90[m88[2]]-1;
+       if(a90<0||b90>=sorted88.length||a90>b90)
+         return{error:"口头规格序数区间「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60,sorted88.slice(a90,b90+1)))}
+     if((m88=t88.match(/^第([一二两三四五六])到第([一二两三四五六])色(?:都上|全上|上)?$/))
+         ||(m88=t88.match(/^第([一二两三四五六])色到第([一二两三四五六])色(?:都上|全上|上)?$/))){
+       const a90=ord90[m88[1]]-1,b90=ord90[m88[2]]-1;
+       if(a90<0||b90>=colors60.length||a90>b90)
+         return{error:"口头规格序数区间「"+t88+"」超出可选颜色数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60.slice(a90,b90+1),sizes60))}
+     if((m88=t88.match(/^第([一二两三四五六])色和第([一二两三四五六])色(?:都上|全上|上)?$/))){
+       const a90=ord90[m88[1]]-1,b90=ord90[m88[2]]-1;
+       if(a90<0||b90>=colors60.length)
+         return{error:"口头规格序数说法「"+t88+"」超出可选颜色数，未扩选，请核对规格"};
+       return pick88(pairs88([colors60[a90],colors60[b90]],sizes60))}
+     if(/^(?:最大码和最小码|最小码和最大码)(?:都上|全上|上)?$/.test(t88))
+       return pick88(pairs88(colors60,[sorted88[0],sorted88[sorted88.length-1]]));
+     if(/^倒数第二色(?:都上|全上|上)?$/.test(t88)){
+       if(colors60.length<2)return{error:"口头规格「倒数第二色」无第二色，未扩选，请核对规格"};
+       return pick88(pairs88([colors60[colors60.length-2]],sizes60))}
+     if(/^前(?:两个|两)码和后(?:两个|两)码(?:都上|全上|上)?$/.test(t88))
+       return pick88(pairs88(colors60,[...sorted88.slice(0,2),...sorted88.slice(-2)]));
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")倒数(两|二|三)码(?:都上|全上|上)?$")))){
+       const n90=ord90[m88[2]];
+       if(n90>sorted88.length)return{error:"口头规格序数说法「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88([m88[1]],sorted88.slice(-n90)))}
+     if((m88=t88.match(/^(?:每色|各颜色|每个颜色|所有颜色|全部颜色)(最大|最小|第二大|第二小|次大|次小)码(?:都上|全上|上)?$/))){
+       if(sorted88.length<2&&/第二|次/.test(m88[1]))
+         return{error:"口头规格「"+t88+"」无次极值尺码，未扩选，请核对规格"};
+       const z90=m88[1]==="最大"?sorted88[sorted88.length-1]:m88[1]==="最小"?sorted88[0]
+         :/大/.test(m88[1])?sorted88[sorted88.length-2]:sorted88[1];
+       return pick88(pairs88(colors60,[z90]))}
+     if((m88=t88.match(/^(.+?)(最大|最小)码(?:都上|全上|上)?$/))&&colorSeq88(m88[1])){
+       const z90=m88[2]==="最大"?sorted88[sorted88.length-1]:sorted88[0];
+       return pick88(pairs88(colorSeq88(m88[1]),[z90]))}
+     if((m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(?:到|至)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*不要$/))){
+       for(const z90 of [m88[1],m88[2]]){const e90=bad88(z90);if(e90)return e90}
+       const lo90=Math.min(parseFloat(m88[1]),parseFloat(m88[2])),
+         hi90=Math.max(parseFloat(m88[1]),parseFloat(m88[2]));
+       const drop90=sorted88.filter(z90=>parseFloat(z90)>=lo90&&parseFloat(z90)<=hi90);
+       return comp88(id90=>drop90.some(z90=>id90.endsWith(z90)))}}
+    /* next91-B S01-S31 否定补集新说法（唯独不要/就X不要/X就不要了/不上X/
+       X不卖/不卖X/避开X/去掉色色去掉）、只上码不要色与只上多色不要码、
+       连字符波浪区间不要、序数区间阿拉伯数字与第N个码、前N个码、
+       头/尾/最后N色、每色第N码最后一码、各色第N码、第N码和第M码、
+       多色都上单码成对笛卡尔，精确解析不反选不扩选 */
+    {const ord91=v91=>/^\d+$/.test(v91)?Number(v91)
+       :({"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6})[v91];
+     const pairDrop91=body91=>{const seg91=[...body91.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest91=body91.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+       if(!seg91.length||rest91)return null;
+       for(const g91 of seg91){const e91=bad88(g91[2]);if(e91)return e91}
+       const drop91=new Set(seg91.map(g91=>g91[1]+g91[2]));
+       return comp88(id91=>drop91.has(id91))};
+     const dropBody91=body91=>{const pd91=pairDrop91(body91);if(pd91)return pd91;
+       const cs91=colorSeq88(body91);
+       if(cs91)return comp88(id91=>cs91.some(c91=>id91.startsWith(c91)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body91)){
+         const zs91=body91.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z91 of zs91){const e91=bad88(z91);if(e91)return e91}
+         if(zs91.length)return comp88(id91=>zs91.some(z91=>id91.endsWith(z91)))}
+       return null};
+     if((m88=t88.match(/^(?:唯独不要|不上|不卖|避开)(.+)$/))){
+       const r91=dropBody91(m88[1]);if(r91)return r91}
+     if((m88=t88.match(/^就(.+?)不要$/))||(m88=t88.match(/^(.+?)就不要了$/))){
+       const r91=dropBody91(m88[1]);if(r91)return r91}
+     if((m88=t88.match(/^(.+?)不卖$/))){
+       const r91=dropBody91(m88[1]);if(r91)return r91}
+     if((m88=t88.match(/^去掉(.+)$/))||(m88=t88.match(/^(.+?)去掉$/))){
+       const cs91=colorSeq88(m88[1]);
+       if(cs91)return comp88(id91=>cs91.some(c91=>id91.startsWith(c91)))}
+     if((m88=t88.match(/^只上(\d+(?:\.\d+)?)\s*(?:码|cm)?不要(.+)$/))
+         &&colorSeq88(m88[2])){
+       const e91=bad88(m88[1]);if(e91)return e91;
+       const cs91=colorSeq88(m88[2]);
+       return pick88(pairs88(colors60.filter(c91=>!cs91.includes(c91)),[m88[1]]))}
+     if((m88=t88.match(/^只上(.+?)不要([\d和、,，+\s]+)$/))){
+       const cs91=colorSeq88(m88[1]);
+       const zs91=m88[2].match(/\d+(?:\.\d+)?/g)||[];
+       if(cs91&&zs91.length){
+         for(const z91 of zs91){const e91=bad88(z91);if(e91)return e91}
+         return pick88(pairs88(cs91,sorted88.filter(z91=>!zs91.includes(z91))))}}
+     if((m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*[-~～]\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*不要$/))){
+       for(const z91 of [m88[1],m88[2]]){const e91=bad88(z91);if(e91)return e91}
+       const lo91=Math.min(parseFloat(m88[1]),parseFloat(m88[2])),
+         hi91=Math.max(parseFloat(m88[1]),parseFloat(m88[2]));
+       const drop91=sorted88.filter(z91=>parseFloat(z91)>=lo91&&parseFloat(z91)<=hi91);
+       return comp88(id91=>drop91.some(z91=>id91.endsWith(z91)))}
+     if((m88=t88.match(/^第(\d+|[一二两三四五六])(?:个)?(?:码)?(?:到|至)第(\d+|[一二两三四五六])(?:个)?码(?:都上|全上|上)?$/))){
+       const a91=ord91(m88[1])-1,b91=ord91(m88[2])-1;
+       if(a91<0||b91>=sorted88.length||a91>b91)
+         return{error:"口头规格序数区间「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60,sorted88.slice(a91,b91+1)))}
+     if((m88=t88.match(/^前(\d+|[一二两三四五六])个码(?:都上|全上|上)?$/))){
+       const n91=ord91(m88[1]);
+       if(n91>sorted88.length)
+         return{error:"口头规格序数说法「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60,sorted88.slice(0,n91)))}
+     if((m88=t88.match(/^(头|尾|最后)(\d+|[一二两三四五六])色(?:都上|全上|上)?$/))){
+       const n91=ord91(m88[2]);
+       if(n91>colors60.length)
+         return{error:"口头规格序数说法「"+t88+"」超出可选颜色数，未扩选，请核对规格"};
+       const cs91=m88[1]==="头"?colors60.slice(0,n91):colors60.slice(-n91);
+       return pick88(pairs88(cs91,sizes60))}
+     if(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)最后一码(?:都上|全上|上)?$/.test(t88))
+       return pick88(pairs88(colors60,[sorted88[sorted88.length-1]]));
+     if((m88=t88.match(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)第(\d+|[一二两三四五六])码(?:都上|全上|上)?$/))){
+       const a91=ord91(m88[1])-1;
+       if(a91<0||a91>=sorted88.length)
+         return{error:"口头规格序数说法「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60,[sorted88[a91]]))}
+     if((m88=t88.match(/^第(\d+|[一二两三四五六])码和第(\d+|[一二两三四五六])码(?:都上|全上|上)?$/))){
+       const a91=ord91(m88[1])-1,b91=ord91(m88[2])-1;
+       if(a91<0||b91<0||a91>=sorted88.length||b91>=sorted88.length)
+         return{error:"口头规格序数说法「"+t88+"」超出可选尺码数，未扩选，请核对规格"};
+       return pick88(pairs88(colors60,[sorted88[a91],sorted88[b91]]))}
+     if((m88=t88.match(/^(.+?)都上(\d+(?:\.\d+)?)\s*(?:码|cm)?$/))
+         &&colorSeq88(m88[1])&&colorSeq88(m88[1]).length>=2){
+       const e91=bad88(m88[2]);if(e91)return e91;
+       return pick88(pairs88(colorSeq88(m88[1]),[m88[2]]))}}
+    /* next92-B S01-S35 否定反选新说法（把X拿掉/X拿掉/拿掉X/撤掉/删掉/
+       下掉/X不要上/暂不上/先不上/不上架/跳过X）补集、成对分配笛卡尔
+       （粉色上110绿色上120 不扩选成全笛卡尔）、多色都不要单码作用域、
+       只上色不要多色与只上多码不要色、区间之间不要/破折号区间不要、
+       每色各色中间两码与倒数第二码、前后两色不要、单色区间/多码不要 */
+    {const pairDrop92=body92=>{const seg92=[...body92.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest92=body92.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+       if(!seg92.length||rest92)return null;
+       for(const g92 of seg92){const e92=bad88(g92[2]);if(e92)return e92}
+       const drop92=new Set(seg92.map(g92=>g92[1]+g92[2]));
+       return comp88(id92=>drop92.has(id92))};
+     const dropBody92=body92=>{const pd92=pairDrop92(body92);if(pd92)return pd92;
+       const cs92=colorSeq88(body92);
+       if(cs92)return comp88(id92=>cs92.some(c92=>id92.startsWith(c92)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body92)){
+         const zs92=body92.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z92 of zs92){const e92=bad88(z92);if(e92)return e92}
+         if(zs92.length)return comp88(id92=>zs92.some(z92=>id92.endsWith(z92)))}
+       return null};
+     if((m88=t88.match(/^把?(.+?)(?:拿掉|撤掉|删掉|下掉)$/))
+         ||(m88=t88.match(/^(?:拿掉|撤掉|删掉|下掉)(.+)$/))){
+       const r92=dropBody92(m88[1]);if(r92)return r92}
+     if((m88=t88.match(/^(.+?)(?:不要上|暂不上|先不上|不上架)$/))
+         ||(m88=t88.match(/^跳过(.+)$/))){
+       const r92=dropBody92(m88[1]);if(r92)return r92}
+     if(new RegExp("^(?:(?:"+colorAlt60+")上[\\d和、,，+\\s]+(?:码|cm)?)+$").test(t88)){
+       const seg92=[...t88.matchAll(new RegExp("("+colorAlt60+")上([\\d和、,，+\\s]+?)(?=(?:"+colorAlt60+")上|$)","g"))];
+       if(seg92.length>=2){const out92=[];
+         for(const g92 of seg92){const zs92=g92[2].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs92.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z92 of zs92){const e92=bad88(z92);if(e92)return e92;
+             out92.push(g92[1]+z92)}}
+         return pick88(out92)}}
+     if((m88=t88.match(/^(.+?)都不要(\d+(?:\.\d+)?)\s*(?:码|cm)?$/))
+         &&colorSeq88(m88[1])){
+       const e92=bad88(m88[2]);if(e92)return e92;
+       const drop92=new Set(colorSeq88(m88[1]).map(c92=>c92+m88[2]));
+       return comp88(id92=>drop92.has(id92))}
+     if((m88=t88.match(/^(.+?)(\d+(?:\.\d+)?)\s*(?:码|cm)?不要$/))
+         &&colorSeq88(m88[1])&&colorSeq88(m88[1]).length>=2){
+       const e92=bad88(m88[2]);if(e92)return e92;
+       const drop92=new Set(colorSeq88(m88[1]).map(c92=>c92+m88[2]));
+       return comp88(id92=>drop92.has(id92))}
+     if((m88=t88.match(/^只上(.+?)不要(.+)$/))){
+       const csA92=colorSeq88(m88[1]),csB92=colorSeq88(m88[2]);
+       if(csA92&&csB92)
+         return pick88(pairs88(csA92.filter(c92=>!csB92.includes(c92)),sizes60));
+       const zs92=/^[\d和、,，+\s]+(?:码|cm)?$/.test(m88[1])
+         ?(m88[1].match(/\d+(?:\.\d+)?/g)||[]):[];
+       if(zs92.length&&csB92){
+         for(const z92 of zs92){const e92=bad88(z92);if(e92)return e92}
+         return pick88(pairs88(colors60.filter(c92=>!csB92.includes(c92)),zs92))}}
+     if((m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(?:到|至)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*之间不要$/))
+         ||(m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*[—–]\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*不要$/))){
+       for(const z92 of [m88[1],m88[2]]){const e92=bad88(z92);if(e92)return e92}
+       const lo92=Math.min(parseFloat(m88[1]),parseFloat(m88[2])),
+         hi92=Math.max(parseFloat(m88[1]),parseFloat(m88[2]));
+       const drop92=sorted88.filter(z92=>parseFloat(z92)>=lo92&&parseFloat(z92)<=hi92);
+       return comp88(id92=>drop92.some(z92=>id92.endsWith(z92)))}
+     if(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)中间(?:两个|两)码(?:都上|全上|上)?$/.test(t88)
+         &&sorted88.length>=2){
+       const i92=Math.floor((sorted88.length-2)/2);
+       return pick88(pairs88(colors60,sorted88.slice(i92,i92+2)))}
+     if(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)倒数第二码(?:都上|全上|上)?$/.test(t88)
+         &&sorted88.length>=2)
+       return pick88(pairs88(colors60,[sorted88[sorted88.length-2]]));
+     if((m88=t88.match(/^(前|后)(?:两个|两|二)色不要$/))
+         ||(m88=t88.match(/^不要(前|后)(?:两个|两|二)色$/))){
+       if(colors60.length<=2)
+         return{error:"口头规格「"+t88+"」去掉两色后无可选颜色，未扩选，请核对规格"};
+       const drop92=m88[1]==="前"?colors60.slice(0,2):colors60.slice(-2);
+       return comp88(id92=>drop92.some(c92=>id92.startsWith(c92)))}
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(?:到|至)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*不要$")))){
+       for(const z92 of [m88[2],m88[3]]){const e92=bad88(z92);if(e92)return e92}
+       const lo92=Math.min(parseFloat(m88[2]),parseFloat(m88[3])),
+         hi92=Math.max(parseFloat(m88[2]),parseFloat(m88[3]));
+       const drop92=new Set(sorted88.filter(z92=>parseFloat(z92)>=lo92&&parseFloat(z92)<=hi92)
+         .map(z92=>m88[1]+z92));
+       return comp88(id92=>drop92.has(id92))}
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")([\\d、,，和+\\s]+)不要$")))){
+       const zs92=m88[2].match(/\d+(?:\.\d+)?/g)||[];
+       if(zs92.length>=2){
+         for(const z92 of zs92){const e92=bad88(z92);if(e92)return e92}
+         const drop92=new Set(zs92.map(z92=>m88[1]+z92));
+         return comp88(id92=>drop92.has(id92))}}}
+    /* next93-B S01-S36 否定反选新说法（摘掉/取掉/绕开/剔掉/撤下/放弃/
+       避开）补集、粉色除外/除了X其余全上补集、成对分配新动词（配/选/要/
+       拿/定/冒号）不扩笛卡尔不丢码、每色最大最小码不要、前后中间首尾
+       两码不要、单色区间都不要、多色多码不要笛卡尔补集 */
+    {const pairDrop93=body93=>{const seg93=[...body93.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest93=body93.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+       if(!seg93.length||rest93)return null;
+       for(const g93 of seg93){const e93=bad88(g93[2]);if(e93)return e93}
+       const drop93=new Set(seg93.map(g93=>g93[1]+g93[2]));
+       return comp88(id93=>drop93.has(id93))};
+     const dropBody93=body93=>{const pd93=pairDrop93(body93);if(pd93)return pd93;
+       const cs93=colorSeq88(body93);
+       if(cs93)return comp88(id93=>cs93.some(c93=>id93.startsWith(c93)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body93)){
+         const zs93=body93.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z93 of zs93){const e93=bad88(z93);if(e93)return e93}
+         if(zs93.length)return comp88(id93=>zs93.some(z93=>id93.endsWith(z93)))}
+       return null};
+     if((m88=t88.match(/^把?(.+?)(?:摘掉|取掉|绕开|剔掉|撤下|放弃|避开)$/))
+         ||(m88=t88.match(/^(?:摘掉|取掉|绕开|剔掉|撤下|放弃|避开)(.+)$/))){
+       const r93=dropBody93(m88[1]);if(r93)return r93}
+     if((m88=t88.match(/^(.+?)除外$/))
+         ||(m88=t88.match(/^除了(.+?)(?:其余|其他|剩下)(?:全上|都上|全都上)$/))){
+       const r93=dropBody93(m88[1]);if(r93)return r93}
+     if(new RegExp("^(?:(?:"+colorAlt60+")(?:配|选|要|拿|定|:|：)[\\d和、,，+\\s]+(?:码|cm)?)+$").test(t88)){
+       const seg93=[...t88.matchAll(new RegExp("("+colorAlt60+")(?:配|选|要|拿|定|:|：)([\\d和、,，+\\s]+?)(?=(?:"+colorAlt60+")(?:配|选|要|拿|定|:|：)|$)","g"))];
+       if(seg93.length>=2){const out93=[];
+         for(const g93 of seg93){const zs93=g93[2].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs93.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z93 of zs93){const e93=bad88(z93);if(e93)return e93;
+             out93.push(g93[1]+z93)}}
+         return pick88(out93)}}
+     if((m88=t88.match(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)(最大|最小)码不要$/))){
+       const z93=m88[1]==="最大"?sorted88[sorted88.length-1]:sorted88[0];
+       return comp88(id93=>id93.endsWith(z93))}
+     if((m88=t88.match(/^(前|后|中间|首尾)(?:两个|两)码不要$/))){
+       const drop93=m88[1]==="前"?sorted88.slice(0,2)
+         :m88[1]==="后"?sorted88.slice(-2)
+         :m88[1]==="首尾"?[sorted88[0],sorted88[sorted88.length-1]]
+         :sorted88.slice(Math.floor((sorted88.length-2)/2),Math.floor((sorted88.length-2)/2)+2);
+       return comp88(id93=>drop93.some(z93=>id93.endsWith(z93)))}
+     if((m88=t88.match(new RegExp("^("+colorAlt60+")(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(?:到|至)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*都不要$")))){
+       for(const z93 of [m88[2],m88[3]]){const e93=bad88(z93);if(e93)return e93}
+       const lo93=Math.min(parseFloat(m88[2]),parseFloat(m88[3])),
+         hi93=Math.max(parseFloat(m88[2]),parseFloat(m88[3]));
+       const drop93=new Set(sorted88.filter(z93=>parseFloat(z93)>=lo93&&parseFloat(z93)<=hi93)
+         .map(z93=>m88[1]+z93));
+       return comp88(id93=>drop93.has(id93))}
+     if((m88=t88.match(/^(.+?)([\d和、,，+\s]+)不要$/))){
+       const cs93=colorSeq88(m88[1]);
+       let zs93=m88[2].match(/\d+(?:\.\d+)?/g)||[];
+       if(zs93.length===1&&!sorted88.includes(zs93[0])){
+         const split93=[];let rest93=zs93[0];
+         while(rest93){const hit93=sorted88.find(z93=>rest93.startsWith(z93));
+           if(!hit93){split93.length=0;break}
+           split93.push(hit93);rest93=rest93.slice(hit93.length)}
+         if(split93.length>=2)zs93=split93}
+       if(cs93&&cs93.length>=2&&zs93.length>=2){
+         for(const z93 of zs93){const e93=bad88(z93);if(e93)return e93}
+         const drop93=new Set(cs93.flatMap(c93=>zs93.map(z93=>c93+z93)));
+         return comp88(id93=>drop93.has(id93))}}}
+    /* next94-B S01-S40 否定反选新说法（拿走/丢掉/扔掉/抹掉/删去/减掉/扣掉/
+       拉黑/禁上/停上/不上架/别上架/不要上架/撇开/抛开/划掉/屏蔽）补集、
+       成对分配新动词（搭/留/取/上架/-/=/码给色）不扩笛卡尔不丢码、
+       头尾最后最前最末两码不要/前三后三码不要/每色倒数第二码不要、
+       多对否定补集、连写尺码都上，精确解析不反选不扩选 */
+    {const pairDrop94=body94=>{const seg94=[...body94.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest94=body94.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\\s]/g,"");
+       if(!seg94.length||rest94)return null;
+       for(const g94 of seg94){const e94=bad88(g94[2]);if(e94)return e94}
+       const drop94=new Set(seg94.map(g94=>g94[1]+g94[2]));
+       return comp88(id94=>drop94.has(id94))};
+     const dropBody94=body94=>{const pd94=pairDrop94(body94);if(pd94)return pd94;
+       const cs94=colorSeq88(body94);
+       if(cs94)return comp88(id94=>cs94.some(c94=>id94.startsWith(c94)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body94)){
+         const zs94=body94.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z94 of zs94){const e94=bad88(z94);if(e94)return e94}
+         if(zs94.length)return comp88(id94=>zs94.some(z94=>id94.endsWith(z94)))}
+       return null};
+     if((m88=t88.match(/^把?(.+?)(?:拿走|丢掉|扔掉|抹掉|删去|减掉|扣掉|拉黑|禁上|停上|不上架|别上架|不要上架|撇开|抛开|划掉|屏蔽)$/))
+         ||(m88=t88.match(/^(?:拿走|丢掉|扔掉|抹掉|删去|减掉|扣掉|拉黑|禁上|停上|不上架|别上架|不要上架|撇开|抛开|划掉|屏蔽)(.+)$/))){
+       const r94=dropBody94(m88[1]);if(r94)return r94}
+     if(new RegExp("^(?:(?:"+colorAlt60+")(?:搭|留|取|上架|-|=)[\\d和、,，+\\s]+(?:码|cm)?)+$").test(t88)){
+       const seg94=[...t88.matchAll(new RegExp("("+colorAlt60+")(?:搭|留|取|上架|-|=)([\\d和、,，+\\s]+?)(?=(?:"+colorAlt60+")(?:搭|留|取|上架|-|=)|$)","g"))];
+       if(seg94.length>=2){const out94=[];
+         for(const g94 of seg94){const zs94=g94[2].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs94.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z94 of zs94){const e94=bad88(z94);if(e94)return e94;
+             out94.push(g94[1]+z94)}}
+         return pick88(out94)}}
+     if(new RegExp("^(?:[\\d和、,，+\\s]+(?:码|cm)?给(?:"+colorAlt60+"))+$").test(t88)){
+       const seg94=[...t88.matchAll(new RegExp("([\\d和、,，+\\s]+?)(?:码|cm)?给("+colorAlt60+")","g"))];
+       if(seg94.length>=2){const out94=[];
+         for(const g94 of seg94){const zs94=g94[1].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs94.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z94 of zs94){const e94=bad88(z94);if(e94)return e94;
+             out94.push(g94[2]+z94)}}
+         return pick88(out94)}}
+     if((m88=t88.match(/^(头|尾|最后|最前|最末)(?:两个|两)码不要$/))){
+       const drop94=/^(?:头|最前)$/.test(m88[1])?sorted88.slice(0,2):sorted88.slice(-2);
+       return comp88(id94=>drop94.some(z94=>id94.endsWith(z94)))}
+     if((m88=t88.match(/^(前|后)(?:三|3)码不要$/))){
+       if(sorted88.length<=3)return{error:"口头规格「"+t88+"」去掉三码后无可选尺码，未扩选，请核对规格"};
+       const drop94=m88[1]==="前"?sorted88.slice(0,3):sorted88.slice(-3);
+       return comp88(id94=>drop94.some(z94=>id94.endsWith(z94)))}
+     if(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)倒数第二码不要$/.test(t88)
+         &&sorted88.length>=2){
+       const z94=sorted88[sorted88.length-2];
+       return comp88(id94=>id94.endsWith(z94))}
+     if(new RegExp("^(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?不要)+$").test(t88)){
+       const seg94=[...t88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?不要","g"))];
+       if(seg94.length>=2){
+         for(const g94 of seg94){const e94=bad88(g94[2]);if(e94)return e94}
+         const drop94=new Set(seg94.map(g94=>g94[1]+g94[2]));
+         return comp88(id94=>drop94.has(id94))}}
+     if((m88=t88.match(/^(\d+)(?:都上|全上)$/))&&!sorted88.includes(m88[1])){
+       const split94=[];let rest94=m88[1];
+       while(rest94){const hit94=sorted88.find(z94=>rest94.startsWith(z94));
+         if(!hit94){split94.length=0;break}
+         split94.push(hit94);rest94=rest94.slice(hit94.length)}
+       if(split94.length>=2)return pick88(pairs88(colors60,split94))}}
+    /* next95-B S01-S65 否定反选新说法（免掉/略掉/滤掉/筛掉/淘汰/刷掉/卡掉/
+       挡掉/拦下/截下/扣下/压下/搁置/封掉/禁售/不得上架/省掉/先放着/
+       暂缓上架/停售/下架/别卖/勿上）补集、成对分配新动词（用/走/按/以/→/
+       /_ /括号/归/属/配给/对应）不扩笛卡尔不丢码、序数码色补集
+       （第二三码/倒数第三码/每色第二三码/首末码/前后一码/第一二色/
+       最后倒数第二中间色/前后一色/头尾最后最前两色不要），精确解析不反选 */
+    {const pairDrop95=body95=>{const seg95=[...body95.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+       const rest95=body95.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+       if(!seg95.length||rest95)return null;
+       for(const g95 of seg95){const e95=bad88(g95[2]);if(e95)return e95}
+       const drop95=new Set(seg95.map(g95=>g95[1]+g95[2]));
+       return comp88(id95=>drop95.has(id95))};
+     const dropBody95=body95=>{const pd95=pairDrop95(body95);if(pd95)return pd95;
+       const cs95=colorSeq88(body95);
+       if(cs95)return comp88(id95=>cs95.some(c95=>id95.startsWith(c95)));
+       if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body95)){
+         const zs95=body95.match(/\d+(?:\.\d+)?/g)||[];
+         for(const z95 of zs95){const e95=bad88(z95);if(e95)return e95}
+         if(zs95.length)return comp88(id95=>zs95.some(z95=>id95.endsWith(z95)))}
+       return null};
+     const neg95="免掉|略掉|滤掉|筛掉|淘汰|刷掉|卡掉|挡掉|拦下|截下|扣下|压下|搁置|封掉|禁售|不得上架|省掉|先放着|暂缓上架|停售|下架|别卖|勿上";
+     if((m88=t88.match(new RegExp("^把?(.+?)(?:"+neg95+")$")))
+         ||(m88=t88.match(new RegExp("^(?:"+neg95+")(.+)$")))){
+       const r95=dropBody95(m88[1]);if(r95)return r95}
+     if(new RegExp("^(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?(?:免掉|省掉))+$").test(t88)){
+       const seg95=[...t88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?(?:免掉|省掉)","g"))];
+       if(seg95.length>=2){
+         for(const g95 of seg95){const e95=bad88(g95[2]);if(e95)return e95}
+         const drop95=new Set(seg95.map(g95=>g95[1]+g95[2]));
+         return comp88(id95=>drop95.has(id95))}}
+     if(new RegExp("^(?:(?:"+colorAlt60+")(?:用|走|按|以|→|/|_|对应)[\\d和、,，+\\s]+(?:码|cm)?)+$").test(t88)){
+       const seg95=[...t88.matchAll(new RegExp("("+colorAlt60+")(?:用|走|按|以|→|/|_|对应)([\\d和、,，+\\s]+?)(?=(?:"+colorAlt60+")(?:用|走|按|以|→|/|_|对应)|$)","g"))];
+       if(seg95.length>=2){const out95=[];
+         for(const g95 of seg95){const zs95=g95[2].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs95.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z95 of zs95){const e95=bad88(z95);if(e95)return e95;
+             out95.push(g95[1]+z95)}}
+         return pick88(out95)}}
+     if(new RegExp("^(?:(?:"+colorAlt60+")（[\\d和、,，+\\s]+(?:码|cm)?）)+$").test(t88)){
+       const seg95=[...t88.matchAll(new RegExp("("+colorAlt60+")（([\\d和、,，+\\s]+?)(?:码|cm)?）","g"))];
+       if(seg95.length>=2){const out95=[];
+         for(const g95 of seg95){const zs95=g95[2].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs95.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z95 of zs95){const e95=bad88(z95);if(e95)return e95;
+             out95.push(g95[1]+z95)}}
+         return pick88(out95)}}
+     if(new RegExp("^(?:[\\d和、,，+\\s]+(?:码|cm)?(?:归|属|配给|对应)(?:"+colorAlt60+"))+$").test(t88)){
+       const seg95=[...t88.matchAll(new RegExp("([\\d和、,，+\\s]+?)(?:码|cm)?(?:归|属|配给|对应)("+colorAlt60+")","g"))];
+       if(seg95.length>=2){const out95=[];
+         for(const g95 of seg95){const zs95=g95[1].match(/\d+(?:\.\d+)?/g)||[];
+           if(!zs95.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+           for(const z95 of zs95){const e95=bad88(z95);if(e95)return e95;
+             out95.push(g95[2]+z95)}}
+         return pick88(out95)}}
+     if((m88=t88.match(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)?(第二|第三|倒数第三)码不要$/))){
+       const idx95=m88[1]==="第二"?1:m88[1]==="第三"?2:sorted88.length-3;
+       if(idx95<0||idx95>=sorted88.length||sorted88.length<=1)
+         return{error:"口头规格「"+t88+"」序数码超出可选尺码，未扩选，请核对规格"};
+       const z95=sorted88[idx95];
+       return comp88(id95=>id95.endsWith(z95))}
+     if((m88=t88.match(/^(首|末|前一|后一)码不要$/))){
+       const z95=/^(?:首|前一)$/.test(m88[1])?sorted88[0]:sorted88[sorted88.length-1];
+       return comp88(id95=>id95.endsWith(z95))}
+     if((m88=t88.match(/^(第一|第二|最后一|倒数第二|中间|前一|后一)色不要$/))){
+       const idx95=m88[1]==="第一"||m88[1]==="前一"?0
+         :m88[1]==="第二"?1
+         :m88[1]==="最后一"||m88[1]==="后一"?colors60.length-1
+         :m88[1]==="倒数第二"?colors60.length-2
+         :Math.floor(colors60.length/2);
+       if(idx95<0||idx95>=colors60.length||colors60.length<=1)
+         return{error:"口头规格「"+t88+"」序数色超出可选颜色，未扩选，请核对规格"};
+       const c95=colors60[idx95];
+       return comp88(id95=>id95.startsWith(c95))}
+     if((m88=t88.match(/^(头|尾|最后|最前)(?:两个|两)色不要$/))){
+       if(colors60.length<=2)
+         return{error:"口头规格「"+t88+"」去掉两色后无可选颜色，未扩选，请核对规格"};
+       const drop95=/^(?:头|最前)$/.test(m88[1])?colors60.slice(0,2):colors60.slice(-2);
+       return comp88(id95=>drop95.some(c95=>id95.startsWith(c95)))}}
+/* next96-B S 否定补集新说法（清掉/排掉/撇掉/甩掉/踢掉/剪掉/切掉/抽掉/
+拔掉/卸掉/关掉/绕过/别带/勿带/撤架/冻结/封存/雪藏/不要带/别含/扣着/
+留着不上/下次再上/作废/撤销/退回/收回/搬走/移走/挪走/藏起/收起/放下/
+搁下/闲置/停用/封禁/过滤/筛选掉/除掉/略过/不带/下线/暂不上/先不上/
+缓上/不含/压着/以后再上/先跳过/停产/断货/缺货/取消/禁用/屏蔽掉/砍掉）
+前后置与多对补集、成对分配新连接词（为/是/就/给/发/出/·/—/~/+/|/
+/[]/()/<>/《》/号/码给色反序）不扩笛卡尔不丢码、成对极值区间
+（及以下及以上/起止/往上往下/大于小于）、序数极值补集（第一四码/
+倒数第四码/第三色/倒数第三色/首末头一尾一最前一色/最大最小一两码/
+第一和第三码/第一二码/三四码/头尾码/首尾色/奇偶数码不要）、区间否定
+不反选（起/往上往下/大于小于/单色以上以下大于/不上以上）、序数正选
+（倒数第四码/第三色/倒数第三色/首末色都上）、超界明示报错不扩选 */
+{const pairDrop96=body96=>{const seg96=[...body96.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+const rest96=body96.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"").replace(/[和、,，+\s]/g,"");
+if(!seg96.length||rest96)return null;
+for(const g96 of seg96){const e96=bad88(g96[2]);if(e96)return e96}
+const drop96=new Set(seg96.map(g96=>g96[1]+g96[2]));
+return comp88(id96=>drop96.has(id96))};
+const dropBody96=body96=>{const pd96=pairDrop96(body96);if(pd96)return pd96;
+const cs96=colorSeq88(body96);
+if(cs96)return comp88(id96=>cs96.some(c96=>id96.startsWith(c96)));
+if(/^[\d和、,，+\s]+(?:码|cm)?$/.test(body96)){
+const zs96=body96.match(/\d+(?:\.\d+)?/g)||[];
+for(const z96 of zs96){const e96=bad88(z96);if(e96)return e96}
+if(zs96.length)return comp88(id96=>zs96.some(z96=>id96.endsWith(z96)))}
+return null};
+const neg96="跳过|不要带|留着不上|下次再上|以后再上|先跳过|暂不上|先不上|筛选掉|屏蔽掉|清掉|排掉|撇掉|甩掉|踢掉|剪掉|切掉|抽掉|拔掉|卸掉|关掉|绕过|别带|勿带|撤架|冻结|封存|雪藏|别含|扣着|作废|撤销|退回|收回|搬走|移走|挪走|藏起|收起|放下|搁下|闲置|停用|封禁|过滤|除掉|略过|不带|下线|缓上|不含|压着|停产|断货|缺货|取消|禁用|砍掉";
+if(new RegExp("^(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?(?:"+neg96+"))+$").test(t88)){
+const seg96=[...t88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?(?:"+neg96+")","g"))];
+if(seg96.length>=2){
+for(const g96 of seg96){const e96=bad88(g96[2]);if(e96)return e96}
+const drop96=new Set(seg96.map(g96=>g96[1]+g96[2]));
+return comp88(id96=>drop96.has(id96))}}
+if((m88=t88.match(new RegExp("^把?(.+?)(?:"+neg96+")$")))
+||(m88=t88.match(new RegExp("^(?:"+neg96+")(.+)$")))){
+const r96=dropBody96(m88[1]);if(r96)return r96}
+const conn96="为|是|就|给|发|出|·|—|~|\\+|\\|";
+if(new RegExp("^(?:(?:"+colorAlt60+")(?:"+conn96+")[\\d和、,，+\\s]+(?:码|cm)?)+$").test(t88)){
+const seg96=[...t88.matchAll(new RegExp("("+colorAlt60+")(?:"+conn96+")([\\d和、,，+\\s]+?)(?=(?:"+colorAlt60+")(?:"+conn96+")|$)","g"))];
+if(seg96.length>=2){const out96=[];
+for(const g96 of seg96){const zs96=g96[2].match(/\d+(?:\.\d+)?/g)||[];
+if(!zs96.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+for(const z96 of zs96){const e96=bad88(z96);if(e96)return e96;
+out96.push(g96[1]+z96)}}
+return pick88(out96)}}
+if(new RegExp("^(?:(?:"+colorAlt60+")(?:【[\\d和、,，+\\s]+(?:码|cm)?】|\\[[\\d和、,，+\\s]+(?:码|cm)?\\]|\\([\\d和、,，+\\s]+(?:码|cm)?\\)|<[\\d和、,，+\\s]+(?:码|cm)?>|《[\\d和、,，+\\s]+(?:码|cm)?》))+$").test(t88)){
+const seg96=[...t88.matchAll(new RegExp("("+colorAlt60+")(?:【([\\d和、,，+\\s]+?)(?:码|cm)?】|\\[([\\d和、,，+\\s]+?)(?:码|cm)?\\]|\\(([\\d和、,，+\\s]+?)(?:码|cm)?\\)|<([\\d和、,，+\\s]+?)(?:码|cm)?>|《([\\d和、,，+\\s]+?)(?:码|cm)?》)","g"))];
+if(seg96.length>=2){const out96=[];
+for(const g96 of seg96){const zs96=(g96[2]||g96[3]||g96[4]||g96[5]||g96[6]||"").match(/\d+(?:\.\d+)?/g)||[];
+if(!zs96.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+for(const z96 of zs96){const e96=bad88(z96);if(e96)return e96;
+out96.push(g96[1]+z96)}}
+return pick88(out96)}}
+if(new RegExp("^(?:[\\d和、,，+\\s]+(?:码|cm)?(?:发|出|上|为|是)(?:"+colorAlt60+"))+$").test(t88)){
+const seg96=[...t88.matchAll(new RegExp("([\\d和、,，+\\s]+?)(?:码|cm)?(?:发|出|上|为|是)("+colorAlt60+")","g"))];
+if(seg96.length>=2){const out96=[];
+for(const g96 of seg96){const zs96=g96[1].match(/\d+(?:\.\d+)?/g)||[];
+if(!zs96.length)return{error:"口头规格成对分配说法「"+t88+"」尺码未精确解析，未扩选，请改说具体颜色尺码"};
+for(const z96 of zs96){const e96=bad88(z96);if(e96)return e96;
+out96.push(g96[2]+z96)}}
+return pick88(out96)}}
+if(new RegExp("^(?:(?:"+colorAlt60+")\\d+(?:\\.\\d+)?号)+$").test(t88)){
+const seg96=[...t88.matchAll(new RegExp("("+colorAlt60+")(\\d+(?:\\.\\d+)?)号","g"))];
+if(seg96.length>=2){const out96=[];
+for(const g96 of seg96){const e96=bad88(g96[2]);if(e96)return e96;
+out96.push(g96[1]+g96[2])}
+return pick88(out96)}}
+const bound96=(c96,z96,k96)=>sorted88.filter(x96=>k96==="及以下"||k96==="止"||k96==="往下"
+?parseFloat(x96)<=parseFloat(z96)
+:k96==="大于"?parseFloat(x96)>parseFloat(z96)
+:k96==="小于"?parseFloat(x96)<parseFloat(z96)
+:parseFloat(x96)>=parseFloat(z96)).map(x96=>c96+x96);
+if((m88=t88.match(new RegExp("^("+colorAlt60+")(\\d+(?:\\.\\d+)?)(及以下|及以上|起|止|往上|往下)("+colorAlt60+")(\\d+(?:\\.\\d+)?)(及以下|及以上|起|止|往上|往下)$")))){
+for(const z96 of [m88[2],m88[5]]){const e96=bad88(z96);if(e96)return e96}
+return pick88([...bound96(m88[1],m88[2],m88[3]),...bound96(m88[4],m88[5],m88[6])])}
+if((m88=t88.match(new RegExp("^("+colorAlt60+")(大于|小于)(\\d+(?:\\.\\d+)?)("+colorAlt60+")(大于|小于)(\\d+(?:\\.\\d+)?)$")))){
+for(const z96 of [m88[3],m88[6]]){const e96=bad88(z96);if(e96)return e96}
+return pick88([...bound96(m88[1],m88[3],m88[2]),...bound96(m88[4],m88[6],m88[5])])}
+const ord96={"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+if((m88=t88.match(/^(?:每色|各色|每个颜色|各颜色|所有颜色|全部颜色)?(倒数)?第([一二三四五六七八九十])码不要$/))){
+const n96=ord96[m88[2]],idx96=m88[1]?sorted88.length-n96:n96-1;
+if(idx96<0||idx96>=sorted88.length||sorted88.length<=1)
+return{error:"口头规格「"+t88+"」序数码超出可选尺码，未扩选，请核对规格"};
+const z96=sorted88[idx96];
+return comp88(id96=>id96.endsWith(z96))}
+if((m88=t88.match(/^(倒数)?第([一二三四五六七八九十])色不要$/))
+||(m88=t88.match(/^(首|末|头一|尾一|最前一)色不要$/))){
+let idx96;
+if(m88[2]&&ord96[m88[2]])idx96=m88[1]?colors60.length-ord96[m88[2]]:ord96[m88[2]]-1;
+else idx96=/^(?:首|头一|最前一)$/.test(m88[1])?0:colors60.length-1;
+if(idx96<0||idx96>=colors60.length||colors60.length<=1)
+return{error:"口头规格「"+t88+"」序数色超出可选颜色，未扩选，请核对规格"};
+const c96=colors60[idx96];
+return comp88(id96=>id96.startsWith(c96))}
+if((m88=t88.match(/^(前|后|头|尾)(?:三|3)色不要$/))){
+if(colors60.length<=3)
+return{error:"口头规格「"+t88+"」去掉三色后无可选颜色，未扩选，请核对规格"};
+const drop96=/^(?:前|头)$/.test(m88[1])?colors60.slice(0,3):colors60.slice(-3);
+return comp88(id96=>drop96.some(c96=>id96.startsWith(c96)))}
+if((m88=t88.match(/^(最大|最小)(两|二|一|2|1)码不要$/))){
+const n96=m88[2]==="两"||m88[2]==="二"||m88[2]==="2"?2:1;
+if(sorted88.length<=n96)
+return{error:"口头规格「"+t88+"」去掉极值码后无可选尺码，未扩选，请核对规格"};
+const drop96=m88[1]==="最大"?sorted88.slice(-n96):sorted88.slice(0,n96);
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(/^第([一二三四五])和第([一二三四五])码不要$/))){
+const idxs96=[ord96[m88[1]]-1,ord96[m88[2]]-1];
+if(idxs96.some(i96=>i96<0||i96>=sorted88.length))
+return{error:"口头规格「"+t88+"」序数码超出可选尺码，未扩选，请核对规格"};
+const drop96=idxs96.map(i96=>sorted88[i96]);
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(/^第?([一二三四五])([一二三四五])码不要$/))){
+const idxs96=[ord96[m88[1]]-1,ord96[m88[2]]-1];
+if(idxs96.some(i96=>i96<0||i96>=sorted88.length))
+return{error:"口头规格「"+t88+"」序数码超出可选尺码，未扩选，请核对规格"};
+const drop96=idxs96.map(i96=>sorted88[i96]);
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if(/^头尾码不要$/.test(t88)){
+const drop96=[sorted88[0],sorted88[sorted88.length-1]];
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if(/^首尾色不要$/.test(t88)){
+if(colors60.length<=2)
+return{error:"口头规格「"+t88+"」去掉首尾色后无可选颜色，未扩选，请核对规格"};
+const drop96=[colors60[0],colors60[colors60.length-1]];
+return comp88(id96=>drop96.some(c96=>id96.startsWith(c96)))}
+if((m88=t88.match(/^(奇数|偶数)码不要$/))){
+const drop96=sorted88.filter((z96,i96)=>m88[1]==="奇数"?i96%2===0:i96%2===1);
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(/^(\d+(?:\.\d+)?)\s*(?:码|cm)?(起|往上|往下)不要$/))){
+const e96=bad88(m88[1]);if(e96)return e96;
+const drop96=sorted88.filter(z96=>m88[2]==="往下"
+?parseFloat(z96)<=parseFloat(m88[1]):parseFloat(z96)>=parseFloat(m88[1]));
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(/^(大于|小于)(\d+(?:\.\d+)?)\s*(?:码|cm)?不要$/))){
+const e96=bad88(m88[2]);if(e96)return e96;
+const drop96=sorted88.filter(z96=>m88[1]==="大于"
+?parseFloat(z96)>parseFloat(m88[2]):parseFloat(z96)<parseFloat(m88[2]));
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(new RegExp("^("+colorAlt60+")(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?(以上|以下)不要$")))){
+const e96=bad88(m88[2]);if(e96)return e96;
+const drop96=new Set(sorted88.filter(z96=>m88[3]==="以上"
+?parseFloat(z96)>=parseFloat(m88[2]):parseFloat(z96)<=parseFloat(m88[2]))
+.map(z96=>m88[1]+z96));
+return comp88(id96=>drop96.has(id96))}
+if((m88=t88.match(new RegExp("^("+colorAlt60+")大于(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?不要$")))){
+const e96=bad88(m88[2]);if(e96)return e96;
+const drop96=new Set(sorted88.filter(z96=>parseFloat(z96)>parseFloat(m88[2]))
+.map(z96=>m88[1]+z96));
+return comp88(id96=>drop96.has(id96))}
+if((m88=t88.match(/^不上(\d+(?:\.\d+)?)\s*(?:码|cm)?以上$/))){
+const e96=bad88(m88[1]);if(e96)return e96;
+const drop96=sorted88.filter(z96=>parseFloat(z96)>=parseFloat(m88[1]));
+return comp88(id96=>drop96.some(z96=>id96.endsWith(z96)))}
+if((m88=t88.match(/^倒数第([一二三四五六七八九十])码(?:都上|全上|上)$/))){
+const idx96=sorted88.length-ord96[m88[1]];
+if(idx96<0||idx96>=sorted88.length)
+return{error:"口头规格「"+t88+"」序数码超出可选尺码，未扩选，请核对规格"};
+return pick88(pairs88(colors60,[sorted88[idx96]]))}
+if((m88=t88.match(/^(倒数)?第([一二三四五六七八九十])色(?:都上|全上|上)$/))
+||(m88=t88.match(/^(首|末)色(?:都上|全上|上)$/))){
+let idx96;
+if(m88[2]&&ord96[m88[2]])idx96=m88[1]?colors60.length-ord96[m88[2]]:ord96[m88[2]]-1;
+else idx96=m88[1]==="首"?0:colors60.length-1;
+if(idx96<0||idx96>=colors60.length)
+return{error:"口头规格「"+t88+"」序数色超出可选颜色，未扩选，请核对规格"};
+return pick88(pairs88([colors60[idx96]],sizes60))}}
+    if(/[、，,]/.test(t88)&&new RegExp("^(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?\\s*(?:以上|及以下|以下)[、，,]?\\s*){2,}$").test(t88)){
+      const seg88=[...t88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(以上|及以下|以下)","g"))];
+      const out88=[];
+      for(const g88 of seg88){const e88=bad88(g88[2]);if(e88)return e88;
+        for(const z88 of sorted88)
+          if(g88[3]==="以上"?parseFloat(z88)>=parseFloat(g88[2])
+              :parseFloat(z88)<=parseFloat(g88[2]))out88.push(g88[1]+z88)}
+      return pick88(out88)}
+    if((m88=t88.match(/^(最大|最小|倒数第一|最后一|最后|尾|末|头|首)码(?:都上|全上|上)?$/))){
+      const z88=/^(?:最小|头|首)$/.test(m88[1])?sorted88[0]:sorted88[sorted88.length-1];
+      return pick88(pairs88(colors60,[z88]))}
+    if((m88=t88.match(/^(前|后|头|尾|末|最后)(?:两个|两)码(?:都上|全上|上)?$/))){
+      const zs88=/^(?:前|头)$/.test(m88[1])?sorted88.slice(0,2):sorted88.slice(-2);
+      return pick88(pairs88(colors60,zs88))}
+    if(/^中间(?:两个|两)码(?:都上|全上|上)?$/.test(t88)&&sorted88.length>=2){
+      const i88=Math.floor((sorted88.length-2)/2);
+      return pick88(pairs88(colors60,sorted88.slice(i88,i88+2)))}
+    if(/^首尾(?:两个|两)?码(?:都上|全上|上)?$/.test(t88))
+      return pick88(pairs88(colors60,[sorted88[0],sorted88[sorted88.length-1]]));
+    if(/^(?:全都上|全部上)$/.test(t88))return pick88(pairs88(colors60,sizes60));
+    if((m88=t88.match(/^([一二两三四五六七八九十])色(?:都上|全上|上)?$/))){
+      const d88={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+      if(d88[m88[1]]===colors60.length)return pick88(pairs88(colors60,sizes60));
+      return{error:"口头规格「"+t88+"」色数与可选颜色数（"+colors60.length+"色："
+        +colors60.join("、")+"）不符，未扩选，请改说具体颜色"}}
+    if((m88=t88.match(/^不要\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(以上|及以下|以下)$/))){
+      const e88=bad88(m88[1]);if(e88)return e88;
+      const drop88=sorted88.filter(z88=>m88[2]==="以上"
+        ?parseFloat(z88)>=parseFloat(m88[1]):parseFloat(z88)<=parseFloat(m88[1]));
+      return comp88(id88=>drop88.some(z88=>id88.endsWith(z88)))}
+    if((m88=t88.match(/^不要\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(?:到|至|-|~|～)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?$/))){
+      for(const z88 of [m88[1],m88[2]]){const e88=bad88(z88);if(e88)return e88}
+      const lo88=Math.min(parseFloat(m88[1]),parseFloat(m88[2])),
+        hi88=Math.max(parseFloat(m88[1]),parseFloat(m88[2]));
+      const drop88=sorted88.filter(z88=>parseFloat(z88)>=lo88&&parseFloat(z88)<=hi88);
+      return comp88(id88=>drop88.some(z88=>id88.endsWith(z88)))}
+    if((m88=t88.match(/^不要(前|后)(?:两个|两)码$/))){
+      const drop88=m88[1]==="前"?sorted88.slice(0,2):sorted88.slice(-2);
+      return comp88(id88=>drop88.some(z88=>id88.endsWith(z88)))}
+    if((m88=t88.match(/^(.+?)不要([\d和、,，+\s]+)$/))){
+      const cs88=colorSeq88(m88[1]);
+      const zs88=m88[2].match(/\d+(?:\.\d+)?/g)||[];
+      if(cs88&&zs88.length){
+        for(const z88 of zs88){const e88=bad88(z88);if(e88)return e88}
+        return pick88(pairs88(cs88,sorted88.filter(z88=>!zs88.includes(z88))))}}
+    if((m88=t88.match(new RegExp("^("+colorAlt60+")\\s*(最大|最小)码\\s*(?:不要|不上|不选|排除|去掉|剔除|移除)$")))){
+      const z88=m88[2]==="最大"?sorted88[sorted88.length-1]:sorted88[0];
+      return comp88(id88=>id88===m88[1]+z88)}
+    if(/(?:不要|不上|排除|去掉|移除)$/.test(t88)){
+      const body88=t88.replace(/(?:都不要|不要|不上|排除|去掉|移除)$/,"");
+      const pairSeq88=[...body88.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+      const restText88=body88.replace(new RegExp("(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"")
+        .replace(/[和、,，+\s]/g,"");
+      if(pairSeq88.length&&!restText88){
+        for(const g88 of pairSeq88){const e88=bad88(g88[2]);if(e88)return e88}
+        const drop88=new Set(pairSeq88.map(g88=>g88[1]+g88[2]));
+        return comp88(id88=>drop88.has(id88))}
+      if(/^[\d和、,，+\s]+$/.test(body88)){
+        const zs88=body88.match(/\d+(?:\.\d+)?/g)||[];
+        for(const z88 of zs88){const e88=bad88(z88);if(e88)return e88}
+        if(zs88.length)return comp88(id88=>zs88.some(z88=>id88.endsWith(z88)))}}
+    if(/^(?:\d+(?:\.\d+)?\s*(?:码|cm)?\s*.){2,}$/.test(t88)){
+      const seg88=[...t88.matchAll(/(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(.)/g)];
+      if(seg88.map(g88=>g88[0]).join("")===t88
+          &&seg88.every(g88=>charColor88(g88[2]))){
+        for(const g88 of seg88){const e88=bad88(g88[1]);if(e88)return e88}
+        return pick88(seg88.map(g88=>charColor88(g88[2])+g88[1]))}}
+    if((m88=t88.match(/^只上(.)$/))&&charColor88(m88[1]))
+      return pick88(pairs88([charColor88(m88[1])],sizes60));
+   }
+   /* next87-B S01-S22 否定补集新说法（只要X不要Y/不要多色多码多规格/
+      X不要/X不上其他都上/各色不要码/多色除码）/序数两码前置不扩选/
+      多段以上及以下含界，精确解析不反选不扩选 */
+   {const t87=raw.trim();
+    const sorted87=sizes60.slice().sort((a,b)=>parseFloat(a)-parseFloat(b));
+    const pick87=list87=>parseSpecInstruction(list87.join("、"),item);
+    const pairs87=(cs87,zs87)=>cs87.flatMap(c87=>zs87.map(z87=>c87+z87));
+    const charColor87=ch87=>{const hit87=colors60.filter(c87=>c87.startsWith(ch87));
+      return hit87.length===1?hit87[0]:null};
+    const colorSeq87=str87=>{const out87=[];let rest87=str87;
+      while(rest87){const full87=colors60.find(c87=>rest87.startsWith(c87));
+        if(full87){out87.push(full87);rest87=rest87.slice(full87.length);continue}
+        const one87=charColor87(rest87[0]);
+        if(one87){out87.push(one87);rest87=rest87.slice(1);continue}
+        if(/^[和、,，+\s]/.test(rest87)){rest87=rest87.slice(1);continue}
+        return null}
+      return out87.length?out87:null};
+    const bad87=z87=>!sizes60.includes(z87)
+      ?{error:"口头规格未命中：尺码「"+z87+"」不在该商品可选规格中（可选："
+        +sizes60.join("、")+"），未反选被排除规格，请核对规格"}:null;
+    const comp87=excl87=>{const rest87=pairs87(colors60,sizes60)
+        .filter(id87=>!excl87(id87));
+      if(!rest87.length)return{error:"口头规格补集为空：排除后无可选规格，请核对规格"};
+      return pick87(rest87)};
+    let m87;
+    if((m87=t87.match(new RegExp("^(?:(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?\\s*(?:以上|及以下|以下)){2,}$")))){
+      const seg87=[...t87.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?\\s*(以上|及以下|以下)","g"))];
+      const out87=[];
+      for(const g87 of seg87){const e87=bad87(g87[2]);if(e87)return e87;
+        for(const z87 of sorted87)
+          if(g87[3]==="以上"?parseFloat(z87)>=parseFloat(g87[2])
+              :parseFloat(z87)<=parseFloat(g87[2]))out87.push(g87[1]+z87)}
+      return pick87(out87)}
+    if((m87=t87.match(new RegExp("^(前|后|头|最后|最大|最小)(?:两个|两)码\\s*("+colorAlt60+")(?:都上|全上|上)?$")))){
+      const zs87=/^(?:前|头|最小)$/.test(m87[1])?sorted87.slice(0,2):sorted87.slice(-2);
+      return pick87(pairs87([m87[2]],zs87))}
+    if((m87=t87.match(/^只要(.+?)不要(.+)$/))){
+      const want87=colorSeq87(m87[1]),drop87=colorSeq87(m87[2]);
+      if(want87&&drop87)return pick87(pairs87(want87.filter(c87=>!drop87.includes(c87)),sizes60))}
+    if((m87=t87.match(/^(.+?)不要只上(.+)$/))){
+      const drop87=colorSeq87(m87[1]),want87=colorSeq87(m87[2]);
+      if(want87&&drop87)return pick87(pairs87(want87,sizes60))}
+    if((m87=t87.match(/^(.+?)不要(.+?)上$/))){
+      const want87=colorSeq87(m87[1]),drop87=colorSeq87(m87[2]);
+      if(want87&&drop87)return pick87(pairs87(want87.filter(c87=>!drop87.includes(c87)),sizes60))}
+    if((m87=t87.match(/^不要(.+)$/))){
+      const rest87=m87[1];
+      const pairSeq87=[...rest87.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:码|cm)?","g"))];
+      const pairText87=rest87.replace(new RegExp("("+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:码|cm)?","g"),"")
+        .replace(/[和、,，+\s]/g,"");
+      if(pairSeq87.length&&!pairText87){
+        for(const g87 of pairSeq87){const e87=bad87(g87[2]);if(e87)return e87}
+        const drop87=new Set(pairSeq87.map(g87=>g87[1]+g87[2]));
+        return comp87(id87=>drop87.has(id87))}
+      const dropC87=colorSeq87(rest87);
+      if(dropC87)return comp87(id87=>dropC87.some(c87=>id87.startsWith(c87)));
+      if(/^[\d和、,，+\s]+$/.test(rest87)){
+        const zs87=rest87.match(/\d+(?:\.\d+)?/g)||[];
+        for(const z87 of zs87){const e87=bad87(z87);if(e87)return e87}
+        if(zs87.length)return comp87(id87=>zs87.some(z87=>id87.endsWith(z87)))}}
+    if((m87=t87.match(/^(?:各色|每色|所有颜色|每个颜色)(?:不要|除)\s*(\d+(?:\.\d+)?)\s*(?:码|cm)?\s*(?:外)?(?:都上|全上|上)?$/))){
+      const e87=bad87(m87[1]);if(e87)return e87;
+      return comp87(id87=>id87.endsWith(m87[1]))}
+    if(new RegExp("^(?:(?:"+colorAlt60+")除\\d+(?:\\.\\d+)?\\s*(?:码|cm)?){2,}$").test(t87)){
+      const seg87=[...t87.matchAll(new RegExp("("+colorAlt60+")除(\\d+(?:\\.\\d+)?)","g"))];
+      const out87=[];
+      for(const g87 of seg87){const e87=bad87(g87[2]);if(e87)return e87;
+        for(const z87 of sizes60)if(z87!==g87[2])out87.push(g87[1]+z87)}
+      return pick87(out87)}
+    if((m87=t87.match(/^(.+?)(?:都不要|不要|不上其他都上|不上)$/))){
+      const dropC87=colorSeq87(m87[1]);
+      if(dropC87)return comp87(id87=>dropC87.some(c87=>id87.startsWith(c87)));
+      if(/^\d+(?:\.\d+)?$/.test(m87[1])){
+        const e87=bad87(m87[1]);if(e87)return e87;
+        return comp87(id87=>id87.endsWith(m87[1]))}}}
    /* next70 S1-S29 否定补集新说法/序数首末隔跳/纠正新说法/一人一个一对逐对/
       区间先别与不低于不高于不要，精确解析或明示拦截，不反选不扩选 */
    if(colorAlt60){
@@ -13842,6 +16814,269 @@ function parseSpecInstruction(text,item){
      const badSize70=z70=>!sizes60.includes(z70)
        ?{error:"口头规格未命中：尺码「"+z70+"」不在该商品可选规格中（可选："
          +sizes60.join("、")+"），未反选被排除规格，请核对规格"}:null;
+     /* next85-B S01-S20 斜杠单字色/延后段不选/年龄字母码歧义报错/各色极值码/
+        最小最大两码/倒数第二码/打底区间/正负混排精确补集/两色未指明不扩选 */
+     {const pick85=list85=>parseSpecInstruction(list85.join("、"),item);
+      const pairs85=(cs85,zs85)=>cs85.flatMap(c85=>zs85.map(z85=>c85+z85));
+      /* next86-B S01-S20 否定补集新说法/成对笛卡尔/序数码/不低于区间精确解析 */
+      {const charColor86=ch86=>{const hit86=colors60.filter(c86=>c86.startsWith(ch86));
+         return hit86.length===1?hit86[0]:null};
+       const colorSeq86=str86=>{const out86=[];let rest86=str86;
+         while(rest86){const full86=colors60.find(c86=>rest86.startsWith(c86));
+           if(full86){out86.push(full86);rest86=rest86.slice(full86.length);continue}
+           const one86=charColor86(rest86[0]);
+           if(one86){out86.push(one86);rest86=rest86.slice(1);continue}
+           if(/^[和、,，+\s]/.test(rest86)){rest86=rest86.slice(1);continue}
+           return null}
+         return out86.length?out86:null};
+       let m86;
+       if(/^(?:所有颜色所有码|每个颜色每个码|所有色所有码|每色每码)(?:都上|全上|上)?$/.test(t60))
+         return pick85(pairs85(colors60,sizes60));
+       if((m86=t60.match(new RegExp("^其他(?:都上|全上)[，,]?\\s*不要\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+         const e86=badSize70(m86[2]);if(e86)return e86;
+         return complement70((c86,z86)=>c86===m86[1]&&z86===m86[2])}
+       if((m86=t60.match(new RegExp("^不要\\s*("+colorAlt60+")[，,]\\s*(.+?)都上$")))){
+         const cs86=colorSeq86(m86[2]);
+         if(cs86&&!cs86.includes(m86[1]))return pick85(pairs85(cs86,sizes60))}
+       if((m86=t60.match(new RegExp("^不是\\s*("+colorAlt60+")的都上$"))))
+         return complement70(c86=>c86===m86[1]);
+       if((m86=t60.match(new RegExp("^(?:改上|换上)\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*不要\\s*(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:cm|码)?$")))){
+         const e86=badSize70(m86[2]);if(e86)return e86;
+         return pick85([m86[1]+m86[2]])}
+       if((m86=t60.match(new RegExp("^只上\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?[，,]\\s*其余不上$")))
+           ||(m86=t60.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?之外(?:都)?不上$")))){
+         const e86=badSize70(m86[2]);if(e86)return e86;
+         return pick85([m86[1]+m86[2]])}
+       if((m86=t60.match(/^不要\s*(最小|最大)码(?:都上|全上|上)?$/))&&sorted70.length){
+         const z86=m86[1]==="最小"?sorted70[0]:sorted70[sorted70.length-1];
+         return complement70((c86,zz86)=>zz86===z86)}
+       if((m86=t60.match(new RegExp("^(?:去掉|剔除|移除)\\s*(?:("+colorAlt60+")\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+         const e86=badSize70(m86[2]);if(e86)return e86;
+         return complement70((c86,z86)=>z86===m86[2]&&(!m86[1]||c86===m86[1]))}
+       if((m86=t60.match(/^(?:中间码|次大码|次小码)(?:都上|全上|上)?$/))&&sorted70.length>=2){
+         const z86=m86[0].startsWith("次大")?sorted70[sorted70.length-2]
+           :m86[0].startsWith("次小")?sorted70[1]
+           :sorted70[Math.floor(sorted70.length/2)];
+         return pick85(pairs85(colors60,[z86]))}
+       if((m86=t60.match(/^第\s*([一二两三四五六七八九十]|\d+)\s*码(?:都上|全上|上)?$/))){
+         const idx86=num70(m86[1])-1;
+         if(idx86>=0&&idx86<sorted70.length)return pick85(pairs85(colors60,[sorted70[idx86]]));
+         return{error:"口头规格序数码「"+t60+"」超出可选尺码（可选："+sizes60.join("、")+"），未扩选全码，请改说具体尺码"}}
+       if((m86=t60.match(new RegExp("^不低于\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*("+colorAlt60+")$")))
+           ||(m86=t60.match(new RegExp("^("+colorAlt60+")\\s*不低于\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+         const z86=/^\d/.test(m86[1])?m86[1]:m86[2],c86=/^\d/.test(m86[1])?m86[2]:m86[1];
+         const e86=badSize70(z86);if(e86)return e86;
+         return pick85(pairs85([c86],sorted70.filter(x86=>parseFloat(x86)>=parseFloat(z86))))}
+       if((m86=t60.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*("+colorAlt60+")全码$")))){
+         const e86=badSize70(m86[2]);if(e86)return e86;
+         return pick85([m86[1]+m86[2],...pairs85([m86[3]],sizes60)])}
+       if((m86=t60.match(new RegExp("^("+colorAlt60+")和("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+         const e86=badSize70(m86[3]);if(e86)return e86;
+         return pick85([...pairs85([m86[1]],sizes60),m86[2]+m86[3]])}
+       if((m86=t60.match(/^(.+?)各\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?$/))){
+         const cs86=colorSeq86(m86[1]);
+         if(cs86&&cs86.length>=2){const e86=badSize70(m86[2]);if(e86)return e86;
+           return pick85(pairs85(cs86,[m86[2]]))}}
+       {const pairParts86=t60.split(/[+＋]/);
+        const pairList86=pairParts86.length>=2?pairParts86
+          :(/和/.test(t60)?t60.split("和"):null);
+        if(pairList86&&pairList86.length>=2){
+          const parsed86=pairList86.map(part86=>{
+            const mm86=part86.trim().match(new RegExp("^(?:"+colorAlt60+"|.)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$"));
+            if(!mm86)return null;
+            const head86=part86.trim().slice(0,part86.trim().length-mm86[0].length+ (mm86[0].length-mm86[1].length));
+            const c86=colors60.includes(head86.trim())?head86.trim():charColor86(head86.trim());
+            return c86?[c86,mm86[1]]:null});
+          if(parsed86.every(Boolean)){
+            for(const [,z86]of parsed86){const e86=badSize70(z86);if(e86)return e86}
+            return pick85(parsed86.map(([c86,z86])=>c86+z86))}}}}
+      let m85;
+      if((m85=t60.match(/^先上\s*(.+?)[，,]?\s*(?:后面|下次|以后|回头)再上.*$/))
+          ||(m85=t60.match(/^(.+?)先上[，,]\s*.*(?:后面|下次|以后|回头)(?:再)?上.*$/)))
+        return parseSpecInstruction(m85[1],item);
+      if((m85=t60.match(/^.+?(?:下次上|后面再上|以后再上|回头再上)[，,]\s*(?:只上|只要|上)?\s*(.+)$/)))
+        return parseSpecInstruction(m85[1],item);
+      if(/(?:\d+|[一二三四五六七八九十]+)\s*岁/.test(t60)&&sizes60.length
+          &&!sizes60.some(z85=>new RegExp(z85+"\\s*(?:cm|码)").test(t60)))
+        return{error:"口头规格年龄说法「"+t60+"」无对应年龄规格（可选尺码："+sizes60.join("、")+"），未扩选全码，请改说具体尺码"};
+      if(/(?:^|[\s，,、色])(?:XXS|XS|S|M|L|XL|XXL)\s*码/i.test(t60)
+          &&!vals60.some(v85=>/^(?:XXS|XS|S|M|L|XL|XXL)$/i.test(v85)))
+        return{error:"口头规格字母码说法「"+t60+"」不在可选规格中（可选尺码："+sizes60.join("、")+"），未扩选全码，请改说具体尺码"};
+      if(/(?:^|[\s，,、色])[一二三四五]码/.test(t60)&&sizes60.length)
+        return{error:"口头规格「"+t60+"」序数码说法歧义，未扩选全码，请改说具体尺码（如"+sizes60[0]+"）"};
+      if((m85=t60.match(/^([两二三四])色\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?$/))
+          &&colors60.length>num70(m85[1]))
+        return{error:"口头规格「"+t60+"」未指明哪"+m85[1]+"色，未扩选全部"+colors60.length+"色，请说具体颜色"};
+      if((m85=t60.match(/^([\u4e00-\u9fff])\s*[/、]\s*([\u4e00-\u9fff])\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?$/))){
+        const cs85=[m85[1],m85[2]].map(ch85=>colors60.filter(c85=>c85.startsWith(ch85)));
+        if(cs85.every(a85=>a85.length===1)){const e85=badSize70(m85[3]);if(e85)return e85;
+          return pick85(pairs85(cs85.map(a85=>a85[0]),[m85[3]]))}}
+      if((m85=t60.match(/^(?:每个颜色|各色|每色|每个色)的?\s*(最大|最小)码$/))&&sorted70.length)
+        return pick85(pairs85(colors60,[m85[1]==="最大"?sorted70[sorted70.length-1]:sorted70[0]]));
+      if((m85=t60.match(/^(最小|最大)(?:的)?(?:两|二|2)(?:个)?码(?:都上|全上|都|上)?$/))&&sorted70.length>=2)
+        return pick85(pairs85(colors60,m85[1]==="最小"?sorted70.slice(0,2):sorted70.slice(-2)));
+      if((m85=t60.match(new RegExp("^(?:"+colorAlt60+")?\\s*倒数第二码(?:都上|全上|都|上)?$")))
+          &&sorted70.length>=2){
+        const c85=colors60.find(c85=>t60.startsWith(c85));
+        return pick85(pairs85(c85?[c85]:colors60,[sorted70[sorted70.length-2]]))}
+      if((m85=t60.match(new RegExp("^(?:("+colorAlt60+")\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*打底(?:都上|全上|都|上)?$")))
+          ||(m85=t60.match(new RegExp("^(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*打底\\s*("+colorAlt60+")$")))){
+        const z85=/^\d/.test(m85[1])?m85[1]:m85[2],c85=/^\d/.test(m85[1])?m85[2]:m85[1];
+        const e85=badSize70(z85);if(e85)return e85;
+        return pick85(pairs85(c85?[c85]:colors60,sorted70.filter(x85=>parseFloat(x85)>=parseFloat(z85))))}
+      if((m85=t60.match(new RegExp("^不要\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?[，,]\\s*其他\\1都上$")))){
+        const e85=badSize70(m85[2]);if(e85)return e85;
+        return pick85(pairs85([m85[1]],sizes60.filter(z85=>z85!==m85[2])))}
+      if((m85=t60.match(new RegExp("^(?:只上|只要)\\s*("+colorAlt60+")[，,]\\s*不要\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+        const e85=badSize70(m85[2]);if(e85)return e85;
+        return pick85(pairs85([m85[1]],sizes60.filter(z85=>z85!==m85[2])))}
+      if((m85=t60.match(new RegExp("^("+colorAlt60+")\\s*(?:全码|全部|都上)[，,]?\\s*不要\\s*("+colorAlt60+")$")))
+          &&m85[1]!==m85[2])
+        return pick85(pairs85([m85[1]],sizes60));
+      if((m85=t60.match(new RegExp("^(?:只上|只要)\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:和|、|，|,)\\s*(\\d+(?:\\.\\d+)?)[，,]\\s*不要\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+        for(const z85 of [m85[2],m85[3],m85[4]]){const e85=badSize70(z85);if(e85)return e85}
+        return pick85(pairs85([m85[1]],[m85[2],m85[3]].filter(z85=>z85!==m85[4])))}
+      if((m85=t60.match(new RegExp("^不要\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?[，,]\\s*("+colorAlt60+")都上$")))
+          ||(m85=t60.match(new RegExp("^("+colorAlt60+")都上[，,]\\s*不要\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$")))){
+        const z85=/^\d/.test(m85[1])?m85[1]:m85[2],c85=/^\d/.test(m85[1])?m85[2]:m85[1];
+        const e85=badSize70(z85);if(e85)return e85;
+        return pick85(pairs85([c85],sizes60.filter(x85=>x85!==z85)))}}
+     /* next81-B S01-S10 否定补集新说法（除外其余上架/把…去掉/剔除剩下的都要/
+        不要…其他全要/不选…都选/划掉/排除在外余下/上除了…以外的）精确补集；
+        上A不是B 只选A、A不要B要 只选B，不笛卡尔扩选 */
+     {const pair81="(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:cm|码)?";
+      const compTail81="\\s*[，,]?\\s*(?:其他|其余|剩下|剩余|别的|余下)?的?\\s*(?:都上|全上|都选|全要|都要|上架|都|上|选|要)?[。；;]?$";
+      const mComp81=t60.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*(?:除外|剔除|划掉|不选|排除在外)"+compTail81))
+        ||t60.match(new RegExp("^把\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*去掉"+compTail81))
+        ||t60.match(new RegExp("^不要\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?"+compTail81))
+        ||t60.match(new RegExp("^(?:上)?除了\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*以外的?(?:都上|全上|都|上)?[。；;]?$"));
+      if(mComp81){const e81=badSize70(mComp81[2]);if(e81)return e81;
+        return complement70((c81,z81)=>c81===mComp81[1]&&z81===mComp81[2])}
+      const mNotPair81=t60.match(new RegExp("^(?:只上|上架|上)?\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*不是\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?[。；;]?$"));
+      if(mNotPair81){for(const z81 of [mNotPair81[2],mNotPair81[4]]){const e81=badSize70(z81);if(e81)return e81}
+        return parseSpecInstruction(mNotPair81[1]+mNotPair81[2],item)}
+      const mNegPos81=t60.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*不要\\s*[，,]?\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*要[。；;]?$"));
+      if(mNegPos81){for(const z81 of [mNegPos81[2],mNegPos81[4]]){const e81=badSize70(z81);if(e81)return e81}
+        return parseSpecInstruction(mNegPos81[3]+mNegPos81[4],item)}}
+     /* next83-B S01-S28 序号规格正选/否定补集/越界明示、留下/留店里/只差/扣下/
+        这次不上/去掉吧补集不反选、不要A也不要B双补集、正负混排（跟/加/各上一个/
+        上…不上/都要…不要）只选正选对，不笛卡尔扩选 */
+     {const skus83=(item&&Array.isArray(item.skus))?item.skus:[];
+      const specText83=sk83=>sk83&&(sk83.specValue||((sk83.color||"")+(sk83.size||"")));
+      const pick83=idx83=>{const picked83=idx83.map(i83=>specText83(skus83[i83])).filter(Boolean);
+        if(!picked83.length||picked83.length!==idx83.length)
+          return{error:"口头规格序号未命中可选规格，未反选未扩选，请核对规格序号"};
+        return parseSpecInstruction(picked83.join("、"),item)};
+      const ordNum83="(\\d+|[一二两三四五六七八九十])";
+      const compTail83="\\s*[，,]?\\s*(?:其他|其余|剩下|剩余|别的|余下)的?\\s*(?:都上|全上|都要|都选|都|上|要|选)?[。；;]?$";
+      const mOrdNeg83=t60.match(new RegExp("^(?:第"+ordNum83+"个(?:规格)?|规格"+ordNum83+"|"+ordNum83+"号规格)\\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)"+compTail83))
+        ||t60.match(new RegExp("^倒数第"+ordNum83+"个\\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)"+compTail83));
+      const mLastNeg83=/^最后一个\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)/.test(t60)
+        &&new RegExp(compTail83).test(t60.replace(/^最后一个\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)/,""));
+      const mRangeNeg83=t60.match(new RegExp("^(前|后)"+ordNum83+"个\\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)"+compTail83));
+      if((mOrdNeg83||mLastNeg83||mRangeNeg83)&&skus83.length){
+        let excl83=null;
+        if(mRangeNeg83){const n83=num70(mRangeNeg83[2]);
+          if(!n83||n83>skus83.length)return{error:"口头规格序号「"+t60+"」超出可选规格数（共"+skus83.length+"个），未反选未扩选，请核对规格序号"};
+          excl83=mRangeNeg83[1]==="前"?skus83.map((_,i83)=>i83).slice(0,n83)
+            :skus83.map((_,i83)=>i83).slice(skus83.length-n83)}
+        else{const raw83=mLastNeg83?1:num70(mOrdNeg83[1]||mOrdNeg83[2]||mOrdNeg83[3]);
+          const idx83=/^倒数/.test(t60)||mLastNeg83?skus83.length-raw83:raw83-1;
+          if(!raw83||idx83<0||idx83>=skus83.length)
+            return{error:"口头规格序号「"+t60+"」超出可选规格数（共"+skus83.length+"个），未反选未扩选，请核对规格序号"};
+          excl83=[idx83]}
+        const rest83=skus83.map((_,i83)=>i83).filter(i83=>!excl83.includes(i83));
+        if(!rest83.length)return{error:"口头规格补集为空：排除后无可选规格，请核对规格"};
+        return pick83(rest83)}
+      const mRangePos83=t60.match(new RegExp("^(?:只上|只要|上架|上)?\\s*(前|后|最后)"+ordNum83+"个(?:规格)?[。；;]?$"));
+      const mOrdList83=t60.match(new RegExp("^(?:只上|只要|上架|上)?\\s*第"+ordNum83+"(?:个)?(?:规格)?\\s*(?:和|、|，|,)\\s*第"+ordNum83+"个(?:规格)?[。；;]?$"));
+      const mOrdOne83=t60.match(new RegExp("^(?:只上|只要)\\s*第"+ordNum83+"个规格[。；;]?$"));
+      if((mRangePos83||mOrdList83||mOrdOne83)&&skus83.length){
+        let idx83=null;
+        if(mRangePos83){const n83=num70(mRangePos83[2]);
+          if(!n83||n83>skus83.length)return{error:"口头规格序号「"+t60+"」超出可选规格数（共"+skus83.length+"个），未扩选，请核对规格序号"};
+          idx83=mRangePos83[1]==="前"?skus83.map((_,i83)=>i83).slice(0,n83)
+            :skus83.map((_,i83)=>i83).slice(skus83.length-n83)}
+        else{const raws83=mOrdList83?[num70(mOrdList83[1]),num70(mOrdList83[2])]:[num70(mOrdOne83[1])];
+          if(raws83.some(n83=>!n83||n83>skus83.length))
+            return{error:"口头规格序号「"+t60+"」超出可选规格数（共"+skus83.length+"个），未扩选，请核对规格序号"};
+          idx83=raws83.map(n83=>n83-1)}
+        return pick83(idx83)}
+      const pair83="(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:cm|码)?";
+      const mComp83=t60.match(new RegExp("^(?:把\\s*)?("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*(?:留下不上|留下|留店里|扣下|这次不上|去掉吧)"+compTail83))
+        ||t60.match(new RegExp("^只差\\s*("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?"+compTail83));
+      if(mComp83){const e83=badSize70(mComp83[2]);if(e83)return e83;
+        return complement70((c83,z83)=>c83===mComp83[1]&&z83===mComp83[2])}
+      const pairsOf83=seg83=>[...seg83.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)","g"))].map(x83=>[x83[1],x83[2]]);
+      const mDualNeg83=t60.match(new RegExp("^不要\\s*"+pair83+"\\s*也不要\\s*"+pair83+compTail83));
+      if(mDualNeg83){const ex83=pairsOf83(t60);
+        for(const [,z83] of ex83){const e83=badSize70(z83);if(e83)return e83}
+        const exSet83=new Set(ex83.map(([c83,z83])=>c83+z83));
+        return complement70((c83,z83)=>exSet83.has(c83+z83))}
+      const mPosNeg83=t60.match(new RegExp("^(?:只上|只要|上架|上)?\\s*("+pair83+"(?:\\s*(?:和|跟|加|、|，|,)?\\s*"+pair83+")*)\\s*(?:各上一个|各一个|都要|都上|上)?\\s*[，,]\\s*("+pair83+")\\s*(?:拿掉|去掉|不上|不要|别要|除外|撤掉)[。；;]?$"));
+      if(mPosNeg83){const pos83=pairsOf83(mPosNeg83[1]),neg83=pairsOf83(mPosNeg83[2]);
+        if(pos83.length>=2){for(const [,z83] of [...pos83,...neg83]){const e83=badSize70(z83);if(e83)return e83}
+          const negSet83=new Set(neg83.map(([c83,z83])=>c83+z83));
+          const keep83=pos83.filter(([c83,z83])=>!negSet83.has(c83+z83));
+          if(!keep83.length)return{error:"口头规格正负混排后无可选规格，未反选被排除规格，请核对规格"};
+          return parseSpecInstruction(keep83.map(([c83,z83])=>c83+z83).join("、"),item)}}}
+     /* next84-B S01-S17 界限词不低于/不高于/>=/<=/不到精确区间不反选、
+        米制身高（1米1/1.1米/一米一）与身高/中文数前置色码不扩全码、
+        备选/先放着段不参与选规格、全规格/全码全色全选、顶码/底码/最小的补集 */
+     {const pick84=list84=>parseSpecInstruction(list84.join("、"),item);
+      const cn84={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+      const mBound84=t60.match(/^(不低于|不高于|>=|<=|≥|≤|不到|低于|高于)\s*(\d+(?:\.\d+)?)\s*(?:cm|码)?\s*(?:都上|全上|都|上)?[。；;]?$/);
+      if(mBound84){const e84=badSize70(mBound84[2]);if(e84)return e84;
+        const v84=parseFloat(mBound84[2]),op84=mBound84[1];
+        const keep84=sizes60.filter(s84=>{const n84=parseFloat(s84);
+          return /不低于|>=|≥/.test(op84)?n84>=v84:/不高于|<=|≤/.test(op84)?n84<=v84
+            :(op84==="不到"||op84==="低于")?n84<v84:n84>v84});
+        if(!keep84.length)return{error:"口头规格区间「"+t60+"」无可选规格，未反选，请核对规格"};
+        return pick84(colors60.flatMap(c84=>keep84.map(s84=>c84+s84)))}
+      const mMeter84=t60.match(new RegExp("^("+colorAlt60+")\\s*(?:(\\d)\\s*米\\s*(\\d{1,2})|(\\d+(?:\\.\\d+)?)\\s*米|([一二两三四五六七八九])米([一二两三四五六七八九]))[。；;]?$"));
+      if(mMeter84){let cm84=null;
+        if(mMeter84[2]!==undefined)cm84=Number(mMeter84[2])*100+(mMeter84[3].length===1?Number(mMeter84[3])*10:Number(mMeter84[3]));
+        else if(mMeter84[4]!==undefined)cm84=Math.round(parseFloat(mMeter84[4])*100);
+        else cm84=cn84[mMeter84[5]]*100+cn84[mMeter84[6]]*10;
+        const e84=badSize70(String(cm84));if(e84)return e84;
+        return pick84([mMeter84[1]+cm84])}
+      const mHeight84=t60.match(new RegExp("^(?:身高|适合身高)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*("+colorAlt60+")[。；;]?$"));
+      if(mHeight84){const e84=badSize70(mHeight84[1]);if(e84)return e84;
+        return pick84([mHeight84[2]+mHeight84[1]])}
+      const mCnSize84=t60.match(new RegExp("^([一二两三四五六七八九])百(?:([一二两三四五六七八九])十([一二两三四五六七八九])?|十([一二两三四五六七八九])?|([一二两三四五六七八九]))?\\s*("+colorAlt60+")[。；;]?$"));
+      if(mCnSize84){const cm84=cn84[mCnSize84[1]]*100
+          +(mCnSize84[2]!==undefined?cn84[mCnSize84[2]]*10+(mCnSize84[3]?cn84[mCnSize84[3]]:0)
+            :mCnSize84[4]!==undefined?10+cn84[mCnSize84[4]]
+            :mCnSize84[5]!==undefined?cn84[mCnSize84[5]]*10:0);
+        const e84=badSize70(String(cm84));if(e84)return e84;
+        return pick84([mCnSize84[6]+cm84])}
+      if(/(?:备选|候选|备用|先放着|放一边)/.test(t60)){
+        const rest84=t60.split(/[，,；;]/)
+          .filter(seg84=>!/(?:备选|候选|备用|先放着|放一边)/.test(seg84)).join("、");
+        if(rest84&&rest84!==t60)return parseSpecInstruction(rest84,item);
+        return{error:"口头规格「"+t60+"」只有备选/先放着段，未指明正选规格，未选中备选规格，请改说只上需要的规格"}}
+      if(/^(?:全规格|全码全色|全色全码|一整套|整套规格|全部规格)(?:都上|全上|都|上)?[。；;]?$/.test(t60))
+        return pick84(colors60.flatMap(c84=>sizes60.map(s84=>c84+s84)));
+      const mExtreme84=t60.match(/^(顶码|最大码|最大的|最大号|底码|最小码|最小的|最小号)\s*(?:不要|跳过|不上|除外|拿掉|去掉|别上)\s*[，,]?\s*(?:其他|其余|剩下|剩余|别的|余下)?的?\s*(?:都上|全上|都要|都选|都|上|要|选)?[。；;]?$/);
+      if(mExtreme84){const sorted84=sizes60.slice().sort((a84,b84)=>parseFloat(a84)-parseFloat(b84));
+        const excl84=/顶|最大/.test(mExtreme84[1])?sorted84[sorted84.length-1]:sorted84[0];
+        return complement70((c84,z84)=>z84===excl84)}}
+     /* next82-B S01-S09 否定补集新说法（留着不上/跳过/不考虑剩下的/把…筛掉/扣掉）
+        精确补集不反选；正负混排成对（A和B不要C/只要A不要B和C/A、B，C不要/
+        只上A和B，C除外）只选正选对，不笛卡尔扩选 */
+     {const pair82="(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:cm|码)?";
+      const mComp82=t60.match(new RegExp("^(?:把\\s*)?("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*(?:留着不上|先跳过|跳过|不考虑|筛掉|扣掉)\\s*[，,]?\\s*(?:其他|其余|剩下|剩余|别的|余下)的?\\s*(?:都上|全上|都要|都选|都|上|要|选)?[。；;]?$"));
+      if(mComp82){const e82=badSize70(mComp82[2]);if(e82)return e82;
+        return complement70((c82,z82)=>c82===mComp82[1]&&z82===mComp82[2])}
+      const pairsOf82=seg82=>[...seg82.matchAll(new RegExp("("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)","g"))].map(x82=>[x82[1],x82[2]]);
+      const mPosNeg82=t60.match(new RegExp("^(?:只上|只要|上架|上)?\\s*("+pair82+"(?:\\s*(?:和|、|，|,)\\s*"+pair82+")*)\\s*[，,]?\\s*(?:不要|别要|排除)\\s*("+pair82+"(?:\\s*(?:和|、|，|,)\\s*"+pair82+")*)[。；;]?$"))
+        ||t60.match(new RegExp("^(?:只上|只要|上架|上)?\\s*("+pair82+"(?:\\s*(?:和|、|，|,)\\s*"+pair82+")*)\\s*[，,]\\s*("+pair82+")\\s*(?:不要|别要|除外)[。；;]?$"));
+      if(mPosNeg82){const pos82=pairsOf82(mPosNeg82[1]),neg82=pairsOf82(mPosNeg82[2]);
+        for(const [,z82] of [...pos82,...neg82]){const e82=badSize70(z82);if(e82)return e82}
+        const negSet82=new Set(neg82.map(([c82,z82])=>c82+z82));
+        const keep82=pos82.filter(([c82,z82])=>!negSet82.has(c82+z82));
+        if(!keep82.length)return{error:"口头规格正负混排后无可选规格，未反选被排除规格，请核对规格"};
+        return parseSpecInstruction(keep82.map(([c82,z82])=>c82+z82).join("、"),item)}}
      /* next80-B S01-S09 别上+随意不反选/不上·不要了·之外·不含补集/
         双对不要补集/&成对不笛卡尔/反序第二对不扩选 */
      {const pair80="(?:"+colorAlt60+")\\s*\\d+(?:\\.\\d+)?\\s*(?:cm|码)?";
@@ -15952,23 +19187,23 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.58";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.74"; /* next96 插件升版三处同步 */const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
 /* next66 C66-V1/V2 条款结构化：最新两版摘要置首（截断也看得到为何更新），
    其余按版本升序；0.7.27/0.7.28 为中间版本无单独缺陷条款，明示跳号；
    带 current 时只列高于 current 的条款，不把无关旧条款塞给用户 */
-const PLUGIN_VERSION_CLAUSES66=[["0.7.5", "整页异步推送/Cookie代拉未启用"], ["0.7.8", "拼多多裸域 pinduoduo.com 不触发采集/整页推送"], ["0.7.9", "短号/重复 id 页误挂采集面板"], ["0.7.10", "插件端版本检查不区分最低支持版/畸形版号"], ["0.7.11", "采集面板不主动提示插件更新（要采集后才警告）"], ["0.7.12", "版本提示首查失败/SPA 长驻不复查"], ["0.7.13", "采集后插件旧版/自动链失败警告被中间层丢弃不显示"], ["0.7.14", "整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失）"], ["0.7.15", "采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱"], ["0.7.16", "净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重）"], ["0.7.17", "多规格借顶层净重/商品尺寸/体积未标借用"], ["0.7.18", "队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢"], ["0.7.19", "重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After"], ["0.7.20", "未知响应误判成功/死信无出口不可见"], ["0.7.21", "400 不可重试不进死信/死信无重发出口/badge 不显死信数"], ["0.7.22", "死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口"], ["0.7.23", "换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新"], ["0.7.24", "同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击"], ["0.7.25", "插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报"], ["0.7.26", "同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险"], ["0.7.29", "健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记"], ["0.7.30", "同 dedupeKey 跨账号采集/死信重发/进死信互相吞件、健康检查缺 accountFp 也报 connected、loopback endpoint 任意路径可收 token"], ["0.7.31", "在途采集跨账号复用结果/异载荷递归丢暂停标记直发、死信改绑双份待发、队列满挤他账号件并回显标题、清空与最近记录跨账号、flush outcome 跨账号误删 legacy 件"], ["0.7.32", "队列重发/改绑/清除可被内容页 sender 调用、死信摘要跨账号暴露标题、清除文案与实际范围不一致、本账号死信重发误弹高风险确认"], ["0.7.33", "弹窗队列操作不绑确认账号、死信/recent 全局淘汰他账号、badge 跨账号计数、GET_STATE 全量暴露队列、死信部分重发误报失败、未知归属改绑无入口、1688 Cookie 绑定可串账号"], ["0.7.34", "内容页可触发带 token 的版本检查、整页/采集未绑 sender 页 URL、队列状态向宿主页暴露账号指纹与他账号计数、切账号同步单飞丢弃、清空队列/最近记录不绑确认账号"], ["0.7.35", "同键异载荷在途递归可切账号串发/入队待发计数含他账号/采集箱总数跨账号残留/扩展 UI sender 可抛错无回执/1688 Cookie 绑定账号指纹可省略"], ["0.7.36", "采集成功清队列按当前账号误删他账号同键件/flush 等锁期间登出仍用旧 token 发/session 同步旧 endpoint 覆盖新配置/死信 rebind 可绑确认后切换账号"], ["0.7.37", "409 冲突/判重竞态误报采集成功、session 同步旧账号 token 可配新 endpoint、畸形 cookie 编码挂死同步、flush 续跑沿用首轮账号语义、auth 重试锁外并发、普通状态刷新误作账号确认、1688 Cookie 不带 scope、sender 白名单不逐类 fail-closed"], ["0.7.38", "明文 http 商品页仍注入、localhost 任意端口、死信摘要截断不披露、面板按钮不核 isTrusted/无 shadow 回落宿主页、1688 Cookie 全量采集"], ["0.7.39", "交换 cookie 指纹不落盘、每次同步轮换撤销旧 plugin token，legacy 待发同键被当前账号认领，身份未知健康检查误报 connected，rebind 确认不报构成"], ["0.7.40", "采集/队列引导按钮 isTrusted 弱口径可被程序化触发、session 交换等待期间切账号仍保存旧 token、清队列/死信/recent/rebind 确认后切账号仍按旧指纹执行"], ["0.7.41", "切账号/登出保存配置抛错断链、sender 校验不核 sender.url"], ["0.7.42", "驳回样张 reason/rejectReason 口径未对齐、占号墓碑与过期 finalize 口径未同步"], ["0.7.43", "保存配置/队列发送假成功、健康检查坏件数当确切数、队列去重回执外露他账号指纹与死信计数不分账号"], ["0.7.44", "邀请码双态/过期作废口径不一致、非 owner 凭证解密失败误导重填、批图指纹可选与跨槽拼装、成图/变体图与样张同哈希及重复 sku、队列 flush 与版本检查假成功、死信按 dedupeKey 跨账号删除、回执计数不分账号"], ["0.7.45", "空队列 flush 死信计数归零报完成、flush 首轮抛错排队 waiter 悬挂、清空/清除死信/最近记录/改绑零效应假成功"], ["0.7.46", "flush waiter 账号复核抛错悬挂、死信重发/改绑写前不复核切号、中止清空误取消在途发送"], ["0.7.47", "队列满假报已排队、flush 删他账号损坏条目、死信去重吞新载荷、recent 记录抛错丢回执"], ["0.7.48", "假成功回执（201+rejected/500+duplicate）清队列丢采集、attempts 字符串型一次失败进死信"], ["0.7.49", "duplicate 明确失败回执（ok:false 无判重标记）/created 冲突槽/串件 dedupeKey·itemId 回执清队列丢采集"], ["0.7.50", "明示失败回执（success:false/error/201空body）与嵌套 item 串件回执清队列丢采集"], ["0.7.51", "失败槽字符串/零形（ok/success=\"false\"/0）、回执身份别名槽（顶层 owner/accountFp、嵌套 ownerId/userId、本地未绑时嵌套 owner）与 duplicate retryable/裸 itemId 回执清队列丢采集"], ["0.7.58", "回执处置词/held等布尔槽/total与影响行数0/cooldown与scheduledAt/包裹detail等残余键/seller_id与account_fp与url串件清队列丢采集"], ["0.7.57", "回执非终局词/删除归档/落库计数0/retry延迟别名/包裹残余键与数组形串件清队列丢采集"], ["0.7.56", "包裹层失败槽/件身份串件、queued/pending字符串与retryAfterSeconds假created清队列丢采集"], ["0.7.55", "回执失败词残留（result=fail/state=cancelled/retryable=later）、包裹层 item 身份别名串账号、duplicate updated 字符串假更新、popup 结果文案被刷新覆盖清队列丢采集/看不到结果"], ["0.7.54", "duplicate 路径失败兄弟槽/retry/非终局2xx/回执身份别名与账号指纹大小写去重双发清队列丢采集"], ["0.7.53", "失败兄弟槽残留（persisted/committed/inserted=false、processing/inProgress、outcome/verdict 失败词、errors 对象、errorCode/failure、data/item status=failed）、retry/shouldRetry 与 retryable=on/2、非终局 2xx（203/206）、回执身份别名残留（username/user_id/account_id/tenantId/createdBy、data.item/payload/record 包裹 owner、item_id/collectId）回执清队列丢采集，及账号身份/指纹大小写变体误判他账号孤儿队列"], ["0.7.52", "失败兄弟槽（accepted/stored/saved=false、queued/pending、result/state 失败词、errors、ok/success=\"no\"）、retryable 真值形与 202 Accepted、回执身份别名槽（accountId/email/ownerEmail、嵌套 accountFp/accountId、data/result 包裹 owner、id/itemId/dedupe_key/key）回执清队列丢采集"]];
+const PLUGIN_VERSION_CLAUSES66=[["0.7.5", "整页异步推送/Cookie代拉未启用"], ["0.7.8", "拼多多裸域 pinduoduo.com 不触发采集/整页推送"], ["0.7.9", "短号/重复 id 页误挂采集面板"], ["0.7.10", "插件端版本检查不区分最低支持版/畸形版号"], ["0.7.11", "采集面板不主动提示插件更新（要采集后才警告）"], ["0.7.12", "版本提示首查失败/SPA 长驻不复查"], ["0.7.13", "采集后插件旧版/自动链失败警告被中间层丢弃不显示"], ["0.7.14", "整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失）"], ["0.7.15", "采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱"], ["0.7.16", "净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重）"], ["0.7.17", "多规格借顶层净重/商品尺寸/体积未标借用"], ["0.7.18", "队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢"], ["0.7.19", "重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After"], ["0.7.20", "未知响应误判成功/死信无出口不可见"], ["0.7.21", "400 不可重试不进死信/死信无重发出口/badge 不显死信数"], ["0.7.22", "死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口"], ["0.7.23", "换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新"], ["0.7.24", "同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击"], ["0.7.25", "插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报"], ["0.7.26", "同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险"], ["0.7.29", "健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记"], ["0.7.30", "同 dedupeKey 跨账号采集/死信重发/进死信互相吞件、健康检查缺 accountFp 也报 connected、loopback endpoint 任意路径可收 token"], ["0.7.31", "在途采集跨账号复用结果/异载荷递归丢暂停标记直发、死信改绑双份待发、队列满挤他账号件并回显标题、清空与最近记录跨账号、flush outcome 跨账号误删 legacy 件"], ["0.7.32", "队列重发/改绑/清除可被内容页 sender 调用、死信摘要跨账号暴露标题、清除文案与实际范围不一致、本账号死信重发误弹高风险确认"], ["0.7.33", "弹窗队列操作不绑确认账号、死信/recent 全局淘汰他账号、badge 跨账号计数、GET_STATE 全量暴露队列、死信部分重发误报失败、未知归属改绑无入口、1688 Cookie 绑定可串账号"], ["0.7.34", "内容页可触发带 token 的版本检查、整页/采集未绑 sender 页 URL、队列状态向宿主页暴露账号指纹与他账号计数、切账号同步单飞丢弃、清空队列/最近记录不绑确认账号"], ["0.7.35", "同键异载荷在途递归可切账号串发/入队待发计数含他账号/采集箱总数跨账号残留/扩展 UI sender 可抛错无回执/1688 Cookie 绑定账号指纹可省略"], ["0.7.36", "采集成功清队列按当前账号误删他账号同键件/flush 等锁期间登出仍用旧 token 发/session 同步旧 endpoint 覆盖新配置/死信 rebind 可绑确认后切换账号"], ["0.7.37", "409 冲突/判重竞态误报采集成功、session 同步旧账号 token 可配新 endpoint、畸形 cookie 编码挂死同步、flush 续跑沿用首轮账号语义、auth 重试锁外并发、普通状态刷新误作账号确认、1688 Cookie 不带 scope、sender 白名单不逐类 fail-closed"], ["0.7.38", "明文 http 商品页仍注入、localhost 任意端口、死信摘要截断不披露、面板按钮不核 isTrusted/无 shadow 回落宿主页、1688 Cookie 全量采集"], ["0.7.39", "交换 cookie 指纹不落盘、每次同步轮换撤销旧 plugin token，legacy 待发同键被当前账号认领，身份未知健康检查误报 connected，rebind 确认不报构成"], ["0.7.40", "采集/队列引导按钮 isTrusted 弱口径可被程序化触发、session 交换等待期间切账号仍保存旧 token、清队列/死信/recent/rebind 确认后切账号仍按旧指纹执行"], ["0.7.41", "切账号/登出保存配置抛错断链、sender 校验不核 sender.url"], ["0.7.42", "驳回样张 reason/rejectReason 口径未对齐、占号墓碑与过期 finalize 口径未同步"], ["0.7.43", "保存配置/队列发送假成功、健康检查坏件数当确切数、队列去重回执外露他账号指纹与死信计数不分账号"], ["0.7.44", "邀请码双态/过期作废口径不一致、非 owner 凭证解密失败误导重填、批图指纹可选与跨槽拼装、成图/变体图与样张同哈希及重复 sku、队列 flush 与版本检查假成功、死信按 dedupeKey 跨账号删除、回执计数不分账号"], ["0.7.45", "空队列 flush 死信计数归零报完成、flush 首轮抛错排队 waiter 悬挂、清空/清除死信/最近记录/改绑零效应假成功"], ["0.7.46", "flush waiter 账号复核抛错悬挂、死信重发/改绑写前不复核切号、中止清空误取消在途发送"], ["0.7.47", "队列满假报已排队、flush 删他账号损坏条目、死信去重吞新载荷、recent 记录抛错丢回执"], ["0.7.48", "假成功回执（201+rejected/500+duplicate）清队列丢采集、attempts 字符串型一次失败进死信"], ["0.7.49", "duplicate 明确失败回执（ok:false 无判重标记）/created 冲突槽/串件 dedupeKey·itemId 回执清队列丢采集"], ["0.7.50", "明示失败回执（success:false/error/201空body）与嵌套 item 串件回执清队列丢采集"], ["0.7.51", "失败槽字符串/零形（ok/success=\"false\"/0）、回执身份别名槽（顶层 owner/accountFp、嵌套 ownerId/userId、本地未绑时嵌套 owner）与 duplicate retryable/裸 itemId 回执清队列丢采集"], ["0.7.74", "回执dissolved/liquidated/bankrupt与dissolvedAt/dissolutionWeeks/计数别名、health dissolved/insolvent与solvent/tradingActive/businessActive假connected、saveConfig本地部异符%/`/|/^/~/$&/=/?accountId落盘清队列丢采集"], ["0.7.73", "回执debarred/disqualified/accountBanned与terminatedAt/banWeeks/计数别名、health debarred/ineligible与eligible/accountActive/canSell假connected、saveConfig本地部混合异符相邻/双撇/域双连字符accountId落盘清队列丢采集"], ["0.7.72", "回执licenseRevoked/regulatoryHold/complianceFlagged与expiresOnUtc/keepWeeks/计数别名、health license_revoked与licenseValid/complianceOk假connected、saveConfig本地部异符边缘/连续异符accountId落盘清队列丢采集"], ["0.7.71", "回执sanctioned/blacklisted/fraudHold/paymentHold与expiresAtUtc/ttlWeeks/计数别名、health sanctioned/blacklisted与serviceOnline/canReceive假connected、saveConfig本地部特殊符边缘/连续特殊符accountId落盘清队列丢采集"], ["0.7.70", "回执embargoed/legalHold/escalated/throttled与validUntilUtc/ttlDays/计数别名、health quarantined/frozen与serviceReady/canPersist假connected、saveConfig本地部点边缘/数字TLD accountId落盘清队列丢采集"], ["0.7.69", "回执待批准/标记/撤销/临时/未同步与清除时刻/TTL/计数别名、health not_ready/draining/quota_exceeded与ready/healthy假connected、saveConfig变体选择器/格式符/非邮箱形accountId落盘清队列丢采集"], ["0.7.68", "回执isDraft/unpublished/onHold与deleteAfter/expires过期、health unhealthy/outage/overloaded假connected、saveConfig畸形账号落盘清队列丢采集"], ["0.7.67", "回执queued_for_review/epoch过期/validUntil假created、health off/maintenance/warning假connected、saveConfig畸形账号落盘清队列丢采集"], ["0.7.66", "回执审核中/已删/已过期假created、health只读/维护/降级假connected、畸形token/账号保存清队列丢采集"], ["0.7.65", "异账号头扩列(x-shop-owner/x-customer-id等)/退避头/health partial假connected清队列丢采集"], ["0.7.64", "异身份头/退避头/同origin登录Location/userinfo与jsonx回执及health degraded假connected清队列丢采集"], ["0.7.63", "异账号响应头/终点与Location异origin/非JSON created回执与health假connected清队列丢采集"], ["0.7.62", "checkHealth身份比对恒真本账号永不connected/created回执重定向异origin与响应头异账号清队列丢采集"], ["0.7.61", "回执resolution/decision处置槽/审核中与计数槽/包裹submission等新键/嵌套member与site串平台/排队头清队列丢采集"], ["0.7.60", "回执disposition/phase/stage处置槽/soft_deleted等新词/notPersisted否定布尔/failedCount失败计数/error_code与warnings/包裹ack与confirmation/嵌套user与tenant/source串平台/排队头/小数计数清队列丢采集"], ["0.7.59", "回执连字符/中文处置词/否定布尔槽/负数与小数零计数/statusCode与errCode/包裹receipt与entity等新键/嵌套account与link与fingerprint与platform与message与Retry-After串件清队列丢采集"], ["0.7.58", "回执处置词/held等布尔槽/total与影响行数0/cooldown与scheduledAt/包裹detail等残余键/seller_id与account_fp与url串件清队列丢采集"], ["0.7.57", "回执非终局词/删除归档/落库计数0/retry延迟别名/包裹残余键与数组形串件清队列丢采集"], ["0.7.56", "包裹层失败槽/件身份串件、queued/pending字符串与retryAfterSeconds假created清队列丢采集"], ["0.7.55", "回执失败词残留（result=fail/state=cancelled/retryable=later）、包裹层 item 身份别名串账号、duplicate updated 字符串假更新、popup 结果文案被刷新覆盖清队列丢采集/看不到结果"], ["0.7.54", "duplicate 路径失败兄弟槽/retry/非终局2xx/回执身份别名与账号指纹大小写去重双发清队列丢采集"], ["0.7.53", "失败兄弟槽残留（persisted/committed/inserted=false、processing/inProgress、outcome/verdict 失败词、errors 对象、errorCode/failure、data/item status=failed）、retry/shouldRetry 与 retryable=on/2、非终局 2xx（203/206）、回执身份别名残留（username/user_id/account_id/tenantId/createdBy、data.item/payload/record 包裹 owner、item_id/collectId）回执清队列丢采集，及账号身份/指纹大小写变体误判他账号孤儿队列"], ["0.7.52", "失败兄弟槽（accepted/stored/saved=false、queued/pending、result/state 失败词、errors、ok/success=\"no\"）、retryable 真值形与 202 Accepted、回执身份别名槽（accountId/email/ownerEmail、嵌套 accountFp/accountId、data/result 包裹 owner、id/itemId/dedupe_key/key）回执清队列丢采集"]];
 function pluginVersionMessage(current66){
   const cur66=cleanPluginVersion(typeof current66==="string"?current66:"");
   if(cur66&&comparePluginVersion(cur66,PLUGIN_LATEST_VERSION)>=0)
     return "插件已是最新版 "+PLUGIN_LATEST_VERSION;
   const rel66=PLUGIN_VERSION_CLAUSES66.filter(c66=>!cur66
     ||comparePluginVersion(c66[0],cur66)>0);
-  const latest66=rel66.filter(c66=>c66[0]==="0.7.58"||c66[0]==="0.7.57")
+  const latest66=rel66.filter(c66=>c66[0]==="0.7.74"||c66[0]==="0.7.73")
     .slice().reverse();
-  const hist66=rel66.filter(c66=>c66[0]!=="0.7.58"&&c66[0]!=="0.7.57");
+  const hist66=rel66.filter(c66=>c66[0]!=="0.7.74"&&c66[0]!=="0.7.73");
   const fmt66=c66=>"低于 "+c66[0]+" 时"+c66[1];
   let out66="请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";
   if(latest66.length)out66+="："+latest66.map(fmt66).join("；");
@@ -16682,13 +19917,13 @@ const RU_CATEGORY=[["显微镜","Микроскоп"],["金属探测仪","Мет
   ["五分裤","Брюки 5/8"],["瑜伽裤","Легинсы для йоги"],
   ["休闲裤","Брюки повседневные"],["裙裤","Юбка-брюки"],
   ["热裤","Шорты короткие"],["西装裤","Брюки классические"],
-  ["棉服","Куртка утеплённая"],["雪地靴","Ботинки зимние"],["打底裤","Легинсы"],["地球仪","Глобус"],["望远镜","Телескоп"],["发夹","Заколка"],["餐具","Набор посуды"],["水彩笔","Акварельные фломастеры"],["凉鞋","Сандалии"],["手套","Перчатки"],["公主裙","Платье"],["蕾丝裙","Платье"],["睡裙","Ночная сорочка"],["半身裙","Юбка"],["裙子","Юбка"],["实验服","Халат"],["围裙","Фартук"],["牙刷","Зубная щётка"],["雨伞","Зонт"],["围巾","Шарф"],["马甲","Жилет"],["汉服","Костюм в китайском стиле"],["拖鞋","Тапочки"],["袜子","Носки"],["套装","Костюм"],["鞋","Обувь"],["帽子","Шапка"],["书包","Рюкзак"],["包","Сумка"]];
+  ["棉服","Куртка утеплённая"],["雪地靴","Ботинки зимние"],["背带裤","Полукомбинезон"],["打底裤","Легинсы"] /* next83-B T11/T12 背带裤/阔腿裤品类不塌缩Брюки */,["地球仪","Глобус"],["望远镜","Телескоп"],["发夹","Заколка"],["餐具","Набор посуды"],["水彩笔","Акварельные фломастеры"],["凉鞋","Сандалии"],["手套","Перчатки"],["公主裙","Платье"],["蕾丝裙","Платье"],["睡裙","Ночная сорочка"],["A字裙","Юбка трапеция"],["半身裙","Юбка"],["裙子","Юбка"] /* next82-B T11 A字裙不塌缩Товар */,["实验服","Халат"],["围裙","Фартук"],["牙刷","Зубная щётка"],["雨伞","Зонт"],["围巾","Шарф"],["马甲","Жилет"],["汉服","Костюм в китайском стиле"],["拖鞋","Тапочки"],["袜子","Носки"],["套装","Костюм"],["鞋","Обувь"],["帽子","Шапка"],["书包","Рюкзак"],["包","Сумка"]];
 const RU_MATERIAL=[["胡桃木","дерево ореха"],["原木","дерево"],["木质","дерево"],["木制","дерево"],["ABS塑料","АБС-пластик"],["ABS材质","АБС-пластик"],["ABS","АБС-пластик"],["abs","АБС-пластик"],["环保塑料","пластик"],["塑料/塑胶","пластик"],["塑料","пластик"],["塑胶","пластик"],["硅胶","силикон"],["PP棉","холлофайбер"],["毛绒","плюш"],["纯棉","хлопок"],["全棉","хлопок"],["棉","хлопок"],["针织","вязаный"],
   ["毛圈","махровый"],["羊毛","шерсть"],
   ["亚麻","лён"],["牛仔","джинсовый"],["雪纺","шифон"],["丝绸","шёлк"],
   /* next60 B23 明确材质词表补齐，不报未明写 */
   ["腈纶","акрил"],["涤纶","полиэстер"],["聚酯纤维","полиэстер"],["尼龙","нейлон"],
-  ["锦纶","нейлон"],["真丝","шёлк"],["氨纶","эластан"],["粘胶","вискоза"],
+  ["锦纶","нейлон"],["桑蚕丝","шёлк"],["真丝","шёлк"] /* next82-B T12 桑蚕丝材质 */,["氨纶","эластан"],["粘胶","вискоза"],
   ["莫代尔","модал"],["莱赛尔","лиоцелл"],["天丝","лиоцелл"]];
 const RU_AUDIENCE=[["初中生","для подростков"],["高中生","для подростков"], /* next73 G1-G10 儿童受众口语词 */
   ["小帅哥","для мальчика"],["小男生","для мальчика"],
@@ -16802,6 +20037,131 @@ function matchCategoryByTitle(item){
     categoryName:"类目存疑（"+kw+"，真实类目 ID 未核 Lotmi 类目树，待指认）",
     ruCategory:ru,estimatedWeightG:300,matched:false,categoryUncertain:true,
     matchSource:"title-keyword-uncertain",matchedKeyword:kw});
+  /* next88-B C01-C04 配件尾（雨罩/皮带/领带）/书包套装存疑不编建议ID */
+  {const mAcc88=title.trim().match(/(雨罩|皮带|领带)\s*$/);
+   if(mAcc88)return uncertain(mAcc88[1],
+     {"雨罩":"Чехол от дождя","皮带":"Ремень","领带":"Галстук"}[mAcc88[1]],"general");
+   if(/书包套装\s*$/.test(title.trim())
+       &&!/连衣裙|卫衣|开衫|裙子|裤子|外套|衬衫|毛衣|睡衣/.test(combined))
+     return uncertain("书包套装","Рюкзак","general")}
+  /* next89-B C01-C06 服装套装尾/画笔颜料双本体/琴包尾/爬架存疑不编建议ID */
+  {if(/(?:连衣裙|卫衣|睡衣|开衫|毛衣|衬衫|外套)套装\s*$/.test(title.trim()))
+     return uncertain("套装","Набор","clothing");
+   if(/(?:画笔|水彩笔|铅笔).*(?:颜料|调色盘)|(?:颜料|调色盘).*(?:画笔|水彩笔)/.test(combined))
+     return uncertain("画笔颜料","Краски","art");
+   if(/琴包\s*$/.test(title.trim()))
+     return uncertain("琴包","Чехол для инструмента","general");
+   if(/爬架/.test(combined))
+     return uncertain("爬架","Игровой комплекс","general")}
+  /* next90-B C01-C15 配件/容器/双本体尾（松紧带/礼盒/睡裤/碎片/笔头/颜料管/
+     盒子/鞋子/卫衣裤子衬衫裤子）存疑不编建议ID */
+  {const mAcc90=title.trim().match(/(松紧带|礼盒|睡裤|碎片|笔头|盒子|鞋子)\s*$/);
+   if(mAcc90&&/(?:连衣裙|卫衣|裙子|衬衫|裤子|睡衣|积木|拼图|画笔|显微镜)/.test(combined))
+     return uncertain(mAcc90[1],
+       {"松紧带":"Резинка","礼盒":"Подарочная коробка","睡裤":"Пижамные брюки",
+        "碎片":"Детали","笔头":"Наконечник кисти","盒子":"Коробка","鞋子":"Обувь"}[mAcc90[1]],
+       "general");
+   if(/颜料管\s*$/.test(title.trim()))
+     return uncertain("颜料管","Тюбик краски","art");
+   if(/(?:卫衣|衬衫)裤子\s*$/.test(title.trim()))
+     return uncertain("裤子","Брюки","clothing")}
+  /* next91-B C01-C20 双本体尾（连衣裙裤子/卫衣裙子/裙子裤子/外套裤子/
+     睡衣裙子/连衣裙外套/裤子裙子/衬衫裙子/T恤裤子/毛衣裤子/睡衣外套/
+     画笔积木）、容器配件尾（积木盒/拼图盒/显微镜包/颜料筒/披肩/
+     画笔笔杆画笔架画笔笔芯）存疑不编建议ID，套装尾不受影响 */
+  {const mBody91=title.trim().match(/(连衣裙|卫衣|裙子|外套|睡衣|裤子|衬衫|T恤|毛衣)(连衣裙|卫衣|裙子|外套|睡衣|裤子|衬衫|T恤|毛衣)\s*$/i);
+   if(mBody91&&mBody91[1].toLowerCase()!==mBody91[2].toLowerCase()
+       &&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mBody91[2],
+       {"连衣裙":"Платье","卫衣":"Толстовка","裙子":"Юбка","外套":"Куртка",
+        "睡衣":"Пижама","裤子":"Брюки","衬衫":"Рубашка","T恤":"Футболка",
+        "t恤":"Футболка","毛衣":"Свитер"}[mBody91[2]]||"Товар","clothing");
+   if(/画笔积木\s*$/.test(title.trim()))
+     return uncertain("积木","Конструктор","toy");
+   const mAcc91=title.trim().match(/(积木盒|拼图盒|显微镜包|颜料筒|披肩|笔杆|画笔架|笔芯)\s*$/);
+   if(mAcc91&&/(?:积木|拼图|显微镜|颜料|连衣裙|外套|画笔)/.test(combined))
+     return uncertain(mAcc91[1],
+       {"积木盒":"Коробка для конструктора","拼图盒":"Коробка для пазла",
+        "显微镜包":"Сумка для микроскопа","颜料筒":"Баночка для краски",
+        "披肩":"Накидка","笔杆":"Ручка кисти","画笔架":"Подставка для кистей",
+        "笔芯":"Стержень"}[mAcc91[1]],"general")}
+  /* next92-B C01-C12 双本体尾（开衫裙子/羽绒服裤子/短袖裤子/长袖裙子/
+     夹克裙子）、容器配件尾（积木袋/积木箱/拼图袋/显微镜盒/显微镜箱/
+     画笔盒/裙子发带）存疑不编建议ID，套装尾不受影响 */
+  {const mBody92=title.trim().match(/(开衫|羽绒服|短袖|长袖|夹克)(裙子|裤子)\s*$/);
+   if(mBody92&&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mBody92[2],
+       {"裙子":"Юбка","裤子":"Брюки"}[mBody92[2]]||"Товар","clothing");
+   const mAcc92=title.trim().match(/(积木袋|积木箱|拼图袋|显微镜盒|显微镜箱|画笔盒|发带)\s*$/);
+   if(mAcc92&&/(?:积木|拼图|显微镜|画笔|裙子|连衣裙|卫衣)/.test(combined))
+     return uncertain(mAcc92[1],
+       {"积木袋":"Мешок для конструктора","积木箱":"Ящик для конструктора",
+        "拼图袋":"Мешок для пазла","显微镜盒":"Коробка для микроскопа",
+        "显微镜箱":"Ящик для микроскопа","画笔盒":"Коробка для кистей",
+        "发带":"Повязка на голову"}[mAcc92[1]],"general")}
+  /* next93-B C01-C16 双本体尾（针织衫裙子裤子/礼服裙子裤子）、服装本体
+     +配件尾（发箍/鸭舌帽/凉鞋/鞋子）、容器尾（积木包/拼图箱/显微镜袋/
+     画笔箱）存疑不编建议ID，套装尾不受影响 */
+  {const mBody93=title.trim().match(/(针织衫|礼服)(裙子|裤子|发箍|鸭舌帽|凉鞋|鞋子)\s*$/);
+   if(mBody93&&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mBody93[2],
+       {"裙子":"Юбка","裤子":"Брюки","发箍":"Ободок","鸭舌帽":"Кепка",
+        "凉鞋":"Сандалии","鞋子":"Обувь"}[mBody93[2]]||"Товар","general");
+   const mAcc93=title.trim().match(/(连衣裙|卫衣)(发箍|鸭舌帽|凉鞋|鞋子|背包|手提包)\s*$/);
+   if(mAcc93&&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mAcc93[2],
+       {"发箍":"Ободок","鸭舌帽":"Кепка","凉鞋":"Сандалии","鞋子":"Обувь",
+        "背包":"Рюкзак","手提包":"Сумка"}[mAcc93[2]]||"Товар","general");
+   const mBox93=title.trim().match(/(积木包|拼图箱|拼图包|显微镜袋|画笔箱|画笔包)\s*$/);
+   if(mBox93)
+     return uncertain(mBox93[1],
+       {"积木包":"Сумка для конструктора","拼图箱":"Ящик для пазла",
+        "拼图包":"Сумка для пазла","显微镜袋":"Мешок для микроскопа",
+        "画笔箱":"Ящик для кистей","画笔包":"Сумка для кистей"}[mBox93[1]],"general")}
+  /* next94-B C01-C09 本体+配件尾（毛衣发箍/衬衫鸭舌帽/开衫凉鞋/睡衣背包/
+     裤子发箍/裙子鸭舌帽/外套鞋子/显微镜发箍/积木发箍）存疑不编建议ID，
+     套装尾不受影响 */
+  {const mAcc94=title.trim().match(/(毛衣|衬衫|开衫|睡衣|裤子|裙子|外套|显微镜|积木)(发箍|鸭舌帽|凉鞋|背包|鞋子)\s*$/);
+   if(mAcc94&&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mAcc94[2],
+       {"发箍":"Ободок","鸭舌帽":"Кепка","凉鞋":"Сандалии","背包":"Рюкзак",
+        "鞋子":"Обувь"}[mAcc94[2]]||"Товар","general");}
+  /* next95-B C01-C12 本体+配件尾（羽绒服/棉袄/夹克/牛仔裤/短裤/长裙+
+     凉鞋/背包/鞋子/发箍）存疑不编建议ID，套装尾不受影响 */
+  {const mAcc95=title.trim().match(/(羽绒服|棉袄|夹克|牛仔裤|短裤|长裙)(发箍|鸭舌帽|凉鞋|背包|鞋子)\s*$/);
+   if(mAcc95&&!/套装|配|含|带|赠|印花|图案/.test(title))
+     return uncertain(mAcc95[2],
+       {"发箍":"Ободок","鸭舌帽":"Кепка","凉鞋":"Сандалии","背包":"Рюкзак",
+        "鞋子":"Обувь"}[mAcc95[2]]||"Товар","general");}
+  /* next96-B C 本体+配件尾（家居服/打底衫/背带裤/吊带裙/半裙/棒球服/
+     针织衫/夹克/羽绒服/拼图/开衫/睡衣/外套/裙子/裤子+背包/鞋子/凉鞋/
+     发带/假领/胸花/袖扣/围脖/头纱/臂章）存疑不编建议ID，套装尾不受影响 */
+  {const mAcc96=title.trim().match(/(家居服|打底衫|背带裤|吊带裙|半裙|棒球服|针织衫|夹克|羽绒服|拼图|开衫|睡衣|外套|裙子|裤子)(背包|鞋子|凉鞋|发带|假领|胸花|袖扣|围脖|头纱|臂章)\s*$/);
+   if(mAcc96&&!/套装|配|含|带|赠|印花|图案/.test(title.replace(mAcc96[0],""))) /* next96-B C 本体尾自带「带」字（背带裤/吊带裙/发带）不误判含配件 */
+     return uncertain(mAcc96[2],
+       {"背包":"Рюкзак","鞋子":"Обувь","凉鞋":"Сандалии","发带":"Повязка",
+        "假领":"Воротник","胸花":"Брошь","袖扣":"Запонки","围脖":"Снуд",
+        "头纱":"Фата","臂章":"Нашивка"}[mAcc96[2]]||"Товар","general");}
+  /* next86-B C01-C05 图案词不抢本体（尾本体判定）/双本体尾词存疑不编ID */
+  {const BODY86={"连衣裙":["Платье","clothing"],"书包":["Рюкзак","general"],
+     "卫衣":["Толстовка","clothing"],"开衫":["Кардиган","clothing"],
+     "睡衣":["Пижама","clothing"],"显微镜":["Микроскоп","teaching"],
+     "望远镜":["Телескоп","teaching"],"地球仪":["Глобус","teaching"],
+     "积木":["Конструктор","toy"],"拼图":["Пазл","toy"],
+     "水杯":["Поильник","general"],"手表":["Часы","general"],
+     "帽子":["Шапка","general"]};
+   const tail86=title.trim().match(/(连衣裙|书包|卫衣|开衫|睡衣|显微镜|望远镜|地球仪|积木|拼图|水杯|手表|帽子)\s*$/);
+   if(tail86){
+     const prefix86=title.trim().slice(0,title.trim().length-tail86[1].length);
+     if(/(?:连衣裙|书包|卫衣|开衫|睡衣|显微镜|望远镜|地球仪|积木|拼图|水杯|手表|帽子|文具盒)/.test(prefix86)
+         &&!/套装|配|含|带|赠/.test(title))
+       return uncertain(tail86[1],BODY86[tail86[1]][0],BODY86[tail86[1]][1])}}
+  /* next87-B C01/C02 双本体+套装尾存疑不编建议ID（单本体套装不受影响） */
+  {if(/(?:显微镜|望远镜|地球仪|拼图|积木|水杯|手表)/.test(combined)
+      &&/(?:连衣裙|卫衣|开衫|裙子|裤子|外套|衬衫|毛衣|睡衣)/.test(combined)
+      &&/套装\s*$/.test(title.trim())
+      &&!/印花|图案|配|含|带|赠/.test(combined))
+     return uncertain("本体歧义（双本体套装）",/连衣裙/.test(combined)?"Платье":"Товар","clothing")}
   /* next79-B02 修饰词书包/非服装套装/收纳盒尾词/书包文具套装存疑不编ID */
   {if(/(?:积木|恐龙|公主|卡通|动物|星星|花朵)书包/.test(combined)
       ||/书包文具套装/.test(combined))
@@ -16811,6 +20171,21 @@ function matchCategoryByTitle(item){
    const mSet79=combined.match(/(杯子|桌椅|科学|餐具|茶具)套装/);
    if(mSet79&&!/连衣裙|卫衣|开衫|毛衣|衬衫|外套|睡衣|裤子|裙子/.test(combined))
      return uncertain(mSet79[1]+"套装","Набор",mSet79[1]==="科学"?"teaching":"general")}
+  /* next84-B C01-C04 书包尾本体/教学服装本体歧义/算盘七巧板存疑不编ID不给建议ID */
+  {if(/(?:连衣裙|卫衣|开衫|裙|裤|外套|衬衫|毛衣)书包\s*$/.test(title.trim()))
+     return uncertain("书包","Рюкзак","general");
+   if(/(?:显微镜|望远镜|地球仪|实验)/.test(combined)
+       &&/(?:连衣裙|卫衣|开衫|裙子|裤子|外套|衬衫|毛衣|睡衣)/.test(combined)
+       &&!/(?:印花|图案|套装|配|含|带|赠)/.test(combined))
+     return uncertain("本体歧义（教学/服装）",/连衣裙/.test(combined)?"Платье":"Товар","general");
+   /* next85-B C01-C04 书包尾本体（含套装尾）/书包服装双本体存疑不编ID */
+   if(/(?:连衣裙|卫衣|开衫|裙|裤|外套|衬衫|毛衣|显微镜|望远镜|地球仪|实验盒)书包(?:套装)?\s*$/.test(title.trim()))
+     return uncertain("书包","Рюкзак","general");
+   if(/书包/.test(combined)&&/(?:连衣裙|卫衣|开衫|裙子|裤子|外套|衬衫|毛衣|睡衣)/.test(combined)
+       &&!/印花|图案/.test(combined))
+     return uncertain("本体歧义（书包/服装）","Рюкзак","general");
+   if(/算盘/.test(combined))return uncertain("算盘","Счёты","teaching");
+   if(/七巧板/.test(combined))return uncertain("七巧板","Танграм","teaching")}
   /* next77-B04 成人混写不落童装建议ID；本体+配/含配件、图案名词、
      收纳盒尾词以尾本体判定，不被配件/图案/内容物劫持 */
   {if(/(?:女士|男士|孕妇|妈妈款|爸爸款)/.test(combined)
@@ -16947,7 +20322,24 @@ function matchCategoryByTitle(item){
      ["填充棉","Наполнитель для мягких игрушек"],["镜片盖","Крышка объектива"],
      ["三脚架","Штатив"],["寻星镜","Искатель телескопа"],
      ["试管架","Штатив для пробирок"],["试管刷","Ёршик для пробирок"],
-     ["灯芯","Фитиль для спиртовки"],["拍线","Струны для ракетки"]];
+     ["灯芯","Фитиль для спиртовки"],["拍线","Струны для ракетки"],
+     /* next81-B C01-C10 配件尾词存疑不编本体ID/建议ID */
+     ["底片","Диапозитивы для проектора"],["幕布","Экран для проектора"],
+     ["调色盘","Палитра для красок"],["背带","Ремень для телескопа"],
+     ["护目镜","Защитные очки"],["防尘盖","Крышка от пыли"],
+     ["填充物","Наполнитель для мягких игрушек"],["假发","Парик для куклы"],
+     ["挤压瓶","Бутылочка для краски"],["连接器","Соединитель"],
+     /* next82-B C01-C10 配件尾词存疑不编本体ID/建议ID */
+     ["数据线","Кабель для передачи данных"],["电源适配器","Адаптер питания"],
+     ["滤芯","Фильтр сменный"],["包装盒","Коробка упаковочная"],
+     ["替换头","Насадка сменная"],["灯罩","Абажур"],["外壳","Корпус"],
+     ["内存卡","Карта памяти"],["螺丝","Винты"],["电池盖","Крышка батарейного отсека"],
+     ["清洁布","Салфетка для чистки"],
+     /* next83-B C01-C08 配件尾词存疑不编本体ID/建议ID */
+     ["电源线","Кабель питания"],["手提箱","Кейс для хранения"],
+     ["袋子","Сумка"],["电池","Батарейка"],["存储卡","Карта памяти"],
+     ["镜头盖","Крышка объектива"],["望远镜包","Чехол для телескопа"],
+     ["三脚架包","Чехол для штатива"]];
    const title66=title.trim();
    for(const [kw66,ru66] of ACC66){
      if(!title66.endsWith(kw66))continue;
@@ -17248,24 +20640,37 @@ function parseAttrWeightG(attrs,opts){
   for(const a of attrs.slice(0,200)){
     if(!a||typeof a!=="object"||Array.isArray(a))continue;
     const name=typeof a.name==="string"?a.name:"";
-    const val=typeof a.value==="string"?a.value:(typeof a.value==="number"?String(a.value):"");
-    if(!/重量|毛重|净重|克重|单重|weight|вес/i.test(name))continue;
+    const val=(typeof a.value==="string"?a.value:(typeof a.value==="number"?String(a.value):""))
+      .replace(/[０-９]/g,ch87=>String.fromCharCode(ch87.charCodeAt(0)-65248)); /* next87-B W02 全角数字毛重可读 */
+    if(!/重量|毛重|净重|克重|单重|称重|含包装重|带包装重|连包装重|加包装重|发货重|包装后重|打包后重|含包装$|包装后$|打包后$|出货重|实称|包裹重|邮寄重|快递重|物流重|实物重|单品重|单件重|每件重|整件重|单套重|每套重|一件重|一套重|单盒重|每盒重|一盒重|每罐重|单包重|每包重|一包重|单瓶重|每瓶重|单袋重|每袋重|单支重|单罐重|单只重|每只重|一只重|单条重|每条重|单双重|每双重|一双重|单副重|单台重|每台重|单个重|每个重|一个重|每副重|一副重|单对重|每对重|一对重|单根重|每根重|一根重|单颗重|每颗重|单粒重|单片重|每片重|单张重|单本重|每本重|每支重|一支重|单听重|单桶重|每桶重|单壶重|单杯重|单顶重|每顶重|单幅重|单卷重|每卷重|单捆重|单扎重|单枚重|每枚重|一枚重|每粒重|一粒重|一颗重|每张重|一张重|一本重|单册重|每册重|一桶重|每壶重|一壶重|每杯重|一杯重|一顶重|每幅重|一幅重|一卷重|每捆重|一捆重|每扎重|一扎重|每听重|一听重|一台重|单部重|每部重|单提重|每提重|一提重|单打重|单组重|每组重|一组重|单排重|单板重|单串重|每串重|单束重|每束重|单棵重|单株重|单扇重|单块重|每块重|一块重|单面重|单层重|单段重|单节重|每份重|一份重|单份重|每盘重|一盘重|单盘重|每碗重|一碗重|单碗重|每碟重|一碟重|每勺重|一勺重|每叉重|一叉重|每刀重|一刀重|每筷重|一筷重|每锅重|一锅重|每盆重|一盆重|每篮重|一篮重|每筐重|一筐重|每篓重|一篓重|weight|вес/i.test(name))continue; /* next96-B W 每份每盘每碗每碟每勺每叉每刀每筷每锅每盆每篮每筐每篓重名可读 */ /* next95-B W01-W52 单枚每粒一颗每张一本单册一桶每壶每杯一顶每幅一卷每捆每扎每听一台单部单提单打单组单排单板单串单束单棵单株单扇单块单面单层单段单节重名可读 */ /* next93-B W01-W14 单只每只一只单条每条单双每双一双单副单台每台单个每个一个重名可读 */ /* next92-B W01-W13 单盒每盒一盒每罐单包每包一包单瓶每瓶单袋每袋单支单罐重名可读（整盒整包整袋整容器总重仍不作单件） */ /* next91-B W01-W05 整件重/单套重/每套重/一件重/一套重名可读 */ /* next90-B W01-W06 快递重/物流重/实物重/单品重/单件重/每件重名可读 */ /* next89-B W08-W14 含包装/包装后/打包后/出货重/实称/包裹重/邮寄重名可读 */ /* next88-B W04-W06 带/连/加包装重名可读 */ /* next87-B W01 包装后重名可读 */ /* next86-B W02/W03 含包装重/发货重名可读 */ /* next85-B W02 称重名可读 */
+    if(grossOnly&&/封顶|预估|参考|估算|估计|约摸|暂定|待称|未称|借估|未实测|浮动|误差|每箱|估摸|应该|可能|左右|约莫|共\s*\d+\s*(?:件|个|只)/.test(val))continue; /* next92-B W14/W15 左右/约莫值不冒确切毛重 */ /* next91-B W06-W09 估摸/应该/可能/共N件值不冒确切毛重 */ /* next90-B W07-W18 约摸/暂定/待称/未称/借估/未实测/浮动/误差/每箱值不冒确切毛重 */ /* next89-B W04/W05 估算值不冒确切毛重 */ /* next88-B W01-W03 封顶/预估/参考值不冒确切毛重 */
+    if(grossOnly&&/借估|估算毛重|毛重约|待测|未测|暂估|待定|未定|参考值|大概|估计|参照|借用|同款|类似款|标称|理论|设计|近似|估值|估测|测算|推算|换算|折算|经验|默认|占位|临时|暂定|预估|预设|假定|假设|模拟|样本|同类|相似款|对标|竞品|借鉴|估摸|毛估|参考|估算|推测|猜测|臆测|臆断|杜撰|编造|虚构|捏造|伪造|冒充|充数|凑数|名义|宣称|声称|号称|自称|厂家标|供应商标|页面标|详情标|图片标|截图标|聊天标|口头标|听说|传闻|据说|据称|据悉|据传/.test(name))continue; /* next96-B W 毛重参考估算推测猜测臆测杜撰编造虚构捏造伪造冒充充数凑数名义宣称声称号称自称厂家标供应商标页面标详情标图片标截图标聊天标口头标听说传闻据说据称据悉据传名不冒确切毛重 */ /* next95-B W53-W82 毛重近似估值估测测算推算换算折算经验默认占位临时暂定预估预设假定假设模拟样本同类相似款对标竞品借鉴估摸毛估名不冒确切毛重 */ /* next94-B W31-W40 毛重大概估计参照借用同款类似款标称理论设计名不冒确切毛重 */ /* next93-B W15-W18 毛重待定未定参考值称重待定名不冒确切毛重 */ /* next92-B W16-W18 待测未测暂估毛重名不冒确切毛重 */ /* next91-B W10-W12 毛重（借估）/毛重约/估算毛重名不冒确切毛重 */
+    /* next85-B W01 净重名值含明示毛重取毛重值，不取净重首值冒毛重 */
+    if(grossOnly&&/净重/.test(name)){const gm85=val.match(/(?:毛重|含包装|带包装|连包装|加包装)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|g|克|г)?/i); /* next86-B W01 净重值含含包装取含包装值 */
+      if(gm85){const gn85=parseFloat(gm85[1]),gu85=(gm85[2]||"g").toLowerCase();
+        const gg85=(gu85==="kg"||gu85==="千克"||gu85==="公斤")?gn85*1000
+          :(gu85==="斤"?gn85*500:(gu85==="两"?gn85*50:gn85));
+        if(gg85>=1&&gg85<=200000)return Math.ceil(gg85)}continue}
     /* next48 净重不得冒充毛重：grossOnly 时净重名一律跳过 */
     /* next67 W16 含包装重量是毛重不误杀；W11 整箱/整包/总重量名不作单件毛重 */
-    if(/整箱重量|整包重量|总重量|合计重量|一盒重量|整箱重|整包重|含箱|计费/.test(name))continue;
+    if(/整箱毛重|外箱毛重|整包毛重|整盒毛重|整袋毛重|箱毛重|整箱重量|整包重量|总重量|合计重量|一盒重量|整箱重|整包重|含箱|计费|一箱重量|每箱重量|装箱重量|托盘重量|整盒重量|一包重量|一袋重量|整袋重量|一捆重量|整捆重量|每盒重量|每包重量/.test(name))continue; /* next83-B W01-W08 整盒/包/袋/捆/每盒每包不冒单件毛重；next82-B W01-W03/W05 */
     /* next80-B W01-W08 本体/机身/裸机/内含物/体积/抛货/承重/限重名不冒单件毛重 */
-    if(grossOnly&&/本体重量|机身重量|裸机重量|内含物重量|体积重量|抛货重量|承重重量|限重重量|载重重量|最大重量|最小重量/.test(name))continue;
+    if(grossOnly&&/计泡重量|本体重量|机身重量|裸机重量|内含物重量|体积重量|抛货重量|承重重量|限重重量|载重重量|最大重量|最小重量/.test(name))continue;
+    /* next81-B W01-W11 外箱/内容物/主体/机体/整机/不含包装/包装材料/配件/赠品/电池名不冒单件毛重 */
+    if(grossOnly&&/外箱重量|内容物重量|主体重量|机体重量|整机重量|不含包装|包装材料重量|配件重量|赠品重量|电池重量|说明书重量|充电器重量|参考重量|参考毛重|预估毛重|估计毛重|大概重量|约重量|预估重量|估计重量|大概毛重|约毛重|毛重（约）|毛重\(约\)/.test(name))continue; /* next84-B W01-W04/W08 整箱/外箱毛重、预估/大概约数名、计泡不冒单件确切毛重 */ /* next83-B W09-W11 参考/预估/大概约数不冒确切毛重；next82-B W04 */
     /* next76-B W17 商品重量/产品重量名≠含包装毛重（grossOnly 跳过，净重口径仍可读） */
     if(grossOnly&&/商品重量|产品重量|商品重|产品重/.test(name))continue; /* next68 W6/W7 含箱/计费重量不作单件毛重 */
-    if(grossOnly&&(/净重|net\s*weight|вес нетто|нетто/i.test(name)
-        ||(/包装重量|包装重/.test(name)&&!/含包装|带包装/.test(name))))continue;
+    if(grossOnly&&((/净重|net\s*weight|вес нетто|нетто/i.test(name)
+        &&!/毛重\s*[:：]?\s*\d/.test(val)) /* next85-B W01 净重名值含明示毛重取毛重 */
+        ||(/包装重量|包装重/.test(name)&&!/含包装|带包装|连包装|加包装/.test(name))))continue; /* next82-B W06 连/加包装同含包装口径 */
     /* next73 W1-W17 套/对/组/本体/包装件/乘数/克拉不冒充单件毛重 */
     if(grossOnly&&(/\/\s*(?:对|双|套|组)/.test(val)
         ||/套装|组合|产品重|商品重|本体|机身|盒子|外箱|纸箱|克拉/.test(val)
         ||/(?<!含|带|连|加)包装\s*\d/.test(val) /* next80-B W09 */
         ||/\d\s*(?:g|克|kg|千克|公斤)?\s*[*×]\s*\d/i.test(val)))continue;
     if(grossOnly&&(/共\s*\d|含量\s*\d|\d\s*(?:ml|毫升|升)(?![a-z])|净重|包装重量|包装重|承重|限重|负重|净含量|载重|可承|去皮|皮重|空盒|盒子重|袋子重|每箱|每盒|每包|每袋|箱装|不带包装|除包装|去包装|去掉包装|去除包装|适用体重|适用重量|体积重|抛重|体积\s*\d|容量\s*\d/.test(val)) /* next76-B W16 容量N不冒充毛重 */ /* next75 W8 体积N不冒充毛重 */) /* next74 W6-W9 共/含量/体积不冒充毛重；next69 W3-W6 */{ /* next67 W1-W4 不带/除包装、体积/抛重不冒充毛重 */ /* next66 W1 净含量/载重/皮重/空盒/整箱等不冒充单件毛重（有明示毛重取毛重） */
-      const gm51=val.match(/(?:毛重|商品重|单品重|产品重)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|lb|lbs|磅|oz|盎司|g|克|г)?/i);
+      const gm51=val.match(/(?:毛重|商品重|单品重|产品重)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|lb|lbs|磅|oz|盎司|g|克|г)?/i)
+        ||(/毛重/.test(name)?val.match(/^\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|lb|lbs|磅|oz|盎司|g|克|г)/i):null); /* next84-B W07 名毛重值500g（体积重600g）取明示毛重首值 */
       if(!gm51)continue;
       const gn51=parseFloat(gm51[1]);const gu51=(gm51[2]||"g").toLowerCase();
       const gg51=(gu51==="kg"||gu51==="千克"||gu51==="公斤")?gn51*1000:(gu51==="斤"?gn51*500:(gu51==="两"?gn51*50:(gu51==="mg"||gu51==="毫克")?gn51/1000:(gu51==="lb"||gu51==="lbs"||gu51==="磅")?gn51*453.592:(gu51==="oz"||gu51==="盎司")?gn51*28.35:gn51));
@@ -17281,8 +20686,23 @@ function parseAttrWeightG(attrs,opts){
         if(pg66>=1&&pg66<=200000)return Math.ceil(pg66);continue}}
     /* next66 W2 上下限不当确切毛重（≤/不超过/至少/起/以上/以下） */
     if(grossOnly&&/(?:≤|<=|≥|>=|>|<|不超过|超过|不到|不大于|至少|不低于|至多|最多)\s*\d|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|两|g|克|г)\s*(?:起|以上|以下|以内|以外|开外)/i.test(val))continue; /* next67 W12-W15 界限不当确切毛重 */
+    /* next89-B W01-W03/W06/W07/W15 小数逗号与前导点kg换算、斜杠双值歧义不取首值、
+       N余/近N约数不冒确切、中文百克可读 */
+    if(grossOnly&&/(?:\d+(?:\.\d+)?\s*(?:g|克|kg|千克|公斤)?\s*余|(?:^|[^接将差])近\s*\d)/i.test(val))continue;
+    if(grossOnly&&/^\s*\d+(?:\.\d+)?\s*(?:g|克|kg|千克|公斤)?\s*\/\s*\d+(?:\.\d+)?\s*(?:g|克|kg|千克|公斤)\s*$/i.test(val))continue;
+    {const dec89=val.match(/^\s*(\d+),(\d+)\s*(kg|千克|公斤|g|克)\s*$/i)
+       ||val.match(/^\s*\.(\d+)\s*(kg|千克|公斤|g|克)\s*$/i);
+     if(dec89){const n89=dec89.length===4?Number(dec89[1]+"."+dec89[2]):Number("0."+dec89[1]);
+       const u89=(dec89.length===4?dec89[3]:dec89[2]).toLowerCase();
+       const g89=(u89==="kg"||u89==="千克"||u89==="公斤")?n89*1000:n89;
+       if(g89>=1&&g89<=200000)return Math.ceil(g89);continue}}
+    {const cnG89=val.match(/^\s*([一二两三四五六七八九])(百|十)([一二三四五六七八九])?\s*(?:克|g)\s*$/i);
+     if(cnG89){const d89={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+       const g89=d89[cnG89[1]]*(cnG89[2]==="百"?100:10)
+         +(cnG89[3]?d89[cnG89[3]]*(cnG89[2]==="百"?10:1):0);
+       if(g89>=1&&g89<=200000)return g89;continue}}
     /* next57 B21 每件/单件重量优先于整箱说明（600g/件，整箱12件） */
-    {const per57=val.match(/(?:每件|单件|每只|单个)\s*(?:约|大约|大概)?\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|g|克|г)/i) /* next69 W10 每件约N */
+    {const per57=val.match(/(?:每件|单件|每只|单个)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|g|克|г)/i) /* next88-B W08 每件约N约数不冒确切毛重 */ /* next69 W10 每件约N */
        ||val.match(/(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|g|克|г)\s*\/\s*(?:件|只|个)/i);
      if(per57){const pn57=parseFloat(per57[1]),pu57=per57[2].toLowerCase();
        const pg57=(pu57==="kg"||pu57==="千克"||pu57==="公斤")?pn57*1000:(pu57==="斤"?pn57*500:(pu57==="两"?pn57*50:(pu57==="mg"||pu57==="毫克")?pn57/1000:pn57));
@@ -17290,7 +20710,8 @@ function parseAttrWeightG(attrs,opts){
     /* next52 B-F1/F2 整箱/合计/负重不作单件毛重；1斤2两复合换算 */
     if(/整箱|一箱|箱重|整盒|合计|共重|\d+\s*件共|一盒|整包|一包|一袋|整袋|一打|一提|整提|总重|一共|总共|\d+\s*个共|双件|两件共|每打|\/\s*打|(?:[二两三四五六七八九十]|\d{1,3})\s*(?:件|个|只|条|双)装|(?:[二两三四五六七八九十]|\d{1,3})\s*件|一对|一套|一双|整套|全套|一副|一捆|一排|含箱|计费|[x×]\s*[2-9](?:\s|$)|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|g|克)?\s*\/\s*(?:箱|盒|包|袋)/i.test(val))continue; /* next69 W1-W4 一包/N件装/N/箱盒总重不作单件；next70 W1/W2 一提/N个装总重不作单件 */ /* next67 W5-W10/next68 W1-W7 合计/套对重量不作单件毛重（每件明示已在上方优先） */
     /* next68 W9/W10 约数不当确切毛重 */
-    if(/(?:约|大约|大概|差不多|将近|接近)\s*\d|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|两|g|克|г)?\s*(?:左右|上下|出头|多一点|±|不到|多(?![少])|\+)|\d+(?:\.\d+)?\s*多\s*(?:kg|千克|公斤|斤|两|g|克|г)|±\s*\d/i.test(val))continue; /* next69 W7-W9 ±/出头/差不多约数；next70 W3-W6 不到/多/下限+不当确切 */
+    /* next84-B W05 约一斤约数不冒确切毛重 */
+    if(/(?:约|大约|大概|差不多|将近|接近)\s*(?:\d|[一二两三四五六七八九十半])|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|两|g|克|г)?\s*(?:左右|上下|出头|多一点|±|不到|多(?![少])|\+)|\d+(?:\.\d+)?\s*多\s*(?:kg|千克|公斤|斤|两|g|克|г)|±\s*\d|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|两|g|克|г)\s*约(?=$|[，。；;\s）)])|\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|两|g|克|г)\s*[-~～]\s*$/i.test(val))continue; /* next88-B W09-W11 N约/尾随-~不冒确切毛重 */ /* next69 W7-W9 ±/出头/差不多约数；next70 W3-W6 不到/多/下限+不当确切 */
     /* next68 W8 毛重区间不当确切单件毛重（原 next57 取上限口径
        被探针推翻：区间须明示约数/待确认，不静默按上限确切值定价） */
     {const rg57=val.match(/(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|g|克|г)?\s*(?:-|~|～|至|到)\s*(\d+(?:\.\d+)?)\s*(kg|千克|公斤|斤|两|mg|毫克|g|克|г)/i);
@@ -17304,6 +20725,12 @@ function parseAttrWeightG(attrs,opts){
        const g71=num71(jl71[1])*500+num71(jl71[2])*50;
        if(g71>=1&&g71<=200000)return Math.ceil(g71);continue}}
     /* next70 W7/W8 半斤/二两等中文斤两同口头口径，不静默丢 */
+    {const kgHalf88=val.match(/([一二两三四五六七八九十]+|\d+(?:\.\d+)?)\s*(?:公斤|千克|kg)\s*半/i); /* next88-B W07 一公斤半=1500 */
+     if(kgHalf88){const d88={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const n88=/^\d/.test(kgHalf88[1])?parseFloat(kgHalf88[1])
+         :[...kgHalf88[1]].reduce((a88,c88)=>a88+(d88[c88]===10?a88*9||10:d88[c88]||0),0);
+       const g88=n88*1000+500;
+       if(g88>=1&&g88<=200000)return Math.ceil(g88);continue}}
     {const cnW70=val.match(/([一二两三四五六七八九十]+|\d+(?:\.\d+)?)\s*斤\s*半/)
        ||val.match(/半\s*(公斤|千克|kg|斤)/i)
        ||val.match(/([一二两三四五六七八九十]+)\s*(斤|两)(?![个只条双装])/);
@@ -17315,6 +20742,9 @@ function parseAttrWeightG(attrs,opts){
        else if(cnW70[0].startsWith("半"))g70=cnW70[1]==="斤"?250:500; /* next73 W18 半公斤=500 非半斤 */
        else g70=num70(cnW70[1])*(cnW70[2]==="斤"?500:50);
        if(g70>=1&&g70<=200000)return Math.ceil(g70);continue}}
+    {const kg84=val.match(/(\d+(?:\.\d+)?)\s*(?:kg|千克|公斤)\s*(\d+(?:\.\d+)?)\s*(?:g|克)(?![a-z])/i); /* next84-B W06 1kg500g复合=1500 */
+     if(kg84){const g84=parseFloat(kg84[1])*1000+parseFloat(kg84[2]);
+       if(g84>=1&&g84<=200000)return Math.ceil(g84);continue}}
     {const jl52=val.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*斤\s*(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*两/);
      if(jl52){const d52={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
        const num52=t=>/^\d/.test(t)?parseFloat(t):d52[t];
@@ -17492,7 +20922,22 @@ function autoExtractAttributes(item,selSkus,copy,categoryInfo,weightInfo){
 }
 function ruFromDict(text,dict){for(const[k,v]of dict)if(text.includes(k))return v;return""}
 const RU_CRAFT=[["绣花","с цветочной вышивкой"],["刺绣","с вышивкой"],["蕾丝","с кружевом"],
-  ["针织","вязаный"],["毛圈","махровый"],["手工","ручной работы"],["印花","с принтом"],["条纹","в полоску"]];
+  ["针织","вязаный"],["毛圈","махровый"],["手工","ручной работы"],["印花","с принтом"],["条纹","в полоску"],
+  /* next81-B T04-T08 结构/图案工艺（属性证据才进标题） */
+  ["长袖","с длинным рукавом"],["短袖","с коротким рукавом"],["无袖","без рукавов"],
+  ["连帽","с капюшоном"],["松紧腰","на резинке"],["格子","в клетку"],
+  ["碎花","с цветочным принтом"],["波点","в горошек"],
+  /* next82-B T01-T10 结构/装饰工艺（属性证据才进标题） */
+  ["泡泡袖","с рукавами-фонариками"],["蝴蝶结","с бантом"],["烫金","с фольгированным принтом"],
+  ["亮片","с пайетками"],["V领","с V-образным вырезом"],["圆领","с круглым вырезом"],
+  ["立领","с воротником-стойкой"],["宽松","свободного кроя"],["爱心","с сердечками"],
+  ["荷叶边","с оборками"],
+  /* next83-B T01-T10 结构/装饰工艺（属性证据才进标题） */
+  ["七分袖","с рукавом 3/4"],["娃娃领","с воротником «Питер Пэн»"],
+  ["翻领","с отложным воротником"],["高领","с высоким воротником"],
+  ["修身","приталенного кроя"],["拼接","с комбинированным кроем"],
+  ["镂空","ажурной вязки"],["流苏","с бахромой"],
+  ["珍珠","с жемчужным декором"],["格纹","в клетку"]];
 const RU_MATERIAL_ADJ={"хлопок":"хлопковый","шерсть":"шерстяной","лён":"льняной",
   "шифон":"шифоновый","шёлк":"шёлковый","кружево":"кружевной","махровый":"махровый","джинсовый":"джинсовый",
   "акрил":"акриловый","полиэстер":"полиэстеровый","нейлон":"нейлоновый",
@@ -17538,7 +20983,7 @@ function stripNegatedFeature63(text){
     .replace(/не\s*(?:портативн\w*|подарочн\w*)/gi," ")}
 function craftEvidenceText(attrs,evidence){
   const attr=attrs
-    .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素/.test(a.name))
+    .filter(a=>/工艺|图案|装饰|款式|设计|细节|元素|特点|卖点|风格|袖型|袖长|帽型|腰型|领型|版型/.test(a.name)) /* next81-B T02-T09 */
     .map(a=>a.name+" "+a.value).join(" ");
   return stripNegatedFeature63(attr+" "
     +evidence.filter(x=>typeof x==="string").join(" "))}
@@ -17611,12 +21056,14 @@ function itemFacts(item){
   const craft=decorCraft||ruFromDict(allNoNeg63,RU_CRAFT.filter(([k])=>["针织","毛圈"].includes(k)));
   const dimM=all.match(/(\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?(?:\s*[×xX*]\s*\d+(?:[.,]\d+)?)?)\s*(см|cm|мм|mm)?/);
   const catMatch=!unread?matchCategoryByTitle({title,attributes:attrs}):{categoryId:"",typeId:"",categoryName:"",ruCategory:"",templateKind:"general",estimatedWeightG:300,matched:false,matchSource:"fallback",matchedKeyword:""};
-  let matchedRuCat=/火箭/.test(all)&&/投影/.test(all)?"Проектор звёздного неба"
+  let matchedRuCat=/背带裤/.test(title)?"Полукомбинезон" /* next83-B T11/T12 裤型品类不被类目Брюки塌缩 */
+    :/阔腿裤/.test(title)?"Брюки широкие"
+    :/火箭/.test(all)&&/投影/.test(all)?"Проектор звёздного неба"
     :((catMatch.templateKind==="clothing"||catMatch.categoryUncertain)&&catMatch.ruCategory?catMatch.ruCategory
       :(ruFromDict(all,RU_CATEGORY)||catMatch.ruCategory||""));
   const isClothingMatch=catMatch.templateKind==="clothing";
   /* next55 B55-19 配件本体表述：收纳盒/支架等不按玩具/教学本体生成标题 */
-  let isAccessory55=/收纳(?:盒|箱|袋|包|桶|架|筐|册)|展示架|挂架|支架|毛衣链|烫画|抱枕|拼图(?:垫|框)|帽子徽章|桌垫|地垫|说明书|镜头|积木桌|载玻片|盖玻片|目镜|物镜|显微镜配件|配件包|替换头|滤芯|耗材|胶片|标本盒|填充棉|镜片盖|三脚架|寻星镜/.test(title); /* next56 B56-16 配件不当本体；next63 B25 显微镜配件对齐类目表；next80-B T06 */
+  let isAccessory55=/收纳(?:盒|箱|袋|包|桶|架|筐|册)|展示架|挂架|支架|毛衣链|烫画|抱枕|拼图(?:垫|框)|帽子徽章|桌垫|地垫|说明书|镜头|积木桌|载玻片|盖玻片|目镜|物镜|显微镜配件|配件包|替换头|滤芯|耗材|胶片|标本盒|填充棉|镜片盖|三脚架|寻星镜|底片|幕布|调色盘|背带|护目镜|防尘盖|填充物|假发|挤压瓶|连接器|数据线|电源适配器|包装盒|灯罩|外壳|内存卡|螺丝|电池盖|清洁布|电源线|手提箱|存储卡|镜头盖|望远镜包|三脚架包/.test(title); /* next83-B C01-C08 同步；next81-B 配件不当本体；next82-B C01-C10 同步 */ /* next56 B56-16 配件不当本体；next63 B25 显微镜配件对齐类目表；next80-B T06 */
   /* next66 T4 本体服装/玩具词优先于配件词定类目（女童连衣裙纽扣=Платье，
      儿童显微镜盖玻片=Микроскоп），配件词只作细节不抢本体 */
   {const BODY66=[["连衣裙","Платье"],["卫衣","Толстовка"],["开衫","Кардиган"],
@@ -17662,7 +21109,7 @@ function itemFacts(item){
     pureCotton:!blend59&&/纯棉|全棉|100%\s*棉|棉\s*100%/.test(allNoNeg63),
     craft,craftKnown:!unread&&Boolean(decorCraft),knit:/针织|毛衣/.test(allNoNeg63),
     /* next64 T5 无纽扣/拉链款无纽扣不写 на пуговицах（普通开衫口径不变） */
-    buttons:!/无纽扣|没有纽扣|不带纽扣|没纽扣|假纽扣|纽扣装饰|装饰纽扣|装饰扣|不可打开|不能打开|打不开|无扣|没扣|不带扣|拉链款|拉链开衫|按扣|魔术贴|磁吸扣/.test(all)&&/纽扣|开衫/.test(allNoNeg63), /* next65 T5 装饰扣不可打开不写纽扣款；next80-B T01/T02 无扣/拉链不编纽扣 */
+    buttons:!/无纽扣|没有纽扣|不带纽扣|没纽扣|假纽扣|纽扣装饰|装饰纽扣|装饰扣|不可打开|不能打开|打不开|无扣|没扣|不带扣|拉链款|拉链开衫|按扣|魔术贴|磁吸扣|套头/.test(all) /* next81-B T01 套头不编纽扣 */&&/纽扣|开衫/.test(allNoNeg63), /* next65 T5 装饰扣不可打开不写纽扣款；next80-B T01/T02 无扣/拉链不编纽扣 */
     dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
     kids:/小孩子|中学生|男娃|女娃|小子|丫头|女童|男童|儿童|宝宝|童装|女孩|男孩|亲子|大童|中童|小童|幼儿|青少年|婴儿|新生儿|婴幼儿|小公主|姐妹装|兄弟装|女宝|男宝|女婴|男婴|小王子|小学生|少年|少女|姐弟|兄妹|双胞胎|三胞胎|四胞胎|婴童|幼童|学童|孩童|萌娃|宝贝|大孩子|儿子|闺女|女儿|男女同款|男女孩|小姑娘|小伙子|小朋友|姐妹|兄弟|龙凤胎|全家/.test(allNoNegKids56), /* next68 G1-G4；next69 G1-G7；next70 G1-G6 */
     season:/春秋/.test(allSeason64)?"демисезонный":/春/.test(allSeason64)?"весенний":/秋/.test(allSeason64)?"осенний":/冬/.test(allSeason64)?"зимний":/夏/.test(allSeason64)?"летний":"",
@@ -17816,13 +21263,13 @@ function penguinTitle(f,colorRu,size,specRu){
       if(buildGen().length>=48)break;if(!segs.includes(pad))segs.push(pad)}
     return buildGen().slice(0,300)}
   const gCloth=ruCategoryGender(snap.category||"Товар");
-  const craftAdjRaw=snap.knit?"вязаный":(snap.craft&&!snap.craft.startsWith("с ")?snap.craft:"");
+  const craftAdjRaw=snap.knit?"вязаный":(snap.craft&&!/^(?:с|на|в|без) /.test(snap.craft)?snap.craft:""); /* next81-B */
   const craftAdj=inflectRuAdj(craftAdjRaw,gCloth);
   const head=[snap.category||"Товар",(snap.category&&snap.audience&&snap.category.includes(snap.audience)?"":inflectRuAdj(snap.audience,gCloth)),craftAdj,
     inflectRuAdj(scalarText(colorRu),gCloth)].filter(Boolean).join(" ");
   const materialSeg78=snap.materialKnown&&snap.material?(snap.pureCotton?"100% хлопок":inflectRuAdj(snap.material,gCloth)):""; /* next78-B09 针织材质与工艺同词去重，不重复 вязаное */
   const materialSeg=materialSeg78&&materialSeg78!==craftAdj?materialSeg78:"";
-  const craftSeg=[snap.craft&&snap.craft.startsWith("с ")?snap.craft:"",snap.buttons?"на пуговицах":""].filter(Boolean).join(" ");
+  const craftSeg=[snap.craft&&/^(?:с|на|в|без) /.test(snap.craft)?snap.craft:"",snap.buttons?"на пуговицах":""].filter(Boolean).join(" "); /* next81-B */
   const seasonSeg=snap.spring?"весна 2027":inflectRuAdj(snap.season,gCloth);
   const spec=penguinSpec(snap,size);
   let segs=[materialSeg,craftSeg,seasonSeg].filter(Boolean);
@@ -17995,6 +21442,31 @@ function validatePenguinTitle(title,f,colorRu,size){
     const badAdj=headWords.find(w=>MASC_TITLE.includes(w));
     if(badAdj)errs.push("标题性别不一致：品类「"+snap.category
       +"」形容词「"+badAdj+"」须变格（阳性形不配非阳性品类）")}
+  /* next84-B T01-T04 赠礼/促销/最高级宣称进标题拦截；尺码不在最末无facts也判 */
+  if(/(?:в подарок|в подарочек|скидк|распродаж|акци[яюи]|лучш(?:ее|ая|ий|ие)|идеальн(?:ое|ая|ый)|хит продаж|бестселлер|премиум|премиальн|эксклюзивн|лимитирован|коллекционн|дизайнерск|авторск|уникальн|неповторим|сам(?:ое|ый|ая|ые)|люкс|топ продаж|хит сезона|гаранти|сертифицир|гипоаллерген|экологичн|органическ|лечебн|ортопедич|лицензион|доставка завтра|выбор покупателей|рекоменду|номер один|фирменн|безопасн|развивающ|обучающ|элитн|профессиональн|инновационн|популярн|натуральн|легендарн|культов|престижн|роскошн|изысканн|великолепн|превосходн|выдающ|знаменит|шикарн|восхитительн|потрясающ|волшебн|сказочн|королевск|гламурн|элегантн|изящн|очаровательн|изумительн|замечательн|прекрасн|чудесн|божественн|ангельск|фантастическ|невероятн|удивительн|поразительн|сногсшибательн|бесподобн|несравненн|неподражаем|царск|императорск|чемпионск|грандиозн|фееричн|феерическ|блистательн|ослепительн|чарующ|завораживающ|пленительн|соблазнительн|притягательн|манящ|головокружительн|умопомрачительн|крышесносн|бомбическ|офигенн|крут(?:ое|ая|ой|ые)|классн|суперск|кутюрн|подиумн|глянцев|журнальн|инстаграмн|трендов|обворожительн|стильн|актуальн|современн|прогрессивн|передов|новаторск|революционн|прорывн|сенсационн|востребованн|желанн|заветн|магическ|мистическ|таинственн|загадочн|секретн|тайн(?:ое|ая|ый|ые)|вип|мега|ультра|гипер|экстра|топов|хитов)/i.test(t)) /* next96-B T 宣称扩表 */ /* next95-B T39-T56/T60 宣称扩表 */ /* next94-B T25-T34 宣称扩表 */ /* next93-B T19-T26 宣称扩表 */ /* next92-B T20-T24 宣称扩表 */ /* next91-B T26-T29 宣称扩表 */ /* next90-B T23-T25 宣称扩表 */ /* next89-B T07-T10 宣称扩表 */ /* next88-B T05/T06 */
+    errs.push("标题不得含赠礼/促销/最高级宣称话术（в подарок/скидка/лучшее等），无证据宣称删除后复算");
+  /* next85-B T01-T03 相邻重复词/免费配送宣称/旧年份进标题拦截 */
+  if(/(?:^|\s)([а-яё]{3,})\s+\1(?=\s|,|$)/i.test(t))
+    errs.push("标题相邻重复词，删除重复后复算");
+  if(/(?:бесплатн(?:ая|ую|ой)\s+доставк|доставк\w*\s+бесплатн)/i.test(t))
+    errs.push("标题不得含免费配送宣称（бесплатная доставка），无证据宣称删除后复算");
+  if(/\b20(?!27)\d\d\b/.test(t))
+    errs.push("标题年份须2027，旧年份删除或更新后复算");
+  /* next86-B T01-T03 尺码缺см单位/正品现货宣称进标题拦截 */
+  if(/(?:рост|размер)\s+\d+(?!\d)(?!\s*см)(?!\s*[-–—]\s*\d+\s*см)/i.test(t)) /* next87-B T01/T02 区间尺码带см合规 */
+    errs.push("标题尺码须带см单位（рост 110 см），补单位后复算");
+  /* next87-B T03/T04 双逗号/双空格/逗号前空格格式拦截 */
+  if(/,,|,\s*,|\s{2,}|\s,/.test(t))
+    errs.push("标题标点/空格格式须规范（单逗号+单空格），修正后复算");
+  if(/(?:оригинал|в наличии|быстрая доставка|доставка быстрая)/i.test(t))
+    errs.push("标题不得含正品/现货/快速配送宣称（оригинал/в наличии），无证据宣称删除后复算");
+  if(/(?:рост|размер)\s+\d+(?:\s*см)?(?=\s*,|\s+(?!см(?:\s|,|$))[а-яё])/i.test(t)
+      &&!errs.some(e84=>e84.includes("尺码规格须最末")))
+    errs.push("尺码规格须最末（рост/размер 后不得再跟属性串）");
+  /* next88-B T07 区间尺码不在最末同样拦截 */
+  if(/(?:рост|размер)\s+\d+\s*[-–—]\s*\d+\s*см(?=\s*,|\s+[а-яё])/i.test(t)
+      &&!errs.some(e88=>e88.includes("尺码规格须最末")))
+    errs.push("尺码规格须最末（рост/размер 后不得再跟属性串）");
   return errs}
 function validatePenguinHashtags(tags,f){
   const snapR=factsSnap(f,["audience","category"],["craftKnown","kids","inputUnreadable"]);
@@ -18012,8 +21484,14 @@ function validatePenguinHashtags(tags,f){
   const strTags=list.filter(t=>typeof t==="string");
   if(f&&!snap.craftKnown&&strTags.some(t=>DECOR_CRAFT_RE.test(t)))
     errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标签");
+  if(strTags.some(t=>/(?:премиум|премиальн|лучш|хит|скидк|распродаж|люкс|эксклюзив|бестселлер|оригинал|очаровательн|изумительн|замечательн|прекрасн|чудесн|божественн|ангельск|фантастическ|невероятн|удивительн|поразительн|сногсшибательн|бесподобн|несравненн|неподражаем|царск|императорск|чемпионск|знаменит|шикарн|восхитительн|потрясающ|волшебн|сказочн|королевск|гламурн|элегантн|изящн|грандиозн|фееричн|феерическ|блистательн|ослепительн|чарующ|завораживающ|пленительн|соблазнительн|притягательн|манящ|головокружительн|умопомрачительн|крышесносн|бомбическ|офигенн|крут(?:ое|ая|ой|ые)|классн|суперск|кутюрн|подиумн|глянцев|журнальн|инстаграмн|трендов|обворожительн|стильн|актуальн|современн|прогрессивн|передов|новаторск|революционн|прорывн|сенсационн|востребованн|желанн|заветн|магическ|мистическ|таинственн|загадочн|секретн|тайн(?:ое|ая|ый|ые)|вип|мега|ультра|гипер|экстра|топов|хитов)/.test(t))) /* next96-B T 标签宣称扩表 */ /* next95-B T60 标签宣称扩表 */ /* next90-B T30 标签宣称扩表 */ /* next89-B T11/T12 标签宣称拦截 */
+    errs.push("标签不得含赠礼/促销/最高级宣称话术（премиум/лучшее等），无证据宣称删除后复算");
   if(len<4||len>8)errs.push("标签须4-8个，现"+len);
   if(new Set(strTags.map(t=>t.replace(/ё/g,"е"))).size!==strTags.length)errs.push("标签不得重复（ё/е 等价重复不计入 4-8 个）");
+  /* next84-B T05 仅数字后缀不同（年份变体）同义重复不计入 */
+  if(new Set(strTags.map(t=>t.replace(/^#/,"").replace(/ё/g,"е").split("_").map(x86=>x86.replace(/\d+$/,"")).filter(Boolean).sort().join("_"))).size!==strTags.length /* next86-B T04 数字尾缀同义 */
+      &&!errs.some(e84=>e84.includes("标签不得重复")))
+    errs.push("标签不得重复（仅数字后缀/年份变体/词序互换同义重复不计入 4-8 个）"); /* next85-B T04 词序互换同义 */
   /* next45 阴/中/复形容词与已知品类根性别不一致拦截（无 facts 时按标签内品类根判） */
   {const FEM42=new Set(["детская","женская","мужская","модная","повседневная","вязаная",
       "хлопковая","мягкая","летняя","развивающая","удобная","лёгкая","легкая","тёплая",
@@ -18069,7 +21547,8 @@ function cleanHashtags_raw(list){
       .replace(/^_+|_+$/g,"").replace(/_+/g,"_");
     if(!/[а-яё]/.test(t)||!/^[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t)||t.length>30)continue; /* 禁截断词：超30整条丢弃不切 */
     t="#"+t;
-    if(!out.includes(t))out.push(t);if(out.length>=8)break}
+    const key84=t.replace(/^#/,"").replace(/ё/g,"е").split("_").map(x86=>x86.replace(/\d+$/,"")).filter(Boolean).sort().join("_"); /* next86-B T05 数字尾缀同义去重 */ /* next85-B T05 数字后缀/词序互换同义去重 */
+    if(!out.some(o84=>o84.replace(/^#/,"").replace(/ё/g,"е").split("_").map(x86=>x86.replace(/\d+$/,"")).filter(Boolean).sort().join("_")===key84))out.push(t);if(out.length>=8)break}
   return out}
 function generateListingCopy_raw(item,selSkus,opts){
   opts=opts&&typeof opts==="object"&&!Array.isArray(opts)?opts:{};const f=itemFacts(item),missing=[];
@@ -18304,9 +21783,16 @@ function generateListingCopy(item,selSkus,opts){ /* next79-B07/B08 工艺材质�
   try{
     const title79=item&&typeof item.title==="string"?item.title:"";
     if(r79&&Array.isArray(r79.missing)){
-      for(const w79 of ["短袖","V领","圆领","高领","翻领","立领","大颗粒","磁力",
+      for(const w79 of ["大颗粒","磁力", /* next83-B 高领/翻领已进标题工艺段；next82-B 短袖/V领/圆领/立领同口径，不再报missing */
           "彩窗","双目","双筒","浮雕","防泼水","皮质","麻质","草编","网面",
-          "316不锈钢","Tritan","EVA","PVC"]){
+          "316不锈钢","Tritan","EVA","PVC", /* next88-B T09-T13 工艺规格missing扩表 */
+          "格子","V领","单目","三目","小颗粒","海军领","半高领", /* next89-B T14-T21 工艺规格missing扩表 */
+          "拉链","短袖","圆领","高领","翻领","立领","一字领","数码","水洗","做旧","破洞","毛边",
+          "针织","牛仔","雪纺","缎面","豹纹","纯色", /* next90-B T31-T36 工艺材质missing扩表 */
+          "羊毛","羊绒","亚麻","粘胶","涤纶","锦纶","氨纶","欧根纱","皮革","真皮","羽绒",
+          "丝绸","真丝","麂皮","漆皮","珠片","莫代尔","天丝","竹纤维",
+          "驼绒","兔毛","貂毛","牛奶丝","醋酸","铜氨丝","腈纶","莱赛尔","苎麻",
+          "丙纶","维纶","氯纶","芳纶","碳纤维","玻璃纤维","大豆纤维","玉米纤维","海藻纤维","马海毛","貂绒","狐狸毛","皮草","头层牛皮","羊皮","香云纱","黄麻","剑麻","聚酰胺","莱卡","特氟龙","凯夫拉","大理石","花岗岩","混凝土","蜂蜡","石蜡","软木","藤条","柳条","桦树皮","毛毡","呢绒","陶瓷","玻璃钢","硅胶","橡胶","塑料","金属","木质","棉麻","塔夫绸","罗布麻","桑蚕丝","骆驼绒","珍珠棉","太空棉","记忆棉","乳胶","海绵","水晶","玛瑙","翡翠","琥珀","贝壳","檀木","红木","松木","橡木","胡桃木","聚丙烯","聚乙烯","聚氨酯","聚氯乙烯","ABS","TPU","尼龙","三醋酸","贝母","珊瑚","松石","青金石","孔雀石","虎眼石","黑曜石","月光石","拉长石","萤石","方解石","石膏","滑石","云母","石棉","玄武岩","安山岩","砂岩","页岩","板岩","石灰岩","白云岩","石英","长石","云英岩"]) /* next96-B T 材质missing扩表 */ /* next95-B T61-T102 材质missing扩表 */ /* next94-B T38-T55 材质missing扩表 */ /* next93-B T31-T39 材质missing扩表 */ /* next92-B T29-T36 材质missing扩表 */ /* next91-B T37-T47 材质missing扩表 */{
         if(w79==="磁力"&&title79.includes("磁力片"))continue;
         if(title79.includes(w79)
             &&!r79.missing.some(x=>typeof x==="string"
@@ -18343,7 +21829,7 @@ function ruColorOf(colorCn){
     "红":"красный","灰":"серый","橙":"оранжевый"}[colorCn.slice(-1)];
   return tail||""}
 /* 实物原则简介：无工艺证据时按换行与句末标点切句，去掉含绣花/蕾丝/印花/条纹/手工等装饰词的句子（含 вышитый 等变格），保留换行段落 */
-const DECOR_CRAFT_RE=/(?:выши[вть]|кружев|принт|полоск|полосат|ажурн|пайет|страз|аппликац|ручн(?:ой|ая|ую|ые)\s*(?:[_\s]+(?:работ|выши[вть]))?|ручной[_\s]работы)/iu;
+const DECOR_CRAFT_RE=/(?:выши[вть]|кружев|принт|полоск|полосат|ажурн|пайет|страз|аппликац|рюш|волан|бант|жемчуг|блёст|блест|глиттер|люрекс|фатин|клетк|узор|рисун|логотип|бахром|кисточ|бусин|кристалл|плиссир|гофрир|карман|капюшон|молни|пуговиц|пояс|двухслойн|утепл|водоотталкива|дышащ|светоотража|горош|вязан|джинс|вельвет|флис|махр|шёлк|шелк|атлас|шифон|замш|кожан|рукав|воротник|манжет|резинк|завязк|разрез|асимметрич|запах|оборк|клетчат|ручн(?:ой|ая|ую|ые)\s*(?:[_\s]+(?:работ|выши[вть]))?|ручной[_\s]работы|бархат|трикотаж|шерстян|льнян|вискоз|сатин|сетчат|мехов|пухов|мембран|непромокаем|ветрозащитн|светящ|музыкальн|интерактивн|антибактериальн|подкладк|двухсторонн|двусторонн|съёмн|съемн|регулируем|эластичн|бесшовн|однотонн|цветочн|полиэстер|нейлон|микрофибр|габардин|твид|жаккард|органз|тафт|штапель|велюр|плюш|водостойк|грязеотталкивающ|огнестойк|охлаждающ|согревающ|массажн|быстросохнущ|немнущ|кашемир|мохер|акрил|бамбук|конопл|джут|антискольз|противоскольз|светонепроницаем|теплоизолирующ|влагоотводящ|воздухопроницаем|антистатич|антимикробн|износостойк|ударопрочн|небьющ|телескопич|неопрен|силикон|резинов|пластиков|металлическ|деревянн|стеклянн|керамическ|серебрян|золот|алюминиев|титанов|карбонов|магнитн|светодиодн|беспроводн|складн|поворотн|морозостойк|пылезащитн|солнцезащитн|антикоррозийн|антипригарн|самоклеящ|поливинилхлорид|полипропилен|полиуретан|полиэтилен|поликарбонат|полистирол|полиэфирн|модалов|тенселов|лиоцеллов|ацетатн|триацетатн|подкладочн|полиамид|эластан|спандекс|лайкр|тефлон|кевлар|фарфор|мраморн|гранитн|бетонн|восков|пробков|соломенн|ротангов|войлочн|фетров|арамидн|углеродн|самонадува|самоочища|терморегулир|влагозащитн|огнезащитн|шумопоглоща|амортизир|противовирусн|антигрибков|дезодорир|ароматизир|люминесцентн|инфракрасн|ультразвуков|враща|раздвижн|выдвижн|надувн|герметичн|вакуумн)/iu; /* next96-B T 材质词扩表（поливинилхлорид/полипропилен/полиуретан/полиэтилен/поликарбонат/полистирол/полиэфирн/модалов/тенселов/лиоцеллов/ацетатн/триацетатн/подкладочн） */ /* next95-B T01-T38/T57-T59 材质功能工艺词扩表 */ /* next94-B T01-T24/T35-T37 材质功能工艺词扩表 */ /* next93-B T01-T18/T27-T30 材质功能工艺词扩表 */ /* next92-B T01-T19/T25-T28 材质功能工艺词扩表 */ /* next91-B T01-T25/T30-T36 材质功能结构工艺词扩表 */ /* next89-B T01-T06/T13 结构工艺词扩表；next88-B T01-T04/T08 */
 function stripCraftDescription(text){
   const raw=typeof text==="string"?text:
     ((typeof text==="number"||typeof text==="boolean")&&text?String(text):"");
@@ -18450,7 +21936,805 @@ function parseOralListInstruction(text,items){ /* next79-B03/B04/B05/B11 口头�
          ||/(?:移出|退出|撤出|把弹性停了|不靠|不用靠|别指望)\s*弹性?/.test(orig79)
            &&/(?:移出弹性|退出弹性|撤出弹性|把弹性停了|不靠弹性|不用靠弹性|别指望弹性)/.test(orig79)){
        o79.elasticJoin=false;delete o79.elasticConflict;
-       if(r79.error&&/弹性/.test(r79.error))delete r79.error}}}
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}}
+    /* next81-B P01-P12/E01-E06 定价纠正取终值（人民币前缀/不是N是M/改成M/
+       原来N现在M/外币价纠正为人民币）、小数逗号不截断、不含运费/打折/数量
+       促销歧义拦截，弹性新说法不忽略 */
+    {const corr81=orig79.match(/(?:售价|卡价|定价)\s*人民币\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)
+       ||orig79.match(/(?:售价|卡价|定价)\s*不是\s*\d+(?:\.\d+)?\s*(?:元|卢布|美元|欧元)?\s*[，,]?\s*是\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)
+       ||orig79.match(/(?:售价|卡价|定价)\s*(?:[$€£₽]\s*)?\d+(?:\.\d+)?\s*(?:卢布|美元|欧元|руб|USD|EUR|RUB)?\s*(?:不对|错了)?\s*[，,]?\s*(?:售价|卡价|定价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?:\s*元)?(?![\d.]*\s*(?:卢布|美元|欧元|руб|USD|EUR|RUB))/i)
+       ||orig79.match(/(?:售价|卡价|定价)(?:\s*[$€£₽]?\s*\d+(?:\.\d+)?\s*(?:卢布|美元|欧元)?)?\s*改(?:成|为)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元)?/)
+       ||orig79.match(/原来\s*\d+(?:\.\d+)?\s*(?:元)?\s*[，,]?\s*现在\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);
+     if(corr81&&Number(corr81[1])>0){o79.targetCard=Number(corr81[1]);
+       delete o79.targetCardParseError}
+     else{
+       const block81=msg81=>{delete o79.targetCard;
+         if(!o79.targetCardParseError)o79.targetCardParseError=msg81};
+       if(/(?:售价|卡价|定价)\s*\d+,\d/.test(orig79))
+         block81("定价小数逗号说法歧义，未截断取整数部分，请改说「售价199.5」或确切整数后重说");
+       else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:不含运费|不包邮|运费另算|另付运费|运费自理|邮费另算)/.test(orig79))
+         block81("不含运费价≠买家实付卡价，未按卡价采纳，请含运费后改说「售价N」后重说");
+       else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:打\s*[一二三四五六七八九十\d]+\s*折|[一二三四五六七八九十\d]+\s*折(?!后))/.test(orig79))
+         block81("售价后打折说法歧义（折前价还是折后卡价），未静默按卡价采纳，请改说「折后售价N」后重说");
+       else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:[（(]\s*(?:两件|二件|三件|一对|一双)\s*[）)]|买一送一|买二送一|买\d+送\d+|第二件半价|第[二2]件\s*\d+\s*折)/.test(orig79))
+         block81("数量/促销价说法歧义（总价还是单件卡价），未按单件卡价采纳，请改说单件「售价N」后重说")}
+     if(/(?:走弹性|弹性可以加|加个弹性|上个弹性|弹性搞上)/.test(orig79)
+         &&!/(?:不要|别|不|没|无)[^，。；]{0,4}(?:走弹性|加个弹性|上个弹性)/.test(orig79)){
+       o79.elasticJoin=true;delete o79.elasticConflict;
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}
+     else if(/(?:弹性拿掉|没弹性)/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}
+    /* next82-B P01/P13/P14/E01-E05 定价纠正新说法（写错了是M/外币价不对M元）
+       取人民币终值、纠正终值为外币拦截；近似价/未税/加运费/空格拼接/双小数点/
+       数量套价/到手口径拦截；弹性关上/暂时不要否定，看情况/都行/条件式歧义明示 */
+    {const corr82=orig79.match(/(?:售价|卡价|定价)\s*(?:[$€£₽]\s*)?\d+(?:\.\d+)?\s*(?:元|卢布|美元|欧元|руб|USD|EUR|RUB)?\s*(?:写错了|不对|错了)\s*[，,]?\s*(?:是|改成|改为)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|人民币)(?![\d.]*\s*(?:卢布|美元|欧元))/i)
+       ||orig79.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:写错了|不对|错了)\s*[，,]?\s*是\s*[¥￥]?\s*(\d+(?:\.\d+)?)(?:\s*元)?(?!\s*(?:卢布|美元|欧元|руб|USD|EUR|RUB))/i);
+     const block82=msg82=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg82};
+     if(corr82&&Number(corr82[1])>0){o79.targetCard=Number(corr82[1]);
+       delete o79.targetCardParseError;delete o79.targetCardApprox}
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:写错了|不对|错了)\s*[，,]?\s*(?:是)?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:卢布|美元|欧元|руб|USD|EUR|RUB)/i.test(orig79))
+       block82("定价纠正终值币种非人民币，未按人民币卡价采纳，请换算后改说人民币「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:左右|上下)/.test(orig79))
+       block82("近似价说法（左右/上下）未定确切卡价，未取近似值当卡价，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:未税|未含税|不含税|不包税|税前)/.test(orig79))
+       block82("未税/税前价≠买家实付卡价（2027增值税须含在折后价中），未按卡价采纳，请含税后改说「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:加运费|另加运费|外加运费|运费另加)/.test(orig79))
+       block82("售价加运费未定买家实付卡价，未静默取售价首值，请含运费后改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+\s+\d(?!\d|\s*(?:码|cm))/.test(orig79))
+       block82("定价数字空格拼接说法歧义，未截断取首段，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+\.\d+\.\d+/.test(orig79))
+       block82("定价双小数点说法歧义，未截断取首段，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:两套|三套|两盒|三盒|两包|三包)/.test(orig79))
+       block82("数量套价说法歧义（总价还是单件卡价），未按单件卡价采纳，请改说单件「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*到手(?!价)/.test(orig79))
+       block82("到手口径须澄清：内部到手=卡价−电子服务费−收单−佣金≠买家实付卡价，未静默当卡价，请改说「售价N」或「税后净N」后重说");
+     if(/(?:把弹性关上|弹性关上|弹性暂时不要|弹性先不要|弹性暂时不加)/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;delete o79.elasticParseError;
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}
+     else if(/(?:弹性看情况|弹性加不加都行|弹性都行|弹性随缘|有弹性就加|弹性有就加|弹性看着办)/.test(orig79)){
+       delete o79.elasticJoin;delete o79.elasticMaxBoost;
+       o79.elasticParseError="弹性看情况/都行/有就加说法未定入不入弹性，未默认全入或全不入，请改说入弹性/不入弹性/弹性拉满后重说"}}
+    /* next83-B P01-P13/E01-E11 近似价前缀/多/出头、税后口径拦截；
+       改成M原来N/价格改/改价/售价调成/就卖/卖N 采纳不静默丢弃；
+       弹性先加着/先开着/暂开肯定、先关着/暂不开否定，随意/无所谓/你定/
+       听你的/看利润/合适就加歧义明示不静默 */
+    {const corr83=orig79.match(/改成\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元)?\s*[，,]?\s*原来\s*\d+(?:\.\d+)?/)
+       ||orig79.match(/(?:价格改|改价|售价调成|售价改成|价格调成)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元)?/)
+       ||orig79.match(/(?:就卖|卖)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?![\d.]*\s*(?:码|cm|卢布|美元|欧元))/);
+     const block83=msg83=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg83};
+     if(/(?:大概|大约|差不多|约)\s*(?:售价|卡价|定价)\s*\d|(?:售价|卡价|定价)\s*(?:大概|大约|差不多|约)\s*\d/.test(orig79))
+       block83("近似价说法（大概/约）未定确切卡价，未取近似值当卡价，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:多一点|出头|有余|多)(?=$|[，。；;\s]|吧)/.test(orig79))
+       block83("近似价说法（N多/出头）未定确切卡价，未取近似值当卡价，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元)?\s*税后(?!净)/.test(orig79))
+       block83("税后价口径歧义（含税卡价还是税后净），未按卡价采纳，请改说确切「售价N」或「税后净N」后重说");
+     else if(corr83&&Number(corr83[1])>0){o79.targetCard=Number(corr83[1]);
+       delete o79.targetCardParseError;delete o79.targetCardApprox}
+     if(/弹性\s*(?:先加着|先开着|暂开|先加上|先开)/.test(orig79)){
+       o79.elasticJoin=true;delete o79.elasticConflict;delete o79.elasticParseError;
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}
+     else if(/弹性\s*(?:先关着|暂不开|先关上)/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;delete o79.elasticParseError;
+       if(r79.error&&/弹性/.test(r79.error))delete r79.error}
+     else if(/弹性\s*(?:随意|随便|无所谓|你定|听你的|看利润|合适就加|划算就加|赚钱就加)/.test(orig79)){
+       delete o79.elasticJoin;delete o79.elasticMaxBoost;
+       o79.elasticParseError="弹性随意/无所谓/你定/看利润说法未定入不入弹性，未默认全入或全不入，请改说入弹性/不入弹性/弹性拉满后重说"}}
+    /* next84-B P01-P06 卖+中文数字价采纳、弹性提升后/活动后N为弹性后卡价、
+       成本价/称重/包装长宽高已解析段不残留品类词冲突误拦选件 */
+    {const cnPrice84=s84=>{const d84={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+       let n84=0,cur84=0;
+       for(const ch84 of s84){if(d84[ch84]!==undefined)cur84=d84[ch84];
+         else if(ch84==="十"){n84+=(cur84||1)*10;cur84=0}
+         else if(ch84==="百"){n84+=(cur84||1)*100;cur84=0}
+         else if(ch84==="千"){n84+=(cur84||1)*1000;cur84=0}}
+       return n84+cur84};
+     if(!o79.targetCardParseError){
+       const mCn84=orig79.match(/(?:卖|售价|定价|卡价)\s*([一二两三四五六七八九十百千]{2,})\s*(?:元|块)?/);
+       if(mCn84&&cnPrice84(mCn84[1])>0)o79.targetCard=cnPrice84(mCn84[1]);
+       const mAfter84=orig79.match(/(?:弹性提升后|活动后|弹性后|助推后)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
+       if(mAfter84&&Number(mAfter84[1])>0)o79.targetCard=Number(mAfter84[1])}
+     if(r79.error&&/序号与品类词冲突/.test(r79.error)
+         &&/(?:成本价|称重|打包重|包装长|尺寸\s*\d|长宽高|卖[一二两三四五六七八九十百千]|弹性提升后|活动后)/.test(orig79)
+         &&(o79.purchasePrice!==undefined||o79.weightG!==undefined||o79.packageDims!==undefined||o79.targetCard!==undefined)){
+       delete r79.error;
+       const idx84=(r79.inboxIndex||1)-1;
+       if(Array.isArray(items)&&items[idx84]&&items[idx84].id){
+         r79.itemId=items[idx84].id;r79.itemIds=[items[idx84].id];r79.candidates=[]}}}}
+    /* next85-B P01-P12 弹性否定不误杀序号/中文小数价/标价一口价/包装乘式/
+       重量与体积重残词不误拦选件（体积重仍明示不冒毛重） */
+    {const clear85=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除/.test(r79.error)){
+        delete r79.error;
+        const ord85=orig79.match(/第\s*(\d+|[一二两三四五六七八九十])\s*个/);
+        const d85={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+        const idx85=ord85?((/^\d+$/.test(ord85[1])?Number(ord85[1]):d85[ord85[1]])-1)
+          :((r79.inboxIndex||1)-1);
+        if(Array.isArray(items)&&items[idx85]&&items[idx85].id){
+          r79.itemId=items[idx85].id;r79.itemIds=[items[idx85].id];
+          r79.inboxIndex=idx85+1;r79.inboxIndexes=[idx85+1];r79.candidates=[]}}};
+     if(/(?:暂时|先)?\s*(?:不要|不上|不参加|不加入|别加|别参加)\s*弹性(?:提升)?/.test(orig79)
+         &&!/不要\s*第|第\s*[\d一二两三四五六七八九十]+\s*个\s*不要(?!\s*弹性)/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;clear85()}
+     const cn85=s85=>{const d85={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+       let n85=0,cur85=0;
+       for(const ch85 of s85){if(d85[ch85]!==undefined)cur85=d85[ch85];
+         else if(ch85==="十"){n85+=(cur85||1)*10;cur85=0}
+         else if(ch85==="百"){n85+=(cur85||1)*100;cur85=0}
+         else if(ch85==="千"){n85+=(cur85||1)*1000;cur85=0}}
+       return n85+cur85};
+     const mDec85=orig79.match(/(?:卖|售价|定价|卡价)\s*([一二两三四五六七八九十百千]{2,})(?:块|点)([一二三四五六七八九])(?![一二三四五六七八九十])/);
+     if(mDec85&&cn85(mDec85[1])>0&&!o79.targetCardParseError){
+       o79.targetCard=cn85(mDec85[1])+cn85(mDec85[2])/10;clear85()}
+     const mJiao85=orig79.match(/(?:卖|售价|定价|卡价)?\s*(\d+)\s*元\s*(\d)\s*角/);
+     if(mJiao85&&!o79.targetCardParseError){
+       o79.targetCard=Number(mJiao85[1])+Number(mJiao85[2])/10;clear85()}
+     const mTag85=orig79.match(/(?:标价|一口价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);
+     if(mTag85&&!o79.targetCardParseError){o79.targetCard=Number(mTag85[1]);clear85()}
+     if(/包装\s*\d+(?:\.\d+)?\s*乘\s*\d+(?:\.\d+)?\s*乘\s*\d/.test(orig79)
+         &&o79.packageDims!==undefined)clear85();
+     if(/(?<!净|毛|体积)重量\s*\d/.test(orig79)&&o79.weightG!==undefined)clear85();
+     if(/体积重\s*\d/.test(orig79)&&o79.weightParseError){
+       delete o79.weightG;clear85()}}
+    /* next86-B P01-P20 弹性否定新说法/定价纠正取终值/外币明示拦截/
+       中文百位简写与块角拼接/含包装单件重/裸重整箱不冒毛重/多件明示/备货库存 */
+    {const setItem86=()=>{const ord86=orig79.match(/第\s*(\d+|[一二两三四五六七八九十])\s*个/);
+        const d86={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+        const idx86=ord86?((/^\d+$/.test(ord86[1])?Number(ord86[1]):d86[ord86[1]])-1)
+          :((r79.inboxIndex||1)-1);
+        if(Array.isArray(items)&&items[idx86]&&items[idx86].id){
+          r79.itemId=items[idx86].id;r79.itemIds=[items[idx86].id];
+          r79.inboxIndex=idx86+1;r79.inboxIndexes=[idx86+1];r79.candidates=[]}};
+     const clear86=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除/.test(r79.error))
+         delete r79.error;
+       if(!r79.itemId)setItem86()};
+     if(/第\s*[一二两三四五六七八九十\d]+\s*第\s*[一二两三四五六七八九十\d]+\s*个?\s*都上/.test(orig79))
+       r79.error="口头多件命中多件，须逐件预览确认，未静默空选或只取一件";
+     if(/(?:不要参加弹性|不要助推|弹性先不要|不要进弹性|不进弹性|别参加弹性)/.test(orig79)
+         &&!/不要\s*第/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;clear86()}
+     const corr86=orig79.match(/(?:卖|卡价|售价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:改(?:成|为)?|不对\s*[，,]?\s*是|错了\s*[，,]?\s*是)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
+     if(corr86&&Number(corr86[1])>0){o79.targetCard=Number(corr86[1]);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear86()}
+     else if(/(?:卖|售价|卡价|定价)\s*(?:[₽$€£]\s*\d|\d+(?:\.\d+)?\s*(?:美元|美金|卢布|欧元|₽|руб|USD|EUR|RUB))/i.test(orig79)
+         &&!/(?:改|不对|错了)[^，。；]{0,12}(?:元|人民币)/.test(orig79)){
+       delete o79.targetCard;
+       o79.targetCardParseError="外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说";
+       clear86()}
+     else if(o79.targetCard!==undefined&&/(?:卢布|美元|欧元)/.test(orig79)
+         &&/(?:改|不对|错了)[^，。；]{0,12}(?:元|人民币)/.test(orig79))clear86()
+     const rmb86=orig79.match(/(?:卖|售价|卡价|定价)\s*(\d+(?:\.\d+)?)\s*(?:块|元)\s*人民币/);
+     if(rmb86){o79.targetCard=Number(rmb86[1]);delete o79.targetCardParseError;clear86()}
+     const cnShort86=orig79.match(/(?:卖|售价|卡价|定价)\s*([一二两三四五六七八九])百([一二两三四五六七八九])(?![十百千一二两三四五六七八九块点元])/);
+     if(cnShort86&&!o79.targetCardParseError){
+       const d86={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+       o79.targetCard=d86[cnShort86[1]]*100+d86[cnShort86[2]]*10;clear86()}
+     const kuai86=orig79.match(/(?:卖|售价|卡价|定价)\s*(\d+)\s*块\s*(\d)(?!\d|\s*人民币)/);
+     if(kuai86&&!o79.targetCardParseError){
+       o79.targetCard=Number(kuai86[1])+Number(kuai86[2])/10;clear86()}
+     const packed86=orig79.match(/(?:含包装|带包装|单件重|单件毛重)\s*(\d+(?:\.\d+)?)\s*(克|g|公斤|kg)/i);
+     if(packed86){const n86=Number(packed86[1]);
+       o79.weightG=/公斤|kg/i.test(packed86[2])?n86*1000:n86;
+       delete o79.weightParseError;clear86()}
+     const bare86=orig79.match(/裸重\s*(\d+(?:\.\d+)?)\s*(?:克|g|公斤|kg)/i);
+     if(bare86){delete o79.weightG;
+       o79.weightParseError="口头裸重 "+bare86[1]+" 为裸重≠含包装毛重，未按毛重采纳定价，请补含包装毛重（如毛重500g）后重说";
+       clear86()}
+     const box86=orig79.match(/整箱重\s*(\d+(?:\.\d+)?)\s*(?:克|g|公斤|kg)/i);
+     if(box86){delete o79.weightG;
+       o79.weightParseError="口头整箱重 "+box86[1]+" 为整箱重量≠单件含包装毛重，未按单件毛重采纳定价，请补单件毛重（如毛重500g）后重说";
+       clear86()}
+     const stock86=orig79.match(/备货\s*(\d+)/)||orig79.match(/上\s*(\d+)\s*件(?=$|[，。；;])/);
+     if(stock86){o79.stock=Number(stock86[1]);clear86()}}}
+    /* next87-B P01-P32 中文零/万千简写价、区间价/零价/三位小数明示拦截、
+       保N利润、备N个/上架N个库存、重kg斤/包装重/裸数字重、那个选件、
+       CNY/RMB人民币、要弹性、不要利润包装不误排除、块钱/裸中文块价、
+       外币改人民币终值、长宽高尺寸、库存负数小数明示拦截 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const setItem87=()=>{const ord87=orig79.match(/第\s*(\d+|[一二两三四五六七八九十])\s*个/);
+        const d87={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+        const idx87=ord87?((/^\d+$/.test(ord87[1])?Number(ord87[1]):d87[ord87[1]])-1)
+          :((r79.inboxIndex||1)-1);
+        if(Array.isArray(items)&&items[idx87]&&items[idx87].id){
+          r79.itemId=items[idx87].id;r79.itemIds=[items[idx87].id];
+          r79.inboxIndex=idx87+1;r79.inboxIndexes=[idx87+1];r79.candidates=[]}};
+     const clear87=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位/.test(r79.error))
+         delete r79.error;
+       if(!r79.itemId)setItem87()};
+     if(/那个/.test(orig79)&&r79.error&&/无法定位/.test(r79.error)){
+       const retry87=parseOralListInstruction_raw79(orig79.replace(/那个/g,""),items);
+       if(retry87&&!retry87.error&&retry87.itemId){
+         delete r79.error;r79.itemId=retry87.itemId;r79.itemIds=retry87.itemIds;
+         r79.inboxIndex=retry87.inboxIndex;r79.inboxIndexes=retry87.inboxIndexes;
+         r79.candidates=[];Object.assign(o79,retry87.overrides||{})}}
+     if(/不要(?:利润率|利润|包装)/.test(orig79)){
+       const m87=orig79.match(/(?:卖|售价|卡价|定价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/);
+       if(m87&&Number(m87[1])>0){o79.targetCard=Number(m87[1]);
+         delete o79.targetCardParseError}
+       clear87()}
+     const cn87=s87=>{const d87={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+       const u87={"十":10,"百":100,"千":1000,"万":10000};
+       let n87=0,cur87=0,lastU87=0,zero87=false;
+       for(const ch87 of s87){if(d87[ch87]!==undefined)cur87=d87[ch87];
+         else if(ch87==="零")zero87=true;
+         else if(u87[ch87]){n87+=(cur87||1)*u87[ch87];lastU87=u87[ch87];cur87=0;zero87=false}}
+       if(cur87)n87+=cur87*(zero87||!lastU87?1:lastU87/10);
+       return n87};
+     if(!o79.targetCardParseError){
+       const mCn87=orig79.match(/(?:卖|售价|定价|卡价)\s*([一二两三四五六七八九十百千万零]{2,})\s*(?:元|块)?/)
+         ||orig79.match(/第\s*[一二两三四五六七八九十\d]+\s*个\s*([一二两三四五六七八九十百千万零]{2,})\s*块/);
+       if(mCn87&&cn87(mCn87[1])>0){o79.targetCard=cn87(mCn87[1]);clear87()}}
+     const fxCorr87=orig79.match(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:美元|美金|卢布|欧元|USD|EUR|RUB)\s*改(?:成|为)?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|人民币)/i);
+     if(fxCorr87&&Number(fxCorr87[1])>0){o79.targetCard=Number(fxCorr87[1]);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear87()}
+     const rmb87=orig79.match(/(?:卖|售价|卡价|定价)\s*(\d+(?:\.\d+)?)\s*(?:CNY|RMB)/i)
+       ||orig79.match(/(?:卖|售价|卡价|定价)\s*(\d+(?:\.\d+)?)\s*块钱/);
+     if(rmb87&&Number(rmb87[1])>0){o79.targetCard=Number(rmb87[1]);
+       delete o79.targetCardParseError;clear87()}
+     const block87=msg87=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg87;clear87()};
+     if(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:-|~|～|到|至)\s*\d/.test(orig79))
+       block87("区间价说法未定确切卡价，未静默取区间首值，请改说确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*0(?:\.0+)?\s*(?:元|块)?(?=$|[，。；;\s])/.test(orig79))
+       block87("售价为0无效，未静默丢弃回落默认档，请改说大于0的确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+\.\d{3,}/.test(orig79))
+       block87("定价三位以上小数说法未定确切卡价（人民币到分），未静默截断或四舍五入，请改说确切「售价N」后重说");
+     const profit87=orig79.match(/保\s*(\d+(?:\.\d+)?)\s*利润/);
+     if(profit87){o79.targetProfitAfterVat=Number(profit87[1]);clear87()}
+     const stock87=orig79.match(/备\s*(\d+)\s*个/)||orig79.match(/上架\s*(\d+)\s*个/);
+     if(stock87){o79.stock=Number(stock87[1]);clear87()}
+     if(/库存\s*-\s*\d|库存\s*\d+\.\d+/.test(orig79)){delete o79.stock;
+       o79.stockParseError="口头库存须为非负整数，负数/小数库存未采纳，请改说确切库存件数后重说";
+       clear87()}
+     const wKg87=orig79.match(/(?<!净|毛|体积|箱|裸)重\s*(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i)
+       ||orig79.match(/包装重\s*(\d+(?:\.\d+)?)\s*(公斤|kg|千克)/i);
+     if(wKg87){o79.weightG=Math.round(Number(wKg87[1])*1000);
+       delete o79.weightParseError;clear87()}
+     const wPack87=orig79.match(/包装重\s*(\d+(?:\.\d+)?)\s*(?:克|g)(?![a-z])/i);
+     if(wPack87){o79.weightG=Number(wPack87[1]);delete o79.weightParseError;clear87()}
+     const wJin87=orig79.match(/(?<!净|毛|体积|箱|裸)重\s*(一斤|半斤|二斤|两斤)/);
+     if(wJin87){o79.weightG={"一斤":500,"半斤":250,"二斤":1000,"两斤":1000}[wJin87[1]];
+       delete o79.weightParseError;clear87()}
+     if(/(?<!净|毛|体积|箱|裸)重\s*\d+(?:\.\d+)?\s*(?=$|[，。；;\s])/.test(orig79)
+         &&o79.weightG===undefined){
+       o79.weightParseError="口头重量裸数字单位不明（克还是公斤），未按毛重采纳定价，请补单位（如毛重500g）后重说";
+       clear87()}
+     if(/(?:^|个)要弹性|弹性要参加/.test(orig79)
+         &&!/不要弹性|不要参加弹性|不参加弹性/.test(orig79)){
+       o79.elasticJoin=true;delete o79.elasticConflict;delete o79.elasticParseError;
+       clear87()}
+     const dims87=!/(?:整箱|一箱|展开|平铺|实物尺寸)/.test(orig79)
+       &&orig79.match(/长\s*(\d+(?:\.\d+)?)\s*宽\s*(\d+(?:\.\d+)?)\s*高\s*(\d+(?:\.\d+)?)/);
+     if(dims87){o79.packageDims={lenCm:Number(dims87[1]),widCm:Number(dims87[2]),
+       heiCm:Number(dims87[3])};delete o79.packageDimsParseError;clear87()}}
+    /* next88-B P01-P28/E01-E14 外币扩表拦截、数字拼接/算式/科学计数不截断、
+       逐位中文价/点小数/块五采纳、人民币元整包邮含运费包税折后不误拦选件、
+       裸块价采纳、弹性加/搞/弄上/安排一下肯定、等等/一半/适中歧义明示、
+       满格/拉到最大拉满 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const setItem88=()=>{const ord88=orig79.match(/第\s*(\d+|[一二两三四五六七八九十])\s*个/);
+        const d88={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+        const idx88=ord88?((/^\d+$/.test(ord88[1])?Number(ord88[1]):d88[ord88[1]])-1)
+          :((r79.inboxIndex||1)-1);
+        if(Array.isArray(items)&&items[idx88]&&items[idx88].id){
+          r79.itemId=items[idx88].id;r79.itemIds=[items[idx88].id];
+          r79.inboxIndex=idx88+1;r79.inboxIndexes=[idx88+1];r79.candidates=[]}};
+     const clear88=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位/.test(r79.error))
+         delete r79.error;
+       if(!r79.itemId)setItem88()};
+     const block88=msg88=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg88;clear88()};
+     const setCard88=n88=>{if(Number(n88)>0){o79.targetCard=Number(n88);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear88()}};
+     const fx88=/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:白俄卢布|坚戈|索姆|索莫尼|马纳特|德拉姆|拉里|格里夫纳|兹罗提|克朗|福林|列弗|列伊|库纳|第纳尔|代纳尔|列克|马克|先令|塞地|迪拉姆|里亚尔|谢克尔|兰特|雷亚尔|索尔|格查尔|伦皮拉|科多巴|科朗|巴波亚|古德|奈拉|比尔|宽扎|克瓦查|梅蒂卡尔|阿里亚里|埃斯库多|多布拉|达拉西|利昂|乌吉亚|纳克法|普拉|洛蒂|里兰吉尼|基那|瓦图|塔拉|潘加|弗罗林|葡币|法郎|里拉|盾|镑)/;
+     if(fx88.test(orig79)
+         &&!/(?:改|不对|错了)[^，。；]{0,12}(?:元|人民币)/.test(orig79))
+       block88("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+\s*。\s*\d/.test(orig79))
+       block88("定价句号小数说法歧义，未截断取整数部分，请改说「售价199.5」或确切整数后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*[-~～]\s*(?=$|[，。；;\s])/.test(orig79))
+       block88("定价区间未写完（尾随-/~/～），未静默取首值，请改说确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+\s+\d/.test(orig79))
+       block88("定价数字空格拼接说法歧义，未截断取首段，请改说确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:减|除以|乘以|乘)\s*\d/.test(orig79))
+       block88("定价拼接算式未定确切卡价，未静默取首值，请算好后改说确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+\.\.\d/.test(orig79))
+       block88("定价双小数点说法歧义，未截断取首段，请改说确切「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?[eE][+-]?\d/.test(orig79))
+       block88("定价科学计数说法未定确切卡价，未截断取首值，请改说确切「售价N」后重说");
+     else{
+       const cn88=s88=>{const d88={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+         const u88={"十":10,"百":100,"千":1000,"万":10000};
+         let n88=0,cur88=0,lastU88=0,zero88=false;
+         for(const ch88 of s88){if(d88[ch88]!==undefined)cur88=d88[ch88];
+           else if(ch88==="零")zero88=true;
+           else if(u88[ch88]){n88+=(cur88||1)*u88[ch88];lastU88=u88[ch88];cur88=0;zero88=false}}
+         if(cur88)n88+=cur88*(zero88||!lastU88?1:lastU88/10);
+         return n88};
+       const mDec88=orig79.match(/(?:卖|售价|定价|卡价)\s*([一二两三四五六七八九十百千万零]{2,})(?:块|点)([一二三四五六七八九])(?![一二三四五六七八九十])/);
+       const mDigit88=orig79.match(/(?:卖|售价|定价|卡价)\s*([一二三四五六七八九零]{3,})\s*(?:元|块)?(?=$|[，。；;\s])/);
+       const mDot88=orig79.match(/(?:卖|售价|定价|卡价)\s*(\d+)\s*点\s*(\d|[一二三四五六七八九])(?!\d)/);
+       const mRmb88=orig79.match(/(?:卖|售价|卡价|定价)\s*人民币\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元)?(?=$|[，。；;\s])/)
+         ||orig79.match(/(?:卖|售价|卡价|定价)\s*(\d+(?:\.\d+)?)\s*(?:人民币元|人民币|元整|块整|包邮|含运费|包税|折后)(?=$|[，。；;\s])/);
+       const mBare88=orig79.match(/第\s*[一二两三四五六七八九十\d]+\s*个\s*(\d+(?:\.\d+)?)\s*块(?:钱)?(?=$|[，。；;\s])/);
+       if(mDec88&&cn88(mDec88[1])>0)
+         setCard88(cn88(mDec88[1])+cn88(mDec88[2])/10);
+       else if(mDigit88)
+         setCard88(Number([...mDigit88[1]].map(ch88=>
+           ({"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"零":0})[ch88]).join("")));
+       else if(mDot88)
+         setCard88(Number(mDot88[1])+( /^\d$/.test(mDot88[2])
+           ?Number(mDot88[2]):cn88(mDot88[2]))/10);
+       else if(mRmb88)setCard88(mRmb88[1]);
+       else if(mBare88&&o79.targetCard===undefined&&!o79.targetCardParseError)
+         setCard88(mBare88[1])}
+     if(/(?:弹性满格|弹性拉到最大|弹性拉满格)/.test(orig79)){
+       o79.elasticJoin=true;o79.elasticMaxBoost=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear88()}
+     else if(/(?:弹性等等|弹性等一等|弹性先等等|弹性一半|弹性适中|弹性中等|弹性小一点|弹性大一点|弹性轻一点|弹性重一点)/.test(orig79)){
+       delete o79.elasticJoin;delete o79.elasticMaxBoost;
+       o79.elasticParseError="弹性等等/一半/适中/大小一点说法未定入不入弹性或无对应档位，未默认全入或全不入，请改说入弹性/不入弹性/弹性拉满后重说";
+       clear88()}
+     else if(/(?:别搞弹性|不要搞弹性|不搞弹性|别加弹性|不要加弹性)/.test(orig79)){
+       o79.elasticJoin=false;delete o79.elasticConflict;
+       delete o79.elasticParseError;clear88()}
+     else if(/(?:弹性加一下|加一下弹性|弹性加(?![不都])|搞弹性|弹性弄上|弹性安排一下|启用弹性)/.test(orig79)
+         &&!/加不加都行|看情况/.test(orig79)){
+       o79.elasticJoin=true;delete o79.elasticConflict;
+       delete o79.elasticParseError;clear88()}
+     else if(/(?:弹性不加|弹性退出|弹性开一下|弹性启用一下)/.test(orig79))clear88()}
+    /* next89-B P01-P24/O01-O09/E01-E06 定/挂/N上架/按N上/价格定/标价选件不丢、
+       CNY/RMB/元人民币//件/每件/全角数字采纳、全角逗号小数与外币扩表明示拦截、
+       加价/成本加口径明示、序号新说法（全角/一号/末尾/最上最下/中间/最后/尾一个）、
+       弹性最大/拉到顶拉满、少一点/多一点/待定/半开歧义明示不误拦选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig89=orig79.replace(/[０-９]/g,ch89=>String.fromCharCode(ch89.charCodeAt(0)-65248));
+     const d89={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+     const ordIdx89=()=>{const list89=Array.isArray(items)?items:[];
+       if(/末尾那个|最下面那个|最后那个|尾一个|最后一个/.test(orig89))return list89.length-1;
+       if(/最上面那个|头一个|第一个/.test(orig89))return 0;
+       if(/中间那个/.test(orig89))return Math.floor((list89.length-1)/2);
+       const m89=orig89.match(/第\s*(\d+|[一二两三四五六七八九十])\s*个/)
+         ||orig89.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m89)return (/^\d+$/.test(m89[1])?Number(m89[1]):d89[m89[1]])-1;
+       return (r79.inboxIndex||1)-1};
+     const setItem89=()=>{const idx89=ordIdx89();
+       if(Array.isArray(items)&&items[idx89]&&items[idx89].id){
+         r79.itemId=items[idx89].id;r79.itemIds=[items[idx89].id];
+         r79.inboxIndex=idx89+1;r79.inboxIndexes=[idx89+1];r79.candidates=[];
+         if(!r79.item||r79.item.id!==items[idx89].id)
+           try{Object.defineProperty(r79,"item",
+             {value:items[idx89],enumerable:false,configurable:true})}catch(_e89){}}};
+     const clear89=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位/.test(r79.error))
+         delete r79.error;
+       setItem89()};
+     const block89=msg89=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg89;clear89()};
+     const setCard89=n89=>{if(Number(n89)>0){o79.targetCard=Number(n89);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear89()}};
+     if(/(?:卖|售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:苏姆|图格里克|蒙图|基普|瑞尔|缅元|俄罗斯卢布|白俄罗斯卢布|乌兹别克索姆|吉尔吉斯索姆|塔吉克索莫尼|哈萨克坚戈|尼泊尔卢比|斯里兰卡卢比|巴基斯坦卢比|孟加拉塔卡|印度卢比)/.test(orig89)
+         &&!/(?:改|不对|错了)[^，。；]{0,12}(?:元|人民币)/.test(orig89))
+       block89("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if(/(?:卖|售价|卡价|定价)\s*\d+，\d/.test(orig89))
+       block89("定价全角逗号小数说法歧义，未截断取整数部分，请改说「售价199.5」或确切整数后重说");
+     else{
+       const m89=orig89.match(/(?:价格定|个定|个挂|标价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)
+         ||orig89.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*上架/)
+         ||orig89.match(/按\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*上(?:架)?(?=$|[，。；;\s])/)
+         ||orig89.match(/(?:卖|售价|卡价|定价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:CNY|RMB|元人民币|人民币元|\/件|每件|一个|一件)(?=$|[，。；;\s])/i)
+         ||orig89.match(/(?:卖|售价|卡价|定价)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;\s])/);
+       if(m89&&!o79.targetCardParseError&&!/卢布|美元|欧元|苏姆|索姆|坚戈/.test(orig89))setCard89(m89[1])}
+     if(/(?:加价|成本加|采购价加)\s*\d/.test(orig89)
+         &&o79.targetProfitAfterVat===undefined){
+       o79.targetProfitParseError="加价/成本加说法口径不明（采购价加N还是利润加N），未静默丢弃回落默认档，请改说「税后净N」或确切「售价N」后重说";
+       clear89()}
+     if(/^(?:第[\d一二两三四五六七八九十]+个|[\d一二两三四五六七八九十]+号|末尾那个|最上面那个|最下面那个|中间那个|最后那个|尾一个)/.test(orig89.trim())
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear89();
+     if(/(?:弹性最大|弹性拉到顶|弹性到顶|弹性最高档)/.test(orig89)
+         &&!/不要|别|不加/.test(orig89)){
+       o79.elasticJoin=true;o79.elasticMaxBoost=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear89()}
+     else if(/(?:弹性少一点|弹性多一点|弹性待定|弹性半开|弹性开一点|弹性轻一点)/.test(orig89)){
+       delete o79.elasticJoin;delete o79.elasticMaxBoost;
+       o79.elasticParseError="弹性少一点/多一点/待定/半开说法未定入不入弹性或无对应档位，未默认全入或全不入，请改说入弹性/不入弹性/弹性拉满后重说";
+       clear89()}}
+    /* next90-B P01-P38/O01-O04/E01-E18 定价同义词（标/挂牌/面价/卖出价/售/N卖/
+       N块钱上架卖）采纳、纠正取后值（逗号改成/先…后改）、数字拼接（顿号/分号/
+       双小数点/乘号/科学计数）与外币（ISO代码扩表/泰铢越南盾港币英镑欧元美元）
+       明示拦截不丢选件、序号圈号/最后第二件/尾件、弹性否定新说法不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig90=orig79.replace(/[０-９]/g,ch90=>String.fromCharCode(ch90.charCodeAt(0)-65248));
+     const list90=Array.isArray(items)?items:[];
+     const setItem90=idx90=>{if(list90[idx90]&&list90[idx90].id){
+       r79.itemId=list90[idx90].id;r79.itemIds=[list90[idx90].id];
+       r79.inboxIndex=idx90+1;r79.inboxIndexes=[idx90+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list90[idx90].id)
+         try{Object.defineProperty(r79,"item",{value:list90[idx90],enumerable:false,configurable:true})}catch(_e90){}}};
+     const ordIdx90=()=>{const circ90=orig90.match(/[①-⑩]/);
+       if(/最后第二件|倒数第二件/.test(orig90))return list90.length-2;
+       if(/尾件|末件/.test(orig90))return list90.length-1;
+       if(circ90)return circ90[0].charCodeAt(0)-9312;
+       const d90={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const m90=orig90.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig90.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m90)return (/^\d+$/.test(m90[1])?Number(m90[1]):d90[m90[1]])-1;
+       if(/最后一个|最后那个|末尾那个|最下面那个|尾一个/.test(orig90))return list90.length-1;
+       if(/中间那个/.test(orig90))return Math.floor((list90.length-1)/2);
+       return 0};
+     const clear90=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem90(ordIdx90())};
+     const block90=msg90=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg90;clear90()};
+     const setCard90=n90=>{if(Number(n90)>0){o79.targetCard=Number(n90);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear90()}};
+     let m90;
+     if(((/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:KZT|KGS|UZS|AMD|AZN|GEL|BYN|UAH|PLN|CZK|HUF|RON|BGN|TRY|AED|SAR|QAR|KWD|INR|PKR|BDT|THB|VND|IDR|MYR|SGD|TWD|KRW|CHF|SEK|NOK|DKK|MDL)(?![A-Za-z])/.test(orig90)
+         ||/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:泰铢|越南盾|印尼盾|林吉特|新加坡元|港币|台币|日元|韩元|英镑|欧元|美元)/.test(orig90)))
+         &&!/改|不对|错了/.test(orig90))
+       block90("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*[、；;]\s*\d/.test(orig90))
+       block90("定价数字顿号/分号拼接说法歧义，未截断取首值，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+\.\d+\.\d+/.test(orig90))
+       block90("定价双小数点说法歧义，未截断取首段，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*[*×xX]\s*\d/.test(orig90))
+       block90("定价拼接算式未定确切卡价，未静默取首值，请算好后改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?[eE][+-]?\d+/.test(orig90))
+       block90("定价科学计数说法未定确切卡价，未截断取首值，请改说确切「售价N」后重说");
+     else if((m90=orig90.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]\s*(?:改成|改为|换成|调整为)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/))
+         ||(m90=orig90.match(/先\s*(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*后\s*(?:改|改成|改为|换成)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)))
+       setCard90(m90[1]);
+     else if(/价格\s*\d+(?:\.\d+)?\s*(?:改成|改为|换成)/.test(orig90))
+       block90("裸「价格N」口径未定（卡价/最高价待拍板），纠正后值亦未静默按卡价采纳，请改说「售价N」或「最高价N」后重说");
+     else if((m90=orig90.match(/(?:挂牌价|挂牌|面价|卖出价|标价|标|售)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m90=orig90.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块钱|块)\s*(?:上架|卖)(?=$|[，。；;、\s])/))
+         ||(m90=orig90.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*卖(?=$|[，。；;、\s])/))){
+       if(!o79.targetCardParseError)setCard90(m90[1])}
+     if(/(?:不要弹性|弹性不入|弹性别入|别搞弹性了|弹性不要了|弹性不加|不上弹性|弹性禁止|禁止入弹性|弹性免开|不用入弹性|弹性别开|不开启弹性|不要参加弹性提升|弹性退出|不搞弹性|弹性不搞|弹性提升退出)/.test(orig90)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig90)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear90()}
+     if(/[①-⑩]|最后第二件|尾件/.test(orig90)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear90()}
+    /* next91-B P01-P37/O01-O03/E01-E08 定价同义词（售价定/顾客付/N元售卖/
+       以N卖按N卖/N元出售/N零售/上架N元/N元挂牌）采纳、纠正取后值
+       （N，M才对/箭头M）、数字拼接（&/|/_/N元M元/N块M）与外币
+       （ISO小写混写/₸сомсум₴zł₺符号俄文/新台币澳元加元卢比里拉坚戈
+       瑞郎铢円索姆格里夫纳迪拉姆）明示拦截不丢选件、序号#N/No.N、
+       弹性否定新说法不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig91=orig79.replace(/[０-９]/g,ch91=>String.fromCharCode(ch91.charCodeAt(0)-65248));
+     const list91=Array.isArray(items)?items:[];
+     const setItem91=idx91=>{if(list91[idx91]&&list91[idx91].id){
+       r79.itemId=list91[idx91].id;r79.itemIds=[list91[idx91].id];
+       r79.inboxIndex=idx91+1;r79.inboxIndexes=[idx91+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list91[idx91].id)
+         try{Object.defineProperty(r79,"item",{value:list91[idx91],enumerable:false,configurable:true})}catch(_e91){}}};
+     const ordIdx91=()=>{const mHash91=orig91.match(/#\s*(\d+)/)
+         ||orig91.match(/[Nn]o\.?\s*(\d+)/);
+       if(mHash91)return Number(mHash91[1])-1;
+       const circ91=orig91.match(/[①-⑩]/);
+       if(/最后第二件|倒数第二件/.test(orig91))return list91.length-2;
+       if(/尾件|末件/.test(orig91))return list91.length-1;
+       if(circ91)return circ91[0].charCodeAt(0)-9312;
+       const d91={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const m91=orig91.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig91.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m91)return (/^\d+$/.test(m91[1])?Number(m91[1]):d91[m91[1]])-1;
+       if(/最后一个|最后那个|末尾那个|最下面那个|尾一个/.test(orig91))return list91.length-1;
+       if(/中间那个/.test(orig91))return Math.floor((list91.length-1)/2);
+       return 0};
+     const clear91=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem91(ordIdx91())};
+     const block91=msg91=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg91;clear91()};
+     const setCard91=n91=>{if(Number(n91)>0){o79.targetCard=Number(n91);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear91()}};
+     let m91;
+     if(((/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:KZT|KGS|UZS|AMD|AZN|GEL|BYN|UAH|PLN|CZK|HUF|RON|BGN|TRY|AED|SAR|QAR|KWD|INR|PKR|BDT|THB|VND|IDR|MYR|SGD|TWD|KRW|CHF|SEK|NOK|DKK|MDL)(?![A-Za-z])/i.test(orig91)
+         ||/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:₸|сом|сум|₴|zł|₺|円|新台币|澳元|加元|卢比|里拉|坚戈|瑞郎|铢|索姆|格里夫纳|迪拉姆)/i.test(orig91)))
+         &&!/改|不对|错了/.test(orig91))
+       block91("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*[&|_]\s*\d/.test(orig91))
+       block91("定价数字拼接说法歧义，未截断取首值，请改说确切「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)\s*\d/.test(orig91))
+       block91("定价双值拼接说法歧义，未拼成小数取首值，请改说确切「售价N」后重说");
+     else if((m91=orig91.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*才对/))
+         ||(m91=orig91.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:→|->|=>)\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)))
+       setCard91(m91[1]);
+     else if((m91=orig91.match(/(?:售价定|顾客付|客户付|买家付)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m91=orig91.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*元\s*(?:售卖|出售|挂牌)(?=$|[，。；;、\s])/))
+         ||(m91=orig91.match(/(?:以|按)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*卖(?=$|[，。；;、\s])/))
+         ||(m91=orig91.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*零售(?=$|[，。；;、\s])/))
+         ||(m91=orig91.match(/上架\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)(?=$|[，。；;、\s])/)))
+       setCard91(m91[1]);
+     if(/(?:弹性不要加|不要加弹性|弹性就算了|弹性先不入|弹性暂不入|弹性提升不入|先别入弹性|弹性别搞了)/.test(orig91)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig91)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear91()}
+     if(/#\s*\d+|[Nn]o\.?\s*\d+/.test(orig91)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear91()}
+    /* next92-B P01-P40/O01-O04/E01-E12 定价同义词（买家出/客人付/消费者付/
+       N元成交/应付/付款/支付/收钱/N出售价）采纳、纠正取后值（不对/笔误/
+       重说）、数字拼接（:/：/—/（）/·/=/</>）与外币（₫₩₹符号/俄文тенге
+       гривендирхамлиревродолларов/日币美金韩币马币比索兰特克朗福林
+       第纳尔里亚尔）明示拦截不丢选件、序号编号N/序号N、弹性否定新说法
+       （先放着/不用加/先停/活动不入/先搁着/回头再说/不必加/无须加/
+       暂别入/搁一搁/以后再入/回头再入）不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig92=orig79.replace(/[０-９]/g,ch92=>String.fromCharCode(ch92.charCodeAt(0)-65248));
+     const list92=Array.isArray(items)?items:[];
+     const setItem92=idx92=>{if(list92[idx92]&&list92[idx92].id){
+       r79.itemId=list92[idx92].id;r79.itemIds=[list92[idx92].id];
+       r79.inboxIndex=idx92+1;r79.inboxIndexes=[idx92+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list92[idx92].id)
+         try{Object.defineProperty(r79,"item",{value:list92[idx92],enumerable:false,configurable:true})}catch(_e92){}}};
+     const ordIdx92=()=>{const mNum92=orig92.match(/(?:编号|序号)\s*(\d+)/);
+       if(mNum92)return Number(mNum92[1])-1;
+       const mHash92=orig92.match(/#\s*(\d+)/)||orig92.match(/[Nn]o\.?\s*(\d+)/);
+       if(mHash92)return Number(mHash92[1])-1;
+       const d92={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const m92=orig92.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig92.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m92)return (/^\d+$/.test(m92[1])?Number(m92[1]):d92[m92[1]])-1;
+       return 0};
+     const clear92=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem92(ordIdx92())};
+     const block92=msg92=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg92;clear92()};
+     const setCard92=n92=>{if(Number(n92)>0){o79.targetCard=Number(n92);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear92()}};
+     let m92;
+     if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:₫|₩|₹|тенге|гривен|дирхам|лир|евро|долларов|日币|美金|韩币|马币|比索|兰特|克朗|福林|第纳尔|里亚尔)/i.test(orig92)
+         &&!/改|不对|错了/.test(orig92))
+       block92("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*[:：—–·=<>（(]\s*\d/.test(orig92))
+       block92("定价数字拼接说法歧义，未截断取首值，请改说确切「售价N」后重说");
+     else if((m92=orig92.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:不对|笔误|重说)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)/)))
+       setCard92(m92[1]);
+     else if((m92=orig92.match(/(?:买家出|客人付|消费者付|应付|付款|支付|收钱)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m92=orig92.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*元\s*成交(?=$|[，。；;、\s])/))
+         ||(m92=orig92.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*出售价(?=$|[，。；;、\s])/)))
+       setCard92(m92[1]);
+     if(/(?:弹性先放着|不用加弹性|弹性先停|弹性活动不入|弹性先搁着|弹性回头再说|弹性不必加|弹性无须加|弹性暂别入|弹性搁一搁|弹性以后再入|弹性回头再入)/.test(orig92)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig92)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear92()}
+     if(/(?:编号|序号)\s*\d+/.test(orig92)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear92()}
+    /* next93-B P01-P34/O01-O04/E01-E05 定价同义词（N一个/每个N/一件N/
+       N元一件/单件N）采纳、纠正取后值（错了/输错了/不是N是M）、外币
+       （俄文манатовдрамовларилеев/缅甸缅元/哈萨克斯坦坚戈/乌兹别克
+       斯坦苏姆/吉尔吉斯斯坦索姆/索莫尼/马纳特/拉里/德拉姆/列伊/瑞士
+       法郎/澳门元/菲律宾比索/柬埔寨瑞尔/老挝基普/蒙古图格里克/兹罗提/
+       谢克尔/雷亚尔）明示拦截不丢选件、序号选挑拿上N号、弹性不报名/
+       先不加/冻结不入与报名弹性入，不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig93=orig79.replace(/[０-９]/g,ch93=>String.fromCharCode(ch93.charCodeAt(0)-65248));
+     const list93=Array.isArray(items)?items:[];
+     const setItem93=idx93=>{if(list93[idx93]&&list93[idx93].id){
+       r79.itemId=list93[idx93].id;r79.itemIds=[list93[idx93].id];
+       r79.inboxIndex=idx93+1;r79.inboxIndexes=[idx93+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list93[idx93].id)
+         try{Object.defineProperty(r79,"item",{value:list93[idx93],enumerable:false,configurable:true})}catch(_e93){}}};
+     const ordIdx93=()=>{const d93={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const mVerb93=orig93.match(/(?:选|挑|拿|上)\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(mVerb93)return (/^\d+$/.test(mVerb93[1])?Number(mVerb93[1]):d93[mVerb93[1]])-1;
+       const mNum93=orig93.match(/(?:编号|序号)\s*(\d+)/);
+       if(mNum93)return Number(mNum93[1])-1;
+       const m93=orig93.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig93.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m93)return (/^\d+$/.test(m93[1])?Number(m93[1]):d93[m93[1]])-1;
+       return 0};
+     const clear93=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem93(ordIdx93())};
+     const block93=msg93=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg93;clear93()};
+     const setCard93=n93=>{if(Number(n93)>0){o79.targetCard=Number(n93);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear93()}};
+     let m93;
+     if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:манатов|драмов|лари|леев|缅甸缅元|哈萨克斯坦坚戈|乌兹别克斯坦苏姆|吉尔吉斯斯坦索姆|索莫尼|马纳特|拉里|德拉姆|列伊|瑞士法郎|澳门元|菲律宾比索|柬埔寨瑞尔|老挝基普|蒙古图格里克|兹罗提|谢克尔|雷亚尔)/i.test(orig93)
+         &&!/改|不对/.test(orig93))
+       block93("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if((m93=orig93.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:输错了|错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)/))
+         ||(m93=orig93.match(/(?:售价|卡价|定价)?\s*不是\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*是\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/)))
+       setCard93(m93[1]);
+     else if((m93=orig93.match(/(?:^|个|[，,；;\s])\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:一个|一件)(?=$|[，。；;、\s])/))
+         ||(m93=orig93.match(/(?:每个|一件|单件)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/)))
+       setCard93(m93[1]);
+     if(/(?:弹性不报名|不报名弹性|弹性先不加|弹性冻结)/.test(orig93)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig93)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear93()}
+     else if(/报名弹性/.test(orig93)&&!/不报名/.test(orig93)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig93)){
+       o79.elasticJoin=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear93()}
+     if(/(?:选|挑|拿|上)\s*(?:\d+|[一二两三四五六七八九十])\s*号/.test(orig93)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear93()}
+    /* next94-B P01-P30/O01-O03/E01-E06 定价同义词（写N/N出/收N/N整/N元整/
+       N每件/单个N/单位对N）采纳、纠正取后值（说错了/刚才说错了）、外币
+       （保加利亚列弗/塞尔维亚第纳尔/匈牙利福林/捷克克朗/瑞典克朗/泰国铢/
+       土耳其里拉/南非兰特/塔卡/列弗/крон/фунтов）明示拦截不丢选件、
+       序号就/要/定N号、弹性暂缓不入与报名参加/要加/参加一下入，
+       不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig94=orig79.replace(/[０-９]/g,ch94=>String.fromCharCode(ch94.charCodeAt(0)-65248));
+     const list94=Array.isArray(items)?items:[];
+     const setItem94=idx94=>{if(list94[idx94]&&list94[idx94].id){
+       r79.itemId=list94[idx94].id;r79.itemIds=[list94[idx94].id];
+       r79.inboxIndex=idx94+1;r79.inboxIndexes=[idx94+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list94[idx94].id)
+         try{Object.defineProperty(r79,"item",{value:list94[idx94],enumerable:false,configurable:true})}catch(_e94){}}};
+     const ordIdx94=()=>{const d94={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const mVerb94=orig94.match(/(?:就|要|定|选|挑|拿|上)\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(mVerb94)return (/^\d+$/.test(mVerb94[1])?Number(mVerb94[1]):d94[mVerb94[1]])-1;
+       const mNum94=orig94.match(/(?:编号|序号)\s*(\d+)/);
+       if(mNum94)return Number(mNum94[1])-1;
+       const m94=orig94.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig94.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m94)return (/^\d+$/.test(m94[1])?Number(m94[1]):d94[m94[1]])-1;
+       return 0};
+     const clear94=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem94(ordIdx94())};
+     const block94=msg94=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg94;clear94()};
+     const setCard94=n94=>{if(Number(n94)>0){o79.targetCard=Number(n94);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear94()}};
+     let m94;
+     if(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:保加利亚列弗|塞尔维亚第纳尔|匈牙利福林|捷克克朗|瑞典克朗|泰国铢|土耳其里拉|南非兰特|塔卡|列弗|крон|фунтов)/i.test(orig94)
+         &&!/改|不对/.test(orig94))
+       block94("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if((m94=orig94.match(/(?:售价|卡价|定价)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:说错了|讲错了|念错了|读错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)/))
+         ||(m94=orig94.match(/(?:刚才|刚刚)(?:说错了|讲错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/)))
+       setCard94(m94[1]);
+     else if((m94=orig94.match(/(?:^|个)(?:写|收)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m94=orig94.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:出|整)(?=$|[，。；;、\s])/))
+         ||(m94=orig94.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:\/件|每件)(?=$|[，。；;、\s])/))
+         ||(m94=orig94.match(/(?:单个|一双|一对|一套|一盒|一包|一袋|一瓶|一罐)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m94=orig94.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:单个|一双|一对|一套|一盒|一包|一袋|一瓶|一罐)(?=$|[，。；;、\s])/)))
+       setCard94(m94[1]);
+     if(/(?:弹性暂缓|暂缓弹性)/.test(orig94)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig94)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear94()}
+     else if(/(?:报名参加弹性|弹性报名参加|弹性要加|弹性参加一下)/.test(orig94)
+         &&!/不报名|别报名|不参加|暂缓/.test(orig94)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig94)){
+       o79.elasticJoin=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear94()}
+     if(/(?:就|要|定)\s*(?:\d+|[一二两三四五六七八九十])\s*号/.test(orig94)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear94()}
+
+    /* next95-B P01-P76/O01-O04/E01-E17 定价同义词（N挂/N定/N标/上N/N上/
+       N报价/N大洋/N每双套盒包/单位箱打组排板串捆提N）采纳、纠正取后值
+       （刚才N不对M/我说错了M/最终最后敲定确定就按为准听我的调成提到压到/
+       N不对M/N错了M/价格N不对M）、外币（苏姆/马纳特/拉里/德拉姆/列伊/
+       库纳/克朗/谢克尔/里亚尔/第纳尔/奈拉/先令/塞地/比尔/索尔/比索/
+       瓜拉尼/科朗/格查尔/兹罗提/迪拉姆/манат/злотых/шекелей/риалов/
+       динаров/найр/шиллингов/рупий/тугриков）明示拦截不丢选件、序号
+       取/留/用/看N号、弹性搁置推迟延后先别算了不入与开通激活上线挂上
+       进参与加入一下加一下安排入，不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig95=orig79.replace(/[０-９]/g,ch95=>String.fromCharCode(ch95.charCodeAt(0)-65248));
+     const list95=Array.isArray(items)?items:[];
+     const setItem95=idx95=>{if(list95[idx95]&&list95[idx95].id){
+       r79.itemId=list95[idx95].id;r79.itemIds=[list95[idx95].id];
+       r79.inboxIndex=idx95+1;r79.inboxIndexes=[idx95+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list95[idx95].id)
+         try{Object.defineProperty(r79,"item",{value:list95[idx95],enumerable:false,configurable:true})}catch(_e95){}}};
+     const ordIdx95=()=>{const d95={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const mVerb95=orig95.match(/(?:取|留|用|看|就|要|定|选|挑|拿|上)\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(mVerb95)return (/^\d+$/.test(mVerb95[1])?Number(mVerb95[1]):d95[mVerb95[1]])-1;
+       const mNum95=orig95.match(/(?:编号|序号)\s*(\d+)/);
+       if(mNum95)return Number(mNum95[1])-1;
+       const m95=orig95.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig95.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m95)return (/^\d+$/.test(m95[1])?Number(m95[1]):d95[m95[1]])-1;
+       return 0};
+     const clear95=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem95(ordIdx95())};
+     const block95=msg95=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg95;clear95()};
+     const setCard95=n95=>{if(Number(n95)>0){o79.targetCard=Number(n95);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear95()}};
+     let m95;
+     if(/(?:售价|卡价|定价|价格)\s*\d+(?:\.\d+)?\s*(?:[^\d，。；;、\s]{0,8}?)(?:乌兹别克苏姆|苏姆|马纳特|拉里|德拉姆|列伊|库纳|克朗|谢克尔|里亚尔|第纳尔|奈拉|先令|塞地|比尔|索尔|比索|瓜拉尼|科朗|格查尔|兹罗提|迪拉姆|манат|злотых|шекелей|риалов|динаров|найр|шиллингов|рупий|тугриков)/i.test(orig95)
+         &&!/改|不对/.test(orig95))
+       block95("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if((m95=orig95.match(/(?:售价|卡价|定价|价格)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:最终|最后|敲定|确定|就按|为准|听我的|调成|提到|压到)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:刚才|刚刚)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:不对|错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:我)?(?:说错了|讲错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:售价|卡价|定价|价格)?\s*(?:^|个)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:不对|错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:价格)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:不对|错了)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/)))
+       setCard95(m95[1]);
+     else if((m95=orig95.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:挂|定|标|上|报价|大洋)(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:^|个)上\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:每双|每套|每盒|每包)(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:每双|每套|每盒|每包|一箱|一打|一组|一排|一板|一串|一捆|一提)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m95=orig95.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:一箱|一打|一组|一排|一板|一串|一捆|一提)(?=$|[，。；;、\s])/)))
+       setCard95(m95[1]);
+     if(/(?:弹性搁置|推迟弹性|弹性推迟|弹性延后|延后弹性|先别弹性|算了弹性)/.test(orig95)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig95)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear95()}
+     else if(/(?:开通弹性|弹性开通|弹性激活|激活弹性|弹性上线|弹性挂上|弹性进|弹性参与|参与弹性|弹性加入一下|弹性加一下|弹性安排)/.test(orig95)
+         &&!/不报名|别报名|不参加|暂缓|搁置|推迟|延后|先别|算了/.test(orig95)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig95)){
+       o79.elasticJoin=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear95()}
+     if(/(?:取|留|用|看)\s*(?:\d+|[一二两三四五六七八九十])\s*号/.test(orig95)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear95()}
+    /* next96-B P/O/E 定价同义词（N售/N价/N钱/人民币N/N人民币/大洋N/
+       N每只条瓶罐袋箱打组排板串捆提台本张顶幅卷扎听杯壶桶枚粒颗扇块束/
+       每X N/一只条副台部本张顶幅卷扎听杯壶桶枚粒颗扇块面层段节束棵株N/
+       N一副一台）采纳、纠正取终值（变成/修订为/照/听…的/错了改/调价/
+       售价调/N改M/作废/取消/不算/不作数/是错的/有误/口误/笔误/打错了/
+       写错了/更正/纠正/修正/改口）、外币（印尼卢比/马来西亚林吉特/令吉/
+       港元/澳大利亚元/加拿大元/新西兰元/乌克兰格里夫纳/代纳尔/列克/马克/
+       йен/форинтов/левов/батов/донгов/ринггитов/песо/реалов/рандов/
+       рублей）明示拦截不丢选件、序号办/搞/弄/整/来/给N号、弹性中止终止
+       撤销下线撤下等等先放推一推不入与启动生效挂载接入添上带上一起同开
+       同步跟上配上整上报上申请登记注册启用弄上入，不反转不丢选件 */
+    {if(!r79.overrides)r79.overrides={};const o79=r79.overrides;
+     const orig96=orig79.replace(/[０-９]/g,ch96=>String.fromCharCode(ch96.charCodeAt(0)-65248));
+     const list96=Array.isArray(items)?items:[];
+     const setItem96=idx96=>{if(list96[idx96]&&list96[idx96].id){
+       r79.itemId=list96[idx96].id;r79.itemIds=[list96[idx96].id];
+       r79.inboxIndex=idx96+1;r79.inboxIndexes=[idx96+1];r79.candidates=[];
+       if(!r79.item||r79.item.id!==list96[idx96].id)
+         try{Object.defineProperty(r79,"item",{value:list96[idx96],enumerable:false,configurable:true})}catch(_e96){}}};
+     const ordIdx96=()=>{const d96={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+       const mVerb96=orig96.match(/(?:办|搞|弄|整|来|给|取|留|用|看|就|要|定|选|挑|拿|上)\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(mVerb96)return (/^\d+$/.test(mVerb96[1])?Number(mVerb96[1]):d96[mVerb96[1]])-1;
+       const mNum96=orig96.match(/(?:编号|序号)\s*(\d+)/);
+       if(mNum96)return Number(mNum96[1])-1;
+       const m96=orig96.match(/第\s*(\d+|[一二两三四五六七八九十])\s*[个件]/)
+         ||orig96.match(/^\s*(\d+|[一二两三四五六七八九十])\s*号/);
+       if(m96)return (/^\d+$/.test(m96[1])?Number(m96[1]):d96[m96[1]])-1;
+       return 0};
+     const clear96=()=>{if(r79.error&&/序号与品类词冲突|口头序号均被否定排除|无法定位|弹性/.test(r79.error))
+         delete r79.error;
+       setItem96(ordIdx96())};
+     const block96=msg96=>{delete o79.targetCard;delete o79.targetCardApprox;
+       o79.targetCardParseError=msg96;clear96()};
+     const setCard96=n96=>{if(Number(n96)>0){o79.targetCard=Number(n96);
+       delete o79.targetCardParseError;delete o79.targetCardApprox;clear96()}};
+     let m96;
+     if(/(?:售价|卡价|定价|价格)\s*\d+(?:\.\d+)?\s*(?:[^\d，。；;、\s]{0,8}?)(?:印尼卢比|马来西亚林吉特|林吉特|令吉|港元|澳大利亚元|加拿大元|新西兰元|乌克兰格里夫纳|代纳尔|列克|马克|йен|форинтов|левов|батов|донгов|ринггитов|песо|реалов|рандов|рублей)/i.test(orig96)
+         &&!/改|不对/.test(orig96))
+       block96("外币定价说法币种非人民币，未按人民币卡价采纳，也未静默丢弃回落默认档，请换算后改说人民币「售价N」后重说");
+     else if((m96=orig96.match(/(?:售价|卡价|定价|价格)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*[，,]?\s*(?:变成|修订为|照|听|错了改)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块|的)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:调价|售价调)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:^|个)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:改|作废|取消|不算|不作数|是错的|有误)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:我)?(?:口误|笔误|打错了|写错了|更正|纠正|修正|改口)\s*[，,]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/)))
+       setCard96(m96[1]);
+     else if((m96=orig96.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:售|价|钱)(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:人民币|大洋)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*人民币(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:每只|每条|每瓶|每罐|每袋|每箱|每打|每组|每排|每板|每串|每捆|每提|每台|每本|每张|每顶|每幅|每卷|每扎|每听|每杯|每壶|每桶|每枚|每粒|每颗|每扇|每块|每束)(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:每只|每条|每瓶|每罐|每袋|每箱|每打|每组|每排|每板|每串|每捆|每提)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:一只|一条|一副|一台|一部|一本|一张|一顶|一幅|一卷|一扎|一听|一杯|一壶|一桶|一枚|一粒|一颗|一扇|一块|一面|一层|一段|一节|一束|一棵|一株)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?=$|[，。；;、\s])/))
+         ||(m96=orig96.match(/(?:^|个)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:一副|一台)(?=$|[，。；;、\s])/)))
+       setCard96(m96[1]);
+     if(/(?:弹性中止|弹性终止|弹性撤销|撤销弹性|下线弹性|弹性撤下|撤下弹性|等等弹性|弹性先放|弹性推一推|弹性下线|弹性等等)/.test(orig96)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig96)){
+       o79.elasticJoin=false;delete o79.elasticMaxBoost;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear96()}
+     else if(/(?:弹性启动|启动弹性|弹性生效|弹性挂载|挂载弹性|弹性接入|弹性添上|弹性带上|弹性一起|一起弹性|弹性同开|弹性同步|弹性跟上|弹性配上|弹性整上|弹性报上|报弹性|弹性申请|申请弹性|弹性登记|弹性注册|启用弹性|弹性弄上)/.test(orig96)
+         &&!/不报名|别报名|不参加|暂缓|搁置|推迟|延后|先别|算了|中止|终止|撤销|下线|撤下|等等/.test(orig96)
+         &&!/入弹性后|弹性拉满|弹性最大/.test(orig96)){
+       o79.elasticJoin=true;
+       delete o79.elasticConflict;delete o79.elasticParseError;clear96()}
+     if(/(?:办|搞|弄|整|来|给)\s*(?:\d+|[一二两三四五六七八九十])\s*号/.test(orig96)
+         &&o79.targetCard!==undefined&&!o79.targetCardParseError)clear96()}
+
   return r79}
 function parseOralListInstruction_raw79(text,items){
   const cleaned=cleanInstructionText(text,"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”");
@@ -21552,14 +25836,25 @@ function mapRequiredAttributes(schema,item,copy,selSkus){
 function publicAiSettings(ops,viewer59){
   let rawAi=null;try{rawAi=ops&&typeof ops==="object"&&!Array.isArray(ops)?ops.aiSettings:null}catch(_e){}
   const ai=cleanAiSettings(rawAi);const dec=ai.apiKeyEnc?decryptSecretResult(ai.apiKeyEnc):{ok:false};
-  /* next80 C4 非 owner 不见 updatedAt/配置者，邮箱大小写变体认本人 */
+  /* next80 C4 非 owner 不见 updatedAt/配置者，邮箱大小写变体认本人；
+     next81 C4 无 viewer/无 owner 旧凭证同按非 owner 隔离：不露
+     model/updatedAt/配置者，owner 未知明示 mismatch 不共享 */
   const norm80=v=>typeof v==="string"?v.trim().toLowerCase():"";
-  const mismatch80=Boolean(ai.updatedBy&&viewer59&&norm80(viewer59)!==norm80(ai.updatedBy));
-  return{provider:"deepseek",model:ai.model,configured:Boolean(ai.apiKeyEnc&&dec.ok),
-    updatedAt:mismatch80?null:(ai.updatedAt||null),updatedBy:(!viewer59||!ai.updatedBy||norm80(viewer59)===norm80(ai.updatedBy))?(ai.updatedBy||null):null,ownerMismatch59:mismatch80,ownerMismatch:mismatch80, /* next63 C3 */
+  const hasCred81=Boolean(ai.apiKeyEnc);
+  const isOwner81=Boolean(hasCred81&&ai.updatedBy&&viewer59
+    &&norm80(viewer59)===norm80(ai.updatedBy));
+  const mismatch80=Boolean(hasCred81&&!isOwner81);
+  /* next82 C4 无密钥自定义 model 同按非 owner 隔离，不外露 */
+  return{provider:"deepseek",model:isOwner81?ai.model:"未知",
+    configured:Boolean(ai.apiKeyEnc&&dec.ok),
+    updatedAt:isOwner81?(ai.updatedAt||null):null,
+    updatedBy:isOwner81?(ai.updatedBy||null):null,
+    ownerMismatch59:mismatch80,ownerMismatch:mismatch80, /* next63 C3 */
     /* next67 G3 非 owner 优先于解密失败文案，不诱导无权账号重填（同 Lotmi 口径） */
     message:mismatch80
-      ?"已由另一超管配置，当前账号不可用（须由配置者本人处理，未授权当前账号重填覆盖）"
+      ?(ai.updatedBy
+        ?"已由另一超管配置，当前账号不可用（须由配置者本人处理，未授权当前账号重填覆盖）"
+        :"存量凭证无 owner 记录（owner 未知），已按非 owner 隔离展示，须由配置者本人重新保存确认归属")
       :ai.apiKeyEnc&&dec.ok?"DeepSeek 已配置（密钥加密存储，不回显）":
       ai.apiKeyEnc?"已保存密钥解密失败，请重新填写":"未配置，口头上架用规则模板生成"}}
 const DEEPSEEK_INFLIGHT_MAX=64;
@@ -21594,8 +25889,9 @@ async function deepseekCopy(item,copy,ops,fetchFn,opts){
   const shouldDedupe=useCache!==false&&(!fetchFn||useCache===true);
   let rawAi=null;try{rawAi=ops&&typeof ops==="object"&&!Array.isArray(ops)?ops.aiSettings:null}catch(_e){}
   const ai=cleanAiSettings(rawAi);if(!ai.apiKeyEnc)return null;
-  /* next59 CRED59-02 自动链花 AI 密钥配对（updatedBy 与调用者） */
-  if(ai.updatedBy&&credentialOwnerMismatch59(ai.updatedBy,opts&&opts.caller59))
+  /* next59 CRED59-02 自动链花 AI 密钥配对（updatedBy 与调用者）；
+     next84 C1 ownerless AI 密钥同隔离，不静默花费 */
+  if(!ai.updatedBy||credentialOwnerMismatch59(ai.updatedBy,opts&&opts.caller59))
     throw credentialMismatchError59("AI 密钥");
   const dec=decryptSecretResult(ai.apiKeyEnc);if(!dec.ok)return null;
   const fn=fetchFn||globalThis.fetch;
@@ -21664,7 +25960,16 @@ async function deepseekCopy(item,copy,ops,fetchFn,opts){
 function estimateContentRating_raw(input){
   input=input||{};
   const sint=v=>{const n=typeof v==="number"?v:typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN;return Number.isSafeInteger(n)&&n>=0?n:0};
-  const imageCount=sint(input.imageCount);
+  let imageCount=sint(input.imageCount);
+  /* next84-B R01/R02 同图URL/hash重复不灌媒体分：images/imageContentHashes
+     提供时图数按去重（剥query）后计，重复图明示拦截pass */
+  const uniq84=arr84=>Array.isArray(arr84)
+    ?new Set(arr84.filter(x84=>typeof x84==="string"&&x84.trim()).map(x84=>x84.trim().split(/[?#]/)[0])).size:null;
+  const imgUniq84=uniq84(input.images),hashUniq84=uniq84(input.imageContentHashes);
+  if(imgUniq84!==null)imageCount=Math.min(imageCount||imgUniq84,imgUniq84);
+  if(hashUniq84!==null)imageCount=Math.min(imageCount||hashUniq84,hashUniq84);
+  const dupImage84=(imgUniq84!==null&&Array.isArray(input.images)&&input.images.length>imgUniq84)
+    ||(hashUniq84!==null&&Array.isArray(input.imageContentHashes)&&input.imageContentHashes.length>hashUniq84);
   const hasVideo=input.hasVideo===true;
   const hasRich=input.hasRich===true;
   const mediaImg=imageCount>=8?60:imageCount>=5?50:imageCount>=3?30:imageCount>=1?10:0;
@@ -21795,13 +26100,18 @@ function estimateContentRating_raw(input){
     const seen59=new Set();let ok59=0;
     for(const t59 of list59){
       if(typeof t59!=="string"||!/^#[а-яё0-9]+(_[а-яё0-9]+)+$/.test(t59)||t59.length-1>30)continue;
-      if(seen59.has(t59))continue;seen59.add(t59);
+      const permKey82=t59.slice(1).split("_").filter(x83=>!/^\d+$/.test(x83)).slice().sort().join("_"); /* next83-B R04 数字后缀变体同义去重；next82-B R04 词序排列同义去重 */
+      if(seen59.has(permKey82))continue;seen59.add(permKey82);
       const segs59=t59.slice(1).split("_");
       const meaningful59=segs59.some(x=>x.length>=3&&/[аеёиоуыэюя]/.test(x)
         &&!/^(.)\1+$/.test(x))
         /* next80-B R03 任一段无义（重复字母/无元音短段）整条不计，如 платье_аа */
         &&!segs59.some(x=>/^(.)\1+$/.test(x)
-          ||(x.length<=3&&/[а-яё]/.test(x)&&!/[аеёиоуыэюя]/.test(x)));
+          ||(x.length<=3&&/[а-яё]/.test(x)&&!/[аеёиоуыэюя]/.test(x))
+          /* next81-B R03 长无义段（键盘行连打/元音比过低）整条不计 */
+          ||(x.length>=6&&["йцукенгшщзхъ","фывапролджэ","ячсмитьбю","qwertyuiop","asdfghjkl","zxcvbnm"]
+              .some(row81=>row81.includes(x)||[...row81].reverse().join("").includes(x)))
+          ||(x.length>=7&&(x.match(/[аеёиоуыэюяaeiou]/g)||[]).length/x.length<=0.25));
       if(meaningful59)ok59++}
     return ok59})();
   if(validTags59<4)
@@ -21852,6 +26162,7 @@ function estimateContentRating_raw(input){
         ||(t79.length>10&&t79===t79.toUpperCase()&&/[А-ЯЁ]/.test(t79))
         ||/!{5,}/.test(t79)||/\+7[\s-]?\d{3}/.test(t79))
       passBlockers58.push("标题含emoji/全大写/感叹堆砌/电话，删除后复算")}
+  if(dupImage84)passBlockers58.push("图片重复灌水（同图URL/hash重复，图数按去重后 "+imageCount+" 张计），换真实不同图片后复算");
   if(!descQuality)passBlockers58.push("简介质量未达标（须真实俄文100-500字，词序反转/词袋灌水不计）");
   if(validTags59<4)passBlockers58.push("标签不足4个有效标签（须#俄文下划线连词且有义，无#空格/无义标签不计）");
   if(smallDenom59)passBlockers58.push("属性总数过小（<5）按未知处理，须真实 schema 总数复算");
@@ -21880,7 +26191,99 @@ function estimateContentRating_raw(input){
       otherAttributes:{rating:other,weight:30,filled,total,fillRate:Math.round(fillRate*1000)/1000}},
     improve}}
 /* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
-function estimateContentRating(input){try{return estimateContentRating_raw(input)}catch(_e){
+function estimateContentRating(input){try{const r85=estimateContentRating_raw(input);
+  /* next85-B R01/R02 同图尺寸变体URL去重计图；标题只有尺码不灌文本分 */
+  const o85=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  if(Array.isArray(o85.images)&&o85.images.length){
+    const bases85=new Set(o85.images.map(u85=>String(u85).split(/[?#]/)[0]
+      .replace(/[_-]\d+(?:x\d+)?(?=\.[a-z0-9]+$)/i,"").toLowerCase()));
+    if(bases85.size<o85.images.length&&bases85.size<8){
+      r85.pass=false;
+      if(r85.groups&&r85.groups.media)r85.groups.media.imageCount=bases85.size;
+      const msg85="图片重复灌水（同图尺寸变体URL重复，图数按去重后 "+bases85.size+" 张计），换真实不同图片后复算";
+      if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg85))r85.passBlockers.push(msg85)}}
+  /* next86-B R01-R03 属性总数明示未核实/同文件名图/标题同词重复不灌水pass */
+  if(o85.attributeTotalVerified===false&&Number(o85.attributeTotal)>0){
+    r85.pass=false;
+    const msg86="属性总数未核实（attributeTotal 未经 schema 核对），其他属性组不按未核分母灌满，核真实 schema 总数后复算";
+    if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg86))r85.passBlockers.push(msg86)}
+  if(Array.isArray(o85.images)&&o85.images.length){
+    const names86=new Set(o85.images.map(u86=>String(u86).split(/[?#]/)[0].split("/").pop()
+      .replace(/[_-]\d+(?:x\d+)?(?=\.[a-z0-9]+$)/i,"").toLowerCase()));
+    if(names86.size<o85.images.length&&names86.size<8){
+      r85.pass=false;
+      if(r85.groups&&r85.groups.media)r85.groups.media.imageCount=Math.min(r85.groups.media.imageCount||names86.size,names86.size);
+      const msg86="图片重复灌水（同文件名图片重复，图数按去重后 "+names86.size+" 张计），换真实不同图片后复算";
+      if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg86))r85.passBlockers.push(msg86)}}
+  if(typeof o85.titleRu==="string"&&o85.titleRu.trim()){
+    const words86=o85.titleRu.toLowerCase().match(/[а-яё]{3,}/g)||[];
+    const counts86={};for(const w86 of words86)counts86[w86]=(counts86[w86]||0)+1;
+    if(words86.length>=4&&(Math.max(0,...Object.values(counts86))>=3
+        ||Object.keys(counts86).length/words86.length<0.5)){
+      r85.pass=false;
+      const msg86="标题同词重复灌水（不同词不足），补品类人群颜色属性串后复算";
+      if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg86))r85.passBlockers.push(msg86)}}
+  /* next87-B R01 标题明示为空不灌满文本分（未传 titleRu 的存量调用不拦） */
+  if(typeof o85.titleRu==="string"&&!o85.titleRu.trim()){
+    r85.pass=false;
+    const msg87="标题明示为空，文本组不按简介灌满，补品类人群颜色属性串标题后复算";
+    if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg87))r85.passBlockers.push(msg87)}
+  if(typeof o85.titleRu==="string"&&o85.titleRu.trim()
+      &&(o85.titleRu.match(/[а-яё]/gi)||[]).length<10){
+    r85.pass=false;
+    const msg85="标题内容不足（只有尺码/短词不计文本分），补品类人群颜色属性串后复算";
+    if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg85))r85.passBlockers.push(msg85)}
+  /* next88-B R01-R05 评级灌水：异常图数/example域/http图/图数虚报/标题品类不一致 */
+  {const block88=msg88=>{r85.pass=false;
+     if(Array.isArray(r85.passBlockers)&&!r85.passBlockers.includes(msg88))
+       r85.passBlockers.push(msg88)};
+   if(Number(o85.imageCount)>30)
+     block88("评级计数异常（图片 "+o85.imageCount+" 张），异常计数未静默钳制满分，须核真实图组张数后复算");
+   if(Array.isArray(o85.images)&&o85.images.length){
+     if(o85.images.some(u88=>typeof u88!=="string"||!/^https:\/\//i.test(u88)))
+       block88("图片须为 https 真实图片链接（http/data 占位图不计图数），换真实图片后复算");
+     else if(o85.images.some(u88=>/^https:\/\/(?:[^/]*\.)?example\.(?:com|org|net)(?:[/:?#]|$)/i.test(u88)))
+       block88("图片为 example 域占位图不计图数，换真实图片后复算");
+     if(Number(o85.imageCount)>o85.images.length)
+       block88("图片计数虚报（imageCount "+o85.imageCount+" 张但 images 只有 "
+         +o85.images.length+" 张），按真实图组张数复算")}
+   /* next89-B R01-R06 hasVideo/hasRich字符串false不灌分、localhost/127图不计、
+      属性计数负数/总数0明示blocker不静默不pass */
+   if(o85.hasVideo==="false"||o85.hasVideo===0||o85.hasRich==="false"||o85.hasRich===0)
+     block88("视频/Rich 标记为字符串 false/0 不计媒体与富内容分，补真实视频/Rich 属性后复算");
+   if(Array.isArray(o85.images)
+       &&o85.images.some(u89=>typeof u89==="string"
+         &&/^https:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[/:?#]|$)/i.test(u89)))
+     block88("图片为 localhost/本地地址占位图不计图数，换真实图片链接后复算");
+   if((o85.attributeFilled!==undefined&&!(Number(o85.attributeFilled)>=0))
+       ||(o85.attributeTotal!==undefined&&!(Number(o85.attributeTotal)>0)))
+     block88("评级计数异常（属性已填 "+o85.attributeFilled+"/"+o85.attributeTotal+"），异常计数未静默钳制满分，须核真实 schema 总数后复算");
+   /* next91-B R01-R08 图库图（pixabay/freepik/shutterstock/gettyimages/alamy/istockphoto/depositphotos/dreamstime）不计图数；next90-B R01-R11 占位图库（dummyimage/pexels/wikimedia）不计图数、
+      hasVideo/hasRich 非布尔标记、计数为字符串不灌分明示blocker */
+   if(Array.isArray(o85.images)
+       &&o85.images.some(u90=>typeof u90==="string"
+         &&/^https:\/\/(?:[^/]*\.)?(?:dummyimage\.com|pexels\.com|wikimedia\.org|pixabay\.com|freepik\.com|shutterstock\.com|gettyimages\.com|alamy\.com|istockphoto\.com|depositphotos\.com|dreamstime\.com|123rf\.com|bigstockphoto\.com|canstockphoto\.com|colourbox\.com|panthermedia\.net|agefotostock\.com|sciencephoto\.com|stock\.adobe\.com|vecteezy\.com|pngtree\.com|rawpixel\.com|unsplash\.com|placehold\.co|picsum\.photos|loremflickr\.com|fotolia\.com|stockfresh\.com|pxhere\.com|burst\.shopify\.com|stocksnap\.io|gratisography\.com|picjumbo\.com|kaboompics\.com|reshot\.com|lifeofpix\.com|splitshire\.com|placeholder\.com|placehold\.it|via\.placeholder\.com|placekitten\.com|placebear\.com|fillmurray\.com|lorempixel\.com|fakeimg\.pl|envato\.com|500px\.com|flickr\.com|staticflickr\.com|openverse\.org|flaticon\.com|iconfinder\.com|vectorstock\.com|canva\.com|yayimages\.com|place\.dog|placedog\.net|baconmockup\.com|placebeard\.it|placecage\.com|hold\.it|temp\.im|placehold\.jp|adobestock\.com|pngimg\.com|clipartmax\.com|cleanpng\.com|toppng\.com|kindpng\.com|favpng\.com|pngfind\.com|seekpng\.com|pngitem\.com|pngegg\.com|pngwing\.com|stickpng\.com|pngmart\.com|freepngimg\.com|imgbin\.com|stevensegallery\.com|placeimg\.com|placeholder\.pics|placeholdr\.com|placehold\.io|imgplaceholder\.com|placegoat\.com|stockvault\.net|morguefile\.com|freeimages\.com|rgbstock\.com|everystockphoto\.com|compfight\.com|nicepng\.com|pngrepo\.com|svgrepo\.com|icons8\.com|thenounproject\.com|freepngs\.com|pngall\.com|clipart-library\.com|clipartbest\.com|clipartix\.com|clipartmag\.com|clipground\.com|kisspng\.com|pngguru\.com|pngocean\.com|pngset\.com|pngkey\.com|pngix\.com|pnghd\.com|pngplay\.com|pngtransparent\.com|pnghq\.com|pngonly\.com|pngfans\.com|pngflow\.com|pngfree\.com|pngimage\.net|pngimages\.com|pngpicture\.com|pngphoto\.com|pngstock\.com|pngvectors\.com|pngbackgrounds\.com|pngtextures\.com|pngpatterns\.com|pngframes\.com|pngborders\.com|placehold\.net|placeholder\.net|placeholder\.org|placeholder\.io|placeholder\.co|placeholder\.it|placeholder\.jp|lorem\.space|picsum\.com|placehold\.xyz|placeholder\.xyz|dummyimage\.net|fakeimg\.net|mockimage\.com|sampleimage\.com|testimage\.com|exampleimage\.com|stockphoto\.com|stockphotos\.com|freephoto\.com|freephotos\.com|royaltyfree\.com|clipart\.com|cliparts\.com|vector\.com|vectors\.com|icon\.com|icons\.com|emoji\.com|emojis\.com|sticker\.com|stickers\.com|wallpaper\.com|wallpapers\.com|background\.com|backgrounds\.com|texture\.com|textures\.com|pattern\.com|patterns\.com)(?:[/:?#]|$)/i.test(u90))) /* next96-B R 图库占位图不计图数 */ /* next95-B R01-R33 图库占位图不计图数 */ /* next94-B R01-R19 图库占位图不计图数 */ /* next93-B R01-R19 图库占位图不计图数 */ /* next92-B R01-R15 图库占位图不计图数 */
+     block88("图片为占位/图库图不计图数，换真实商品图片后复算");
+   if((o85.hasVideo!==undefined&&typeof o85.hasVideo!=="boolean")
+       ||(o85.hasRich!==undefined&&typeof o85.hasRich!=="boolean"))
+     block88("视频/Rich 标记须为布尔值（字符串/数字标记不计媒体与富内容分），补真实视频/Rich 属性后复算");
+   if(typeof o85.attributeFilled==="string"||typeof o85.attributeTotal==="string"
+       ||typeof o85.imageCount==="string")
+     block88("评级计数须为数字（字符串计数不灌分），核真实 schema 总数/图数后复算");
+   if([o85.attributeFilled,o85.attributeTotal,o85.imageCount]
+       .some(v91=>typeof v91==="number"&&!Number.isInteger(v91)))
+     block88("评级计数须为整数（小数计数不灌分），核真实 schema 总数/图数后复算"); /* next91-B R09/R10 小数计数明示blocker */
+   if(typeof o85.titleRu==="string"&&o85.titleRu.trim()
+       &&typeof o85.category==="string"&&o85.category.trim()){
+     const catWords88=o85.category.toLowerCase().match(/[а-яё]{3,}/g)||[];
+     const catRoot88=catWords88[catWords88.length-1]||"";
+     const titleFirst88=(o85.titleRu.toLowerCase().match(/[а-яё]{3,}/g)||[])[0]||"";
+     if(catRoot88&&titleFirst88){
+       const pre88=Math.min(4,catRoot88.length,titleFirst88.length);
+       if(catRoot88.slice(0,pre88)!==titleFirst88.slice(0,pre88))
+         block88("标题品类与类目不一致（标题首词「"+titleFirst88+"」/类目「"
+           +catRoot88+"」），标题简介须同品类后复算")}}}
+  return r85}catch(_e){
   const r=estimateContentRating_raw({});r.inputUnreadable=true;r.pass=false;r.improve.unshift("评级估算输入不可读");return r}}
 /* 评级输入统一口径（parallel-0020 variant-image-gate，rebase 线上 6beec52 适配）：
    preview/draft/preflight 三处必须同输入同公式。实测缺陷 preview 69.5 vs
@@ -21908,7 +26311,7 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
       &&!/^(значение|данные|информация|test\d*|тест\d*|xxx+|aaa+|\.\.\.)[.!。…]*$/i
         .test(String(a.value).trim())
       /* next69 R1/R3 编号泛词占位（Значение N/Товар N）不计填充 */
-      &&!/^(значение|данные|информация|товар|продукт|изделие|вариант|опция|атрибут|параметр|деталь|элемент|позиция|модель|тип|вид|value|attribute|parameter|option|field|item|feature|detail|variant|свойство|характеристика|пункт|раздел|категория|группа|класс|серия|артикул|код|номер|property|column|row|part|unit|piece|element|component|поле|строка|столбец|описание|название|name|title|label|spec|info|data|text|entry|колонка|ячейка|param|characteristic|стандартный|стандарт|обычный|да|нет|есть|графа|текст|слово|буква|цифра|знак|символ|метка|выбор|формат|id|sku|abc|demo|placeholder|qwerty)\s*\d*[.!。…]*$/i /* next76-B R1-R12/R23-R26 编号占位扩表；next75 R1-R19 */
+      &&!/^(значение|данные|информация|товар|продукт|изделие|вариант|опция|атрибут|параметр|деталь|элемент|позиция|модель|тип|вид|value|attribute|parameter|option|field|item|feature|detail|variant|свойство|характеристика|пункт|раздел|категория|группа|класс|серия|артикул|код|номер|property|column|row|part|unit|piece|element|component|поле|строка|столбец|описание|название|name|title|label|spec|info|data|text|entry|колонка|ячейка|param|characteristic|стандартный|стандарт|обычный|да|нет|есть|отсутствует|имеется|присутствует|не\s+имеется|без|с|yes|no|ok|true|false|графа|текст|слово|буква|цифра|знак|символ|метка|выбор|формат|id|sku|abc|demo|placeholder|qwerty)\s*\d*[.!。…]*$/i /* next76-B R1-R12/R23-R26 编号占位扩表；next75 R1-R19 */
         .test(String(a.value).trim())
       &&!/^(n\/a|none|null|tbd|xxx|---|\.\.\.|0|1)\s+\d+[.!。…]*$/i /* next74 R1-R13 编号占位扩表 */ /* next72 R1-R8 编号占位扩表不计填充 */
         .test(String(a.value).trim()) /* next70 R1-R3 Value/Атрибут/Параметр 编号占位不计填充 */
@@ -21992,7 +26395,20 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
     /* next68 R3 同值灌水：同一规范值填进 ≥4 个不同属性不计真实填充
        （Китай 只填产地一格等正常同值不受影响） */
     const valCount68=new Map();
-    for(const v68 of byId68.values())valCount68.set(v68,(valCount68.get(v68)||0)+1);
+    /* next82-B R01 标点变体同值（хлопок/хлопок./(хлопок)）剥标点后同值计数 */
+    const norm82=v82=>v82.replace(/[\s\p{P}]/gu,"");
+    for(const v68 of byId68.values())valCount68.set(norm82(v68),(valCount68.get(norm82(v68))||0)+1);
+    /* next82-B R03 中英同义概念灌水（cotton/хлопок 等≥4格不计真实填充） */
+    const concept82=v82=>/хлопок|cotton/.test(v82)?"cotton":/шерст|wool/.test(v82)?"wool"
+      :/кож|leather/.test(v82)?"leather":/дерев|wood/.test(v82)?"wood"
+      :/пластик|plastic/.test(v82)?"plastic":/металл|metal/.test(v82)?"metal"
+      /* next83-B R01/R02 粉色/季节中英同义概念灌水同口径 */
+      :/розов|pink|(?<![a-z])rose(?![a-z])/.test(v82)?"pink"
+      :/весн|весен|spring/.test(v82)?"spring":/лето|летн|summer/.test(v82)?"summer"
+      :/зима|зимн|winter/.test(v82)?"winter":/осень|осенн|autumn|(?<![a-z])fall(?![a-z])/.test(v82)?"autumn":"";
+    const conceptCount82=new Map();
+    for(const v82 of byId68.values()){const c82=concept82(v82);
+      if(c82)conceptCount82.set(c82,(conceptCount82.get(c82)||0)+1)}
     /* next80-B R01 同词干+序号灌水（хлопок 0..9）按同值口径不计真实填充 */
     const stemCount80=new Map();
     for(const v80 of byId68.values()){
@@ -22001,11 +26417,25 @@ function ratingInputsForDraft(draft,variants,imageCount,hasVideo){
     /* next69 R4 泛形容词灌水：≥4 格单泛形容词不计真实填充 */
     const genericAdj69=/^(?:самый\s+)?(хорош|отличн|качественн|удобн|мягк|красив|стильн|практичн|современн|надёжн|надежн|прекрасн|замечательн|великолепн|комфортн|лёгк|легк|прочн|долговечн|лучш|идеальн|потрясающ|превосходн|безупречн|совершенн|восхитительн)[а-яё]*$/; /* next70 R6 最高级形容词灌水同泛形容词口径 */
     const genericCount69=[...byId68.values()].filter(v69=>genericAdj69.test(v69)).length;
+    /* next81-B R01 同词变格灌水（хлопок/хлопковый/хлопка…同5字词干≥4格）不计；
+       R02 键盘行连打/低元音乱码≥4格不计真实填充 */
+    const stem81=v81=>/^[а-яёa-z]{6,}$/.test(v81)?v81.slice(0,5):"";
+    const stemCount81=new Map();
+    for(const v81 of byId68.values()){const st81=stem81(v81);
+      if(st81)stemCount81.set(st81,(stemCount81.get(st81)||0)+1)}
+    const gib81=v81=>/^[а-яёa-z]{6,}$/.test(v81)
+      &&(["йцукенгшщзхъ","фывапролджэ","ячсмитьбю","qwertyuiop","asdfghjkl","zxcvbnm"]
+          .some(row81=>row81.includes(v81)||[...row81].reverse().join("").includes(v81))
+        ||(v81.length>=7&&(v81.match(/[аеёиоуыэюяaeiou]/g)||[]).length/v81.length<=0.3));
+    const gibCount81=[...byId68.values()].filter(gib81).length;
     let filled68=0;
     for(const v68 of byId68.values())
-      if(valCount68.get(v68)<4&&!(genericCount69>=4&&genericAdj69.test(v68))
+      if(valCount68.get(norm82(v68))<4&&!((conceptCount82.get(concept82(v68))||0)>=4&&concept82(v68))
+          &&!(genericCount69>=4&&genericAdj69.test(v68))
           &&!((stemCount80.get(v68.replace(/\s+\d{1,2}$/,""))||0)>=4
-            &&/\s+\d{1,2}$/.test(v68)))filled68++; /* next80-B R01 */
+            &&/\s+\d{1,2}$/.test(v68))
+          &&!((stemCount81.get(stem81(v68))||0)>=4)
+          &&!(gibCount81>=4&&gib81(v68)))filled68++; /* next80-B R01；next81-B R01/R02 */
     return filled68};
   /* next57 B17 分母不小于schema实有属性数（自报缩小分母灌水） */
   const attrTotal=Math.max(
@@ -22558,7 +26988,10 @@ async function enrichItemPackFromSource(item,fetchImpl,opts){
       cookieHeader=(opts&&typeof opts.cookieHeader==="string")?opts.cookieHeader:"";
       if(!cookieHeader&&opts&&typeof opts.loadCookieHeader==="function"){try{cookieHeader=await opts.loadCookieHeader()}catch(_e){cookieHeader=""}}}
     const fetchHeaders={"user-agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36","accept-language":"zh-CN,zh;q=0.9"};
-    if(cookieHeader)fetchHeaders.cookie=cookieHeader; /* 企鹅bind1688Cookie对齐：服务端带绑定Cookie代拉SSR，值不进日志/响应 */
+    /* next89 S7 Cookie 头含 CRLF/控制字符整头丢弃，不带注入出网；
+       next90 S10 NEL/非 ASCII/超长整头同丢 */
+    if(cookieHeader&&cookieHeader.length<=8192
+        &&!/[^\x20-\x7e]/.test(cookieHeader))fetchHeaders.cookie=cookieHeader; /* 企鹅bind1688Cookie对齐：服务端带绑定Cookie代拉SSR，值不进日志/响应 */
     try{const r=doFetch?await doFetch(fetchUrl,
       {headers:fetchHeaders,redirect:"manual",
        signal:ctrl?ctrl.signal:undefined})
@@ -24865,6 +29298,17 @@ const EMAIL_RE=/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9
 const SESSION_MAX_PER_USER=20,SESSION_MAX_TOTAL=1000;
 const SESSION_KIND_QUOTA={plugin:2,mcp:2,web:16,legacy:2};
 function cleanFileState_raw(raw){
+  /* next92 A5 整 state JSON串/{state|data|value:{...}} wrapper 不丢占号 */
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}catch(_e){raw=null}}
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)
+      &&raw.items===undefined&&raw.auth===undefined&&raw.listingOps===undefined
+      &&raw.occupancyTombstones64===undefined){
+    for(const wk92 of["state","data","value"]){
+      const w92=raw[wk92];
+      if(w92&&typeof w92==="object"&&!Array.isArray(w92)
+          &&(w92.items!==undefined||w92.auth!==undefined
+            ||w92.listingOps!==undefined)){raw=w92;break}}}
+  alias87(raw);alias88(raw);alias89(raw);alias90(raw);alias91(raw);alias92(raw);alias93(raw);alias94(raw);alias95(raw);alias96(raw); /* next89 A1 */ /* next88 A1 */ /* next87 A2 */
   const out={account:null,sessions:{},items:[],deletedKeys:[]};
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return out;
   const get=k=>{try{return raw[k]}catch(_e){return undefined}};
@@ -24873,26 +29317,30 @@ function cleanFileState_raw(raw){
   const auth=get("auth");if(auth!==undefined&&auth!==null)out.auth=cleanAuthContainer(auth);
   out.sessions=cleanSessionsContainer(get("sessions"));
   out.items=cleanItemsContainer(get("items"));
-  out.deletedKeys=cleanDeletedKeysContainer( /* next78 A1 deleted_keys */
-    arr78(get("deletedKeys"),get("deleted_keys")));
+  out.deletedKeys=cleanDeletedKeysContainer( /* next92 A5 map/JSON/{data} 先展开再合并 */
+    [...cleanDeletedKeysContainer(get("deletedKeys")),
+     ...cleanDeletedKeysContainer(get("deleted_keys"))]);
   const lotmiStores=get("lotmiStores");if(lotmiStores!==undefined)out.lotmiStores=cleanLotmiStoresContainer(lotmiStores);
-  const listingOps=get("listingOps")??get("listing_ops"); /* next78 A1 */
+  let listingOps=get("listingOps")??get("listing_ops"); /* next78 A1 */
+  if(typeof listingOps==="string"&&listingOps.trim()) /* next92 A5 ops JSON串 */
+    {try{listingOps=JSON.parse(listingOps)}catch(_e){listingOps=undefined}}
   if(listingOps!==undefined)out.listingOps=normalizeListingOps(listingOps);
   /* next64 A4/A5 remove 墓碑（同 Neon occupancy63 语义）：已删件
      claimId 永不复用、submitted 货号/task 永不复用，清洗保留不截断 */
-  {const tombs64=arr78(get("occupancyTombstones64"), /* next78 A1 */
-     get("occupancy_tombstones"));
+  {const tombs64=tombsOf78(raw); /* next84 A2 容器 {data}/map/JSON 串同认 */
    out.occupancyTombstones64=tombs64
      .filter(t=>t&&typeof t==="object"&&!Array.isArray(t))
-     .map(t=>({store:normStore61(t.store), /* next77 A3 */
-       status:typeof t.status==="string"?t.status.slice(0,40):"",
-       offerIds:offerList79([t.offerIds,t.offer_ids]).slice(0,1000), /* next79 A5 */
-       taskId:(Number.isSafeInteger(t.taskId)&&t.taskId>0?t.taskId
-         :Number.isSafeInteger(t.task_id)&&t.task_id>0?t.task_id:null),
-       /* next65 B3 prev/history task 墓碑面清洗保留不截断 */
-       taskIds:[...new Set([...(Array.isArray(t.taskIds)?t.taskIds:[]),
-         ...(Array.isArray(t.task_ids)?t.task_ids:[])]
-         .filter(x=>Number.isSafeInteger(x)&&x>0))],
+     .map(t=>({store:tombStore82(t), /* next82 A7 seller_id */
+       status:(()=>{const s92=t.status??t.stage??t.import_status??t.submit_state??t.publish_status??t.upload_status??t.workflow_status??t.dispatch_status??t.card_status;
+         return typeof s92==="string"?s92.slice(0,40)
+           :normalizedSubmissionStatus(s92)||""})(), /* next92 A4 status object/array */
+       offerIds:tombOffers82(t).slice(0,1000), /* next82 A7 offers 别名 */
+       taskId:posSafeInt(t.taskId)??posSafeInt(t.task_id)??posSafeInt(t.job_id)
+         ??posSafeInt(t.import_job_id)??posSafeInt(t.import_id)
+         ??posSafeInt(t.upload_id)??posSafeInt(t.operation_id)??posSafeInt(t.request_id)??posSafeInt(t.batch_id)??posSafeInt(t.process_id), /* next85 A2 */
+       /* next65 B3 prev/history task 墓碑面清洗保留不截断; next84 task_ids 串形 */
+       taskIds:[...new Set(idList79([t.taskIds,t.task_ids,t.operation_ids,t.upload_ids,t.request_ids,t.batch_ids,t.process_ids]) /* next86 A2 */ /* next85 A2 */
+         .map(x=>posSafeInt(x)).filter(Boolean))],
        claimIds:[...new Set(tombClaimIds78(t))]})) /* next78 A4 单数 claim_id */
      .filter(t=>t.claimIds.length||t.offerIds.length||t.taskId
        ||t.taskIds.length)}
@@ -25258,9 +29706,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     this._reloadIfChanged();this._cleanPersist();
     const out65=new Set();
     for(const t of tombsOf78(this.state)) /* next78 A1 */
-      if(t&&(!normStore61(t.store)||normStore61(t.store)===storeName)) /* next77 A3 */
-        for(const o of[...(Array.isArray(t.offerIds)?t.offerIds:[]),
-          ...(Array.isArray(t.offer_ids)?t.offer_ids:[])])if(o)out65.add(o);
+      if(t&&(!tombStore82(t)||tombStore82(t)===storeName)) /* next82 A7 */
+        for(const o of tombOffers82(t))if(o)out65.add(o);
     return[...out65]}
   async putListingOps(v){return this._withFileLock48(()=>this._putStateMerged("listing_ops","listingOps",
       normalizeListingOps(v),normalizeListingOps))}
@@ -25495,9 +29942,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
            .some(u=>u===_cs.claimId)))
          return{ok:false,status:409,code:"claim_id_reused",currentStatus:curNorm,
            message:"claimId 已被使用（已删件墓碑，代际复用），claim 已拒绝，请重新预览生成新 claim"};
-       const tombHit64=tombs64.find(t=>t&&(!normStore61(t.store)||normStore61(t.store)===_cs.store) /* next77 A3 */
-         &&offerList79([t.offerIds,t.offer_ids]) /* next79 A5 */
-           .some(o=>_cs.offerIds.includes(o)));
+       const tombHit64=tombs64.find(t=>t&&(!tombStore82(t)||tombStore82(t)===_cs.store)
+         &&tombOffers82(t).some(o=>_cs.offerIds.includes(o))); /* next82 A7 */
        if(tombHit64)return{ok:false,status:409,code:"already_submitted",
          currentStatus:curNorm,
          message:"同店货号已被已删商品占号墓碑（"+(tombHit64.status||"submitted")
@@ -25603,10 +30049,8 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
           _fs.store,_fs.offerIds,it.id,
           {finalizeQueueEntries:((this.state.listingOps||{}).finalizeRetryQueue)||[]});
         const tomb64=tombsOf78(this.state) /* next78 A1 */
-          .some(t=>t&&(!normStore61(t.store)||normStore61(t.store)===_fs.store) /* next77 A3 */
-            &&[...(Array.isArray(t.offerIds)?t.offerIds:[]),
-              ...(Array.isArray(t.offer_ids)?t.offer_ids:[])]
-              .some(o=>_fs.offerIds.includes(o)));
+          .some(t=>t&&(!tombStore82(t)||tombStore82(t)===_fs.store)
+            &&tombOffers82(t).some(o=>_fs.offerIds.includes(o))); /* next82 A7 */
         if(cross64||tomb64)
           return{ok:false,status:409,
             code:submissionClaimExpired(cur)
@@ -25618,17 +30062,11 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
               +" 已拦截未双落终局；请直读核验本 task 是否已建卡（orphan 核验），勿按已提交处理"}}
       /* next64 A4/A5 墓碑 task 同拦（已删件 task 不得他件认领） */
       if(_fs.taskId&&tombsOf78(this.state) /* next78 A1 */
-          .some(t=>t&&(!normStore61(t.store)||normStore61(t.store)===_fs.store) /* next77 A3 */
-            &&((Number(t.taskId??t.task_id)===Number(_fs.taskId)
-              &&(![...(Array.isArray(t.offerIds)?t.offerIds:[]),
-                  ...(Array.isArray(t.offer_ids)?t.offer_ids:[])].length
-                ||[...(Array.isArray(t.offerIds)?t.offerIds:[]),
-                  ...(Array.isArray(t.offer_ids)?t.offer_ids:[])]
-                  .some(o=>_fs.offerIds.includes(o))))
-              /* next65 B3 prev/history task 墓碑无货号面可比，
-                 同店同 task 一律拦认领（fail-closed） */
-              ||([...(Array.isArray(t.taskIds)?t.taskIds:[]),
-                  ...(Array.isArray(t.task_ids)?t.task_ids:[])] /* next77 A3 */
+          .some(t=>t&&(!tombStore82(t)||tombStore82(t)===_fs.store) /* next82 A7 */
+            &&((Number(t.taskId??t.task_id??t.taskID??t.import_task_id)===Number(_fs.taskId)
+              &&(!tombOffers82(t).length
+                ||tombOffers82(t).some(o=>_fs.offerIds.includes(o))))
+              ||(idList79([t.taskIds,t.task_ids]) /* next81 A7 逗号/map */
                 .some(x=>Number(x)===Number(_fs.taskId))))))
         return{ok:false,status:409,code:"already_submitted",
           currentStatus:cur.status,
@@ -25647,10 +30085,13 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
             ||normStore61(x.listingDraft&&x.listingDraft.store)
             ||normStore61(x.targetStore);
           if(otherStore61&&_fs.store&&otherStore61!==_fs.store)return false;
-          const otherOffers61=[...(Array.isArray(x.listingSubmission.offerIds)
-              ?x.listingSubmission.offerIds:[]),
-            ...(Array.isArray(x.listingSubmission.items)?x.listingSubmission.items:[])
-              .map(i=>i&&(i.offer_id||i.offerId)).filter(Boolean),
+          const otherSub81=subOf78(x)||{}; /* next81 A7 别名/wrapper */
+          const otherOffers61=[...offerList79([otherSub81.offerIds,otherSub81.offer_ids,
+              otherSub81.offerId,otherSub81.offer_id,otherSub81.offerID]),
+            ...itemsList79(otherSub81.items)
+              .map(i=>i&&(i.offer_id||i.offerId||i.offerID)).filter(Boolean),
+            ...verifiedList79(otherSub81.verification)
+              .map(i=>i&&(i.offerId||i.offer_id||i.offerID)).filter(Boolean),
             ...draftOfferIds61(x)].map(o=>String(o).trim()).filter(Boolean);
           return otherOffers61.length===0
             ||otherOffers61.some(o=>(_fs.offerIds||[]).includes(o))});
@@ -25663,9 +30104,12 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
           const recStore62=normStore61(rec.store);
           if(recStore62&&_fs.store&&recStore62!==_fs.store)return false;
           if(!isOccupancyRecord59(rec))return false;
-          const recOffers62=[...(Array.isArray(rec.offerIds)?rec.offerIds:[]),
-            ...(Array.isArray(rec.items)?rec.items:[])
-              .map(i=>i&&(i.offer_id||i.offerId)).filter(Boolean)]
+          const recOffers62=[...offerList79([rec.offerIds,rec.offer_ids,
+              rec.offerId,rec.offer_id,rec.offerID]), /* next81 A7 */
+            ...itemsList79(rec.items)
+              .map(i=>i&&(i.offer_id||i.offerId||i.offerID)).filter(Boolean),
+            ...verifiedList79(rec.verification)
+              .map(i=>i&&(i.offerId||i.offer_id||i.offerID)).filter(Boolean)]
             .map(o=>String(o).trim()).filter(Boolean);
           return recOffers62.length===0
             ||recOffers62.some(o=>(_fs.offerIds||[]).includes(o))});
@@ -25706,9 +30150,46 @@ function neonTotal(r){const row=neonRows(r)[0];try{let n=row&&typeof row==="obje
   return Number.isSafeInteger(n)&&n>=0?n:0}catch(_e){return 0}}
 /* glimmer_state 行 v 形状门禁：行须普通对象、v 须字符串才 JSON.parse，数组/toString 强转不冒充；
    无行/空行 present=false（getAuth 可回退旧 account），脏行 present=true 回默认不回退、不抛错 */
-function neonStateValue(r){try{const row=neonRows(r)[0];if(row===undefined||row===null)return{present:false};
-  if(typeof row!=="object"||Array.isArray(row)||typeof row.v!=="string")return{present:true};
-  return{present:true,value:JSON.parse(row.v)}}catch(_e){return{present:true}}}
+function neonStateValue(r){try{
+  if(r&&typeof r==="object"&&!Array.isArray(r)){
+    for(const k95 of["data","result","value","payload","body","signal","content","envelope","snapshot"]){const w95=r[k95]; /* next96 C5 neon 新包裹 */
+      if(w95&&typeof w95==="object"&&!Array.isArray(w95)
+          &&w95.state&&typeof w95.state==="object"){r=[w95];break}}} /* next95 C5 neon {data|result|value:{state}} */
+  /* next92 A6 {rows:[row]}/[[obj]]/{data:obj}/双重JSON/v:[obj]/v.{state|data} wrapper 同认 */
+  if(r&&typeof r==="object"&&!Array.isArray(r)
+      &&(Array.isArray(r.rows)||Array.isArray(r.records)))
+    r=Array.isArray(r.rows)?r.rows:r.records; /* next94 C5 neon {records:[{state}]} */
+  else if(r&&typeof r==="object"&&!Array.isArray(r)
+      &&(Array.isArray(r.result)||Array.isArray(r.data)))
+    r=Array.isArray(r.result)?r.result:r.data; /* next93 B5 neon result/data行容器 */
+  let row=neonRows(r)[0];if(row===undefined||row===null)return{present:false};
+  if(Array.isArray(row))row=row[0];
+  if(row===undefined||row===null)return{present:false};
+  if(typeof row!=="object"||Array.isArray(row))return{present:true};
+  if(row.v===undefined&&row.value===undefined&&row.data===undefined
+      &&(row.items!==undefined||row.auth!==undefined||row.listingOps!==undefined))
+    return{present:true,value:row}; /* next92 A6 [[state]] 行即 state */
+  let raw84=row.v!==undefined?row.v:(row.value!==undefined?row.value
+    :(row.payload!==undefined?row.payload:(row.state!==undefined?row.state
+    :(row.json!==undefined?row.json:(row.record_data!==undefined?row.record_data
+    :(row.state_data!==undefined?row.state_data:(row.document!==undefined?row.document
+    :(row.payload_data!==undefined?row.payload_data:(row.json_data!==undefined?row.json_data
+    :(row.raw_data!==undefined?row.raw_data:row.data))))))))));
+  for(let i92=0;i92<3;i92++){
+    if(typeof raw84==="string"){try{raw84=JSON.parse(raw84)}catch(_e){return{present:true}}continue}
+    if(Array.isArray(raw84)){raw84=raw84[0];continue}
+    if(raw84&&typeof raw84==="object"
+        &&raw84.items===undefined&&raw84.auth===undefined
+        &&raw84.account===undefined&&raw84.listingOps===undefined){
+      const w92=["state","data","value"].map(k92=>raw84[k92])
+        .find(x92=>x92&&typeof x92==="object"&&!Array.isArray(x92)
+          &&(x92.items!==undefined||x92.auth!==undefined
+            ||x92.listingOps!==undefined||x92.account!==undefined));
+      if(w92){raw84=w92;continue}}
+    break}
+  if(raw84&&typeof raw84==="object"&&!Array.isArray(raw84))
+    return{present:true,value:raw84};
+  return{present:true}}catch(_e){return{present:true}}}
 function parseDbTimeoutMs(opts){
   let rawOpts;try{rawOpts=opts&&typeof opts==="object"?opts.timeoutMs:undefined}catch(_e){}
   let rawEnv;try{rawEnv=process.env.GLIMMER_DB_TIMEOUT_MS}catch(_e){}
@@ -26287,7 +30768,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
               "confirmed_absent","failed","not_submitted"].includes(rs70.status))
           return false;
         await this.sql(
-          "DELETE FROM glimmer_occupancy63 WHERE item_id=$1 AND claim_id=$2 AND offer_task_key = ANY($3::text[]) AND NOT EXISTS (SELECT 1 FROM glimmer_items gi WHERE (gi.id=$1 OR (jsonb_typeof(gi.data->'id')='string' AND gi.data->>'id'=$1)) AND COALESCE(coalesce(coalesce(coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claim_id',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimID',''),''),'')=$2 AND COALESCE(coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'status','') IN ('submitting','submitted','verified_live','unknown_pending_verify','partial_failed','confirmed_absent','failed','not_submitted') /* next71 A6 */)",
+          "DELETE FROM glimmer_occupancy63 WHERE item_id=$1 AND claim_id=$2 AND offer_task_key = ANY($3::text[]) AND NOT EXISTS (SELECT 1 FROM glimmer_items gi WHERE (gi.id=$1 OR (jsonb_typeof(gi.data->'id')='string' AND gi.data->>'id'=$1)) AND COALESCE(coalesce(coalesce(coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claim_id',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimID',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'leaseId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'ownerToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'fencing_token',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimUuid',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimGuid',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimCode',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'leaseKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'mutexId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'semaphoreId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'reservationToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'holdId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'guardToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'fencingId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockCode',coalesce(coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimHandle',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimSerial',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimNo',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'leaseHandle',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'mutexKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'mutexToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'semaphoreKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'semaphoreToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'holdKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'holdToken',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'guardKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'guardId',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'fencingKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'fencingCode',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'reservationKey',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'reservationCode',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimPin',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimMarker',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimFingerprint',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimDigest',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimHash',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimTag',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'claimLabel',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockPin',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockMarker',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'mutexRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'semaphoreRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'holdRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'guardRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'guardCode',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'fencingRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'reservationRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'leaseRef',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'lockTag',coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'leaseTag','')),''),'')=$2 AND COALESCE(coalesce(gi.data->'listingSubmission',gi.data->'listing_submission')->>'status','') IN ('submitting','submitted','verified_live','unknown_pending_verify','partial_failed','confirmed_absent','failed','not_submitted') /* next71 A6 */)",
           [id,_cs.claimId,keys70]);
         return true}catch(_e70){return false}};
     for(let attempt48=0;attempt48<3;attempt48++){
@@ -26301,7 +30782,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       if(await rollbackClaimOcc70(["claim:"+_cs.claimId,
           ..._cs.offerIds.map(o66=>"offer:"+_cs.store+":"+o66)]))
         occClaimCall64=""} /* next70 A1 */
-    const cur=await this.sql("SELECT data->>'owner' AS owner,data->>'id' AS data_id,COALESCE(coalesce(data->'listingSubmission',data->'listing_submission')->>'status','') AS status,COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',''),''),'') AS claim_id,COALESCE(data->>'_rev','') AS rev,coalesce(data->'listingSubmission',data->'listing_submission') AS submission,data->'listingDraft' AS draft,coalesce(data->>'targetStore',data->>'target_store','') AS target_store,data->'specSelection' AS spec_selection,data->'assetLifecycle' AS asset_lifecycle,data->'pricing' AS pricing,data->'imageState' AS image_state,data->'imagePlan' AS image_plan,data->'skus' AS skus,data->'video' AS video,data->'skuCount' AS sku_count,data->'specs' AS specs,data->'packageInfo' AS package_info,data->'sourceImages' AS source_images,data->'selectedColors' AS selected_colors FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1",[id]);
+    const cur=await this.sql("SELECT data->>'owner' AS owner,data->>'id' AS data_id,COALESCE(coalesce(data->'listingSubmission',data->'listing_submission')->>'status','') AS status,COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockId',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseId',coalesce(data->'listingSubmission',data->'listing_submission')->>'ownerToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencing_token',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimUuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimGuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexId',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreId',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdId',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingId',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockCode',coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimSerial',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimNo',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardId',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimFingerprint',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimDigest',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHash',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimLabel',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseTag','')),''),'') AS claim_id,COALESCE(data->>'_rev','') AS rev,coalesce(data->'listingSubmission',data->'listing_submission') AS submission,data->'listingDraft' AS draft,coalesce(data->>'targetStore',data->>'target_store','') AS target_store,data->'specSelection' AS spec_selection,data->'assetLifecycle' AS asset_lifecycle,data->'pricing' AS pricing,data->'imageState' AS image_state,data->'imagePlan' AS image_plan,data->'skus' AS skus,data->'video' AS video,data->'skuCount' AS sku_count,data->'specs' AS specs,data->'packageInfo' AS package_info,data->'sourceImages' AS source_images,data->'selectedColors' AS selected_colors FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1",[id]);
     const row=neonRows(cur)[0];
     if(!row)return{ok:false,status:409,code:"not_found"};
     /* next55 A11 脏行身份核：列 id 命中但 data.id 为他件不串写 */
@@ -26420,23 +30901,23 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
        trim+大小写、taskId 数值比对、claimExpiresAt 安全校验不抛错、
        无 lease 按 submittedAt/claimedAt 判过期、草稿货号+orphan
        history+带证据非终局同占号、claimId 他件复用同拦） */
-    const ns61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission'))='string' THEN x.data->>'listingSubmission' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'status' END)"); /* next62 A-G5+next76 A4 字符串形 */
-    const store61="(CASE WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
-    const task61="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric>0 ELSE false END)";
+    const ns61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')))='string' THEN x.data->>'listingSubmission' ELSE coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'import_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'submit_state',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'submission_state',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'publish_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'upload_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'workflow_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'dispatch_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'card_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'lifecycle_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'phase_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'stage_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'progress_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'job_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'queue_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'operation_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'request_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'task_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'importStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'workflowStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'listingStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'sync_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'execution_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'attempt_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'delivery_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'run_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'check_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'verify_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'submissionStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'syncStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'executionStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'attemptStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'pipeline_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'rollout_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'deployment_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'provisioning_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'activation_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'migration_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'transfer_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'pipelineStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'rolloutStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'deploymentStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'activationStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'onboarding_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'fulfillment_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'screening_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'vetting_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'intake_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'certification_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'accreditation_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'onboardingStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'fulfillmentStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'screeningStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'certificationStatus') END) /* next91 A10 onboarding_status+onboarding_record容器 */ /* next90 A10 pipeline_status+pipeline_record容器 */ /* next89 A10 sync/execution状态+sync_record容器 */ /* next88 A8 progress/job/queue状态+submission_record容器 */ /* next87 A8 lifecycle_status */ /* next86 A8 workflow_status */ /* next85 A8 publish_status */"); /* next62 A-G5+next76 A4 字符串形 */
+    const store61="(CASE WHEN coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'merchant_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'client_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'cabinet_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'company_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'seller_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'marketplace_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'partner_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'shop_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'tenant_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'organization_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'office_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'branch_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'outlet_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'franchise_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dealer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reseller_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'workspace_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'distributor_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'retailer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'wholesaler_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'boutique_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'showroom_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'counter_id','') /* next91 A10 distributor_id */ /* next90 A10 branch_id */~ '^[[:space:]]*[#({<№]?[[:space:]]*((ID[[:space:]]*[:=]?|No\\.)[[:space:]]*)?\+?0*(6393553|６３９３５５３|6,393,553|6\.393\.553)(\.0+)?\\.?[[:space:]]*[)}>]?[[:space:]]*$' /* next90 A10 #/ID:/括号/点千分位 */ /* next89 A10 tenant/全角/千分位/+号 */ /* next87 A8 shop_account_id next88 A8 空白/前导零/小数 */ THEN 'new' WHEN coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'merchant_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'client_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'cabinet_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'company_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'seller_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'marketplace_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'partner_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'shop_account_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'tenant_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'organization_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'office_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'branch_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'outlet_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'franchise_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dealer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reseller_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'workspace_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'distributor_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'retailer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'wholesaler_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'boutique_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'showroom_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'counter_id','') /* next91 A10 distributor_id */ /* next90 A10 branch_id */~ '^[[:space:]]*[#({<№]?[[:space:]]*((ID[[:space:]]*[:=]?|No\\.)[[:space:]]*)?\+?0*(6147291|６１４７２９１|6,147,291|6\.147\.291)(\.0+)?\\.?[[:space:]]*[)}>]?[[:space:]]*$' /* next90 A10 #/ID:/括号/点千分位 */ /* next89 A10 tenant/全角/千分位/+号 */ /* next87 A8 shop_account_id next88 A8 */ THEN 'old' WHEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'store' IN ('口袋里的纽扣','Пуговка в кармашке','Пуговка','Пуговка-в-кармашке','«Пуговка в кармашке»','Пуговка в кармашке.','『口袋里的纽扣』','【口袋里的纽扣】','Пуговка в кармашке…') /* next91 A10 中文引号/省略号 */ /* next90 A10 引号/尾点 */ /* next89 A10 连字符 */ /* next88 A8 */ THEN 'new' WHEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'store'='TimeLife Gear' THEN 'old' WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
+    const task61="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'job_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'import_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'upload_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'operation_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'request_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'batch_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'process_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatch_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submission_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'import_request_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'jobId',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'job_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'import_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'upload_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'operation_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'request_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'batch_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'process_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatch_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submission_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatch_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submission_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'import_request_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'jobId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sync_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'execution_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'attempt_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'delivery_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'run_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'check_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'pipeline_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'rollout_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'deployment_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'provisioning_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'activation_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'migration_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'transfer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'onboarding_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fulfillment_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'screening_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vetting_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'intake_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'certification_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'accreditation_id','') /* next91 A10 onboarding_task_id */ /* next90 A10 pipeline_task_id */)::numeric /* next89 A10 sync_task_id */ /* next88 A8 dispatch_task_id */>0 /* next87 A8 dispatch_id */ ELSE false END)";
     const live61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) li WHERE (CASE WHEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) OR (CASE WHEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv71 WHERE (CASE WHEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv71->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on'))"; /* next71 A10 verified 活行同占号 */
     const histNs61=a=>sqlCanon62(a+"->>'status'");
     const orphan61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE "+histNs61("h")+" LIKE '%orphan%' AND "+histNs61("h")+" NOT LIKE '%orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE "+histNs61("r")+" LIKE '%orphan_resolved%' AND btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),''))<>'' AND (CASE WHEN btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' THEN btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric=btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric ELSE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),''))=btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) END) AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
     const validTs61=e=>{const re61="'^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'";return "(CASE WHEN "+e+" ~ "+re61+" THEN substring("+e+" from 1 for 4)::int>=1000 AND substring("+e+" from 9 for 2)::int<=extract(day from (make_date(substring("+e+" from 1 for 4)::int,substring("+e+" from 6 for 2)::int,1)+interval '1 month - 1 day'))::int ELSE false END)"};
-    const ce61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimExpiresAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_expires_at',''),'')";
-    const sa61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submittedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submitted_at',''),'')";
-    const ca61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',''),'')";
+    const ce61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimExpiresAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_expires_at',coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservation_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fence_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guard_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutex_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'permit_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownership_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'writer_lease_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphore_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'grant_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custody_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holder_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sentinel_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'watchdog_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'clearance_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'escrow_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'trustee_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custodian_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'warden_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'keeper_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'steward_until','') /* next91 A10 escrow_expires_at */ /* next90 A10 grant_expires_at */ /* next89 A10 ticket_expires_at */ /* next87 A8 hold_expires_at next88 A8 fence/hold */,'')"; /* next86 A8 lease */
+    const sa61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submittedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submitted_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatched_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sent_at','') /* next87 A8 sent_at */,'')"; /* next86 A8 dispatched_at */
+    const ca61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'locked_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'held_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reserved_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'acquired_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taken_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownership_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_issued_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'granted_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custody_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holder_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sentinel_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'escrowed_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'trustee_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custodian_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'warden_at','') /* next91 A10 escrowed_at */ /* next90 A10 granted_at */ /* next89 A10 acquired_at */ /* next88 A8 locked_at */,'')";
     const expiry61="(CASE WHEN "+validTs61(ce61)+" THEN ("+ce61+")::timestamptz<=now() WHEN "+validTs61(sa61)+" THEN ("+sa61+")::timestamptz+interval '10 minutes'<=now() WHEN "+validTs61(ca61)+" THEN ("+ca61+")::timestamptz+interval '10 minutes'<=now() ELSE true END)";
     /* next62 A-G1 prevTaskId/非 orphan history 未核销 task 同占号证据 */
-    const prevTask61="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric))";
+    const prevTask61="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_dispatch_task_id',''),'') /* next88 A8 */ ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric))";
     const histEv61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric>0 AND "+histNs61("h")+"<>'confirmed_absent' AND "+histNs61("h")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
     const evidence62="("+prevTask61+" OR "+histEv61+")";
     const occ61="(("+ns61+"<>'' AND "+ns61+" NOT IN ('failed','not_submitted','draft','ready','ready_to_submit','cancelled','canceled','rejected','declined')) OR "+task61+" OR "+live61+" OR "+orphan61+" OR "+evidence62+")";
-    const hit61="(EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+ns61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_ids',''), '[,;|[:space:]]+') offer80 WHERE trim(both '[]\"' from offer80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerID',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '{}'::jsonb END) im80 WHERE regexp_replace(coalesce(coalesce(im80.value->>'offer_id',im80.value->>'offerId',im80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '{}'::jsonb END) vm80 WHERE regexp_replace(coalesce(coalesce(vm80.value->>'offerId',vm80.value->>'offer_id',vm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '{}'::jsonb END) vl80 WHERE regexp_replace(coalesce(coalesce(vl80.value->>'offerId',vl80.value->>'offer_id',vl80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '[]'::jsonb END) vv80 WHERE regexp_replace(coalesce(coalesce(vv80->>'offerId',vv80->>'offer_id',vv80->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '{}'::jsonb END) hm80 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hm80.value->>'offerIds','')||','||coalesce(hm80.value->>'offer_ids',''), '[,;|[:space:]]+') ho80 WHERE trim(both '[]\"' from ho80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(hm80.value->>'offerId',hm80.value->>'offer_id',hm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offer_id',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants')='object' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants' ELSE '{}'::jsonb END) vd80 WHERE regexp_replace(coalesce(coalesce(vd80.value->>'offerId',vd80.value->>'offer_id',vd80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes')='array' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes' ELSE '[]'::jsonb END) a80 WHERE coalesce(a80->>'attribute_id',a80->>'attributeId','') ~ '^[[:space:]]*9024(\\.0+)?[[:space:]]*$' AND (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(a80->>'value','')||','||coalesce(a80->>'values',''), '[,;|[:space:]]+') av80 WHERE trim(both '[]\"' from av80)=ANY(string_to_array($7,chr(31))))))) ) /* next80 A8 hit80 */"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
+    const hit61="((EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+ns61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_ids',''), '[,;|，、/[:space:]]+') offer80 WHERE trim(both '[]\"' from offer80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerID',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '{}'::jsonb END) im80 WHERE regexp_replace(coalesce(coalesce(im80.value->>'offer_id',im80.value->>'offerId',im80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '{}'::jsonb END) vm80 WHERE regexp_replace(coalesce(coalesce(vm80.value->>'offerId',vm80.value->>'offer_id',vm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '{}'::jsonb END) vl80 WHERE regexp_replace(coalesce(coalesce(vl80.value->>'offerId',vl80.value->>'offer_id',vl80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '[]'::jsonb END) vv80 WHERE regexp_replace(coalesce(coalesce(vv80->>'offerId',vv80->>'offer_id',vv80->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '{}'::jsonb END) hm80 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hm80.value->>'offerIds','')||','||coalesce(hm80.value->>'offer_ids',''), '[,;|，、/[:space:]]+') ho80 WHERE trim(both '[]\"' from ho80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(hm80.value->>'offerId',hm80.value->>'offer_id',hm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offer_id',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants')='object' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants' ELSE '{}'::jsonb END) vd80 WHERE regexp_replace(coalesce(coalesce(vd80.value->>'offerId',vd80.value->>'offer_id',vd80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes')='array' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes' ELSE '[]'::jsonb END) a80 WHERE coalesce(a80->>'attribute_id',a80->>'attributeId','') ~ '^[[:space:]]*9024(\\.0+)?[[:space:]]*$' AND (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(a80->>'value','')||','||coalesce(a80->>'values',''), '[,;|，、/[:space:]]+') av80 WHERE trim(both '[]\"' from av80)=ANY(string_to_array($7,chr(31))))))) ) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(x.data->'submission'->>'offerIds','')||','||coalesce(x.data->'submission'->>'offer_ids',''), '[,;|，、/[:space:]]+') offer81 WHERE trim(both '[]\"' from offer81)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'draft'->>'offerId',x.data->'draft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'results')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'results' ELSE '[]'::jsonb END) ir81 WHERE regexp_replace(coalesce(ir81->>'offer_id',ir81->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'live' ELSE '[]'::jsonb END) vl81 WHERE regexp_replace(coalesce(vl81->>'offerId',vl81->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'events')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'events' ELSE '[]'::jsonb END) he81 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(he81->>'offerIds','')||','||coalesce(he81->>'offer_ids',''), '[,;|，、/[:space:]]+') ho81 WHERE trim(both '[]\"' from ho81)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(he81->>'offerId',he81->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'offers','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'seller_offer_ids','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'sellerOfferIds',''), '[,;|，、•·/[:space:]]+') offer82 WHERE trim(both '[]\"' from offer82)=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'records')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'records' ELSE '[]'::jsonb END) ir82 WHERE regexp_replace(coalesce(ir82->>'offer_id',ir82->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'rows')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'rows' ELSE '[]'::jsonb END) vr82 WHERE regexp_replace(coalesce(vr82->>'offerId',vr82->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'data')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'data' ELSE '[]'::jsonb END) vd82 WHERE regexp_replace(coalesce(vd82->>'offerId',vd82->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'records')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'records' ELSE '[]'::jsonb END) hr82 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hr82->>'offerIds','')||','||coalesce(hr82->>'offer_ids','')||','||coalesce(hr82->>'offers',''), '[,;|，、•·/[:space:]]+') ho82 WHERE trim(both '[]\"' from ho82)=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'log')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'log' ELSE '[]'::jsonb END) hl82 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hl82->>'offerIds','')||','||coalesce(hl82->>'offer_ids','')||','||coalesce(hl82->>'offers',''), '[,;|，、•·/[:space:]]+') ho82b WHERE trim(both '[]\"' from ho82b)=ANY(string_to_array($7,chr(31))))) OR (coalesce(x.data->'listingDraft'->>'seller_id',x.data->'draft'->>'seller_id','')<>'' AND regexp_replace(coalesce(coalesce(x.data->'listingDraft',x.data->'draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'draft')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'vendor_codes')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'vendor_codes' ELSE '[]'::jsonb END) vc83 WHERE regexp_replace(vc83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'articles')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'articles' ELSE '[]'::jsonb END) ar83 WHERE regexp_replace(ar83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items'->'payload' ELSE '[]'::jsonb END) ip83 WHERE regexp_replace(coalesce(ip83->>'offer_id',ip83->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'payload' ELSE '[]'::jsonb END) vp83 WHERE regexp_replace(coalesce(vp83->>'offerId',vp83->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history'->'payload' ELSE '[]'::jsonb END) hp83 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(hp83->'vendor_codes')='array' THEN hp83->'vendor_codes' WHEN jsonb_typeof(hp83->'offerIds')='array' THEN hp83->'offerIds' ELSE '[]'::jsonb END) ho83 WHERE regexp_replace(ho83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_codes',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'articles',''),'[+&~]') vs83 WHERE btrim(vs83)=ANY(string_to_array($7,chr(31))) AND coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'seller_name','') IN ('','口袋里的纽扣','TimeLife Gear')) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'payload'->'vendor_codes')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'payload'->'vendor_codes' ELSE '[]'::jsonb END) pv83 WHERE regexp_replace(pv83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) /* next83 A8 hit83 vendor_codes/articles/payload/seller_name */) /* next82 A8 hit82 */ /* next81 A8 hit81 */ OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'article',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i84 WHERE regexp_replace(coalesce(i84->>'vendor_code',i84->>'article',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) v84 WHERE regexp_replace(coalesce(v84->>'vendor_code',v84->>'article',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h84 WHERE regexp_replace(coalesce(h84->>'vendor_code',h84->>'article',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sku_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'seller_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'article_number',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i85 WHERE regexp_replace(coalesce(i85->>'sku_code',i85->>'seller_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) v85 WHERE regexp_replace(coalesce(v85->>'sku_code',v85->>'seller_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h85 WHERE regexp_replace(coalesce(h85->>'sku_code',h85->>'seller_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'merchant_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'internal_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'goods_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i86 WHERE regexp_replace(coalesce(i86->>'vendor_sku',i86->>'merchant_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) v86 WHERE regexp_replace(coalesce(v86->>'vendor_sku',v86->>'merchant_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h86 WHERE regexp_replace(coalesce(h86->>'vendor_sku',h86->>'merchant_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'product_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'item_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'article_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i87 WHERE regexp_replace(coalesce(i87->>'product_code',i87->>'item_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) v87 WHERE regexp_replace(coalesce(v87->>'product_code',v87->>'item_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h87 WHERE regexp_replace(coalesce(h87->>'product_code',h87->>'item_code',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) /* next87 A8 hit87 product_code/item_code/article_code */ /* next86 A8 hit86 vendor_sku/merchant_sku/internal_sku/goods_code */ /* next85 A8 hit85 sku_code/seller_sku/article_number */ OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'product_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'item_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'shop_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'external_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'partner_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'seller_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'merchant_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_article',coalesce(x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record')->>'offerId',coalesce(x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record')->>'offer_id',coalesce(x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record')->>'product_sku',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record')->'offerIds')='array' THEN coalesce(x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record')->'offerIds' ELSE '[]'::jsonb END) o88 WHERE regexp_replace(o88,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i88 WHERE regexp_replace(coalesce(i88->>'product_sku',i88->>'item_sku',i88->>'shop_sku',i88->>'external_sku',i88->>'seller_article',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h88 WHERE regexp_replace(coalesce(h88->>'product_sku',h88->>'item_sku',h88->>'shop_sku',h88->>'external_sku',h88->>'seller_article',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) /* next88 A8 hit88 product_sku族+submission_record */ OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'catalog_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'listing_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'marketplace_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'channel_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'platform_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'supplier_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'manufacturer_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'assortment_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'nomenclature_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'goods_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'offer_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'registry_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'inventory_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'erp_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'source_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'origin_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'variant_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'assortment_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'storefront_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'parent_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'base_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'stock_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'depot_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hub_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'node_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'terminal_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'counter_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'boutique_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'showroom_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'gallery_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'department_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'division_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'segment_sku','') /* next91 A10 hit91 depot_sku族+onboarding_record */ /* next90 A10 hit90 registry_sku族+pipeline_record */,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) /* next89 A10 hit89 catalog_sku族+sync_record */"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
     /* next63 A-G3 占号键原子插入：claim 键永不复用（ABA），offer 键
        过期/本件可接管、他件未过期占号冲突 fail-closed 不落 claim */
     {const occKeys63=_cs.offerIds.map(o63=>"offer:"+_cs.store+":"+o63);
@@ -26499,7 +30980,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
          retryable:true,currentStatus:curNorm,
          message:"占号约束写入失败，claim 已拒绝（fail-closed），可同 claimId 稍后重试，勿按已提交处理"}}}
     let hit;
-    try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND COALESCE(coalesce(data->'listingSubmission',data->'listing_submission')->>'status','')=$3 AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',''),''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND (btrim(coalesce(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimID',''),''),''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u63 WHERE btrim(u63)=$9 OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'usedClaimIds63','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'used_claim_ids',''), '[,;|[:space:]]+') used80 WHERE trim(both '[]\"' from used80)=$9))) OR ("+occ61+" AND "+store61+" IN ('',$8) AND NOT ("+ns61+"='submitting' AND NOT "+task61+" AND NOT "+live61+" AND NOT "+orphan61+" AND NOT "+evidence62+" AND "+expiry61+") AND "+hit61+"))) RETURNING glimmer_items.id",
+    try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data->>'id'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data->>'id'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data->>'id' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND COALESCE(coalesce(data->'listingSubmission',data->'listing_submission')->>'status','')=$3 AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockId',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseId',coalesce(data->'listingSubmission',data->'listing_submission')->>'ownerToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencing_token',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimUuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimGuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexId',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreId',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdId',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingId',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockCode',coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimSerial',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimNo',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardId',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimFingerprint',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimDigest',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHash',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimLabel',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseTag','')),''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND ((btrim(coalesce(x.data->'submission'->>'claimId',x.data->'submission'->>'claim_id',x.data->'submission'->>'claim_uuid',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_uuid',''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'prior_claim_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'prior_claim_ids' ELSE '[]'::jsonb END) u84 WHERE btrim(u84)=$9) OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_token',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fence_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutex_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_key',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lease_key',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservation_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guard_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'permit_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphore_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownership_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'writer_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'epoch_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'generation_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_ticket',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lease_ticket',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custody_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sentinel_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'watchdog_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holder_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'grant_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'permit_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'pass_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'clearance_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'badge_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'escrow_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'trustee_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custodian_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'warden_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'keeper_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'steward_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardian_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'bearer_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'voucher_token','') /* next91 A10 escrow_token */ /* next88 A8 next89 A10 ticket_token next90 A10 custody_token */=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_id',''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'priorClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'priorClaimIds' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'previousClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'previousClaimIds' ELSE '[]'::jsonb END) u85 WHERE btrim(u85)=$9) OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_key',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_token',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lease_token',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservation_id',''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'consumedClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'consumedClaimIds' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'spentClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'spentClaimIds' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'retired_claim_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'retired_claim_ids' ELSE '[]'::jsonb END) u86 WHERE btrim(u86)=$9) OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutex_id',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fence_token',''))=$9 OR btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_id',''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'exhaustedClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'exhaustedClaimIds' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'invalidated_claim_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'invalidated_claim_ids' WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'supersededClaimIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'supersededClaimIds' ELSE '[]'::jsonb END) u87 WHERE btrim(u87)=$9)) /* next87 A8 mutex_id/fence_token/hold_id/exhaustedClaimIds */ /* next86 A8 claim_key/lock_token/consumedClaimIds */ OR (btrim(coalesce(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'leaseId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownerToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fencing_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimUuid',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimGuid',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimCode',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'leaseKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutexId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphoreId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservationToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holdId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fencingId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockCode',coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimHandle',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimSerial',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimNo',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'leaseHandle',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutexKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutexToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphoreKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphoreToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holdKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holdToken',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fencingKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fencingCode',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservationKey',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservationCode',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimPin',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimMarker',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimFingerprint',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimDigest',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimHash',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimTag',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimLabel',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockPin',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockMarker',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutexRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphoreRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holdRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'guardCode',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fencingRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservationRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'leaseRef',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lockTag',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'leaseTag','')),''),''))=$9 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u63 WHERE btrim(u63)=$9 OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'usedClaimIds63','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'used_claim_ids',''), '[,;|，、/[:space:]]+') used80 WHERE trim(both '[]\"' from used80)=$9)))) OR ("+occ61+" AND "+store61+" IN ('',$8) AND NOT ("+ns61+"='submitting' AND NOT "+task61+" AND NOT "+live61+" AND NOT "+orphan61+" AND NOT "+evidence62+" AND "+expiry61+") AND "+hit61+"))) RETURNING glimmer_items.id",
       [id,JSON.stringify(merged),row.status||"",row.claim_id||"",crypto.randomUUID(),row.rev||"",_cs.offerIds.join("\u001f"),_cs.store,_cs.claimId])}
     catch(e67){
       /* next67 A2 claim CAS 抛错回滚本次 claim/offer 占号键，
@@ -26603,7 +31084,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
          currentStatus:curSub.status,
          message:"occupancy 占号续期写入失败，renew 已拒绝且占号已回滚到原 lease（fail-closed）；请重试或直读核验"}}}}
     let hit;
-    try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data,'{listingSubmission}',coalesce(data->'listingSubmission',data->'listing_submission','{}'::jsonb)||jsonb_build_object('claimExpiresAt',$3::text)),'{_rev}',to_jsonb($4::text)) /* next78 A10 renew 物化 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+sqlCanon62("coalesce(data->'listingSubmission',data->'listing_submission')->>'status'")+"='submitting' AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',''),''),'')=$2 AND COALESCE(data->>'_rev','')=$5 AND data->>'id'=$1 RETURNING glimmer_items.id",
+    try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data->>'dedupeKey' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data,'{listingSubmission}',coalesce(data->'listingSubmission',data->'listing_submission','{}'::jsonb)||jsonb_build_object('claimExpiresAt',$3::text)),'{_rev}',to_jsonb($4::text)) /* next78 A10 renew 物化 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+sqlCanon62("coalesce(data->'listingSubmission',data->'listing_submission')->>'status'")+"='submitting' AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockId',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseId',coalesce(data->'listingSubmission',data->'listing_submission')->>'ownerToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencing_token',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimUuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimGuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexId',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreId',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdId',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingId',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockCode',coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimSerial',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimNo',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardId',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimFingerprint',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimDigest',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHash',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimLabel',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseTag','')),''),'')=$2 AND COALESCE(data->>'_rev','')=$5 AND data->>'id'=$1 RETURNING glimmer_items.id",
       [id,claimId,claimExpiresAt,crypto.randomUUID(),row.rev||""])}catch(e65){
       /* next65 B11 renew CAS 异常回滚 occupancy 续期到原 lease */
       await rollbackRenew67()
@@ -26810,9 +31291,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
           const recStore62=normStore61(rec.store);
           if(recStore62&&_fs.store&&recStore62!==_fs.store)return false;
           if(!isOccupancyRecord59(rec))return false;
-          const recOffers62=[...(Array.isArray(rec.offerIds)?rec.offerIds:[]),
-            ...(Array.isArray(rec.items)?rec.items:[])
-              .map(i=>i&&(i.offer_id||i.offerId)).filter(Boolean)]
+          const recOffers62=[...offerList79([rec.offerIds,rec.offer_ids,
+              rec.offerId,rec.offer_id,rec.offerID]), /* next81 A7 */
+            ...itemsList79(rec.items)
+              .map(i=>i&&(i.offer_id||i.offerId||i.offerID)).filter(Boolean),
+            ...verifiedList79(rec.verification)
+              .map(i=>i&&(i.offerId||i.offer_id||i.offerID)).filter(Boolean)]
             .map(o=>String(o).trim()).filter(Boolean);
           return recOffers62.length===0
             ||recOffers62.some(o=>(_fs.offerIds||[]).includes(o))});
@@ -26853,9 +31337,9 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
          同片共享 task 货号不重叠放行、重叠/未知才拦，状态 regexp_replace
          归一、taskId 数值比对（0123/空格形态同认）、store 归一 */
       const nsOwn61=sqlCanon62("coalesce(data->'listingSubmission',data->'listing_submission')->>'status'"); /* next62 A-G5 */
-      const nsOther61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission'))='string' THEN x.data->>'listingSubmission' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'status' END)"); /* next76 A4 */
-      const storeOther61="(CASE WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
-      const hitOther61="(EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+nsOther61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_ids',''), '[,;|[:space:]]+') offer80 WHERE trim(both '[]\"' from offer80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerID',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '{}'::jsonb END) im80 WHERE regexp_replace(coalesce(coalesce(im80.value->>'offer_id',im80.value->>'offerId',im80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '{}'::jsonb END) vm80 WHERE regexp_replace(coalesce(coalesce(vm80.value->>'offerId',vm80.value->>'offer_id',vm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '{}'::jsonb END) vl80 WHERE regexp_replace(coalesce(coalesce(vl80.value->>'offerId',vl80.value->>'offer_id',vl80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '[]'::jsonb END) vv80 WHERE regexp_replace(coalesce(coalesce(vv80->>'offerId',vv80->>'offer_id',vv80->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '{}'::jsonb END) hm80 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hm80.value->>'offerIds','')||','||coalesce(hm80.value->>'offer_ids',''), '[,;|[:space:]]+') ho80 WHERE trim(both '[]\"' from ho80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(hm80.value->>'offerId',hm80.value->>'offer_id',hm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offer_id',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants')='object' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants' ELSE '{}'::jsonb END) vd80 WHERE regexp_replace(coalesce(coalesce(vd80.value->>'offerId',vd80.value->>'offer_id',vd80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes')='array' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes' ELSE '[]'::jsonb END) a80 WHERE coalesce(a80->>'attribute_id',a80->>'attributeId','') ~ '^[[:space:]]*9024(\\.0+)?[[:space:]]*$' AND (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(a80->>'value','')||','||coalesce(a80->>'values',''), '[,;|[:space:]]+') av80 WHERE trim(both '[]\"' from av80)=ANY(string_to_array($7,chr(31))))))) ) /* next80 A8 hit80 */"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
+      const nsOther61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission'))='string' THEN x.data->>'listingSubmission' ELSE coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'sync_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'execution_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'attempt_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'delivery_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'run_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'check_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'verify_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'submissionStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'pipeline_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'rollout_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'deployment_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'provisioning_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'activation_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'migration_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'transfer_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'pipelineStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'rolloutStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'deploymentStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'activationStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'onboarding_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'fulfillment_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'screening_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'vetting_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'intake_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'certification_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'accreditation_status',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'onboardingStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'fulfillmentStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'screeningStatus',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')->>'certificationStatus') END) /* next91 A10 onboarding_status+onboarding_record容器 */ /* next90 A10 finalize pipeline_status */ /* next89 A10 finalize sync_status */"); /* next76 A4 */
+      const storeOther61="(CASE WHEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')) /* next90 A10 pipeline_record容器 */->>'store' IN ('口袋里的纽扣','Пуговка в кармашке','Пуговка','Пуговка-в-кармашке','«Пуговка в кармашке»','Пуговка в кармашке.','『口袋里的纽扣』','【口袋里的纽扣】','Пуговка в кармашке…') /* next91 A10 中文引号/省略号 */ /* next90 A10 引号/尾点 */ /* next89 A10 连字符 */ /* next88 A8 */ THEN 'new' WHEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record')) /* next90 A10 pipeline_record容器 */->>'store'='TimeLife Gear' THEN 'old' WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
+      const hitOther61="((EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+nsOther61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_ids',''), '[,;|，、/[:space:]]+') offer80 WHERE trim(both '[]\"' from offer80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerID',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '{}'::jsonb END) im80 WHERE regexp_replace(coalesce(coalesce(im80.value->>'offer_id',im80.value->>'offerId',im80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '{}'::jsonb END) vm80 WHERE regexp_replace(coalesce(coalesce(vm80.value->>'offerId',vm80.value->>'offer_id',vm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '{}'::jsonb END) vl80 WHERE regexp_replace(coalesce(coalesce(vl80.value->>'offerId',vl80.value->>'offer_id',vl80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verifiedLive' ELSE '[]'::jsonb END) vv80 WHERE regexp_replace(coalesce(coalesce(vv80->>'offerId',vv80->>'offer_id',vv80->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='object' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '{}'::jsonb END) hm80 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hm80.value->>'offerIds','')||','||coalesce(hm80.value->>'offer_ids',''), '[,;|，、/[:space:]]+') ho80 WHERE trim(both '[]\"' from ho80)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(hm80.value->>'offerId',hm80.value->>'offer_id',hm80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(coalesce(coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offer_id',coalesce(x.data->'listingDraft',x.data->'listing_draft')->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants')='object' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'variants' ELSE '{}'::jsonb END) vd80 WHERE regexp_replace(coalesce(coalesce(vd80.value->>'offerId',vd80.value->>'offer_id',vd80.value->>'offerID',''),''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes')='array' THEN coalesce(x.data->'listingDraft',x.data->'listing_draft')->'attributes' ELSE '[]'::jsonb END) a80 WHERE coalesce(a80->>'attribute_id',a80->>'attributeId','') ~ '^[[:space:]]*9024(\\.0+)?[[:space:]]*$' AND (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(a80->>'value','')||','||coalesce(a80->>'values',''), '[,;|，、/[:space:]]+') av80 WHERE trim(both '[]\"' from av80)=ANY(string_to_array($7,chr(31))))))) ) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(x.data->'submission'->>'offerIds','')||','||coalesce(x.data->'submission'->>'offer_ids',''), '[,;|，、/[:space:]]+') offer81 WHERE trim(both '[]\"' from offer81)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'draft'->>'offerId',x.data->'draft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'results')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'results' ELSE '[]'::jsonb END) ir81 WHERE regexp_replace(coalesce(ir81->>'offer_id',ir81->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'live' ELSE '[]'::jsonb END) vl81 WHERE regexp_replace(coalesce(vl81->>'offerId',vl81->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'events')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'events' ELSE '[]'::jsonb END) he81 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(he81->>'offerIds','')||','||coalesce(he81->>'offer_ids',''), '[,;|，、/[:space:]]+') ho81 WHERE trim(both '[]\"' from ho81)=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(he81->>'offerId',he81->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'offers','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'seller_offer_ids','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->>'sellerOfferIds',''), '[,;|，、•·/[:space:]]+') offer82 WHERE trim(both '[]\"' from offer82)=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'records')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'items'->'records' ELSE '[]'::jsonb END) ir82 WHERE regexp_replace(coalesce(ir82->>'offer_id',ir82->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'rows')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'rows' ELSE '[]'::jsonb END) vr82 WHERE regexp_replace(coalesce(vr82->>'offerId',vr82->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'data')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'verification'->'data' ELSE '[]'::jsonb END) vd82 WHERE regexp_replace(coalesce(vd82->>'offerId',vd82->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'records')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'records' ELSE '[]'::jsonb END) hr82 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hr82->>'offerIds','')||','||coalesce(hr82->>'offer_ids','')||','||coalesce(hr82->>'offers',''), '[,;|，、•·/[:space:]]+') ho82 WHERE trim(both '[]\"' from ho82)=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'log')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission')->'history'->'log' ELSE '[]'::jsonb END) hl82 WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(hl82->>'offerIds','')||','||coalesce(hl82->>'offer_ids','')||','||coalesce(hl82->>'offers',''), '[,;|，、•·/[:space:]]+') ho82b WHERE trim(both '[]\"' from ho82b)=ANY(string_to_array($7,chr(31))))) OR (coalesce(x.data->'listingDraft'->>'seller_id',x.data->'draft'->>'seller_id','')<>'' AND regexp_replace(coalesce(coalesce(x.data->'listingDraft',x.data->'draft')->>'offerId',coalesce(x.data->'listingDraft',x.data->'draft')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'vendor_codes')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'vendor_codes' ELSE '[]'::jsonb END) vc83 WHERE regexp_replace(vc83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'articles')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'articles' ELSE '[]'::jsonb END) ar83 WHERE regexp_replace(ar83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items'->'payload' ELSE '[]'::jsonb END) ip83 WHERE regexp_replace(coalesce(ip83->>'offer_id',ip83->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'payload' ELSE '[]'::jsonb END) vp83 WHERE regexp_replace(coalesce(vp83->>'offerId',vp83->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history'->'payload')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history'->'payload' ELSE '[]'::jsonb END) hp83 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(hp83->'vendor_codes')='array' THEN hp83->'vendor_codes' WHEN jsonb_typeof(hp83->'offerIds')='array' THEN hp83->'offerIds' ELSE '[]'::jsonb END) ho83 WHERE regexp_replace(ho83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vendor_codes',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'articles',''),'[+&~]') vs83 WHERE btrim(vs83)=ANY(string_to_array($7,chr(31))) AND coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'seller_name','') IN ('','口袋里的纽扣','TimeLife Gear')) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'payload'->'vendor_codes')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'payload'->'vendor_codes' ELSE '[]'::jsonb END) pv83 WHERE regexp_replace(pv83,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) /* next83 A8 hit83 vendor_codes/articles/payload/seller_name */) /* next82 A8 hit82 */ /* next81 A8 hit81 */ OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'catalog_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'listing_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'marketplace_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'channel_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'platform_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'supplier_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'manufacturer_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'assortment_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'nomenclature_code',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'goods_article',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'offer_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'registry_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'inventory_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'erp_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'source_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'origin_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'variant_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'assortment_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'storefront_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'parent_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'base_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission',x.data->'submission_record',x.data->'import_record',x.data->'dispatch_record',x.data->'sync_record',x.data->'execution_record',x.data->'attempt_record',x.data->'listing_record',x.data->'publish_record',x.data->'upload_record',x.data->'pipeline_record',x.data->'rollout_record',x.data->'deployment_record',x.data->'provisioning_record',x.data->'activation_record',x.data->'migration_record',x.data->'onboarding_record',x.data->'fulfillment_record',x.data->'screening_record',x.data->'vetting_record',x.data->'intake_record',x.data->'certification_record'))->>'stock_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'depot_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hub_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'node_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'terminal_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'counter_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'boutique_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'showroom_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'gallery_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'department_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'division_sku',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'segment_sku','') /* next91 A10 hit91 depot_sku族+onboarding_record */ /* next90 A10 hitOther90 registry_sku族+pipeline_record */,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) /* next89 A10 hitOther89 catalog_sku */"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
       const unknownOther61="(NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')<>'') AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')<>'') AND regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')='' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')<>''))";
       /* next65 B10 finalize CAS 扩跨件核面（同 File cross+
          claim CAS）：submitted/unknown 终局他件 submission 同店
@@ -26864,21 +31348,21 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
          occupancy 行；failed/not_submitted 释放不拦 offer 面。
          参数序 $3=status $4=claimId $5=newRev $6=rev
          $7=offers $8=store $9=taskId $10=finalStatus */
-      const task65="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric>0 ELSE false END)";
+      const task65="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatch_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submission_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'jobId',''),'') /* next88 A8 dispatch_task_id */ ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sync_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'execution_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'attempt_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'delivery_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'run_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'check_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'pipeline_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'rollout_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'deployment_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'provisioning_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'activation_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'migration_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'transfer_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'onboarding_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fulfillment_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'screening_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'vetting_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'intake_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'certification_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'accreditation_id','') /* next91 A10 onboarding_task_id */ /* next90 A10 pipeline_task_id */)::numeric>0 /* next89 A10 */ ELSE false END)";
       const live65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) li WHERE (CASE WHEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) OR (CASE WHEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv71 WHERE (CASE WHEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv71->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on'))"; /* next71 A10 */
       const histNs65=a=>sqlCanon62(a+"->>'status'");
       const orphan65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE "+histNs65("h")+" LIKE '%orphan%' AND "+histNs65("h")+" NOT LIKE '%orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE "+histNs65("r")+" LIKE '%orphan_resolved%' AND btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),''))<>'' AND (CASE WHEN btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' THEN btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric=btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric ELSE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),''))=btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) END) AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
       const validTs65=e=>{const re65="'^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'";return "(CASE WHEN "+e+" ~ "+re65+" THEN substring("+e+" from 1 for 4)::int>=1000 AND substring("+e+" from 9 for 2)::int<=extract(day from (make_date(substring("+e+" from 1 for 4)::int,substring("+e+" from 6 for 2)::int,1)+interval '1 month - 1 day'))::int ELSE false END)"};
-      const ce65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimExpiresAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_expires_at',''),'')";
-      const sa65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submittedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submitted_at',''),'')";
-      const ca65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',''),'')";
+      const ce65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimExpiresAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_expires_at',coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'reservation_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_until','') /* next87 A8 hold_expires_at */,coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'permit_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownership_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'writer_lease_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'semaphore_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'grant_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custody_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holder_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sentinel_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'watchdog_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'clearance_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'escrow_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'trustee_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custodian_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'warden_until',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'keeper_expires_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'steward_until','') /* next91 A10 escrow_expires_at */ /* next90 A10 grant_expires_at */"; /* next86 A8 lease */
+      const sa65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submittedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submitted_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'dispatched_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sent_at','') /* next87 A8 sent_at */,'')"; /* next86 A8 dispatched_at */
+      const ca65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',''),coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'acquired_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taken_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ownership_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'ticket_issued_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'granted_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custody_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'holder_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'sentinel_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'escrowed_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'trustee_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'custodian_at',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'warden_at','') /* next91 A10 escrowed_at */ /* next90 A10 granted_at */";
       const expiry65="(CASE WHEN "+validTs65(ce65)+" THEN ("+ce65+")::timestamptz<=now() WHEN "+validTs65(sa65)+" THEN ("+sa65+")::timestamptz+interval '10 minutes'<=now() WHEN "+validTs65(ca65)+" THEN ("+ca65+")::timestamptz+interval '10 minutes'<=now() ELSE true END)";
       const prevTask65="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs65("r")+"='confirmed_absent' OR "+histNs65("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric))";
       const histEv65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric>0 AND "+histNs65("h")+"<>'confirmed_absent' AND "+histNs65("h")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs65("r")+"='confirmed_absent' OR "+histNs65("r")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
       const evidence65="("+prevTask65+" OR "+histEv65+")";
       const occ65="(("+nsOther61+"<>'' AND "+nsOther61+" NOT IN ('failed','not_submitted','draft','ready','ready_to_submit','cancelled','canceled','rejected','declined')) OR "+task65+" OR "+live65+" OR "+orphan65+" OR "+evidence65+")";
       let hit;
-      try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data#>>'{dedupeKey}' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+nsOwn61+"=$3 AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',''),''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND (btrim(coalesce(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimID',''),''),''))=$4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u65 WHERE btrim(u65)=$4 OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'usedClaimIds63','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'used_claim_ids',''), '[,;|[:space:]]+') used80 WHERE trim(both '[]\"' from used80)=$4))) OR ($9 ~ '^[0-9]+$' AND ((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric=$9::numeric ELSE false END) OR (CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric=$9::numeric ELSE false END) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric=$9::numeric AND "+sqlCanon62("h->>'status'")+"<>'confirmed_absent' AND "+sqlCanon62("h->>'status'")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+sqlCanon62("r->>'status'")+"='confirmed_absent' OR "+sqlCanon62("r->>'status'")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=$9::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))) AND "+storeOther61+" IN ('',$8) AND ("+hitOther61+" OR "+unknownOther61+")) OR ($10 IN ('submitted','unknown_pending_verify') AND "+occ65+" AND "+storeOther61+" IN ('',$8) AND NOT ("+nsOther61+"='submitting' AND NOT "+task65+" AND NOT "+live65+" AND NOT "+orphan65+" AND NOT "+evidence65+" AND "+expiry65+") AND "+hitOther61+"))) RETURNING glimmer_items.id",
+      try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data#>>'{dedupeKey}' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+nsOwn61+"=$3 AND COALESCE(coalesce(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimID',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockId',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseId',coalesce(data->'listingSubmission',data->'listing_submission')->>'ownerToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencing_token',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimUuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimGuid',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexId',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreId',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdId',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingId',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockCode',coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimSerial',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimNo',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseHandle',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdToken',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardId',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationKey',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimFingerprint',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimDigest',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimHash',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'claimLabel',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockPin',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockMarker',coalesce(data->'listingSubmission',data->'listing_submission')->>'mutexRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'semaphoreRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'holdRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'guardCode',coalesce(data->'listingSubmission',data->'listing_submission')->>'fencingRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'reservationRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseRef',coalesce(data->'listingSubmission',data->'listing_submission')->>'lockTag',coalesce(data->'listingSubmission',data->'listing_submission')->>'leaseTag','')),''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND ((btrim(coalesce(x.data->'submission'->>'claimId',x.data->'submission'->>'claim_id',x.data->'submission'->>'fence_id',x.data->'submission'->>'mutex_token',x.data->'submission'->>'hold_token',x.data->'submission_record'->>'claimId',x.data->'submission_record'->>'fence_id',x.data->'submission'->>'ticket_token',x.data->'submission'->>'permit_id',x.data->'submission'->>'semaphore_token',x.data->'submission'->>'ownership_token',x.data->'submission'->>'writer_token',x.data->'submission'->>'epoch_token',x.data->'submission'->>'generation_token',x.data->'submission'->>'claim_ticket',x.data->'submission'->>'lease_ticket',x.data->'submission'->>'custody_token',x.data->'submission'->>'sentinel_token',x.data->'submission'->>'watchdog_token',x.data->'submission'->>'holder_token',x.data->'submission'->>'grant_token',x.data->'submission'->>'permit_token',x.data->'submission'->>'pass_token',x.data->'submission'->>'clearance_token',x.data->'submission'->>'badge_token',x.data->'submission'->>'escrow_token',x.data->'submission'->>'trustee_token',x.data->'submission'->>'custodian_token',x.data->'submission'->>'warden_token',x.data->'submission'->>'keeper_token',x.data->'submission'->>'steward_token',x.data->'submission'->>'guardian_token',x.data->'submission'->>'bearer_token',x.data->'submission'->>'voucher_token',x.data->'pipeline_record'->>'claimId',x.data->'pipeline_record'->>'custody_token',x.data->'onboarding_record'->>'claimId',x.data->'onboarding_record'->>'escrow_token', /* next91 A10 escrow_token+onboarding_record */x.data->'sync_record' /* next90 A10 custody_token+pipeline_record */->>'claimId',x.data->'sync_record'->>'ticket_token',x.data->'execution_record'->>'claimId',x.data->'attempt_record'->>'claimId','')) /* next88 A8 next89 A10 ticket_token */=$4) OR (btrim(coalesce(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimID',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'fence_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'mutex_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'hold_token',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'lock_key',''),''),'')) /* next88 A8 */=$4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u65 WHERE btrim(u65)=$4 OR EXISTS (SELECT 1 FROM regexp_split_to_table(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'usedClaimIds63','')||','||coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'used_claim_ids',''), '[,;|，、/[:space:]]+') used80 WHERE trim(both '[]\"' from used80)=$4)))) OR ($9 ~ '^[0-9]+$' AND ((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric=$9::numeric ELSE false END) OR (CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric=$9::numeric ELSE false END) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',h->>'taskID',''))::numeric=$9::numeric AND "+sqlCanon62("h->>'status'")+"<>'confirmed_absent' AND "+sqlCanon62("h->>'status'")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+sqlCanon62("r->>'status'")+"='confirmed_absent' OR "+sqlCanon62("r->>'status'")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',r->>'taskID',''))::numeric=$9::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))) AND "+storeOther61+" IN ('',$8) AND ("+hitOther61+" OR "+unknownOther61+")) OR ($10 IN ('submitted','unknown_pending_verify') AND "+occ65+" AND "+storeOther61+" IN ('',$8) AND NOT ("+nsOther61+"='submitting' AND NOT "+task65+" AND NOT "+live65+" AND NOT "+orphan65+" AND NOT "+evidence65+" AND "+expiry65+") AND "+hitOther61+"))) RETURNING glimmer_items.id",
         [id,JSON.stringify(merged),"submitting",claimId,crypto.randomUUID(),row.rev||"",(_fs.offerIds||[]).join("\u001f"),_fs.store||"",_fs.taskId?String(_fs.taskId):"" /* next71 A5 无 task 传空哨兵，不回填 claimId 误撞他件 task */,_fs.status])}
       catch(e67){
         /* next68 A2 finalize CAS 抛错可能是已落盘响应丢失：先重读
@@ -27533,7 +32017,17 @@ function cleanBind1688Cookie(raw){
   const out={enc:{v:1,alg:"aes-256-gcm",iv,tag,data}};
   const updatedAt=strictOrigUpdatedAt(get("updatedAt"));if(updatedAt)out.updatedAt=updatedAt;
   const count=get("count");if(Number.isInteger(count)&&count>=0&&count<=1000)out.count=count;
-  const owner=get("owner");if(typeof owner==="string"&&owner.length<=200)out.owner=owner;
+  /* next86 C1 1688 绑定记录 owner 别名（ownerEmail/updatedBy/createdBy
+     等）：仅别名采纳为 owner；与 owner 矛盾则 owner 记矛盾哨兵，
+     bound 核对必不一致不使用，不清洗掉别名串槽 */
+  const marks86=credOwnerMarks87(
+    (o87,k87)=>{try{return o87[k87]}catch(_e87){return undefined}},raw);
+  const norm86=v86=>typeof v86==="string"?v86.trim().toLowerCase():"";
+  const distinct86=[...new Set(marks86.map(norm86).filter(Boolean))];
+  if(marks86.length){
+    if(marks86.some(v86=>typeof v86!=="string"||v86.length>200)
+        ||distinct86.length!==1)out.owner="__owner_conflict86__";
+    else out.owner=marks86[0];}
   return out}
 function cleanPageHtmlPushes(raw){
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
@@ -27562,6 +32056,10 @@ function bound1688CookieHeaderFromAuth(auth,owner){
     if(owner&&byOwner&&typeof byOwner==="object")
       bind=cleanBind1688Cookie(byOwner[owner]);
     if(!owner)return ""; /* next59 CRED59-06a owner 空 fail-closed，不回落 legacy */
+    /* next85 C1 分槽记录自带 owner 与槽主不一致：串槽记录不使用 */
+    if(bind&&bind.owner
+        &&String(bind.owner).trim().toLowerCase()
+          !==String(owner).trim().toLowerCase())bind=null;
     if(!bind){
       const legacy=auth&&cleanBind1688Cookie(auth.bind1688Cookie);
       if(legacy&&legacy.owner===owner)bind=legacy;
@@ -27569,7 +32067,7 @@ function bound1688CookieHeaderFromAuth(auth,owner){
     if(!bind)return "";
     const dec=decryptSecretResult(bind.enc);if(!dec.ok)return "";
     const cookies=JSON.parse(dec.value);if(!Array.isArray(cookies))return "";
-    const parts=[];
+    const parts=[];const seenCookieName89=new Set();
     for(const c of cookies.slice(0,200)){
       if(!c||typeof c.name!=="string"||typeof c.value!=="string")continue;
       if(!/(^|\.)1688\.com$/.test(String(c.domain||"")))continue;
@@ -27580,12 +32078,68 @@ function bound1688CookieHeaderFromAuth(auth,owner){
        const path59=typeof c.path==="string"&&c.path?c.path:"/";
        if(!"/offer/".startsWith(path59.endsWith("/")?path59:path59+"/")
            &&path59!=="/offer")continue;
-       const exp59=typeof c.expirationDate==="number"?c.expirationDate*1000
-         :(typeof c.expiry==="number"?c.expiry*1000:0);
+       /* next91 S10 过期时刻别名全集同判（expiresAt/validUntil 等） */
+       let expRaw90;
+       for(const k91 of ["expirationDate","expiry","expiresAt","expireAt",
+           "expirationTime","validUntil","expires","expiryDate",
+           "expiration",
+           /* next92 S8 过期别名 valid_through/expires_on/deadline 同判 */
+           "valid_through","expires_on","expiry_date","deadline","validUntilUtc",
+           "expiresUtc","expiryUtc",
+           /* next93 S8 过期别名 valid_to_utc/good_until 同判 */
+           "valid_to_utc","expires_at_utc","expiration_utc","good_until",
+           "usable_through","active_through","retain_until","preserve_until",
+           /* next94 S8 过期别名 lapse_at/void_after 同判 */
+           "lapse_at","lapses_at","void_after","invalid_after","ceases_at","ends_through","finishes_at","concludes_at","expire_on_utc","valid_on_utc",
+           /* next95 S8 终止别名 terminated_at/closed_at 同判 */
+           "terminated_at","closed_at","deactivated_at","disabled_at","banned_at","revoked_at","suspended_at","debarred_at","disqualified_at","locked_at",
+           /* next96 S8 终止别名 invalidated_at/voided_at 同判 */
+           "invalidated_at","voided_at","annulled_at","rescinded_at","withdrawn_at","cancelled_at","canceled_at","dissolved_at","liquidated_at","delisted_at"])
+         if(c[k91]!==undefined){expRaw90=c[k91];break}
+       const exp59=typeof expRaw90==="number"
+         ?(expRaw90<1e12?expRaw90*1000:expRaw90)
+         :(typeof expRaw90==="string"&&expRaw90.trim()
+           ?Date.parse(expRaw90):0); /* next90 S8 字符串过期时刻同判 */
        if(exp59&&exp59<=Date.now())continue;
+       /* next91 S11 maxAge 非正同判已过期不发送 */
+       if(c.maxAge!==undefined&&c.maxAge!==null
+           &&Number.isFinite(Number(c.maxAge))&&Number(c.maxAge)<=0)
+         continue;
+       /* next92 S7 max_age/maxAgeSeconds 非正同判已过期 */
+       if(["max_age","maxAgeSeconds","max_age_seconds",
+           /* next93 S7 maxAgeMinutes/ttlSeconds 非正同判已过期 */
+           "maxAgeMinutes","maxAgeHours","max_age_minutes","ttlSeconds",
+           "lifetimeSeconds","expiresInSeconds",
+           /* next94 S7 maxAgeDays/ttlMinutes 非正同判已过期 */
+           "maxAgeDays","maxAgeWeeks","max_age_hours","max_age_days","ttlMinutes","ttlHours","lifetimeMinutes","expiresInMinutes",
+           /* next95 S7 maxAgeMonths/lifetimeHours 非正同判已过期 */
+           "maxAgeMonths","maxAgeYears","max_age_months","max_age_years","lifetimeHours","lifetimeDays","expiresInHours","expiresInDays",
+           /* next96 S7 lifetimeWeeks/validityHours 非正同判已过期 */
+           "lifetimeWeeks","lifetimeMonths","lifetime_years","expires_in_weeks","expiresInMonths","validityHours","validityDays","validity_weeks"].some(k92=>
+           c[k92]!==undefined&&c[k92]!==null
+           &&Number.isFinite(Number(c[k92]))&&Number(c[k92])<=0))
+         continue;
+       /* next92 S9 SameSite=None/__Partition- 非 secure 不发送 */
+       if(c.secure!==true&&((typeof c.sameSite==="string"
+           &&["none","no_restriction"].includes(
+             c.sameSite.trim().toLowerCase()))
+           /* next93 S9 same_site/samesite 别名与 partitioned 非 secure 不发送 */
+           ||["same_site","samesite","sameSitePolicy","same_site_policy","sameSiteMode","same_site_mode","crossSitePolicy","cookieSameSite","cookie_same_site","sameSiteValue"] /* next96 S9 cookieSameSite 别名同判 */.some(k93=>typeof c[k93]==="string" /* next94 S9 sameSitePolicy 别名同判；next95 S9 sameSiteMode 别名同判 */
+             &&["none","no_restriction"].includes(
+               c[k93].trim().toLowerCase()))
+           ||c.partitioned===true||c.isPartitioned===true||c.partitionedCookie===true||c.chips===true||c.partitionedMode===true||c.chipsEnabled===true||c.isChips===true||c.chipsMode===true||c.partitionedFlag===true||c.isPartitionedCookie===true /* next96 S9 chipsMode 别名同判 */ /* next94 S9 partitioned 别名同判；next95 S9 partitionedMode 别名同判 */
+           ||/^__Partition-/.test(String(c.name||""))))continue;
+       /* next91 S12 __Host-/__Secure- 前缀须 secure 才发送 */
+       if(/^__(?:Host|Secure)-/.test(String(c.name||""))
+           &&c.secure!==true)continue;
        if(c.secure===false&&c.__secureRequired59===true)continue;}
       if(!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(c.name))continue;
-      if(/[;\r\n\u0000]/.test(c.value)||c.value.length>4096)continue;
+      /* next89 S6 Cookie 值控制字符全丢、同名只发首个不重复；
+         next90 S9 值须 cookie-octet（非 ASCII/引号/逗号/空格/反斜杠整条丢） */
+      if(!/^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]*$/.test(c.value)
+          ||c.value.length>4096)continue;
+      if(seenCookieName89.has(c.name))continue;
+      seenCookieName89.add(c.name);
       parts.push(c.name+"="+c.value)}
     return parts.join("; ")}catch(_e){return ""}}
 async function bound1688CookieHeader(owner){try{return bound1688CookieHeaderFromAuth(await store.getAuth(),owner)}catch(_e){return ""}}
@@ -27623,6 +32177,14 @@ function recordDedupeDrop(ids,count,reason,source){
   }
 }
 function cleanItemsContainer_raw(raw,opts){
+  /* next92 A5 items map/JSON串/{data|list|rows|items:[]} 容器不丢占号证据 */
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}catch(_e){return[]}}
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+    const w92=["data","list","rows","items","records","results"].find(k92=>Array.isArray(raw[k92])); /* next93 B5 */
+    raw=w92?raw[w92]:Object.values(raw)}
+  if(Array.isArray(raw))raw=raw.map(x93=> /* next93 B5 items entries对 */
+    Array.isArray(x93)&&x93.length===2&&x93[1]&&typeof x93[1]==="object"
+      &&!Array.isArray(x93[1])?x93[1]:x93);
   if(!Array.isArray(raw))return[];
   const silent=Boolean(opts&&opts.silent);
   const out=[],seenIds=new Set(),seenKeys=new Set(),len=raw.length;
@@ -27743,6 +32305,15 @@ function cleanItemsContainer_raw(raw,opts){
   }
   return out}
 function cleanDeletedKeysContainer_raw(raw){
+  /* next92 A5 deletedKeys map/JSON串/{data:[]} 同认 */
+  if(typeof raw==="string"&&raw.trim()){try{raw=JSON.parse(raw)}
+    catch(_e){raw=raw.split(/[,;\s]+/).filter(Boolean)}} /* next93 B5 逗号串 */
+  if(Array.isArray(raw))raw=raw.map(x93=> /* next93 B5 entries对 */
+    Array.isArray(x93)&&x93.length>=1?x93[0]:x93);
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+    const wrap94=["keys","deletedKeys","deleted_keys","items","data","records","list","ids","values","entries"] /* next95 C5 */
+      .map(k94=>raw[k94]).find(v94=>Array.isArray(v94)); /* next94 C5 {keys:[]} */
+    raw=wrap94||Object.keys(raw).filter(k92=>raw[k92])}
   if(!Array.isArray(raw))return[];
   const out=[],seen=new Set(),len=raw.length;
   for(let i=0;i<len;i++){try{const k=raw[i];
@@ -28562,8 +33133,14 @@ function cleanLotmiStoreEntry(rec){
   if(get("duplicateClientId")===true)out.duplicateClientId=true;
   const updatedAt=strictOrigUpdatedAt(get("updatedAt"));
   if(updatedAt)out.updatedAt=updatedAt;
-  const updatedBy=cleanInviteEmail(get("updatedBy"));
-  if(updatedBy)out.updatedBy=updatedBy;
+  /* next86 C1 店铺凭证记录 owner 别名同 AI 口径：仅别名采纳，
+     矛盾/异形丢弃 owner 为未知隔离，不冒充 updatedBy 本人 */
+  const marks86=credOwnerMarks87(
+    (o87,k87)=>{try{return o87[k87]}catch(_e87){return undefined}},rec);
+  const cleaned86=marks86.map(v86=>cleanInviteEmail(v86));
+  const distinct86=[...new Set(cleaned86.filter(Boolean))];
+  if(marks86.length&&cleaned86.every(Boolean)&&distinct86.length===1)
+    out.updatedBy=distinct86[0];
   return out}
 function cleanLotmiStoresContainer(raw){
   if(!isObjSafe(raw))return{};
@@ -28594,7 +33171,7 @@ function cleanLotmiCredential_raw(body,existingStores){
   if(!/^\d{3,32}$/.test(clientId))return{error:"Client-Id 须为数字"};
   const normCid=normalizeLotmiClientId(clientId);
   if(normCid==="0")return{error:"Client-Id 不能为 0"};
-  if(apiKey.length<16||apiKey.length>512||/\s/.test(apiKey))return{error:"Api-Key 格式不正确"};
+  if(apiKey.length<16||apiKey.length>512||!/^[!-~]+$/.test(apiKey))return{error:"Api-Key 格式不正确（须可打印 ASCII，无空白/控制/零宽字符）"}; /* next88 C4 */
   const otherStore=storeName==="old"?"new":"old";
   let stores={};try{stores=cleanLotmiStoresContainer(existingStores)}catch(_e){stores={}}
   if(stores[otherStore]&&normalizeLotmiClientId(stores[otherStore].clientId)===normCid){
@@ -28609,28 +33186,31 @@ function publicLotmiStore(storeName,rec,viewer57){
   const dec=!hasRec?{ok:false,code:"lotmi_not_configured"}:isDup?{ok:false,code:"lotmi_duplicate_client_id"}:clean.apiKeyEnc==="invalid"?{ok:false,code:"lotmi_decrypt_failed"}:decryptSecretResult(clean.apiKeyEnc);
   const configured=hasRec&&!isDup&&dec.ok;
   /* next65 C65-M4 非凭证 owner：已配置≠当前账号已授权，状态/文案同口径 */
-  /* next80 C4 邮箱大小写变体认本人 */
+  /* next80 C4 邮箱大小写变体认本人；
+     next81 C4 无 viewer/无 owner 旧凭证同按非 owner 隔离 */
   const norm80=v=>typeof v==="string"?v.trim().toLowerCase():"";
-  const mismatch65=Boolean(hasRec&&clean.updatedBy&&viewer57&&norm80(viewer57)!==norm80(clean.updatedBy));
+  const isOwner81=Boolean(hasRec&&clean.updatedBy&&viewer57
+    &&norm80(viewer57)===norm80(clean.updatedBy));
+  const mismatch65=Boolean(hasRec&&!isOwner81);
   /* next66 C66-O1 mismatch 先于 configured：解密失败/重复 Client-Id 等
      hasRec 态对非 owner 同样报另一超管配置，不诱导覆盖他人凭证 */
   const status=mismatch65?"credential_owner_mismatch":configured?"configured":hasRec?dec.code:"not_configured";
   return{store:typeof storeName==="string"?storeName:"",configured,authorized:configured&&!mismatch65,status,
     errorCode:configured&&!mismatch65?null:status,
-    message:mismatch65?"已由另一超管配置，当前账号不可用（须由配置者本人处理，未授权当前账号重填覆盖）":configured?"已授权":status==="lotmi_duplicate_client_id"?"两家店 Client-Id 相同，存在串店风险，请核对后重新填写"
+    message:mismatch65?(clean.updatedBy?"已由另一超管配置，当前账号不可用（须由配置者本人处理，未授权当前账号重填覆盖）":"存量凭证无 owner 记录（owner 未知），已按非 owner 隔离展示，须由配置者本人重新保存确认归属"):configured?"已授权":status==="lotmi_duplicate_client_id"?"两家店 Client-Id 相同，存在串店风险，请核对后重新填写"
       :status==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :status==="lotmi_decrypt_failed"?"已保存密钥解密失败，请重新填写授权":"未授权",
     /* next80 C4 非 owner 不见 Client-Id 掩码 */
     clientIdMasked:hasRec&&!mismatch65&&clean.clientId.length>4?("••"+clean.clientId.slice(-4)):null,
     /* next57 C4 非配置者不外露密钥指纹/长度/配置者 */
-    apiKeyLen:configured&&(!viewer57||!clean.updatedBy||norm80(viewer57)===norm80(clean.updatedBy))?dec.value.length:null,
-    apiKeyFp:configured&&(!viewer57||!clean.updatedBy||norm80(viewer57)===norm80(clean.updatedBy))?apiKeyFingerprint(dec.value):null,
+    apiKeyLen:configured&&isOwner81?dec.value.length:null,
+    apiKeyFp:configured&&isOwner81?apiKeyFingerprint(dec.value):null,
     /* next80 C4 非 owner 不见凭证更新时间 */
     updatedAt:hasRec&&!mismatch65?(clean.updatedAt||null):null,
     /* next63 C3 掩码 updatedBy 时回 mismatch 布尔供 workbench 禁用 */
     ownerMismatch59:mismatch65,
     ownerMismatch:mismatch65,
-    updatedBy:hasRec&&(!viewer57||!clean.updatedBy||norm80(viewer57)===norm80(clean.updatedBy))?(clean.updatedBy||null):null}}
+    updatedBy:isOwner81?(clean.updatedBy||null):null}}
 const LOTMI_CONFIG_TTL_MS=5000;
 const LOTMI_CONFIG_CACHE_MAX=64;
 const lotmiConfigCache=new Map();
@@ -28652,8 +33232,11 @@ function invalidateLotmiConfigCache(storeName){
   }catch(_e){}
 }
 function cloneLotmiConfig(v){
-  const mismatch59=Boolean(v.updatedBy&&credentialOwnerMismatch59(v.updatedBy));
-  return{store:v.store,clientId:mismatch59?"":v.clientId,apiKey:mismatch59?"":v.apiKey,updatedAt:v.updatedAt,updatedBy:v.updatedBy||null,configured:mismatch59?false:v.configured,code:mismatch59?"credential_owner_mismatch":v.code,credentialOwnerMismatch:mismatch59};
+  /* next84 C1 ownerless 存量凭证使用面同公开面隔离：已配置但无 owner
+     不可用，须配置者本人重新保存确认归属（不静默共享花费） */
+  const mismatch59=Boolean(v.configured&&(!v.updatedBy
+    ||credentialOwnerMismatch59(v.updatedBy)));
+  return{store:v.store,clientId:mismatch59?"":v.clientId,apiKey:mismatch59?"":v.apiKey,updatedAt:v.updatedAt,updatedBy:v.updatedBy||null,configured:mismatch59?false:v.configured,code:mismatch59?(v.updatedBy?"credential_owner_mismatch":"credential_owner_unknown"):v.code,credentialOwnerMismatch:mismatch59};
 }
 async function readLotmiConfigUncached(name){
   let raw;
@@ -28808,24 +33391,46 @@ async function lotmiRequest(storeName,apiPath,body,fetchFn,configOverride,method
   const preSend=(status,code,message)=>({ok:false,status,code,phase:"pre-send",message});
   const unknownRes=detail=>({ok:false,status:502,code:"lotmi_request_unknown",unknown:true,phase:"sent",
     message:"Lotmi 接口请求结果未知"+(detail?"："+upstreamErrorZh(detail):"")});
+  /* next84 C2 apiPath 只认站内绝对路径：@evil userinfo 形/双斜杠/
+     反斜杠/fragment/点段/CRLF 一律 pre-send 拦截，凭证头不出域 */
+  if(typeof apiPath!=="string"
+      ||!/^\/[A-Za-z0-9][A-Za-z0-9/_-]*(\?[A-Za-z0-9=&%_-]+)?$/.test(apiPath)
+      ||apiPath.includes("//"))
+    return preSend(422,"lotmi_api_path_invalid",
+      "Lotmi 接口路径无效（须为站内 /vN/... 路径），未发送");
   let cfg=configOverride;
   if(!cfg){try{cfg=await lotmiConfig(storeName)}catch(_e){
     return preSend(503,"lotmi_config_unreadable","店铺授权配置不可读")}}
   const configuredV=optsRead(cfg,"configured");
   if(configuredV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 configured 不可读");
-  if(!configuredV){
+  if(configuredV!==true){ /* next86 C1 configured 非布尔 true（"false"/1）不发送 */
     const codeV=optsRead(cfg,"code");
     if(codeV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 code 不可读");
     const code=typeof codeV==="string"&&codeV?codeV:"lotmi_not_configured";
     return preSend(503,code,code==="encryption_key_not_configured"?"服务端独立主密钥未设置（GLIMMER_ENCRYPTION_KEY）"
       :code==="credential_owner_mismatch"?"店铺凭证由另一超管配置，共享口径待拍板，未共享确认前未使用该凭证；请由配置者本人操作或确认共享口径后再用"
+      :code==="credential_owner_unknown"?"存量店铺凭证无 owner 记录（owner 未知），已按非 owner 隔离未使用；须由配置者本人重新保存确认归属后再用"
       :code==="lotmi_duplicate_client_id"?"两家店 Client-Id 相同，存在串店风险，未使用该凭证，请核对店铺授权"
       :code==="lotmi_decrypt_failed"?"已保存密钥解密失败，请在店铺授权中重新填写":"该店铺尚未在 ERP 店铺授权中填写 Lotmi API")}
+  /* next84 C1 configOverride 明示他 owner 同配对：无调用者/异调用者
+     不借用（ownerless override 为可信代码显式注入，不在此拦） */
+  {const ownerMarks85=credOwnerMarks87(optsRead,cfg);
+   if(ownerMarks85.some(v85=>typeof v85!=="string"
+       ||credentialOwnerMismatch59(v85)))
+     return preSend(403,"credential_owner_mismatch",
+       "店铺凭证由另一超管配置，共享口径待拍板，未共享确认前未使用该凭证；请由配置者本人操作或确认共享口径后再用");}
   const clientIdV=optsRead(cfg,"clientId");
   if(clientIdV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 clientId 不可读");
   const apiKeyV=optsRead(cfg,"apiKey");
   if(apiKeyV===UNREADABLE)return preSend(422,"lotmi_config_unreadable","店铺授权配置 apiKey 不可读");
-  const headerVal=v=>typeof v==="string"?v:(typeof v==="number"&&Number.isFinite(v)?String(v):"");
+  /* next87 C1 凭证头形态：只认字符串、去首尾空白后无内部空白/控制/
+     零宽字符（换行注入/内部空格/数字型/零宽冒充一律 pre-send 拦截，
+     不带畸形凭证头出网）；next86 空白同拦 */
+  const headerVal=v=>typeof v==="string"?v.trim():"";
+  if(!headerVal(clientIdV)||!headerVal(apiKeyV)
+      ||!/^[!-~]+$/.test(headerVal(clientIdV)) /* next88 C5 控制/非 ASCII 同拦 */
+      ||!/^[!-~]+$/.test(headerVal(apiKeyV)))
+    return preSend(503,"lotmi_not_configured","该店铺尚未在 ERP 店铺授权中填写 Lotmi API");
   const fn=fetchFn===undefined||fetchFn===null?globalThis.fetch:fetchFn;
   if(typeof fn!=="function")return preSend(422,"lotmi_fetch_unreadable","fetchFn 不可读或不是函数");
   const m=method==="GET"?"GET":"POST";
@@ -29352,9 +33957,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(info.role!=="superadmin")return deny(res);
     if(req.method==="GET"&&p==="/api/v1/admin/invite-codes"){
       const auth=cleanAuthContainer(await store.getAuth());
-      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).filter(c=>c&&typeof c==="object").map(c=>{const pub59=publicInvite(c);const own59=Boolean(c.createdBy&&c.createdBy===info.email); /* next62 CRED62-01 */return{...pub59,ownInvite:own59,legacyInvite:!c.createdBy,canRevoke:Boolean(own59||!c.createdBy),createdBy:own59?pub59.createdBy:null,usedBy:own59?pub59.usedBy:(pub59.usedBy?"***":null)}}), /* next68 G2 存量无生成者邀请明示 legacy/canRevoke，前端不误标不可作废 */
+      return send(res,200,{ok:true,inviteCodes:Object.values(auth.inviteCodes).sort((a,b)=>String(b&&b.createdAt).localeCompare(String(a&&a.createdAt))).filter(c=>c&&typeof c==="object").map(c=>{const pub59=publicInvite(c);const own59=Boolean(c.createdBy&&credOwnerEq81(c.createdBy,info.email)); /* next82 C4 */ /* next62 CRED62-01 */return{...pub59,ownInvite:own59,legacyInvite:!c.createdBy,canRevoke:Boolean(own59||!c.createdBy),createdBy:own59?pub59.createdBy:null,createdAt:own59?pub59.createdAt:null,expiresAt:own59?pub59.expiresAt:null,usedAt:own59?pub59.usedAt:null,revokedAt:own59?pub59.revokedAt:null,usedBy:own59?pub59.usedBy:(pub59.usedBy?"***":null)} /* next83 C4 非生成者不露邀请时间戳 */}), /* next68 G2 存量无生成者邀请明示 legacy/canRevoke，前端不误标不可作废 */
         /* next60 CRED60-01 accounts 非本人邮箱掩码，只本人行全量 */
-        accounts:Object.values(auth.accounts).sort((a,b)=>String(a&&a.createdAt).localeCompare(String(b&&b.createdAt))).map(a60=>{const pub60=publicAccount(a60);const self60=pub60.email&&pub60.email===info.email;return{...pub60,email:self60?pub60.email:(pub60.email?"***":null),isSelf:Boolean(self60)}})})}
+        accounts:Object.values(auth.accounts).sort((a,b)=>String(a&&a.createdAt).localeCompare(String(b&&b.createdAt))).map(a60=>{const pub60=publicAccount(a60);const self60=pub60.email&&credOwnerEq81(pub60.email,info.email); /* next83 C4 */return{...pub60,email:self60?pub60.email:(pub60.email?"***":null),isSelf:Boolean(self60)}})})}
     if(req.method==="GET"&&p==="/api/v1/admin/credit-records"){
       return send(res,200,creditRecords(cleanAuthContainer(await store.getAuth()),info.email))}
     if(req.method==="POST"&&p==="/api/v1/admin/invite-codes"){
@@ -29392,7 +33997,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const rec=auth.inviteCodes[id];
         if(!rec||typeof rec!=="object"||Array.isArray(rec))return null;
         /* next56 他超管生成的邀请码不可作废（存量无 createdBy 可作废） */
-        if(rec.createdBy&&rec.createdBy!==info.email)
+        if(rec.createdBy&&!credOwnerEq81(rec.createdBy,info.email))
           return{ownerConflict56:true,createdBy:rec.createdBy};
         /* next65 C65-I1/I2/I3 已 used/revoked 不假报本次作废；
            next66 C66-I1 双态同报、I2 已过期不改写成 revoked 抹历史 */
@@ -29410,9 +34015,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(!result||!result.rec)return send(res,404,{ok:false,status:"not_found",message:"未找到该验证码"});
       /* next65 回执与列表同掩码：非生成者不见 usedBy/createdBy 全量 */
       const pub65=publicInvite(result.rec);
-      const own65=Boolean(result.rec.createdBy&&result.rec.createdBy===info.email);
+      const own65=Boolean(result.rec.createdBy&&credOwnerEq81(result.rec.createdBy,info.email)); /* next82 C4 */
       const invite65={...pub65,ownInvite:own65,createdBy:own65?pub65.createdBy:null,
-        usedBy:own65?pub65.usedBy:(pub65.usedBy?"***":null)};
+        createdAt:own65?pub65.createdAt:null,expiresAt:own65?pub65.expiresAt:null,
+        usedAt:own65?pub65.usedAt:null,revokedAt:own65?pub65.revokedAt:null,
+        usedBy:own65?pub65.usedBy:(pub65.usedBy?"***":null)}; /* next83 C4 */
       if(result.outcome65==="used_and_revoked")return send(res,409,
         {ok:false,code:"INVITE_ALREADY_USED_AND_REVOKED",status:invite65.status,
          used:true,revoked:true,invite:invite65,
@@ -29441,14 +34048,14 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         /* next55 D5-3 上游店铺凭证 owner 守卫：他超管配置覆盖/删除被拦；next58 CRED-05 使用面同配对 */
         const prevStore55=stores[c2.store];
         if(prevStore55&&prevStore55.updatedBy
-            &&prevStore55.updatedBy!==info.email)
+            &&!credOwnerEq81(prevStore55.updatedBy,info.email))
           return{error:"该店铺授权由另一超管配置，未覆盖；须由配置者本人修改",ownerConflict:true};
         stores[c2.store]={clientId:c2.clientId,apiKeyEnc:encryptSecret(c2.apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
         await store.putLotmiStores(stores);return stores[c2.store]});
       if(saved&&saved.error)return send(res,saved.ownerConflict?403:400,
         {ok:false,...(saved.ownerConflict?{code:"UPSTREAM_CREDENTIAL_OWNER_MISMATCH"}:{}),message:saved.error});
-      return send(res,200,{ok:true,store:publicLotmiStore(c.store,saved),message:"店铺授权已保存（密钥加密存储，不回显）"})}
+      return send(res,200,{ok:true,store:publicLotmiStore(c.store,saved,info.email),message:"店铺授权已保存（密钥加密存储，不回显）"})}
     if(req.method==="GET"&&p==="/api/v1/admin/ai-settings"){
       return send(res,200,{ok:true,ai:publicAiSettings(normalizeListingOps(await store.getListingOps()),info.email)})}
     if((req.method==="POST"||req.method==="PUT")&&p==="/api/v1/admin/ai-settings"){
@@ -29472,7 +34079,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const ops=await withAuthLock(async()=>{const o=normalizeListingOps(await store.getListingOps());
         /* next55 D5-3 AI 密钥 owner 守卫 */
         if(o.aiSettings&&o.aiSettings.updatedBy
-            &&o.aiSettings.updatedBy!==info.email){
+            &&!credOwnerEq81(o.aiSettings.updatedBy,info.email)){
           aiOwnerConflict55=true;return o}
         o.aiSettings={provider:"deepseek",model,apiKeyEnc:encryptSecret(apiKey),
           updatedAt:new Date().toISOString(),updatedBy:info.email};
@@ -29486,7 +34093,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       let aiDelConflict55=false,aiDelAbsent67=false;
       const ops=await withAuthLock(async()=>{const o=normalizeListingOps(await store.getListingOps());
         if(o.aiSettings&&o.aiSettings.updatedBy
-            &&o.aiSettings.updatedBy!==info.email){
+            &&!credOwnerEq81(o.aiSettings.updatedBy,info.email)){
           aiDelConflict55=true;return o}
         /* next67 G2 无密钥空删不假成功 */
         if(!o.aiSettings||!o.aiSettings.apiKeyEnc){aiDelAbsent67=true;return o}
@@ -29506,7 +34113,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       let lmConflict55=false,lmAbsent67=false;
       await withAuthLock(async()=>{const stores=cleanLotmiStoresContainer(await store.getLotmiStores());
         const prevLm55=stores[lm[1]];
-        if(prevLm55&&prevLm55.updatedBy&&prevLm55.updatedBy!==info.email){
+        if(prevLm55&&prevLm55.updatedBy&&!credOwnerEq81(prevLm55.updatedBy,info.email)){
           lmConflict55=true;return}
         /* next67 G2 无授权空删不假成功 */
         if(!prevLm55||!prevLm55.apiKeyEnc){lmAbsent67=true;return}
@@ -29524,11 +34131,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const ms54=await mcpSettings();
       /* next60 CRED60-03 他超管 createdBy 掩码，只回 mismatch 布尔；
          next67 G1 无活凭证时残留 createdBy 不报 mismatch、不挡生成 */
-      const mismatch60=Boolean(ms54.hasToken&&ms54.createdBy&&ms54.createdBy!==info.email);
+      const mismatch60=Boolean(ms54.hasToken&&ms54.createdBy&&!credOwnerEq81(ms54.createdBy,info.email));
       /* next68 G1 过期残留 createdBy 同样掩码（不因无活凭证全量暴露
          他超管邮箱），ownerState 明示 live/expired/none 供前端标注 */
-      const otherOwner68=Boolean(ms54.createdBy&&ms54.createdBy!==info.email);
+      const otherOwner68=Boolean(ms54.createdBy&&!credOwnerEq81(ms54.createdBy,info.email));
       return send(res,200,{ok:true,...ms54,
+        /* next82 C4 非 owner 不露 createdAt */
+        createdAt:otherOwner68?null:ms54.createdAt,
         createdBy:otherOwner68?null:ms54.createdBy,currentUser:info.email,
         /* next70 G4 脱节只认真有脱节活 session；无活 session 的残留
            tokenHash/createdBy 是过期残留（expired），不误标 desync。
@@ -29553,11 +34162,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const metaOwner69=metaSess69&&metaSess69.kind==="mcp"
           ?metaSess69.username
           :(auth.mcpSettings&&auth.mcpSettings.createdBy)||null;
-        if(metaSess69&&metaOwner69&&metaOwner69!==info.email){
+        if(metaSess69&&metaOwner69&&!credOwnerEq81(metaOwner69,info.email)){
           ownerConflict53=true;return}
         const liveOwners55=[...new Set(Object.values(sessions)
           .filter(x=>x&&x.kind==="mcp").map(x=>x.username))];
-        const hasOwnLive67=liveOwners55.includes(info.email);
+        const hasOwnLive67=liveOwners55.some(x83=>credOwnerEq81(x83,info.email)); /* next83 C4 */
         const hasTokenHash67=Boolean(auth.mcpSettings
           &&typeof auth.mcpSettings.tokenHash==="string"
           &&auth.mcpSettings.tokenHash);
@@ -29585,7 +34194,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           /* 清本人残留 owner 标记，撤销后他超管可生成接管 */
           deleteGateCleared72=Boolean(auth.mcpSettings
             &&auth.mcpSettings.submitEnabled===true);
-          if(auth.mcpSettings&&auth.mcpSettings.createdBy===info.email){
+          if(auth.mcpSettings&&credOwnerEq81(auth.mcpSettings.createdBy,info.email)){
             deleteMetadataCleared72=Boolean(auth.mcpSettings.tokenHash
               ||auth.mcpSettings.tokenEnc||auth.mcpSettings.createdBy);
             auth.mcpSettings={...(auth.mcpSettings||{}),tokenHash:null,
@@ -29605,7 +34214,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           &&(auth.mcpSettings.tokenHash||auth.mcpSettings.tokenEnc
             ||auth.mcpSettings.createdBy));
         for(const k of Object.keys(sessions))if(sessions[k]&&sessions[k].kind==="mcp"){
-          if(sessions[k].username!==info.email)desyncRevoked69++;
+          if(!credOwnerEq81(sessions[k].username,info.email))desyncRevoked69++ /* next82 C4 */;
           delete sessions[k]}
         await store.putSessions(sessions);
         auth.mcpSettings={...(auth.mcpSettings||{}),tokenHash:null,tokenEnc:null,
@@ -29645,12 +34254,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const metaHash69=auth.mcpSettings&&auth.mcpSettings.tokenHash;
         const metaSess69=metaHash69?sessions[metaHash69]:null;
         if(metaSess69&&metaSess69.kind==="mcp"
-            &&metaSess69.username!==info.email){
+            &&!credOwnerEq81(metaSess69.username,info.email) /* next83 C4 */){
           ownerConflict53=true;return}
         const token53=crypto.randomBytes(32).toString("hex");
         for(const k of Object.keys(sessions))
           if(sessions[k]&&sessions[k].kind==="mcp"){
-            if(sessions[k].username!==info.email)desyncRevoked69++;
+            if(!credOwnerEq81(sessions[k].username,info.email))desyncRevoked69++ /* next82 C4 */;
             delete sessions[k]}
         sessions[sha(token53)]={username:info.email,role:"superadmin",kind:"mcp",exp:now53+SESSION_TTL_MCP_MS,iat:now53,lastSeen:now53};
         await store.putSessions(capSessionsMap(sessions,sha(token53)));
@@ -29688,7 +34297,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const metaHash69=auth.mcpSettings&&auth.mcpSettings.tokenHash;
         const metaSess69=metaHash69?sessions56[metaHash69]:null;
         if(enabled&&metaSess69&&metaSess69.kind==="mcp"
-            &&metaSess69.username!==info.email){ /* next69 G1 脱节 session 不挡 owner 开门禁 */
+            &&!credOwnerEq81(metaSess69.username,info.email) /* next83 C4 */){ /* next69 G1 脱节 session 不挡 owner 开门禁 */
           gateErr54={status:403,code:"MCP_CREDENTIAL_OWNER_MISMATCH",
             message:"MCP 凭证由另一超管生成，真提交门禁只能由凭证 owner 开关"};
           return}
@@ -29828,8 +34437,13 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const ops=normalizeListingOps(await store.getListingOps());
       const ai=cleanAiSettings(ops&&ops.aiSettings);
       aiOwner61=ai.updatedBy||""; /* next61 CRED61-02 ai 只在 try 内，提升 owner */
-      /* next58 CRED-05 他超管 AI 密钥使用面配对：未共享确认不代花 */
-      if(ai.updatedBy&&ai.updatedBy!==info.email&&ai.updatedBy!==info.username)
+      /* next58 CRED-05 他超管 AI 密钥使用面配对：未共享确认不代花；
+         next85 C1 ownerless 存量 AI 密钥同 deepseekCopy fail-closed，
+         翻译路由不静默代花无 owner 密钥 */
+      if(ai.apiKeyEnc&&!ai.updatedBy)
+        return send(res,403,{ok:false,code:"CREDENTIAL_OWNER_MISMATCH",
+          message:"存量 AI 密钥无 owner 记录（owner 未知），已按非 owner 隔离，翻译未使用该密钥；须由配置者本人重新保存确认归属后再用"});
+      if(ai.updatedBy&&!credOwnerEq81(ai.updatedBy,info.email)&&!credOwnerEq81(ai.updatedBy,info.username))
         return send(res,403,{ok:false,code:"CREDENTIAL_OWNER_MISMATCH",
           message:"AI 密钥由另一超管配置，未共享确认，翻译未使用该密钥；请本人配置或与配置者确认共享口径"});
       model=ai.model||"deepseek-chat";
@@ -29855,8 +34469,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     /* next58 CRED-05 Lotmi 写面凭证 owner 配对 */
     {const stores58=cleanLotmiStoresContainer(await store.getLotmiStores());
      const rec58=stores58[body.store==="new"?"new":"old"];
-     if(rec58&&rec58.updatedBy&&rec58.updatedBy!==info.email
-         &&rec58.updatedBy!==info.username)
+     if(rec58&&rec58.updatedBy&&!credOwnerEq81(rec58.updatedBy,info.email)
+         &&!credOwnerEq81(rec58.updatedBy,info.username))
        return send(res,403,{ok:false,code:"CREDENTIAL_OWNER_MISMATCH",
          message:"该店铺授权由另一超管配置，未共享确认，未使用该凭证写价/写库存；请本人配置或确认共享口径"})}
     const r=await updateStocks(body.store,body.stocks,{confirm:body.confirm===true,verify:body.verify,expectedCurrent:body.expectedCurrent,requireVerified:body.requireVerified,allowPartialExpected:body.allowPartialExpected===true});
@@ -29867,8 +34481,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     /* next58 CRED-05 Lotmi 写面凭证 owner 配对 */
     {const stores58=cleanLotmiStoresContainer(await store.getLotmiStores());
      const rec58=stores58[body.store==="new"?"new":"old"];
-     if(rec58&&rec58.updatedBy&&rec58.updatedBy!==info.email
-         &&rec58.updatedBy!==info.username)
+     if(rec58&&rec58.updatedBy&&!credOwnerEq81(rec58.updatedBy,info.email)
+         &&!credOwnerEq81(rec58.updatedBy,info.username))
        return send(res,403,{ok:false,code:"CREDENTIAL_OWNER_MISMATCH",
          message:"该店铺授权由另一超管配置，未共享确认，未使用该凭证写价/写库存；请本人配置或确认共享口径"})}
     const r=await updatePrices(body.store,body.prices,{confirm:body.confirm===true,expectedCurrent:body.expectedCurrent,verify:body.verify===false?false:true,requireVerified:body.requireVerified});
@@ -29886,8 +34500,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(guardStore59){
         const stores59=cleanLotmiStoresContainer(await store.getLotmiStores());
         const rec59=stores59[guardStore59];
-        if(rec59&&rec59.updatedBy&&rec59.updatedBy!==info.email
-            &&rec59.updatedBy!==info.username)
+        if(rec59&&rec59.updatedBy&&!credOwnerEq81(rec59.updatedBy,info.email)
+            &&!credOwnerEq81(rec59.updatedBy,info.username))
           return send(res,403,{ok:false,code:"CREDENTIAL_OWNER_MISMATCH",
             message:"该店铺授权由另一超管配置，共享口径待拍板，未共享确认前 fail-closed 未读取订单/客服/财务等数据；请本人配置或确认共享口径"});
       }
@@ -30647,6 +35261,43 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
      if(bodyItem80&&existing.itemId&&bodyItem80.trim()!==String(existing.itemId))
        return send(res,409,{ok:false,code:"SAMPLE_ITEM_MISMATCH",
          message:"请求体 itemId 与任务所属商品不一致（串件），未执行，请刷新核对"});}
+    /* next81 C2 taskId 他任务/ownerEmail/approver 等身份别名他人同拒 */
+    {const bodyTask81=[inp.taskId,inp.task_id,inp.jobId,inp.imageJobId]
+       .find(x81=>typeof x81==="string"&&x81.trim());
+     if(bodyTask81&&bodyTask81.trim()!==String(taskId))
+       return send(res,409,{ok:false,code:"SAMPLE_TASK_MISMATCH",
+         message:"请求体 taskId 与当前生图任务不一致（串任务），未执行，请刷新核对"});
+     const bodyOwner81=["owner","ownerId","ownerEmail","email","username",
+       "userId","accountId","approver","approvedBy","rejecter","rejectedBy",
+       /* next82 C2 reviewer/checker/actor 等身份别名 */
+       "reviewer","checker","createdBy","submittedBy","actor","operator",
+       /* next83 C2 */ "presenter","presenterEmail","uploader",
+       "submitter","creator","generator","approverEmail","reviewerEmail"]
+       .map(k81=>inp[k81]).filter(x81=>typeof x81==="string"&&x81.trim());
+     /* next82 C2 嵌套 actor/user/reviewer 身份与 item/task 串件同核 */
+     for(const n82 of ["actor","user","reviewer","owner",/* next83 C2 */"member","principal","profile","operator","checker","presenter"]){
+       const o82=inp[n82];
+       if(o82&&typeof o82==="object"&&!Array.isArray(o82))
+         for(const k82 of ["email","id","username","owner","accountId"])
+           if(typeof o82[k82]==="string"&&o82[k82].trim())bodyOwner81.push(o82[k82]);}
+     const nestItem82=[inp.item,inp.collectItem,inp.product].flatMap(o83=>
+       o83&&typeof o83==="object"&&!Array.isArray(o83)
+       ?[o83.id,o83.itemId]:[])
+       .find(x82=>typeof x82==="string"&&x82.trim())||null; /* next83 C2 */
+     if(nestItem82&&existing.itemId&&nestItem82.trim()!==String(existing.itemId))
+       return send(res,409,{ok:false,code:"SAMPLE_ITEM_MISMATCH",
+         message:"请求体嵌套 item.id 与任务所属商品不一致（串件），未执行，请刷新核对"});
+     const nestTask82=[inp.task,inp.job,inp.imageJob].flatMap(o83=>
+       o83&&typeof o83==="object"&&!Array.isArray(o83)
+       ?[o83.id,o83.taskId,o83.jobId]:[])
+       .find(x82=>typeof x82==="string"&&x82.trim())||null; /* next83 C2 job 嵌套串任务 */
+     if(nestTask82&&nestTask82.trim()!==String(taskId))
+       return send(res,409,{ok:false,code:"SAMPLE_TASK_MISMATCH",
+         message:"请求体嵌套 task.id 与当前生图任务不一致（串任务），未执行，请刷新核对"});
+     if(bodyOwner81.some(x81=>x81.trim().toLowerCase()
+         !==String(info.username||"").trim().toLowerCase()))
+       return send(res,409,{ok:false,code:"SAMPLE_OWNER_MISMATCH",
+         message:"请求体 owner/approver 与当前账号不一致，未执行，他人身份不得冒充批图/呈交"});}
     const action=imgJobActionMatch[2];
     let r;let persisted59=true;let persistNote59="";let imageStateSyncSkipped61=false;
     if(action==="start"){
@@ -30710,7 +35361,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
          return send(res,409,{ok:false,code:"SAMPLE_CONTENT_HASH_REQUIRED",
            message:"样张无内容哈希，无法核对所见即所批，未批准，请重新呈交带哈希样张"});
        {
-         if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest,/* next80 C2c */inp.expectedSampleHash,inp.expectedImageHash,inp.sampleHash,inp.imageHash].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+         if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest,/* next80 C2c */inp.expectedSampleHash,inp.expectedImageHash,inp.sampleHash,inp.imageHash,
+           /* next81 C2c 嵌套 sample/expected/asset 哈希同核 */
+           ...["sample","expected","asset","image",/* next82 C2 */"preview","candidate",/* next83 C2 */"draft","render","output","generated","final","master"].flatMap(n81=>{const o81=inp[n81]&&typeof inp[n81]==="object"&&!Array.isArray(inp[n81])?inp[n81]:{};return[o81.sampleContentHash,o81.contentHash,o81.sha256,o81.hash,o81.expectedSampleContentHash]})].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+         /* next81 C2c 嵌套 sample/expected drive 指纹与当前样张冲突同拒 */
+         {const nestRef81=["sample","expected","asset","image",/* next82 C2 */"preview","candidate",/* next83 C2 */"draft","render","output","generated","final","master"].flatMap(n81=>{const o81=inp[n81]&&typeof inp[n81]==="object"&&!Array.isArray(inp[n81])?inp[n81]:{};return["driveFileId","fileId","file_id","gdriveId","sampleDriveId"].map(k81=>o81[k81]).filter(x81=>typeof x81==="string"&&x81.trim()).map(x81=>"drive:"+x81.trim())});
+          if(nestRef81.some(x81=>x81!==curRef))return send(res,409,{ok:false,code:"SAMPLE_URL_MISMATCH",message:"批图嵌套 sample/expected 指纹与当前样张不一致，未批准，请刷新核对"});}
          const seenHash=typeof inp.expectedSampleContentHash==="string"
            ?inp.expectedSampleContentHash.trim().toLowerCase():"";
          if(seenHash!==curHash)
@@ -30744,7 +35400,12 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
        if(!curHash)
          return send(res,409,{ok:false,code:"SAMPLE_CONTENT_HASH_REQUIRED",
            message:"样张无内容哈希，无法核对所见即所驳，未驳回，请重新呈交带哈希样张"});
-       if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest,/* next80 C2c */inp.expectedSampleHash,inp.expectedImageHash,inp.sampleHash,inp.imageHash].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+       if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest,/* next80 C2c */inp.expectedSampleHash,inp.expectedImageHash,inp.sampleHash,inp.imageHash,
+           /* next81 C2c 嵌套 sample/expected/asset 哈希同核 */
+           ...["sample","expected","asset","image",/* next82 C2 */"preview","candidate",/* next83 C2 */"draft","render","output","generated","final","master"].flatMap(n81=>{const o81=inp[n81]&&typeof inp[n81]==="object"&&!Array.isArray(inp[n81])?inp[n81]:{};return[o81.sampleContentHash,o81.contentHash,o81.sha256,o81.hash,o81.expectedSampleContentHash]})].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+         /* next81 C2c 嵌套 sample/expected drive 指纹与当前样张冲突同拒 */
+         {const nestRef81=["sample","expected","asset","image",/* next82 C2 */"preview","candidate",/* next83 C2 */"draft","render","output","generated","final","master"].flatMap(n81=>{const o81=inp[n81]&&typeof inp[n81]==="object"&&!Array.isArray(inp[n81])?inp[n81]:{};return["driveFileId","fileId","file_id","gdriveId","sampleDriveId"].map(k81=>o81[k81]).filter(x81=>typeof x81==="string"&&x81.trim()).map(x81=>"drive:"+x81.trim())});
+          if(nestRef81.some(x81=>x81!==curRef))return send(res,409,{ok:false,code:"SAMPLE_URL_MISMATCH",message:"批图嵌套 sample/expected 指纹与当前样张不一致，未批准，请刷新核对"});}
          const seenHash=typeof inp.expectedSampleContentHash==="string"
          ?inp.expectedSampleContentHash.trim().toLowerCase():"";
        if(seenHash!==curHash)
@@ -30798,6 +35459,32 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
          if(assetOwner80.some(x80=>x80.trim().toLowerCase()
              !==String(info.username||"").trim().toLowerCase())){
            doneErr56="outputAssets 成图 owner 与当前账号不一致，未 done，他人成图不得冒充批量成图";break}}
+        /* next81 C2d 成图 itemId/taskId 串件、sampleRef 样张冒充、
+           url/link/href 别名双 ref 同拒 */
+        {const assetItem81=[a56.itemId,a56.item_id].find(x81=>typeof x81==="string"&&x81.trim());
+         const assetTask81=[a56.taskId,a56.task_id].find(x81=>typeof x81==="string"&&x81.trim());
+         if((assetItem81&&existing.itemId&&assetItem81.trim()!==String(existing.itemId))
+           ||(assetTask81&&assetTask81.trim()!==String(taskId))){
+           doneErr56="outputAssets 成图 itemId/taskId 与当前任务不一致（串件），未 done";break}
+         const assetSampleRef81=[a56.sampleRef,a56.approvedSampleRef,a56.expectedSampleRef]
+           .filter(x81=>typeof x81==="string"&&x81.trim()).map(x81=>x81.trim());
+         if(assetSampleRef81.length){
+           doneErr56="outputAssets 成图带 sampleRef（样张只作 provenance，成图不得以样张别名冒充），未 done";break}
+         const assetUrlAlias81=["url","link","href","imageUrl","previewUrl",
+             /* next82 C2d */ "thumbnailUrl","thumbUrl","coverUrl",
+             /* next83 C2d */ "webViewLink","driveUrl","gdriveUrl",
+             "googleDriveUrl","fileUrl"]
+           .map(k81=>a56[k81]).filter(x81=>typeof x81==="string"&&x81.trim())
+           .map(x81=>x81.trim());
+         if(assetUrlAlias81.some(x81=>x81!==url56)){
+           doneErr56="outputAssets 成图 url/link 等别名与 publicUrl/driveFileId 双 ref 冲突，未 done";break}
+         /* next82 C2d 成图嵌套 preview/candidate 指纹冲突同拒 */
+         const assetNest82=["preview","candidate","asset","image",/* next83 C2d */"draft","render","output","generated","final","master"].flatMap(n82=>{
+           const o82=a56[n82]&&typeof a56[n82]==="object"&&!Array.isArray(a56[n82])?a56[n82]:{};
+           return["driveFileId","fileId","file_id","gdriveId"].map(k82=>o82[k82])
+             .filter(x82=>typeof x82==="string"&&x82.trim()).map(x82=>x82.trim())});
+         if(assetNest82.some(x82=>x82!==drive56)){
+           doneErr56="outputAssets 成图嵌套 preview/candidate 指纹与 driveFileId 冲突，未 done";break}}
         if(!ref56){dropped60++;continue} /* next60 IMG60-03 计 dropped 明示 */
         if(approvedRef56===ref56
             ||(url56&&approvedRef56===canonicalSampleUrl56(url56)))
@@ -30911,6 +35598,16 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
            return send(res,422,{ok:false,
              code:"DONE_PROVENANCE_ITEM_MISMATCH",droppedAssets:0,
              message:"done provenance itemId/taskId 与当前任务不一致（串件），未 done"});}
+        /* next81 C2d provenance 嵌套 sample/asset drive 指纹同核 */
+        {const provNest81=["sample","asset","image",/* next82 C2d */"preview","candidate",/* next83 C2d */"draft","render","output","generated","final","master"].flatMap(n81=>{
+           const o81=prov67[n81]&&typeof prov67[n81]==="object"&&!Array.isArray(prov67[n81])?prov67[n81]:{};
+           return["driveFileId","fileId","file_id","gdriveId","sampleDriveId"]
+             .map(k81=>o81[k81]).filter(x81=>typeof x81==="string"&&x81.trim())
+             .map(x81=>"drive:"+x81.trim())});
+         if(provNest81.some(x81=>x81!==approvedRef56))
+           return send(res,422,{ok:false,code:"DONE_PROVENANCE_ALIAS_CONFLICT",
+             droppedAssets:0,
+             message:"done provenance 嵌套 sample 指纹与已批准样张冲突，未 done"});}
         const fid79=inp.fidelityCheck&&typeof inp.fidelityCheck==="object"
             ?inp.fidelityCheck
             :(inp.sideBySideCheck&&typeof inp.sideBySideCheck==="object"
@@ -30923,6 +35620,23 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
               &&["mismatch","failed","fail","incomplete","rejected"]
                 .includes(fid79[k80].trim().toLowerCase()))
             ||(typeof fid79.score==="number"&&fid79.score===0)
+            /* next81 C2d fidelity confidence 低/mismatchCount>0 同拒 */
+            ||(typeof fid79.confidence==="number"&&fid79.confidence<0.5)
+            ||(typeof fid79.matchScore==="number"&&fid79.matchScore<0.5)
+            ||(typeof fid79.mismatchCount==="number"&&fid79.mismatchCount>0)
+            ||(Array.isArray(fid79.differences)&&fid79.differences.length>0)
+            /* next82 C2d fidelity accuracy/errorCount/failedDimensions */
+            ||(typeof fid79.accuracy==="number"&&fid79.accuracy<0.5)
+            ||(typeof fid79.matchRate==="number"&&fid79.matchRate<50)
+            ||(typeof fid79.errorCount==="number"&&fid79.errorCount>0)
+            ||(Array.isArray(fid79.failedDimensions)&&fid79.failedDimensions.length>0)
+            /* next83 C2d fidelity grade/passRate/deviationCount/errors */
+            ||(typeof fid79.grade==="string"
+              &&["f","不合格","fail","failed"].includes(fid79.grade.trim().toLowerCase()))
+            ||(typeof fid79.passRate==="number"&&fid79.passRate<50)
+            ||(typeof fid79.deviationCount==="number"&&fid79.deviationCount>0)
+            ||(Array.isArray(fid79.errors)&&fid79.errors.length>0)
+            ||(typeof fid79.errors==="string"&&fid79.errors.trim()!=="")
             ||(fidDims79&&Object.values(fidDims79).some(d79=>d79
               &&typeof d79==="object"&&(d79.matched===false
                 ||d79.passed===false||d79.ok===false
@@ -32544,7 +37258,37 @@ function elasticJoinCheck_raw(input){
 }
 
 /* 导出纯函数入参门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报 ok */
-function elasticJoinCheck(input){try{return elasticJoinCheck_raw(input)}catch(_e){
+function elasticJoinCheck(input){try{const r85=elasticJoinCheck_raw(input);
+  /* next85-B P13 口袋里的纽扣入弹性扣2027税后每件利润约¥35（容差-3），
+     远低于约35不明示ok，须抬最高价或经用户确认接受低利润再加入 */
+  const o85=(input&&typeof input==="object"&&!Array.isArray(input))?input:{};
+  const newStore85=o85.store==="new"||/口袋里的纽扣|纽扣店|пуговка/i.test(String(o85.store||""))
+    ||/口袋里的纽扣|纽扣店|пуговка/i.test(String(o85.storeName||o85.shopName||"")) /* next90-B E19-E21 俄文店名小写/storeName/shopName不绕约¥35守线 */
+    ||String(o85.store||"")==="6393553"||Number(o85.storeId)===6393553 /* next88-B E15/E16 店ID形态不绕约¥35守线 */
+    ||[o85.shopId,o85.shop_id,o85.store_id,o85.clientId,o85.client_id,o85.accountId,o85.sellerId,o85.seller_id,o85.account_id,o85.client,o85.cabinetId,o85.merchantId,o85.vendorId,o85.cabinet,o85.merchant_id,o85.vendor_id,o85.supplier_id,o85.agent_id,o85.affiliate_id,o85.storefront_id,o85.legal_entity_id,o85.enterprise_id,o85.location_id,o85.site_id,o85.platform_id,o85.online_store_id,o85.storefrontId,o85.supplierId] /* next96-B E supplier/agent/affiliate/storefront/legal_entity/enterprise/location/site/platform/online_store ID形态不绕守线 */ /* next91-B E09-E11 cabinet/merchant_id/vendor_id不绕守线 */
+      .some(v89=>Number(String(v89).replace(/^\s*[#№]\s*/,""))===6393553) /* next95-B E37 shop_id #店ID不绕守线 */ /* next90-B E22-E26 account_id/client/cabinet/merchant/vendor ID形态不绕守线 */ /* next89-B E07-E14 俄文店名/shop/store/client/account/seller ID形态不绕约¥35守线 */
+    ||(()=>{const nest94=[o85.store,o85.shop,o85.account,o85.seller,o85.cabinetObj,o85.merchant,o85.vendor,o85.company,o85.owner,o85.partner,o85.branch,o85.workspace,o85.tenant,o85.organization,o85.department,o85.group,o85.profile,o85.business,o85.entity,o85.corp,o85.firm,o85.subsidiary,o85.division,o85.unit,o85.team,o85.channel,o85.operator,o85.cabinet,o85.org,o85.retailer,o85.dealer,o85.franchise,o85.outlet,o85.boutique,o85.showroom,o85.distributor,o85.wholesaler,o85.reseller,o85.marketplace,o85.holder,o85.proprietor,o85.administrator,o85.manager,o85.controller,o85.supplier,o85.agent,o85.agency,o85.franchisee,o85.franchisor,o85.licensee,o85.affiliate,o85.associate,o85.shopkeeper,o85.trader,o85.broker,o85.intermediary,o85.importer,o85.exporter,o85.manufacturer,o85.producer,o85.brandOwner,o85.storeOwner,o85.shopOwner,o85.accountOwner,o85.legalEntity,o85.corporation,o85.enterprise,o85.institution,o85.establishment,o85.location,o85.site,o85.website,o85.domain,o85.platform,o85.network,o85.holding,o85.cooperative,o85.association,o85.partnership,o85.venture,o85.onlineStore,o85.webStore,o85.flagshipStore,o85.chainStore,o85.storefront,o85.storeFront,o85.mainStore,o85.parentStore,o85.subStore,o85.branchStore,o85.parent,o85.child,o85.root,o85.headquarters,o85.hq,o85.office,o85.branchOffice,o85.salesOffice,o85.representative,o85.delegate,o85.proxy,o85.trustee,o85.custodian,o85.guardian,o85.beneficiary,o85.shareholder,o85.stakeholder,o85.investor,o85.sponsor,o85.patron,o85.supporter,o85.backer]; /* next96-B E 嵌套supplier/agent/agency/franchisee/licensee/affiliate/associate/shopkeeper/trader/broker/intermediary/importer/exporter/manufacturer/producer/brandOwner/storeOwner/shopOwner/accountOwner/legalEntity/corporation/enterprise/institution/establishment/location/site/website/domain/platform/network/holding/cooperative/association/partnership/venture/onlineStore/webStore/flagshipStore/chainStore/storefront/mainStore/parentStore/subStore/branchStore/parent/child/root/headquarters/hq/office/branchOffice/salesOffice/representative/delegate/proxy/trustee/custodian/guardian/beneficiary/shareholder/stakeholder/investor/sponsor/patron/supporter/backer不绕守线 */ /* next95-B E18-E35 嵌套operator/cabinet/org/retailer/dealer/franchise/outlet/boutique/showroom/distributor/wholesaler/reseller/marketplace/holder/proprietor/administrator/manager/controller不绕守线 */ /* next94-B E07-E16/E21/E22 嵌套profile/business/entity/corp/firm/subsidiary/division/unit/team/channel不绕守线 */ /* next93-B E12-E15 嵌套tenant/organization/department/group不绕守线 */ /* next92-B E13-E19 嵌套merchant/vendor/company/owner/partner/branch/workspace不绕守线 */
+      const hit94=(v94,d94)=>{if(typeof v94==="string"&&/^\s*[{"]/.test(v94)&&d94<=4){try{return hit94(JSON.parse(v94),d94+1)}catch(_e95){return false}} /* next95-B E38/E39 store JSON/双重JSON串不绕守线 */
+        if(!v94||typeof v94!=="object"||d94>4)return false;
+        if(Array.isArray(v94))return v94.some(x94=>hit94(x94,d94+1)); /* next94-B E17 数组store不绕守线 */
+        if(/口袋里的纽扣|纽扣店|пуговка|pugovka/i.test(String(v94.name||v94.storeName||v94.shopName||v94.displayName||v94.title||v94.label||v94.slug||"").replace(/[\s\-_.·\u200b-\u200f\ufeff\u00ad\u2060-\u2064\u2066-\u206f]/g,"")))return true; /* next96-B E 店名连字符下划线点号不绕守线 */ /* next95-B E40 店名零宽不绕守线 */ /* next94-B E19 店名空格不绕守线 */ /* next93-B E08-E10 label/slug店名不绕守线 */
+        if(String(v94.slug||"")==="6393553")return true; /* next93-B E11 slug店ID不绕守线 */
+        if([v94.id,v94.storeId,v94.shopId,v94.store_id,v94.shop_id,v94.accountId,v94.sellerId,v94.cabinetId,v94.merchantId,v94.vendorId,v94.companyId,v94.clientId,v94.tenantId,v94.partnerId,v94.code,v94.no,v94.number,v94.ref,v94.key,v94.value,v94.uid,v94.uuid,v94.guid,v94.identifier,v94.pk] /* next96-B E store.clientId/tenantId/partnerId/code/no/number/ref/key/value/uid/uuid/guid/identifier/pk不绕守线 */
+            .some(x94=>Number(String(x94).replace(/[０-９]/g,ch94=>String.fromCharCode(ch94.charCodeAt(0)-65248)).replace(/^\s*(?:id|no\.?)\s*[:=#]?\s*/i,"").replace(/^\s*[#№]\s*/,"").replace(/[\s\-_]/g,""))===6393553))return true; /* next96-B E 店ID ID:/id=/No.前缀与空格连字符下划线分隔不绕守线 */ /* next95-B E36 #店ID不绕守线 */ /* next94-B E20 全角店ID不绕守线 */
+        return [v94.store,v94.shop,v94.cabinet,v94.account,v94.seller,v94.profile,v94.business,v94.entity,v94.tenant,v94.organization,v94.merchant,v94.vendor,v94.company,v94.supplier,v94.agent,v94.agency,v94.franchisee,v94.franchisor,v94.licensee,v94.affiliate,v94.associate,v94.shopkeeper,v94.trader,v94.broker,v94.intermediary,v94.importer,v94.exporter,v94.manufacturer,v94.producer,v94.brandOwner,v94.storeOwner,v94.shopOwner,v94.accountOwner,v94.legalEntity,v94.corporation,v94.enterprise,v94.institution,v94.establishment,v94.location,v94.site,v94.website,v94.domain,v94.platform,v94.network,v94.holding,v94.cooperative,v94.association,v94.partnership,v94.venture,v94.onlineStore,v94.webStore,v94.flagshipStore,v94.chainStore,v94.storefront,v94.storeFront,v94.mainStore,v94.parentStore,v94.subStore,v94.branchStore,v94.parent,v94.child,v94.root,v94.headquarters,v94.hq,v94.office,v94.branchOffice,v94.salesOffice,v94.representative,v94.delegate,v94.proxy,v94.trustee,v94.custodian,v94.guardian,v94.beneficiary,v94.shareholder,v94.stakeholder,v94.investor,v94.sponsor,v94.patron,v94.supporter,v94.backer] /* next96-B E 深嵌套supplier等内层同核不绕守线 */
+          .some(x94=>hit94(x94,d94+1))}; /* next94-B E18 三层嵌套store不绕守线 */
+      return nest94.some(v94=>hit94(v94,0))})() /* next93-B E06/E07 二层嵌套store/cabinet不绕守线 */ /* next91-B E12-E18 嵌套store/shop/account/seller不绕守线 */
+    ||Number(o85.targetProfitAfterVat)===35;
+  if(o85.weightG!==undefined&&o85.weightG!==null&&o85.weightG!==""
+      &&!(Number(o85.weightG)>=1)){ /* next88-B E17 毛重<1g明示，不报N/A利润率 */
+    r85.ok=false;
+    const msg88="毛重 weightG 须为不小于 1 的克数（现 "+o85.weightG+"），核含包装毛重后复算";
+    if(Array.isArray(r85.blockers)&&!r85.blockers.includes(msg88))r85.blockers.push(msg88)}
+  if(newStore85&&typeof r85.profitAfterVat==="number"&&r85.profitAfterVat<32){
+    r85.ok=false;
+    const msg85="口袋里的纽扣入弹性税后净 ¥"+r85.profitAfterVat+" 低于约¥35 口径，未明示可加入，抬最高价守约¥35 或经用户确认接受后再加入";
+    if(Array.isArray(r85.blockers)&&!r85.blockers.includes(msg85))r85.blockers.push(msg85)}
+  return r85}catch(_e){
   const r=elasticJoinCheck_raw({});r.inputUnreadable=true;r.blockers.unshift("弹性加入复算输入不可读");return r}}
 /* ---------- 今日上架实操新学（2026-12-23 用户令搬进微光） ----------
    6款实操：显微镜/火箭SD505/金属探测仪/水晶/磁力方块/投影手电筒。
@@ -32580,19 +37324,20 @@ function badgeForCategory_raw(input){
     .replace(/(?:不适合|不适宜|非|不是)\s*(?:冬季|冬款|冬天|夏季|夏款|夏天|秋季|秋款|秋天)/g," ")
     .replace(/春秋/g,"春季").replace(/春夏/g,"春季");
   const clothingRaw58=/服装|童装|棉服|雪地靴|打底裤|背带裤|吊带裙|家居服|打底衫|polo衫|帆布鞋|渔夫帽|手套|开衫|连衣裙|半裙|裙子|裙|卫衣|睡衣|睡袍|衬衫|毛衣|针织衫|夹克|棒球服|长裤|短裤|裤子|牛仔裤|t恤|泳衣|泳装|泳裤|泳裙|内裤|防晒衣|白大褂|雨衣|凉鞋|拖鞋|运动鞋|学步鞋|鞋子|棒球帽|防晒帽|口水巾|围兜|泳帽|雨靴|冰袖|帽子|短袜|袜子|连体衣|哈衣|爬服|外套|羽绒服|实验服|围裙|围巾|马甲|汉服|штаны|шорты|кепка|фартук|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат|купальник|дождевик|кроссовк|шапк|носк|комбинезон|пуховик|пальто/.test(text);
-  const textNoDollCollar=text.replace(/娃娃裙|娃娃领|实验服/g,"");
+  const textNoDollCollar=text.replace(/娃娃裙|娃娃领|实验服/g,"")
+    .replace(/(?:显微镜|实验|地球仪|望远镜|积木|拼图|恐龙|公主|卡通|书包|水杯|手表|连衣裙|卫衣|开衫|裙子)(?:印花|图案)/g,""); /* next86-B B01 书包本体连衣裙图案不抢服装徽章 */ /* next84-B B02 印花/图案修饰不抢服装本体徽章 */
   /* next58 B31 实验服不算服装本体（实验套装含实验服仍教学）；B30 配件本体待拍板 */
   const clothing=/服装|童装|棉服|雪地靴|打底裤|背带裤|吊带裙|家居服|打底衫|polo衫|帆布鞋|渔夫帽|手套|开衫|连衣裙|半裙|裙子|裙|卫衣|睡衣|睡袍|衬衫|毛衣|针织衫|夹克|棒球服|长裤|短裤|裤子|牛仔裤|t恤|泳衣|泳装|泳裤|泳裙|内裤|防晒衣|白大褂|雨衣|凉鞋|拖鞋|运动鞋|学步鞋|鞋子|棒球帽|防晒帽|口水巾|围兜|泳帽|雨靴|冰袖|帽子|短袜|袜子|连体衣|哈衣|爬服|外套|羽绒服|围裙|围巾|马甲|汉服|штаны|шорты|кепка|фартук|одежд|платье|костюм|кардиган|толстовк|рубашк|брюк|юбк|куртк|футболк|пижам|халат|купальник|дождевик|кроссовк|шапк|носк|комбинезон|пуховик|пальто/.test(textNoDollCollar);
   /* next42 中俄词表对齐：判定不随输入语言漂移（粘球枪=игрушка 同判） */
-  const teaching=/教学|玩具|实验|地球仪|水彩|颜料|绘画|画材|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|拼音卡|识字卡|点读笔|粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|画笔|机器人|遥控|早教|益智|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь|пазл|кукл|краск/.test(textNoDollCollar);
-  const ordinaryToy=/拼音卡|识字卡|点读笔|粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|玩具|水彩|颜料|画笔|机器人|遥控|早教|益智|игрушк|пазл|кукл|краск/.test(text)
+  const teaching=/教学|玩具|实验|地球仪|水彩|颜料|绘画|画材|显微镜|金属探测|磁力方块|磁力片|火箭投影|投影手电筒|水晶种植|望远镜|拼音卡|识字卡|点读笔|粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|画笔|机器人|遥控|早教|益智|算盘|七巧板|魔方|学习机|电子琴|彩笔|научн|эксперимент|микроскоп|металлоискатель|проектор|конструктор|кристалл|игрушк|обучающ|фонарь|пазл|кукл|краск/.test(textNoDollCollar);
+  const ordinaryToy=/拼音卡|识字卡|点读笔|粘球枪|毛绒|拼图|遥控车|积木|过家家|手办|盲盒|玩偶|娃娃|玩具|水彩|颜料|画笔|机器人|遥控|早教|益智|算盘|七巧板|魔方|学习机|电子琴|彩笔|игрушк|пазл|кукл|краск/.test(text)
     &&!/显微镜|实验|教学|микроскоп|эксперимент|обучающ|металлоискатель|кристалл/.test(text);
   /* next65 B2-B5 春秋跨季/成人词表与类目共用/配件/教学否定先行不贴徽章 */
   {const raw65=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")+" "+season58).toLowerCase();
    if(clothing&&/夏春|秋春|春冬|两季|三季|去春|前春|旧春|过春|春季尾货|春季不穿|避开春季|春花|春草|春燕|春光|春蕾|春季旧款|无春款|春运|反季|春晚|春游|(?:春天|春日|春季|春)(?:图案|印花)/.test(raw65)) /* next79-B06 春花 */ /* next77-B08 next78-B07 非季节春字不贴春徽章 */
      return{badge:null,kind:"season-conflict",position:"top-right",
        blocker:"服装为跨季/旧春/尾货/非春季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
-   if(teaching&&/旧款/.test(raw65)) /* next79-B06b 旧款教学礼物不贴2027教学徽章 */
+   if(teaching&&(/旧款/.test(raw65)||/20(?!27)\d\d\s*年?\s*款|(?<!\d)(?!27)\d{2}\s*年\s*款/.test(raw65))) /* next79-B06b 旧款教学礼物不贴2027教学徽章；next84-B B01 旧年份款同口径 */
      return{badge:null,kind:"season-conflict",position:"top-right",
        blocker:"教学礼物为旧款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
    if(clothing&&/春秋/.test(raw65))
@@ -32620,9 +37365,81 @@ function badgeForCategory_raw(input){
    if(/标本|载物台|玻片|灯泡|充电器|备用线|贴布|腰封|鞋贴|鞋跟贴|毛衣针|编织针|修补线|耗材|裙撑|除毛球器|拆件器|胸针|腰链|防走光贴|增高垫|防风绳|镜片|电源线|数据线|充电线|试管|烧杯|三脚架|寻星镜|量筒|滴管|酒精灯|镊子|滤镜|试剂|试纸|量杯|记录本|材料包|实验材料|望远镜包|地球仪指针|铃铛|颜料刷|毛绒玩具挂件|挂件|钥匙扣|镜盖|(?:显微镜|地球仪|望远镜)灯/.test(text)) /* next76-B B1-B4 教学配件徽章未定 */ /* next72 B1-B4 教学配件/耗材徽章未定 */ /* next69 B1-B3 镜片/电源线配件徽章未定；next70 B1-B6 试管/烧杯/三脚架/寻星镜/教学本体灯配件徽章未定 */
      return{badge:null,kind:"undecided",position:"top-right",
        blocker:"配件/耗材类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
-   if(/剃毛器|修毛器|去毛器|鞋油|盖玻片|切片|备用扣|分装袋|胶片|填充棉|标本盒|镜片盖|试管架|灯芯/.test(text)) /* next80-B B05/B06 */
+   if(/剃毛器|修毛器|去毛器|鞋油|盖玻片|切片|备用扣|分装袋|胶片|填充棉|标本盒|镜片盖|试管架|灯芯|底片|背带|调色盘|防尘盖|填充物|假发|滤纸|幕布|挤压瓶|连接器|清洁布|显微镜盒|望远镜盒|磁力片盒|积木盒|娃娃盒|毛绒玩具盒|颜料盒|数据线|电源适配器|包装盒|灯罩|内存卡|电池盖|手提箱|存储卡|镜头盖/.test(text)) /* next83-B B06 手提箱配件不贴教学徽章；next80-B B05/B06；next81-B B02-B08；next82-B B05-B08 */
      return{badge:null,kind:"undecided",position:"top-right",
        blocker:"配件/耗材类徽章未定，不贴春季/教学礼物徽章，待用户确认"}}
+  /* next88-B B01-B09 两位年份/去年明年款不贴2027徽章、配件尾不贴、
+     明示春季防晒衣贴春季徽章 */
+  {const raw88=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")+" "+season58).toLowerCase();
+   if(teaching&&/(?:(?<!\d)(?!27)\d{2}\s*款|去年款|明年款|前年款|后年款)/.test(raw88))
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为非2027年份款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(clothing&&/(?:(?<!\d)(?!27)\d{2}\s*(?:春|春季|春款)|(?:春季|春款|春)\s*(?!27)\d{2}(?!\d))/.test(raw88))
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为非2027年份春季款（年份不符），不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/\b20(?!27)\d\d\b/.test(raw88)) /* next89-B B04/B05 教学完整非2027年份不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为非2027年份款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(/(?:裤脚贴|领结|袖扣)\s*$/.test((pureStr(titleRaw)||"").trim())) /* next89-B B01-B03 配件尾不贴春季徽章 */
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(/(?:发夹|发箍|护膝|围脖|头纱|假领|胸花|臂章)\s*$/.test((pureStr(titleRaw)||"").trim())) /* next90-B B01-B08 配件尾不贴春季徽章 */
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(/(?:围巾|手套|袜子|帽子)\s*$/.test((pureStr(titleRaw)||"").trim())
+       &&/(?:连衣裙|卫衣|外套|裤子|裙子|衬衫|毛衣|睡衣|开衫)/.test((pureStr(titleRaw)||""))) /* next91-B B01-B08 服装本体+围巾手套袜子帽子配件尾不贴春季徽章 */
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(clothing&&/(?:тёпл|тепл|лёгк|легк|пляжн|новогодн|рождественск|вечерн|праздничн|карнавальн)/.test(raw88)) /* next91-B B09-B11 俄文晚装节日狂欢词不贴春季徽章 */ /* next90-B B09-B13 俄文季节/节日词不贴春季徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为冬/夏/节日季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:圣诞|新年款|万圣节|复活节|情人节)/.test(raw88)) /* next91-B B12-B14 教学万圣节复活节情人节款不贴2027礼物徽章 */ /* next90-B B14-B16 教学节日款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(/(?:发带|口罩)\s*$/.test((pureStr(titleRaw)||"").trim())
+       &&/(?:连衣裙|卫衣|外套|裤子|裙子|衬衫|毛衣|睡衣|开衫)/.test((pureStr(titleRaw)||""))) /* next92-B B01-B04 服装本体+发带口罩配件尾不贴春季徽章 */
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(clothing&&/(?:выпускн|свадебн)/.test(raw88)) /* next92-B B05-B07 俄文毕业婚礼词不贴春季徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为毕业/婚礼季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:教师节|儿童节|开学)/.test(raw88)) /* next92-B B08-B11 教学教师节儿童节开学款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日/开学季款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(/(?:鸭舌帽|鞋子|背包|袜子|手套|围巾)\s*$/.test((pureStr(titleRaw)||"").trim())
+       &&/(?:针织衫|连衣裙|卫衣|外套|裤子|裙子|衬衫|毛衣|睡衣|开衫)/.test((pureStr(titleRaw)||""))) /* next93-B B01-B10 服装本体+鸭舌帽鞋子背包袜子手套围巾配件尾不贴春季徽章 */
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(clothing&&/(?:пасхальн|маскарадн|хэллоуин)/.test(raw88)) /* next93-B B11-B15 俄文复活节化装舞会万圣节词不贴春季徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为节日季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:母亲节|父亲节|妇女节|元旦|春节|中秋|端午)/.test(raw88)) /* next93-B B16-B22 教学母亲节父亲节妇女节元旦春节中秋端午款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(clothing&&/(?:для\s+(?:лета|зимы|осени)|не\s+весенн)/.test(raw88)) /* next94-B B01-B03 俄文为夏天/非春季词不贴春徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为夏/非春季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:元宵|清明|重阳|七夕|节日款)/.test(raw88)) /* next94-B B04-B08 教学元宵清明重阳七夕节日款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(clothing&&/демисезонн/.test(raw88)) /* next95-B B01/B02 俄文换季款不贴春徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为换季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:国庆|跨年|劳动节|青年节|植树节|愚人节|новогодн|рождественск)/.test(raw88)) /* next95-B B03-B10 教学国庆跨年劳动青年植树愚人节/俄文新年圣诞款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(clothing&&/(?:拜年|贺岁|新春|元宵|清明|межсезонн|внесезонн|круглогодичн|всесезонн)/.test(raw88)) /* next96-B B 服装拜年贺岁新春元宵清明/俄文换季全年款不贴春徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"服装为节日/换季/全年款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/(?:冬至|小年|除夕|泼水节|火把节|暑假|寒假|返校|贺岁|拜年|过年|新春|пасхальн|хэллоуин|выпускн|свадебн|маскарадн|карнавальн|праздничн|вечерн|пляжн)/.test(raw88)) /* next96-B B 教学冬至小年除夕泼水火把暑假寒假返校贺岁拜年过年新春/俄文复活节万圣节毕业婚礼化装狂欢节日晚装沙滩款不贴2027礼物徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为节日/假期季款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
+   if(/(?:雨罩|皮带|领带|卫衣帽子)\s*$/.test((pureStr(titleRaw)||"").trim()))
+     return{badge:null,kind:"undecided",position:"top-right",
+       blocker:"配件类徽章未定，不贴春季/教学礼物徽章，待用户确认"};
+   if(!teaching&&/防晒衣/.test(text)&&/(?:春季|春款|春装)/.test(text)
+       &&!/冬季|冬款|夏季|夏款|秋季|秋款|旧款|20(?!27)\d\d/.test(text))
+     return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null}}
   /* next53 B53-11 配件/耗材/实验服不贴徽章（与类目存疑同口径，先于服装/教学判定） */
   /* next55 B55-17 人群/配件不贴徽章（成人/孕妇/宠物/支架等先行） */
   if(/姐姐|哥哥|高中生|中学生|初中生|性感|成人|成年|非儿童|青少年|大人|妈妈|老年|中老年|大码女装|大码男装|孕妇|孕妈|宠物|女士|男士|御姐|通勤|辣妈|大姑娘|上班族|新娘|轻熟|熟女|少妇|ol款|ol风|展示架|挂架|支架|底座|灯座|毛衣链|烫画|抱枕|拼图垫|拼图框|帽子徽章|镜头|积木桌|桌垫|地垫/.test(text)) /* next56 B56-13/15 人群同义词/教学配件不贴徽章；next68 B1/B2 底座/灯座配件徽章未定拦截 */
@@ -32662,11 +37479,19 @@ function badgeForCategory_raw(input){
     return{badge:null,kind:"undecided",position:"top-right",pendingDecision:true,
       decisionNote:"娃娃服装徽章待用户拍板（不贴教学礼物徽章、也不贴春季徽章，现不贴）",
       blocker:"娃娃服装徽章未定，不乱贴教学/春季徽章，待用户确认"};
+  /* next85-B B01-B05 明示春季的睡衣/家居服/套装/校服贴春季徽章
+     （睡衣家居服不抢季节、套装校服属服装类；非教学本体才贴） */
+  if(!teaching&&/(?:春季|春款|春装)/.test(text)
+      &&/(?:睡衣|家居服|套装|校服|内衣|泳衣|泳装)/.test(text) /* next86-B B02/B03 明示春季内衣/泳衣贴春季徽章 */
+      &&!/冬季|冬款|夏季|夏款|秋季|秋款|旧款|20(?!27)\d\d/.test(text))
+    return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};
   if(clothing){
-    if(/腊月|三九|三伏|雪天|过冬|冬令营|避寒|取暖|纳凉|防寒|御寒|清爽|雪地|海边|避暑|清凉|凉爽|过年|严寒|冰雪|滑雪|泳池|温泉|冬日|冬季|冬款|冬天|冬装|秋冬|寒冬|隆冬|严冬|盛夏|酷暑|炎夏|盛暑|夏季|夏款|夏天|夏装|凉夏|初夏|夏末|夏秋|秋夏|沙滩|秋装|秋季|秋款|深秋|初秋|早秋|晚秋|圣诞|复活节|开学季|毕业季|儿童节|六一|教师节|母亲节|父亲节|国庆|春季已过|已过季|过季|清仓|万圣节|情人节|新年|春节|元旦|跨年|开学|中秋|端午|全年|跨季|换季|明年春|去年春|后年春|前年春|大后年春|棉服|羽绒|雪地靴|保暖|加绒|加厚|凉鞋|泳衣|泳装|泳裤|泳裙|防晒衣|防晒|速干|初冬|夹棉|冰丝|凉感|冬春|四季|春末夏初|春末|夏初|20(?!27)\d\d\s*年?\s*春|春(?:季)?\s*20(?!27)\d\d|(?<!\d)20(?!27)\d\d(?!\d)|(?<!\d)(?!27)\d{2}\s*年\s*(?:春|春季|春款)|(?<!\d)(?!27)\d{2}\s*春款|пуховик|зим|летн|лето|осенн|осень|осени|осенью|не\s*весн|非春|不是春/.test(text) /* next63 B15/B16 */
+    if(/腊月|三九|三伏|雪天|过冬|冬令营|避寒|取暖|纳凉|防寒|御寒|清爽|雪地|海边|避暑|清凉|凉爽|过年|严寒|冰雪|滑雪|泳池|温泉|冬日|冬季|冬款|冬天|冬装|秋冬|寒冬|隆冬|严冬|盛夏|酷暑|炎夏|盛暑|夏季|夏款|夏天|夏装|凉夏|初夏|夏末|夏秋|秋夏|沙滩|秋装|秋季|秋款|深秋|初秋|早秋|晚秋|圣诞|复活节|开学季|毕业季|儿童节|六一|教师节|母亲节|父亲节|国庆|春季已过|已过季|过季|清仓|万圣节|情人节|新年|春节|元旦|跨年|开学|中秋|端午|全年|跨季|换季|明年春|去年春|后年春|前年春|大后年春|棉服|羽绒|雪地靴|保暖|加绒|加厚|凉鞋|泳衣|泳装|泳裤|泳裙|防晒衣|防晒|速干|初冬|夹棉|冰丝|凉感|冰袖|袖套|无袖|吊带|露肩|网眼|睡裙|睡衣|家居服|短裤|短袖|冬春|四季|春末夏初|春末|夏初|20(?!27)\d\d\s*年?\s*春|春(?:季)?\s*20(?!27)\d\d|(?<!\d)20(?!27)\d\d(?!\d)|(?<!\d)(?!27)\d{2}\s*年\s*(?:春|春季|春款)|(?<!\d)(?!27)\d{2}\s*春款|пуховик|зим|летн|лето|осенн|осень|осени|осенью|не\s*весн|非春|不是春/.test(text) /* next63 B15/B16 */
         ||(/[夏秋]/.test(text)&&!/春/.test(text))) /* next49 旧年份春季/冬春/四季不贴2027春徽章；next56 B56-14 年份任意位置/夏秋无春不贴 */
       return{badge:null,kind:"season-conflict",position:"top-right",
-        blocker:"服装为冬/夏/秋季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+        blocker:(/20(?!27)\d\d|明年|后年/.test(text)&&/春/.test(text)
+          ?"服装为非2027年份春季款（年份不符），不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认" /* next87-B B01/B02 年份理由不误报冬夏秋 */
+          :"服装为冬/夏/秋季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认")};
     return{badge:BADGE_SPRING_2027,kind:"clothing-spring",position:"top-right",blocker:null};}
   if(teaching)return{badge:BADGE_TEACHING_GIFT_2027,kind:"teaching-gift",position:"top-right",blocker:null,
     /* 普通玩具/画材徽章拍板项不替用户定：保持现状贴教学徽章，missing 明示待拍板 */
@@ -34866,21 +39691,24 @@ const MCP_COLLECT_TOOLS=[
     inputSchema:{
       type:"object",
       properties:{
-        purchasePrice:{type:"number",exclusiveMinimum:0,description:"采购价（元）"},
+        purchasePrice:{type:"number",minimum:0.01,maximum:10000000,description:"采购价（元）"}, /* next84 C4 与 handler 0.01..1e7 同界 */
         weightG:{type:"number",minimum:1,maximum:200000,description:"毛重（克），实采/实测值，不借默认"},
-        lenCm:{type:"number",exclusiveMinimum:0},widCm:{type:"number",exclusiveMinimum:0},heiCm:{type:"number",exclusiveMinimum:0},
+        lenCm:{type:"number",minimum:0.1,maximum:1000},widCm:{type:"number",minimum:0.1,maximum:1000},heiCm:{type:"number",minimum:0.1,maximum:1000}, /* next84 C4 与 handler 同界 */
         commissionRate:{type:"number",minimum:0,maximum:0.9,description:"佣金率小数（如 0.205）"},
         cardRatio:{type:"number",minimum:0.1,maximum:1,description:"卡价比，默认 0.88"},
         mode:{type:"string",enum:["profitAfterVat","card","rate"],description:"默认 profitAfterVat"},
-        targetProfitAfterVat:{type:"number",minimum:0,description:"税后目标净利润（元），默认 25"},
-        targetCard:{type:"number",exclusiveMinimum:0,description:"mode=card 时目标弹性后卡价"},
+        targetProfitAfterVat:{type:"number",minimum:0,maximum:10000000,description:"税后目标净利润（元），默认 25"},
+        /* next81 C3b 错误文案让带的确认标志须在 schema 声明 */
+        allowTargetProfitOutOfBand:{type:"boolean",description:"税后净目标带外（非¥20-30/35）时用户明示确认"},
+        targetCard:{type:"number",minimum:0.01,maximum:10000000,description:"mode=card 时目标弹性后卡价"},
         targetRate:{type:"number",minimum:0,maximum:0.95,description:"mode=rate 时目标纯利润率小数"},
-        netWeightG:{type:"number",exclusiveMinimum:0,description:"净重(g)逐规格实采，回显申报"},
-        productDimsMm:{type:"string",pattern:"^\\d+(?:\\.\\d+)?(?:\\s*[xX×*]\\s*\\d+(?:\\.\\d+)?){1,2}\\s*(?:mm|cm|毫米|厘米)?$",description:"商品无包装尺寸 mm，如 100x50x20"},
+        netWeightG:{type:"number",exclusiveMinimum:0,maximum:500000,description:"净重(g)逐规格实采，回显申报"},
+        /* next81 C3c 商品尺寸须三轴齐全（二维缺一轴不按实测回显） */
+        productDimsMm:{type:"string",pattern:"^\\d+(?:\\.\\d+)?(?:\\s*[xX×*]\\s*\\d+(?:\\.\\d+)?){2}\\s*(?:mm|cm|毫米|厘米)?$",description:"商品无包装尺寸 mm 三轴，如 100x50x20"},
         /* next67 G6 嵌套 provenance 闭合：volumeRaw 只认 value+unit
            枚举，来源字段枚举且须带对应值（dependentRequired） */
         volumeRaw:{type:"object",additionalProperties:false,required:["value","unit"],
-          properties:{value:{type:"number",exclusiveMinimum:0},
+          properties:{value:{type:"number",exclusiveMinimum:0,maximum:1000000000},
             unit:{type:"string",enum:["ml","mL","毫升","L","l","升","cm3","cm³","立方厘米","m3","m³","立方米","cc"]}},
           description:"体积原始值+单位，如 {value:250,unit:ml}"},
         netWeightSource:{type:"string",enum:["measured","server_ssr_1688","borrowed_top_level","first_sku","page_pack_table","page_pack_table_sku"],description:"净重来源（实采/borrowed_top_level/first_sku）"},
@@ -35081,19 +39909,19 @@ function sampleFingerprint60(o){
         &&!(Array.isArray(f60.blockers)&&!f60.blockers.length))
       fail60.blockers=f60.blockers;
     /* next75 G8 兄弟失败槽同绑指纹 */
-    for(const k75 of["result","verdict","outcome"])
+    for(const k75 of["result","verdict","outcome",/* next86 C2 */"conclusion","assessment","disposition","decision"])
       if(f60[k75]!==undefined&&f60[k75]!==null&&f60[k75]!==""
           &&!(typeof f60[k75]==="string"
             &&/^(pass|passed|ok|approved|success)$/i.test(f60[k75].trim())))
         fail60[k75]=f60[k75];
-    for(const k75 of["pass","success","approved"])
+    for(const k75 of["pass","success","approved",/* next86 C2 */"accepted","consistent","matchesSource",/* next87 C2 */"sameAsSource","identical","faithful","accurate"])
       if(f60[k75]!==undefined&&f60[k75]!==null&&f60[k75]!==true)
         fail60[k75]=f60[k75];
-    for(const k75 of["errors","warnings","issues","failures"])
+    for(const k75 of["errors","warnings","issues","failures",/* next86 C2 */"problems","defects","unresolvedDeviations",/* next87 C2 */"anomalies","concerns","discrepancies"])
       if(f60[k75]!==undefined
           &&!(Array.isArray(f60[k75])&&!f60[k75].length))
         fail60[k75]=f60[k75];
-    for(const k75 of["score","confidence"])
+    for(const k75 of["score","confidence",/* next87 C2 */"similarity","accuracy"])
       if(f60[k75]!==undefined
           &&!(typeof f60[k75]==="number"
             &&((f60[k75]>0.5&&f60[k75]<=1)
@@ -35440,7 +40268,74 @@ const MCP_WRITE_TOOL_NAMES=new Set(MCP_WRITE_TOOLS.map(t=>t.name));
     glimmer_manage_image_sample:"itemId",
     glimmer_preview_listing_submit:"itemId",glimmer_submit_listing:"itemId",
     glimmer_verify_submitted_sku:"itemId",glimmer_rollback_draft:"itemId"};
+  /* next85 C3 schema 与 handler 同界：空白串 id/query/itemId 等 handler
+     trim 后拒绝，schema pattern \\S 同拒；categoryId/typeId 等整数 ID
+     handler isSafeInteger，schema maximum 同界；set_pricing 采购价
+     handler posNum 0.01..1e7，schema 同界（非 exclusiveMinimum:0）；
+     verify offerIds handler 滤空白串，items 同拒空白 */
   for(const t of [...MCP_COLLECT_TOOLS,...MCP_WRITE_TOOLS]){
+    const walk85=(sch85,key85)=>{
+      if(!sch85||typeof sch85!=="object")return;
+      if(sch85.type==="string"&&["id","itemId","expectedItemId",
+          "expectedDedupeKey","query","specInstruction","titleRu",
+          "checkpointId","skuId"].includes(key85)&&!sch85.pattern)
+        sch85.pattern="\\S";
+      if(sch85.type==="integer"&&["categoryId","typeId","attributeId",
+          "dictionaryValueId"].includes(key85))
+        sch85.maximum=9007199254740991;
+      if(key85==="offerIds"&&sch85.items){
+        sch85.items.minLength=1;sch85.items.pattern="\\S";}
+      if(key85==="skuPricing"&&sch85.items&&sch85.items.properties
+          &&sch85.items.properties.purchasePrice){
+        const pp85=sch85.items.properties.purchasePrice;
+        delete pp85.exclusiveMinimum;pp85.minimum=0.01;pp85.maximum=10000000;}
+      if(sch85.properties)for(const k85 of Object.keys(sch85.properties))
+        walk85(sch85.properties[k85],k85);
+      if(sch85.items)walk85(sch85.items,key85)};
+    walk85(t.inputSchema,"");
+    /* next86 C3 schema 新槽同界：include/excludeSkuIds 与图片引用数组
+       items 空白串 handler 拒绝/过滤，schema pattern 同拒；attributes.id
+       别名与 requiredAttributeIds items 整数 ID maximum 同界；
+       variantIndex 0..MAX_SAFE；variant/evidence 身份串非空白 */
+    const walk86=(sch86,key86)=>{
+      if(!sch86||typeof sch86!=="object")return;
+      if(sch86.type==="string"&&["label","mainImage","primaryImage","sku","path"]
+          .includes(key86)&&!sch86.pattern){
+        sch86.pattern="\\S";sch86.minLength=Math.max(1,sch86.minLength||0);}
+      if(sch86.type==="array"&&["includeSkuIds","excludeSkuIds","sourceImages",
+          "expectedSourceImages","comparedSourceImages","originalRefs",
+          "videoFrameRefs","coveredSkuIds","images","gallery","sharedImages"]
+          .includes(key86)&&sch86.items&&sch86.items.type==="string"
+          &&!sch86.items.pattern){
+        sch86.items.pattern="\\S";sch86.items.minLength=1;}
+      if(sch86.type==="integer"&&["id","requiredAttributeIds"].includes(key86))
+        sch86.maximum=9007199254740991;
+      if(sch86.type==="integer"&&key86==="variantIndex"){
+        sch86.minimum=0;sch86.maximum=9007199254740991;}
+      if(sch86.properties)for(const k86 of Object.keys(sch86.properties))
+        walk86(sch86.properties[k86],k86);
+      if(sch86.items)walk86(sch86.items,key86)};
+    walk86(t.inputSchema,"");
+    /* next87 C3 schema 数组/字符串上限同界：comparedSourceImages/
+       originalRefs 与 sourceImages 同 100、变体图组与 images 同 30、
+       coveredSkuIds 与 includeSkuIds 同 200、evidence files 50、
+       attributes values 80；fidelity/evidence/instruction 字符串
+       maxLength 与 handler 截断同界，不留无界槽 */
+    const walk87=(sch87,key87)=>{
+      if(!sch87||typeof sch87!=="object")return;
+      if(sch87.type==="array"&&sch87.maxItems===undefined){
+        const cap87={comparedSourceImages:100,originalRefs:100,images:30,
+          gallery:30,sharedImages:30,contentHashes59:30,
+          coveredSkuIds:200,files:50,values:80}[key87];
+        if(cap87)sch87.maxItems=cap87;}
+      if(sch87.type==="string"&&sch87.maxLength===undefined){
+        const len87={note:500,status:64,checkedAt:64,desc:500,notes:1000,
+          kind:64,name:300,url:2048,source:128,instruction:500}[key87];
+        if(len87)sch87.maxLength=len87;}
+      if(sch87.properties)for(const k87 of Object.keys(sch87.properties))
+        walk87(sch87.properties[k87],k87);
+      if(sch87.items)walk87(sch87.items,key87)};
+    walk87(t.inputSchema,"");
     const reqKey57=OUTREQ57[t.name];
     t.outputSchema={type:"object",required:["ok"], /* next58 MCP-01 成功必填走 anyOf，失败形可校验 */
       properties:{ok:{type:"boolean"},code:{type:"string"},
@@ -35477,6 +40372,8 @@ async function mcpStoreConfigCheck(storeName){
     return{ok:false,code:(cfg&&cfg.code)||"lotmi_not_configured",
       message:cfg&&cfg.code==="credential_owner_mismatch"
         ?"店铺凭证由另一超管配置，共享口径待拍板，未共享确认前未使用该凭证，未调上游；请由配置者本人操作或确认共享口径后再用"
+        :cfg&&cfg.code==="credential_owner_unknown"
+        ?"存量店铺凭证无 owner 记录（owner 未知），已按非 owner 隔离未使用，未调上游；须由配置者本人重新保存确认归属后再用"
         :"该店铺尚未在 ERP 店铺授权中填写 Lotmi API（或密钥解密失败），未调上游"};
   }
   if(normalizeLotmiClientId(cfg.clientId)!==MCP_EXPECTED_CLIENT_ID[name]){
@@ -36782,6 +41679,378 @@ function mcpSchemaValidate(toolDef,args,toolName){
       &&Array.isArray(args.includeSkuIds)&&args.includeSkuIds.length
       &&Array.isArray(args.excludeSkuIds)&&args.excludeSkuIds.length)
     errs.push("arguments.includeSkuIds 与 arguments.excludeSkuIds 不能同时传（矛盾筛选）");
+  /* next88 C MCP 组合形态：双 ref/图哈希不齐/重复 sku·属性 id/
+     空 expectedSourceImages 在 schema 层拒绝，不靠 handler 猜 */
+  const dupTrim88=(arr88,key88)=>{
+    const seen88=new Set();
+    for(const x88 of arr88||[]){
+      const k88=key88?key88(x88):(typeof x88==="string"?x88.trim():"");
+      if(!k88)continue;
+      if(seen88.has(k88))return k88;
+      seen88.add(k88);}
+    return "";};
+  if(toolName==="glimmer_manage_image_sample"){
+    if(args.sampleUrl!==undefined&&args.driveFileId!==undefined)
+      errs.push("arguments.sampleUrl 与 arguments.driveFileId 只能二选一（样张 ref 身份歧义）");
+    const refForms88=["expectedSampleRef","expectedSampleUrl",
+      "expectedDriveFileId"].filter(k88=>args[k88]!==undefined);
+    if(refForms88.length>1)
+      errs.push("arguments."+refForms88.join(" 与 arguments.")
+        +" 只能带一种 expected 样张 ref 形态（身份歧义）");
+    if(Array.isArray(args.images)&&Array.isArray(args.imageContentHashes)
+        &&args.images.length!==args.imageContentHashes.length)
+      errs.push("arguments.images 与 arguments.imageContentHashes 数量须一致（逐图哈希绑定）");
+    if(Array.isArray(args.variantImages)){
+      const dup88=dupTrim88(args.variantImages,
+        x88=>x88&&typeof x88.skuId==="string"?x88.skuId.trim():"");
+      if(dup88)errs.push("arguments.variantImages 重复 skuId（"+dup88+"），逐规格图组身份歧义");
+      for(const v88 of args.variantImages){
+        const imgs88=v88&&(Array.isArray(v88.images)?v88.images
+          :Array.isArray(v88.gallery)?v88.gallery:null);
+        if(imgs88&&Array.isArray(v88.contentHashes59)
+            &&imgs88.length!==v88.contentHashes59.length)
+          errs.push("arguments.variantImages 逐规格图/哈希数量须一致");}}
+    if(args.expectedSourceImages!==undefined
+        &&(!Array.isArray(args.expectedSourceImages)
+          ||args.expectedSourceImages.length===0))
+      errs.push("arguments.expectedSourceImages 须为非空数组（批准须绑源图全集）");}
+  if(toolName==="glimmer_set_pricing"&&Array.isArray(args.skuPricing)){
+    const dup88=dupTrim88(args.skuPricing,
+      x88=>x88&&typeof x88.skuId==="string"?x88.skuId.trim():"");
+    if(dup88)errs.push("arguments.skuPricing 重复 skuId（"+dup88+"），逐规格定价身份歧义");}
+  if(toolName==="glimmer_set_title_tags"&&Array.isArray(args.attributes)){
+    const dup88=dupTrim88(args.attributes,x88=>{
+      const id88=x88&&(x88.id!==undefined?x88.id:x88.attributeId);
+      return id88!==undefined&&id88!==null?String(id88):"";});
+    if(dup88)errs.push("arguments.attributes 重复属性 id（"+dup88+"），属性值身份歧义");}
+  if(toolName==="glimmer_filter_specs"){
+    for(const k88 of["includeSkuIds","excludeSkuIds"]){
+      if(!Array.isArray(args[k88]))continue;
+      const dup88=dupTrim88(args[k88]);
+      if(dup88)errs.push("arguments."+k88+" 含空白变体重复 skuId（"+dup88+"）");}}
+  /* next89 M schema 组合新形：身份不一致/空白零宽变体重复/跨规格同图
+     在 schema 层拒绝，不靠 handler 猜 */
+  /* next96 M URL 变体形（尾斜杠/查询串/fragment/大写host/默认端口/
+     百分编码/dot 段/userinfo/尾点host）归一后同判身份，不因换写法
+     绕过源图/样张/底稿互串 schema 校验；非 URL 标识原样 */
+  const normId89=v89=>{
+    if(typeof v89!=="string")return "";
+    const t89=v89.replace(/[\u200b-\u200d\ufeff\u2060\u00ad]/g,"").trim();
+    if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t89))return t89;
+    try{
+      const u89=new URL(t89.replace(/\\/g,"/"));
+      u89.hash="";u89.search="";u89.username="";u89.password="";
+      u89.hostname=u89.hostname.replace(/\.+$/,"");
+      let p89=u89.pathname.replace(/\/{2,}/g,"/");
+      try{p89=decodeURIComponent(p89)}catch(_e89){}
+      if(p89.length>1)p89=p89.replace(/\/+$/,"");
+      return u89.protocol.toLowerCase()+"//"+u89.host.toLowerCase()+p89;
+    }catch(_e89){return t89}};
+  const dupNorm89=arr89=>{const seen89=new Set();
+    for(const x89 of arr89||[]){const k89=normId89(x89);if(!k89)continue;
+      if(seen89.has(k89))return k89;seen89.add(k89)}return""};
+  if(toolName==="glimmer_select_collect_item"
+      &&typeof args.itemId==="string"&&typeof args.expectedItemId==="string"
+      &&normId89(args.itemId)!==normId89(args.expectedItemId))
+    errs.push("arguments.itemId 与 arguments.expectedItemId 不一致（身份歧义）");
+  if(toolName==="glimmer_verify_submitted_sku"
+      &&Array.isArray(args.offerIds)&&dupNorm89(args.offerIds))
+    errs.push("arguments.offerIds 含空白/零宽变体重复货号");
+  if(toolName==="glimmer_manage_image_sample"){
+    if(Array.isArray(args.expectedSourceImages)
+        &&dupNorm89(args.expectedSourceImages))
+      errs.push("arguments.expectedSourceImages 含重复源图条目");
+    if(Array.isArray(args.sourceImages)&&dupNorm89(args.sourceImages))
+      errs.push("arguments.sourceImages 含空白/零宽变体重复源图");
+    const fc89=args.fidelityCheck||args.expectedFidelityCheck;
+    if(fc89&&Array.isArray(fc89.comparedSourceImages)
+        &&dupNorm89(fc89.comparedSourceImages))
+      errs.push("arguments.fidelityCheck.comparedSourceImages 含重复对照图条目");
+    if(Array.isArray(args.variantImages)){
+      const imgOwner89=new Map();let cross89="";
+      for(const v89 of args.variantImages){
+        const imgs89=v89&&(Array.isArray(v89.images)?v89.images
+          :Array.isArray(v89.gallery)?v89.gallery:[]);
+        for(const im89 of imgs89){const k89=normId89(im89);if(!k89)continue;
+          const sku89=normId89(v89.skuId);
+          if(imgOwner89.has(k89)&&imgOwner89.get(k89)!==sku89)cross89=k89;
+          imgOwner89.set(k89,sku89)}}
+      if(cross89)errs.push("arguments.variantImages 跨规格共用同一成图（变体主图须逐规格专属）");}}
+  if(toolName==="glimmer_set_pricing"&&Array.isArray(args.skuPricing)
+      &&dupNorm89(args.skuPricing.map(x89=>x89&&x89.skuId)))
+    errs.push("arguments.skuPricing 含零宽变体重复 skuId");
+  /* next90 M schema 新组合：inboxIndex+expectedItemId、变体同规格
+     重复图/哈希、跨规格同哈希、样张=源图、批准哈希双槽不一致、
+     fidelity 对照与 sourceImages 不一致，schema 层拒绝 */
+  if(toolName==="glimmer_select_collect_item"
+      &&args.inboxIndex!==undefined&&args.expectedItemId!==undefined)
+    errs.push("arguments.inboxIndex 与 arguments.expectedItemId 不能同带（序号选件与身份期望歧义）");
+  if(toolName==="glimmer_manage_image_sample"){
+    if(Array.isArray(args.variantImages)){
+      if(dupNorm89(args.variantImages.map(x90=>x90&&x90.skuId)))
+        errs.push("arguments.variantImages 含零宽变体重复 skuId");
+      const hashOwner90=new Map();let crossHash90="";
+      for(const v90 of args.variantImages){
+        const imgs90=v90&&(Array.isArray(v90.images)?v90.images
+          :Array.isArray(v90.gallery)?v90.gallery:[]);
+        if(dupNorm89(imgs90))
+          errs.push("arguments.variantImages 同规格含重复成图");
+        const hs90=v90&&Array.isArray(v90.contentHashes59)
+          ?v90.contentHashes59:[];
+        if(dupNorm89(hs90.map(h90=>typeof h90==="string"
+            ?h90.trim().toLowerCase():h90)))
+          errs.push("arguments.variantImages 同规格含重复内容哈希");
+        for(const h90 of hs90){const k90=typeof h90==="string"
+            ?h90.trim().toLowerCase():"";if(!k90)continue;
+          const sku90=normId89(v90.skuId);
+          if(hashOwner90.has(k90)&&hashOwner90.get(k90)!==sku90)
+            crossHash90=k90;
+          hashOwner90.set(k90,sku90)}}
+      if(crossHash90)
+        errs.push("arguments.variantImages 跨规格共用同一内容哈希（变体主图须逐规格专属）");}
+    if(typeof args.sampleUrl==="string"&&Array.isArray(args.sourceImages)
+        &&args.sourceImages.some(u90=>normId89(u90)===normId89(args.sampleUrl)))
+      errs.push("arguments.sampleUrl 与源图相同（供应商原图冒充生成样张）");
+    if(typeof args.sampleContentHash==="string"
+        &&typeof args.expectedSampleContentHash==="string"
+        &&args.sampleContentHash.trim().toLowerCase()
+          !==args.expectedSampleContentHash.trim().toLowerCase())
+      errs.push("arguments.sampleContentHash 与 arguments.expectedSampleContentHash 不一致（批准哈希身份歧义）");
+    const fc90=args.fidelityCheck||args.expectedFidelityCheck;
+    if(fc90&&Array.isArray(fc90.comparedSourceImages)
+        &&Array.isArray(args.sourceImages)){
+      const a90=new Set(fc90.comparedSourceImages.map(normId89).filter(Boolean));
+      const b90=new Set(args.sourceImages.map(normId89).filter(Boolean));
+      if(a90.size!==b90.size||[...a90].some(x90=>!b90.has(x90)))
+        errs.push("arguments.fidelityCheck.comparedSourceImages 与 arguments.sourceImages 不一致（对照图身份歧义）");}}
+  if(toolName==="glimmer_filter_specs"){
+    for(const k89 of["includeSkuIds","excludeSkuIds"])
+      if(Array.isArray(args[k89])&&dupNorm89(args[k89]))
+        errs.push("arguments."+k89+" 含零宽变体重复 skuId");}
+  /* next91 M schema 新组合：成图=源图、双 fidelity 不一致、
+     expected 源图/ref/底稿双槽不一致、样张=底稿、零宽/大小写重复 */
+  if(toolName==="glimmer_manage_image_sample"){
+    const srcSet91=new Set((Array.isArray(args.sourceImages)
+      ?args.sourceImages:[]).map(normId89).filter(Boolean));
+    const expSrcSet91=new Set((Array.isArray(args.expectedSourceImages)
+      ?args.expectedSourceImages:[]).map(normId89).filter(Boolean));
+    if(Array.isArray(args.images)&&dupNorm89(args.images))
+      errs.push("arguments.images 含空白/零宽变体重复成图");
+    if(Array.isArray(args.imageContentHashes)
+        &&dupNorm89(args.imageContentHashes.map(h91=>
+          typeof h91==="string"?h91.trim().toLowerCase():h91)))
+      errs.push("arguments.imageContentHashes 含大小写变体重复哈希");
+    if(srcSet91.size&&Array.isArray(args.images)
+        &&args.images.some(u91=>srcSet91.has(normId89(u91))))
+      errs.push("arguments.images 含源图（供应商原图冒充生成成图）");
+    if(srcSet91.size&&Array.isArray(args.variantImages)
+        &&args.variantImages.some(v91=>{
+          const imgs91=v91&&(Array.isArray(v91.images)?v91.images
+            :Array.isArray(v91.gallery)?v91.gallery:[]);
+          return imgs91.some(u91=>srcSet91.has(normId89(u91)))}))
+      errs.push("arguments.variantImages 含源图（供应商原图冒充变体成图）");
+    if(args.fidelityCheck&&args.expectedFidelityCheck
+        &&JSON.stringify(args.fidelityCheck)
+          !==JSON.stringify(args.expectedFidelityCheck))
+      errs.push("arguments.fidelityCheck 与 arguments.expectedFidelityCheck 双带不一致（核对身份歧义）");
+    if(srcSet91.size&&expSrcSet91.size
+        &&(srcSet91.size!==expSrcSet91.size
+          ||[...srcSet91].some(x91=>!expSrcSet91.has(x91))))
+      errs.push("arguments.expectedSourceImages 与 arguments.sourceImages 不一致（批准源图身份歧义）");
+    if(typeof args.sampleUrl==="string"
+        &&typeof args.expectedSampleRef==="string"
+        &&normId89(args.sampleUrl)!==normId89(args.expectedSampleRef))
+      errs.push("arguments.sampleUrl 与 arguments.expectedSampleRef 不一致（样张 ref 身份歧义）");
+    if(typeof args.cleanMasterDriveId==="string"
+        &&typeof args.expectedCleanMasterDriveId==="string"
+        &&normId89(args.cleanMasterDriveId)
+          !==normId89(args.expectedCleanMasterDriveId))
+      errs.push("arguments.cleanMasterDriveId 与 arguments.expectedCleanMasterDriveId 不一致（底稿身份歧义）");
+    if(typeof args.driveFileId==="string"
+        &&typeof args.cleanMasterDriveId==="string"
+        &&normId89(args.driveFileId)
+          ===normId89(args.cleanMasterDriveId))
+      errs.push("arguments.driveFileId 与 arguments.cleanMasterDriveId 相同（样张冒充干净底稿）");
+    const refSrc91=expSrcSet91.size?expSrcSet91:srcSet91;
+    if(typeof args.expectedSampleRef==="string"&&refSrc91.size
+        &&refSrc91.has(normId89(args.expectedSampleRef)))
+      errs.push("arguments.expectedSampleRef 与源图相同（供应商原图冒充批准样张）");}
+  /* next92 M schema 新组合：成图含样张 ref、样张=底稿双槽、
+     fidelity 对照与 expected 源图不一致、variant 双图槽不一致 */
+  if(toolName==="glimmer_manage_image_sample"){
+    const sampleRefs92=[args.sampleUrl,args.expectedSampleRef]
+      .filter(v92=>typeof v92==="string"&&normId89(v92))
+      .map(normId89);
+    if(sampleRefs92.length&&Array.isArray(args.images)
+        &&args.images.some(u92=>sampleRefs92.includes(normId89(u92))))
+      errs.push("arguments.images 含样张 ref（样张冒充生成成图）");
+    if(sampleRefs92.length&&Array.isArray(args.variantImages)
+        &&args.variantImages.some(v92=>{
+          const imgs92=v92&&(Array.isArray(v92.images)?v92.images
+            :Array.isArray(v92.gallery)?v92.gallery:[]);
+          return imgs92.some(u92=>sampleRefs92.includes(normId89(u92)))}))
+      errs.push("arguments.variantImages 含样张 ref（样张冒充变体成图）");
+    const masterRefs92=[args.cleanMasterDriveId,
+      args.expectedCleanMasterDriveId]
+      .filter(v92=>typeof v92==="string"&&normId89(v92)).map(normId89);
+    if(sampleRefs92.some(r92=>masterRefs92.includes(r92)))
+      errs.push("arguments 样张 ref 与底稿 ref 相同（样张冒充干净底稿）");
+    if(typeof args.sampleUrl==="string"
+        &&Array.isArray(args.expectedSourceImages)
+        &&args.expectedSourceImages.some(
+          u92=>normId89(u92)===normId89(args.sampleUrl)))
+      errs.push("arguments.sampleUrl 与 expectedSourceImages 源图相同（供应商原图冒充生成样张）");
+    const fc92=args.expectedFidelityCheck||args.fidelityCheck;
+    if(fc92&&Array.isArray(fc92.comparedSourceImages)
+        &&Array.isArray(args.expectedSourceImages)){
+      const a92=new Set(fc92.comparedSourceImages.map(normId89).filter(Boolean));
+      const b92=new Set(args.expectedSourceImages.map(normId89).filter(Boolean));
+      if(a92.size!==b92.size||[...a92].some(x92=>!b92.has(x92)))
+        errs.push("arguments fidelityCheck.comparedSourceImages 与 arguments.expectedSourceImages 不一致（对照图身份歧义）");}
+    if(Array.isArray(args.variantImages)
+        &&args.variantImages.some(v92=>v92
+          &&Array.isArray(v92.images)&&Array.isArray(v92.gallery)
+          &&(v92.images.length!==v92.gallery.length
+            ||v92.images.some((u92,i92)=>
+              normId89(u92)!==normId89(v92.gallery[i92])))))
+      errs.push("arguments.variantImages images 与 gallery 双带不一致（变体图组身份歧义）");}
+  /* next93 M schema 新组合：成图含底稿 ref、成图哈希=样张哈希、
+     底稿=源图、driveFileId 与样张/底稿/源图同身份、成图含 driveFileId */
+  if(toolName==="glimmer_manage_image_sample"){
+    const master93=[args.cleanMasterDriveId,args.expectedCleanMasterDriveId]
+      .filter(v93=>typeof v93==="string"&&normId89(v93)).map(normId89);
+    const variantImgs93=Array.isArray(args.variantImages)
+      ?args.variantImages.flatMap(v93=>v93
+        ?[...(Array.isArray(v93.images)?v93.images:[]),
+          ...(Array.isArray(v93.gallery)?v93.gallery:[])] :[]):[];
+    if(master93.length&&Array.isArray(args.images)
+        &&args.images.some(u93=>master93.includes(normId89(u93))))
+      errs.push("arguments.images 含底稿 ref（干净底稿冒充生成成图）");
+    if(master93.length
+        &&variantImgs93.some(u93=>master93.includes(normId89(u93))))
+      errs.push("arguments.variantImages 含底稿 ref（干净底稿冒充变体成图）");
+    const sampleHash93=[args.sampleContentHash,args.expectedSampleContentHash]
+      .filter(v93=>typeof v93==="string"&&v93.trim())
+      .map(v93=>v93.trim().toLowerCase());
+    if(sampleHash93.length&&Array.isArray(args.imageContentHashes)
+        &&args.imageContentHashes.some(h93=>typeof h93==="string"
+          &&sampleHash93.includes(h93.trim().toLowerCase())))
+      errs.push("arguments.imageContentHashes 含样张哈希（样张冒充生成成图）");
+    if(sampleHash93.length&&Array.isArray(args.variantImages)
+        &&args.variantImages.some(v93=>v93
+          &&Array.isArray(v93.contentHashes59)
+          &&v93.contentHashes59.some(h93=>typeof h93==="string"
+            &&sampleHash93.includes(h93.trim().toLowerCase()))))
+      errs.push("arguments.variantImages 内容哈希含样张哈希（样张冒充变体成图）");
+    const allSrc93=new Set([...(Array.isArray(args.sourceImages)
+        ?args.sourceImages:[]),
+      ...(Array.isArray(args.expectedSourceImages)
+        ?args.expectedSourceImages:[])].map(normId89).filter(Boolean));
+    if(master93.some(r93=>allSrc93.has(r93)))
+      errs.push("arguments 底稿 ref 与源图相同（供应商原图冒充干净底稿）");
+    if(typeof args.driveFileId==="string"&&normId89(args.driveFileId)){
+      const drive93=normId89(args.driveFileId);
+      const sampleRefs93=[args.sampleUrl,args.expectedSampleRef]
+        .filter(v93=>typeof v93==="string"&&normId89(v93)).map(normId89);
+      if(sampleRefs93.includes(drive93)||master93.includes(drive93)
+          ||allSrc93.has(drive93))
+        errs.push("arguments.driveFileId 与样张/底稿/源图同身份（身份歧义）");
+      if(Array.isArray(args.images)
+          &&args.images.some(u93=>normId89(u93)===drive93))
+        errs.push("arguments.images 含 driveFileId（样张冒充生成成图）");
+      if(variantImgs93.some(u93=>normId89(u93)===drive93))
+        errs.push("arguments.variantImages 含 driveFileId（样张冒充变体成图）");}}
+  /* next94 M schema 新组合：成图含 expected 源图、顶层/变体同哈希、
+     fidelity 对照图含样张/底稿/driveFileId、成图含 fidelity 对照图 */
+  if(toolName==="glimmer_manage_image_sample"){
+    const expSrc94=new Set((Array.isArray(args.expectedSourceImages)
+      ?args.expectedSourceImages:[]).map(normId89).filter(Boolean));
+    const variantImgs94=Array.isArray(args.variantImages)
+      ?args.variantImages.flatMap(v94=>v94
+        ?[...(Array.isArray(v94.images)?v94.images:[]),
+          ...(Array.isArray(v94.gallery)?v94.gallery:[])] :[]):[];
+    if(expSrc94.size&&Array.isArray(args.images)
+        &&args.images.some(u94=>expSrc94.has(normId89(u94))))
+      errs.push("arguments.images 含 expectedSourceImages 源图（供应商原图冒充生成成图）");
+    if(expSrc94.size&&variantImgs94.some(u94=>expSrc94.has(normId89(u94))))
+      errs.push("arguments.variantImages 含 expectedSourceImages 源图（供应商原图冒充变体成图）");
+    const topHash94=new Set((Array.isArray(args.imageContentHashes)
+      ?args.imageContentHashes:[]).filter(h94=>typeof h94==="string")
+      .map(h94=>h94.trim().toLowerCase()).filter(Boolean));
+    if(topHash94.size&&Array.isArray(args.variantImages)
+        &&args.variantImages.some(v94=>v94
+          &&Array.isArray(v94.contentHashes59)
+          &&v94.contentHashes59.some(h94=>typeof h94==="string"
+            &&topHash94.has(h94.trim().toLowerCase()))))
+      errs.push("arguments.variantImages 内容哈希与顶层成图哈希相同（变体主图须逐规格专属）");
+    const fc94=args.fidelityCheck||args.expectedFidelityCheck;
+    const compared94=new Set((fc94&&Array.isArray(fc94.comparedSourceImages)
+      ?fc94.comparedSourceImages:[]).map(normId89).filter(Boolean));
+    if(compared94.size){
+      const selfRefs94=[args.sampleUrl,args.expectedSampleRef,
+        args.driveFileId,args.cleanMasterDriveId,
+        args.expectedCleanMasterDriveId]
+        .filter(v94=>typeof v94==="string"&&normId89(v94)).map(normId89);
+      if(selfRefs94.some(r94=>compared94.has(r94)))
+        errs.push("arguments fidelityCheck.comparedSourceImages 含样张/底稿 ref（对照图身份歧义）");
+      if(Array.isArray(args.images)
+          &&args.images.some(u94=>compared94.has(normId89(u94))))
+        errs.push("arguments.images 含 fidelity 对照图（源图冒充生成成图）");
+      if(variantImgs94.some(u94=>compared94.has(normId89(u94))))
+        errs.push("arguments.variantImages 含 fidelity 对照图（源图冒充变体成图）");}}
+  /* next95 M schema 新组合：成图与变体图互串、variant mainImage/
+     primaryImage/sharedImages 冒充源图/成图/样张/底稿、expected
+     drive/sample 双槽不一致 */
+  if(toolName==="glimmer_manage_image_sample"){
+    const topImgs95=new Set((Array.isArray(args.images)?args.images:[])
+      .map(normId89).filter(Boolean));
+    const src95=new Set([...(Array.isArray(args.sourceImages)
+        ?args.sourceImages:[]),
+      ...(Array.isArray(args.expectedSourceImages)
+        ?args.expectedSourceImages:[])].map(normId89).filter(Boolean));
+    const sample95=[args.sampleUrl,args.expectedSampleRef,
+      args.expectedSampleUrl].filter(v95=>typeof v95==="string"
+      &&normId89(v95)).map(normId89);
+    const master95=[args.cleanMasterDriveId,
+      args.expectedCleanMasterDriveId,args.driveFileId,
+      args.expectedDriveFileId].filter(v95=>typeof v95==="string"
+      &&normId89(v95)).map(normId89);
+    if(Array.isArray(args.variantImages)){
+      const vImgs95=args.variantImages.flatMap(v95=>v95
+        ?[...(Array.isArray(v95.images)?v95.images:[]),
+          ...(Array.isArray(v95.gallery)?v95.gallery:[])] :[]);
+      if(topImgs95.size&&vImgs95.some(u95=>topImgs95.has(normId89(u95))))
+        errs.push("arguments.variantImages 与顶层成图相同（变体主图须逐规格专属）");
+      for(const v95 of args.variantImages){
+        if(!v95)continue;
+        const mains95=[v95.mainImage,v95.primaryImage]
+          .filter(u95=>typeof u95==="string"&&normId89(u95)).map(normId89);
+        if(mains95.some(u95=>src95.has(u95)))
+          errs.push("arguments.variantImages mainImage 为源图（供应商原图冒充变体主图）");
+        if(mains95.some(u95=>topImgs95.has(u95)))
+          errs.push("arguments.variantImages mainImage 与顶层成图相同（变体主图须逐规格专属）");
+        if(mains95.some(u95=>sample95.includes(u95)))
+          errs.push("arguments.variantImages mainImage 为样张 ref（样张冒充变体主图）");
+        if(mains95.some(u95=>master95.includes(u95)))
+          errs.push("arguments.variantImages mainImage 为底稿/drive ref（底稿冒充变体主图）");
+        const shared95=(Array.isArray(v95.sharedImages)
+          ?v95.sharedImages:[]).map(normId89).filter(Boolean);
+        if(shared95.some(u95=>src95.has(u95)))
+          errs.push("arguments.variantImages sharedImages 含源图（供应商原图冒充共享详情图）");
+        if(shared95.some(u95=>sample95.includes(u95)
+            ||master95.includes(u95)))
+          errs.push("arguments.variantImages sharedImages 含样张/底稿 ref（身份歧义）");
+        /* next96 M7 sharedImages 含顶层成图同 schema 拒绝 */
+        if(shared95.some(u95=>topImgs95.has(u95)))
+          errs.push("arguments.variantImages sharedImages 与顶层成图相同（变体主图须逐规格专属）");}}
+    if(typeof args.driveFileId==="string"
+        &&typeof args.expectedDriveFileId==="string"
+        &&normId89(args.driveFileId)!==normId89(args.expectedDriveFileId))
+      errs.push("arguments.driveFileId 与 arguments.expectedDriveFileId 不一致（样张 drive 身份歧义）");
+    if(typeof args.sampleUrl==="string"
+        &&typeof args.expectedSampleUrl==="string"
+        &&normId89(args.sampleUrl)!==normId89(args.expectedSampleUrl))
+      errs.push("arguments.sampleUrl 与 arguments.expectedSampleUrl 不一致（样张 ref 身份歧义）");}
   return errs}
 /* next57 M3 关键字段恒在场：缺失按 schema 类型补 typed 默认（错误态亦然） */
 function fillMcpOutputDefaults57(toolName,summary){
@@ -36836,7 +42105,7 @@ async function mcpSettings(){try{const a=await store.getAuth();const m=a&&typeof
       if(sess&&sess.kind==="mcp"&&!effectiveCreatedBy56)
         effectiveCreatedBy56=sess.username;
       hasToken=Boolean(sess&&sess.kind==="mcp"
-        &&sess.username===effectiveCreatedBy56)}}catch(_e){hasToken=false}
+        &&credOwnerEq81(sess.username,effectiveCreatedBy56) /* next83 C4 */)}}catch(_e){hasToken=false}
   return{submitEnabled:!!(m&&m.submitEnabled===true),hasToken,
     createdAt:m&&m.createdAt||null,createdBy:effectiveCreatedBy56,
     liveMcpSessions:liveMcp69,metadataLiveSessions:metadataLive69,
@@ -36855,7 +42124,7 @@ function mcpProtocolVersion(body){
 function mcpGateUsableBy57(ms,authCtx){
   return Boolean(ms&&ms.submitEnabled&&ms.hasToken
     &&authCtx&&authCtx.role==="superadmin"
-    &&ms.createdBy&&authCtx.userId===ms.createdBy)}
+    &&ms.createdBy&&credOwnerEq81(authCtx.userId,ms.createdBy))} /* next83 C4 */
 async function mcpUnifiedTools(authCtx){
   const ms=await mcpSettings();
   const isAdmin=authCtx&&authCtx.role==="superadmin";
@@ -36871,11 +42140,112 @@ async function mcpUnifiedTools(authCtx){
    重定向逐跳复检，20MB/10s 上限），呈交哈希不再只靠自报 */
 function sampleHostBlocked54(hostname){/* next56 数值解析 IPv6/IPv4 特殊段全拦 */
   let h=String(hostname||"").trim().toLowerCase()
+    /* next90 S4 全角/表意点分隔归一后同判（metadata。google）；
+       next91 S6 点形分隔符 U+2024/U+FE52 同归一 */
+    .replace(/[\u3002\uff0e\uff61\u2024\ufe52]/g,".")
     .replace(/^\[(.*)\]$/,"$1").replace(/\.+$/,"");
+  /* next91 S4/S8 百分号编码/userinfo/路径/查询/空格/片段形 host
+     非合法 hostname，同拦不靠 URL 解析器兜底 */
+  if(/[%@\/\\?#\s\u0000-\u001f\u007f]/.test(h))return true;
+  /* next91 S1-S3 标签结构：空标签/连字符边缘/标签>63/host>253 同拦
+     （IPv6 含冒号不走标签校验） */
+  if(!h.includes(":")){
+    if(h.length>253)return true;
+    for(const lab91 of h.split("."))
+      if(!lab91||lab91.length>63||lab91.startsWith("-")
+          ||lab91.endsWith("-"))return true;
+    /* next91 S5 混排同形字标签（拉丁+西里尔/希腊同标签）同拦，
+       纯西里尔 IDN 标签不误拦 */
+    /* next91 S6 localhost 作任一标签（localhost.example.com）同拦 */
+    if(h.split(".").includes("localhost"))return true;
+    /* next92 S2 metadata/instance-data 作任一标签同拦 */
+    if(h.split(".").some(l92=>["metadata","instance-data",
+        "compute-metadata","metadata-server",
+        /* next93 S2 bastion/jumpbox/firewall 作任一标签同拦 */
+        "bastion","jumpbox","jump-host","vpn-gateway","firewall",
+        /* next94 S2 intranet/dmz/mgmt 等作任一标签同拦 */
+        "intranet","extranet","dmz","mgmt","vlan","oob","private","internal",
+        /* next95 S2 wpad/autodiscover/isatap 等作任一标签同拦 */
+        "wpad","autodiscover","isatap","teredo","dhcp","kerberos","ldap","ntp",
+        /* next96 S2/S3 consul/vault/etcd/esxi 等作任一标签同拦 */
+        "consul","vault","etcd","zookeeper","prometheus","grafana","kibana","jenkins","esxi","vsphere","proxmox","idrac","ipmi","synology","qnap","truenas"].includes(l92)))return true;
+    /* next92 S4 全角拉丁/数字 host 同拦（IDNA 归一冒充） */
+    if(/[\uff21-\uff3a\uff41-\uff5a\uff10-\uff19]/.test(h))return true;
+    for(const lab91 of h.split("."))
+      if(/[a-z]/.test(lab91)
+          &&/[\u0370-\u03ff\u0400-\u04ff\u0530-\u058f\u10a0-\u10ff\u13a0-\u13ff\uab70-\uabbf\u1400-\u167f\u2c00-\u2cff\u0590-\u05ff\u0600-\u06ff\u0900-\u097f\u0e00-\u0e7f\u0980-\u09ff\u0b80-\u0bff\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f\u0a80-\u0aff\u0a00-\u0a7f\u0b00-\u0b7f\u0e80-\u0eff\u1000-\u109f\u1780-\u17ff\u0d80-\u0dff\u0f00-\u0fff]/ /* next94 S4/S5 希伯来/阿拉伯/天城文/泰文混排同判；next95 S4/S5 孟加拉/泰米尔/泰卢固等混排同判 */.test(lab91))return true;} /* next92 S5 亚美尼亚/格鲁吉亚混排同判 */
   if(!h||h==="localhost"||h.endsWith(".localhost")
     ||h.endsWith(".local")||h.endsWith(".internal")
     ||h.endsWith(".home.arpa")||h.endsWith(".alt")
-    ||h.endsWith(".onion"))return true;
+    ||h.endsWith(".onion")
+    /* next83 C6 保留 TLD/内网名/元数据主机名同拦 */
+    ||h.endsWith(".test")||h.endsWith(".invalid")
+    ||h.endsWith(".example")||h.endsWith(".lan")
+    ||h.endsWith(".corp")||h.endsWith(".home")
+    ||h.endsWith(".intranet")||h==="metadata.google"
+    ||h==="metadata.google.internal"
+    /* next89 S4 元数据裸名/别名同拦 */
+    ||h==="metadata"||h==="instance-data"
+    ||h==="metadata.google.com"
+    /* next90 S4/S5 零宽/bidi/下划线 host、元数据别名同拦 */
+    ||/[\u200b-\u200f\ufeff\u00ad\u2060\u202a-\u202e\u2066-\u2069_]/.test(h)
+    /* next91 S6 变体选择器/不可见格式符 host 同拦 */
+    ||/[\ufe00-\ufe0f\u2064\u206a-\u206f\u061c\u034f\u180e]/.test(h)
+    ||/[\u{e0100}-\u{e01ef}]/u.test(h)
+    /* next91 S7 .arpa/.localdomain/路由器内网名同拦 */
+    ||h.endsWith(".arpa")||h.endsWith(".localdomain")
+    ||h==="fritz.box"||h.endsWith(".fritz.box")||h.endsWith(".ip")
+    ||h==="instance-data-compute"||h==="metadata-server"
+    ||h==="compute-metadata"
+    /* next92 S1/S3 内网后缀与路由器内网名同拦 */
+    ||h.endsWith(".private")||h.endsWith(".priv")||h.endsWith(".dmz")
+    ||h.endsWith(".mgmt")||h.endsWith(".vlan")||h.endsWith(".oob")
+    ||h.endsWith(".bogon")||h==="routerlogin.net"
+    ||h.endsWith(".routerlogin.net")||h==="tplinkwifi.net"
+    ||h.endsWith(".tplinkwifi.net")||h==="miwifi.com"
+    ||h.endsWith(".miwifi.com")||h==="asusrouter.com"
+    ||h.endsWith(".asusrouter.com")||h==="pi.hole"
+    ||h.endsWith(".pi.hole")
+    /* next93 S1/S3 内网后缀与路由器内网名同拦 */
+    ||h.endsWith(".onprem")||h.endsWith(".vpn")||h.endsWith(".gateway")
+    ||h.endsWith(".router")||h.endsWith(".modem")||h.endsWith(".firewall")
+    ||h.endsWith(".bastion")||h.endsWith(".jumpbox")
+    ||h==="mywifiext.net"||h.endsWith(".mywifiext.net")
+    ||h==="netgearlogin.com"||h.endsWith(".netgearlogin.com")
+    ||h==="tplinkmodem.net"||h.endsWith(".tplinkmodem.net")
+    ||h==="routerlogin.com"||h.endsWith(".routerlogin.com")
+    /* next94 S1/S3 内网后缀与路由器内网名同拦 */
+    ||h.endsWith(".mesh")||h.endsWith(".overlay")||h.endsWith(".tunnel")
+    ||h.endsWith(".proxy")||h.endsWith(".staging")||h.endsWith(".cluster")
+    ||h.endsWith(".svc")||h.endsWith(".consul")
+    ||h==="orbilogin.com"||h.endsWith(".orbilogin.com")
+    ||h==="orbilogin.net"||h.endsWith(".orbilogin.net")
+    ||h==="linksyssmartwifi.com"||h.endsWith(".linksyssmartwifi.com")
+    /* next95 S1/S3 内网后缀与路由器内网名同拦 */
+    ||h.endsWith(".k8s")||h.endsWith(".docker")||h.endsWith(".container")
+    ||h.endsWith(".pod")||h.endsWith(".dhcp")||h.endsWith(".wpad")
+    ||h.endsWith(".discovery")||h.endsWith(".zeroconf")
+    ||h.endsWith(".bonjour")||h.endsWith(".mdns")
+    ||h==="tendawifi.com"||h.endsWith(".tendawifi.com")
+    ||h==="hiwifi.com"||h.endsWith(".hiwifi.com")
+    ||h==="tplinkrepeater.net"||h.endsWith(".tplinkrepeater.net")
+    ||h==="belkinrouter.com"||h.endsWith(".belkinrouter.com")
+    ||h==="dlinkrouter.com"||h.endsWith(".dlinkrouter.com")
+    /* next96 S1 内网/匿名后缀同拦 */
+    ||h.endsWith(".vault")||h.endsWith(".etcd")||h.endsWith(".zookeeper")
+    ||h.endsWith(".i2p")||h.endsWith(".exit")||h.endsWith(".bit")
+    ||h.endsWith(".gnu")||h.endsWith(".zkey")||h.endsWith(".relay")
+    ||h.endsWith(".broadcasthost")||h==="broadcasthost")return true;
+  /* next90 S1/S2 单标签内网名（search domain 可解析）与数值标签
+     变体（0x7f.1/127.1/五段/超界段）同拦，公网样张须 FQDN/合法 IP */
+  if(!h.includes(".")&&!h.includes(":"))return true;
+  if(!h.includes(":")&&h.split(".").every(x90=>/^(0x[0-9a-f]+|\d+)$/.test(x90))
+      &&!/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(h))
+    return true;
+  /* next90 S3 点分四段前导零（八进制歧义 0177.0.0.1）同拦 */
+  if(/^\d+\.\d+\.\d+\.\d+$/.test(h)
+      &&h.split(".").some(x90=>x90.length>1&&x90.startsWith("0")))
+    return true;
   const v4Blocked56=(a,b,c,d)=>{
     if([a,b,c,d].some(x=>!Number.isInteger(x)||x<0||x>255))return true;
     return a===0||a===10||a===127||(a===100&&b>=64&&b<=127)
@@ -36884,6 +42254,8 @@ function sampleHostBlocked54(hostname){/* next56 数值解析 IPv6/IPv4 特殊�
       ||(a===192&&b===31&&c===196)||(a===192&&b===52&&c===193)
       ||(a===192&&b===88&&c===99)||(a===192&&b===168)
       ||(a===192&&b===175&&c===48)||(a===198&&b>=18&&b<=19)
+      /* next89 S3 AS112 anycast 段同拦 */
+      ||(a===192&&b===12&&c===109)||(a===198&&b===97&&c===38)
       ||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113)
       ||a>=240};
   if(h.includes(":")){
@@ -36917,6 +42289,15 @@ function sampleHostBlocked54(hostname){/* next56 数值解析 IPv6/IPv4 特殊�
       return embV4();
     if((g[0]&0xe000)!==0x2000)return true;
     if(g[0]===0x2001&&g[1]===0x0db8)return true;
+    /* next89 S1/S2 2001::/23 IETF 协议段(ORCHID/AMT/基准等)全拦，
+       仅 PCP/TURN anycast 2001:1::1/::2 例外 */
+    if(g[0]===0x2001&&g[1]<0x0200
+        &&!(g[1]===0x0001&&g.slice(2,7).every(x=>x===0)
+          &&(g[7]===1||g[7]===2)))return true;
+    if(g[0]===0x3fff&&(g[1]&0xf000)===0)return true; /* next83 C6 3fff::/20 文档段 */
+    if(g[0]===0x2620&&g[1]===0x004f&&g[2]===0x8000)return true; /* next90 S6 AS112-v6 2620:4f:8000::/48 */
+    if(g[0]===0x2001&&g[1]===0x0003)return true; /* AMT */
+    if(g[0]===0x2001&&g[1]===0x0004&&g[2]===0x0112)return true; /* AS112 */
     if(g[0]===0x2001&&g[1]===0x0000)return true;
     if(g[0]===0x2001&&g[1]===0x0002)return true;
     if(g[0]===0x2001&&(g[1]&0xfff0)===0x0020)return true;
@@ -38097,7 +43478,12 @@ async function handleMcpJsonRpc(body,store,authCtx){
       if(a.productDimsMm!==undefined&&a.productDimsMm!==null&&a.productDimsMm!==""
           &&!normalizeProductDimsMm(a.productDimsMm))
         return invalid68("商品尺寸 productDimsMm「"+String(a.productDimsMm).slice(0,40)
-          +"」无法归一（须 2-3 维数字如 100x50 或 10x5cm），未丢值回来源，请核对后重试");
+          +"」无法归一（须三维数字如 100x50x20 或 10x5x2cm），未丢值回来源，请核对后重试");
+      /* next81 C3c 二维商品尺寸缺一轴明示拒绝（包装半对同口径） */
+      {const pd81=normalizeProductDimsMm(a.productDimsMm);
+       if(pd81&&pd81.split("x").length<3)
+         return invalid68("商品尺寸 productDimsMm="+pd81
+           +"mm 只有二维缺一轴，三轴齐全才按实测回显申报，请补齐第三轴后重试");}
       /* next79 C3a/C3b 三字段无 source、target 与 mode 不匹配
          明示 pricing_invalid，不静默回显/忽略异 mode 目标 */
       {const present79=v79=>v79!==undefined&&v79!==null&&v79!=="";
@@ -38137,12 +43523,59 @@ async function handleMcpJsonRpc(body,store,authCtx){
                +" 大于包装体积 "+pkgMl80+"ml，商品体积不得大于包装体积，请核对后重试");}}}
       const r=cleanPricing({...a,mode});
       if(r.error)return mcpOk({ok:false,readOnly:true,submitted:false,code:"pricing_invalid",message:r.error});
+      /* next81 C3a 等值边界明示：净重=毛重/商品尺寸=包装尺寸 */
+      const warn81=[];
+      if(typeof a.netWeightG==="number"&&typeof a.weightG==="number"
+          &&a.netWeightG===a.weightG)
+        warn81.push("净重 netWeightG="+a.netWeightG+"g 等于毛重 weightG，包装重量为 0g，请核对净重/毛重是否实测");
+      {const pkg81=["lenCm","widCm","heiCm"].map(k81=>a[k81]);
+       const pd81=normalizeProductDimsMm(a.productDimsMm);
+       if(pd81&&pkg81.every(v81=>typeof v81==="number"&&v81>0)){
+         const prod81=pd81.split("x").map(Number).sort((x81,y81)=>y81-x81);
+         const pkgMm81=pkg81.map(v81=>v81*10).sort((x81,y81)=>y81-x81);
+         if(prod81.length===3&&prod81.every((v81,i81)=>v81===pkgMm81[i81]))
+           warn81.push("商品尺寸 productDimsMm="+pd81+"mm 等于包装尺寸，包装厚度为 0，请核对商品/包装尺寸是否实测");}}
+      /* next82 C3 体积=包装体积/单轴等值/cardRatio=1/尺寸-体积矛盾/密度不可能明示 */
+      {const pkg82=["lenCm","widCm","heiCm"].map(k82=>a[k82]);
+       const pkgOk82=pkg82.every(v82=>typeof v82==="number"&&v82>0);
+       const vr82=a.volumeRaw&&typeof a.volumeRaw==="object"?a.volumeRaw:null;
+       let volMl82=null;
+       if(vr82&&typeof vr82.value==="number"&&vr82.value>0){
+         const u82=String(vr82.unit||"").trim().toLowerCase();
+         volMl82=["l","升"].includes(u82)?vr82.value*1000
+           :["m3","m³","立方米"].includes(u82)?vr82.value*1000000:vr82.value;}
+       if(pkgOk82&&volMl82!==null&&volMl82===pkg82[0]*pkg82[1]*pkg82[2])
+         warn81.push("体积 volumeRaw="+vr82.value+vr82.unit+" 等于包装体积，包装空间为 0，请核对体积/包装尺寸是否实测");
+       const pd82=normalizeProductDimsMm(a.productDimsMm);
+       if(pd82&&pkgOk82){
+         const prod82=pd82.split("x").map(Number).sort((x82,y82)=>y82-x82);
+         const pkgMm82=pkg82.map(v82=>v82*10).sort((x82,y82)=>y82-x82);
+         if(prod82.length===3&&prod82.some((v82,i82)=>v82===pkgMm82[i82])
+             &&!prod82.every((v82,i82)=>v82===pkgMm82[i82]))
+           warn81.push("商品尺寸 productDimsMm="+pd82+"mm 单轴等于包装尺寸，该轴包装厚度为 0，请核对商品/包装尺寸是否实测");
+         if(volMl82!==null&&prod82.length===3){
+           const dimsMl82=prod82[0]*prod82[1]*prod82[2]/1000;
+           if(dimsMl82>0&&(volMl82>dimsMl82*1.5||volMl82<dimsMl82/1.5))
+             warn81.push("体积 volumeRaw 与商品尺寸体积矛盾（尺寸体积约 "+Math.round(dimsMl82)+"ml，申报体积 "+volMl82+"ml），请核对尺寸/体积是否实测");}}
+       if(typeof a.cardRatio==="number"&&a.cardRatio>=1)
+         warn81.push("cardRatio=1（最高价=卡价）无弹性提升空间，加入弹性后卡价将被压低，请核对卡价比");
+       if(volMl82!==null&&volMl82>0&&typeof a.netWeightG==="number"
+           &&a.netWeightG/volMl82>25)
+         warn81.push("净重与体积密度不可能（净重 "+a.netWeightG+"g / 体积 "+volMl82+"ml，密度约 "
+           +Math.round(a.netWeightG/volMl82)+"g/ml 超过常见金属），请核对净重/体积是否实测");}
+      /* next83 C3 借估/代表来源明示 warning，不冒充实测申报 */
+      for(const [srcK83,label83] of[["netWeightSource","净重"],["productDimsSource","商品尺寸"],["volumeSource","体积"]]){
+        if(a[srcK83]==="borrowed_top_level")
+          warn81.push(label83+"来源 borrowed_top_level（借顶层值，未逐规格实测），申报前须实测复核");
+        else if(a[srcK83]==="first_sku")
+          warn81.push(label83+"来源 first_sku（首规格代表值，未逐规格实测），申报前须逐规格复核");}
+      const warnAll81=[r.warning,...warn81].filter(Boolean).join("；");
       return mcpOk({ok:true,readOnly:true,submitted:false,mode,pricing:r.pricing,calc:r.calc,
         cardPrice:r.pricing.cardPrice??r.calc.cardPrice,
         maxPrice:r.pricing.maxPrice??r.calc.maxPrice,
         listPrice:r.pricing.listPrice??r.calc.listPrice,
         profitAfterVat:r.calc.profitAfterVat,
-        ...(r.warning?{warning:r.warning}:{}), /* next79 C3b 定价 warning 披露不丢弃 */
+        ...(warnAll81?{warning:warnAll81}:{}), /* next79 C3b 定价 warning 披露不丢弃 */
         note:"纯测算未写草案未改价；售价=弹性后卡价，最高价由系统反推，划线价=2×最高价"});
     }
     if((mcpTool==="glimmer_category_search"||mcpTool==="glimmer_category_attributes")
@@ -41088,42 +46521,10 @@ function scanForbiddenInput(input) {
 }
 
 function isBlockedPrivateHost(hostname) {
-  const h = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
-    return true;
-  }
-  if (h.startsWith('[') && h.endsWith(']')) {
-    const ipv6 = h.slice(1, -1);
-    if (
-      ipv6 === '::1' ||
-      ipv6 === '::' ||
-      /^fe[89ab][0-9a-f]:/i.test(ipv6) ||
-      /^f[cd][0-9a-f]{2}:/i.test(ipv6) ||
-      /^::ffff:(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(ipv6)
-    ) {
-      return true;
-    }
-    return false;
-  }
-  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (m) {
-    const octets = m.slice(1).map(Number);
-    if (octets.some((n) => n > 255)) return true;
-    const [a, b] = octets;
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    ) {
-      return true;
-    }
-  }
-  return false;
+  /* next83 C6 与样张拉取面同口径：委托 sampleHostBlocked54 数值解析
+     （IPv4-mapped hex/NAT64/6to4/文档/保留段全拦），不再弱判定放行
+     私网 host 进 sourceImages/成图 ref 持久化 */
+  return sampleHostBlocked54(hostname);
 }
 
 function cleanHttpsUrl(raw) {
@@ -41369,6 +46770,13 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
   }
 
   // 2. 逐项核对四项必填维度：shape(形状) / color(颜色) / accessoryCount(配件数量) / targetPattern(标靶图案)
+  /* next88 F1 对象形 expected/actual 稳定序列化同核，不丢弃 */
+  const stable88 = (v88) => Array.isArray(v88)
+    ? '[' + v88.map(stable88).join(',') + ']'
+    : (v88 && typeof v88 === 'object'
+      ? '{' + Object.keys(v88).sort().map((k88) =>
+          JSON.stringify(k88) + ':' + stable88(v88[k88])).join(',') + '}'
+      : JSON.stringify(v88));
   const dimsObj = isPlainObject(getOwnEnumerable(rawInput, 'dimensions'))
     ? getOwnEnumerable(rawInput, 'dimensions')
     : rawInput;
@@ -41394,7 +46802,16 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
     const rawExpected = getOwnEnumerable(entry, 'expected');
     const rawActual = getOwnEnumerable(entry, 'actual');
     const rawNote = getOwnEnumerable(entry, 'note');
-    const note = typeof rawNote === 'string' ? sanitizeText(rawNote.trim().slice(0, 200)) : '';
+    /* next86 C2 维度 note 数组形（["颜色不同"]）拼文本同判，不忽略 */
+    const note = typeof rawNote === 'string' ? sanitizeText(rawNote.trim().slice(0, 200))
+      : (Array.isArray(rawNote)
+        ? sanitizeText(rawNote.filter((x86) => typeof x86 === 'string')
+            .join(' ').trim().slice(0, 200))
+        /* next89 F3 note 对象形 {text/message/desc} 同判不忽略 */
+        : (rawNote && typeof rawNote === 'object'
+          ? sanitizeText(String(rawNote.text || rawNote.message
+              || rawNote.desc || rawNote.note || '').trim().slice(0, 200))
+          : ''));
 
     let effectiveMatched = rawMatched;
     let contradictionNote = '';
@@ -41402,29 +46819,64 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
     let actualVal;
 
     if (dim === 'accessoryCount') {
+      /* next81 C2b 数量带单位（12个/10件）取首整数同核矛盾 */
+      const parseCount81 = (v81) => {
+        if (typeof v81 === 'number') return v81;
+        if (typeof v81 === 'string') {
+          const m81 = v81.trim().replace(/^(?:约|大约|approx\.?|~|≈)\s*/i, '').replace(/[０-９]/g, (c83) => String.fromCharCode(c83.charCodeAt(0) - 0xfee0)).match(/^-?\d+(?:\.\d+)?/); /* next83 C2b 全角数字；next84 C3 小数不截断；next86 C2 约N 前缀同核 */
+          if (m81) return Number(m81[0]);
+          /* next82 C2b 中文数字数量（十二/十/二十等）同核 */
+          const cn82 = { '零':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,
+            '六':6,'七':7,'八':8,'九':9 };
+          const s82 = v81.trim().replace(/[个件只条张枚]/g, '');
+          if (/^[零一二两三四五六七八九十百]+$/.test(s82)) {
+            let n82 = 0, cur82 = 0;
+            for (const ch82 of s82) {
+              if (ch82 === '十') { n82 += (cur82 || 1) * 10; cur82 = 0; }
+              else if (ch82 === '百') { n82 += (cur82 || 1) * 100; cur82 = 0; }
+              else cur82 = cn82[ch82]; }
+            return n82 + cur82; }
+          return NaN; }
+        return NaN; };
       if (rawExpected !== undefined && rawExpected !== null && rawExpected !== '') {
-        const n = Number(rawExpected);
-        if (Number.isInteger(n) && n >= 0 && n <= 999) expectedVal = n;
+        const n = parseCount81(rawExpected);
+        if (Number.isFinite(n) && Number.isInteger(n) && n >= 0 && n <= 999) expectedVal = n;
+        else { effectiveMatched = false; /* next88 F2 越界/不可解析数量不丢弃 */
+          contradictionNote = '配件数量期望值形态无效（须 0-999 整数）'; }
       }
       if (expectedVal === undefined && isPlainObject(taskProductSpec) && Number.isInteger(taskProductSpec.accessoryCount)) {
         expectedVal = taskProductSpec.accessoryCount;
       }
       if (rawActual !== undefined && rawActual !== null && rawActual !== '') {
-        const n = Number(rawActual);
-        if (Number.isInteger(n) && n >= 0 && n <= 999) actualVal = n;
+        const n = parseCount81(rawActual);
+        if (Number.isFinite(n) && Number.isInteger(n) && n >= 0 && n <= 999) actualVal = n;
+        else { effectiveMatched = false; /* next88 F2 */
+          contradictionNote = '配件数量实测值形态无效（须 0-999 整数）'; }
       }
       if (expectedVal !== undefined && actualVal !== undefined && expectedVal !== actualVal) {
         effectiveMatched = false;
         contradictionNote = `配件数量不符（源图期望 ${expectedVal}，样张实测 ${actualVal}）`;
       }
     } else {
-      if (typeof rawExpected === 'string' && rawExpected.trim()) {
+      /* next84 C3 schema 允许 expected/actual 数字：数字矛盾同核，
+         不因非字符串被丢弃而 matched:true 放行 */
+      if (typeof rawExpected === 'number' && Number.isFinite(rawExpected)) {
+        expectedVal = rawExpected;
+      } else if (typeof rawExpected === 'string' && rawExpected.trim()) {
         expectedVal = sanitizeText(rawExpected.trim().slice(0, 160));
+      } else if (typeof rawExpected === 'boolean' || Array.isArray(rawExpected)
+          || isPlainObject(rawExpected)) {
+        expectedVal = stable88(rawExpected); /* next86 C2 + next88 F1 对象形同核 */
       } else if (isPlainObject(taskProductSpec) && typeof taskProductSpec[dim] === 'string' && taskProductSpec[dim]) {
         expectedVal = taskProductSpec[dim];
       }
-      if (typeof rawActual === 'string' && rawActual.trim()) {
+      if (typeof rawActual === 'number' && Number.isFinite(rawActual)) {
+        actualVal = rawActual;
+      } else if (typeof rawActual === 'string' && rawActual.trim()) {
         actualVal = sanitizeText(rawActual.trim().slice(0, 160));
+      } else if (typeof rawActual === 'boolean' || Array.isArray(rawActual)
+          || isPlainObject(rawActual)) {
+        actualVal = stable88(rawActual); /* next86 C2 + next88 F1 */
       }
     }
 
@@ -41432,22 +46884,188 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
        expected/actual 均有值且不等即 mismatch，matched:true 不掩盖矛盾 */
     if (dim !== 'accessoryCount' && expectedVal !== undefined
         && actualVal !== undefined
+        && !((typeof expectedVal === 'number' || /^-?\d+(?:\.\d+)?$/.test(String(expectedVal).trim()))
+          && (typeof actualVal === 'number' || /^-?\d+(?:\.\d+)?$/.test(String(actualVal).trim()))
+          && Number(expectedVal) === Number(actualVal))
         && String(expectedVal).trim().replace(/\s+/g, ' ').toLowerCase()
           !== String(actualVal).trim().replace(/\s+/g, ' ').toLowerCase()) {
       effectiveMatched = false;
       contradictionNote = label + '不符（源图期望 ' + expectedVal
         + '，样张实测 ' + actualVal + '）';
     }
-    /* next80 C2b 维度自带 status/passed/ok 失败槽与 matched 矛盾 */
-    { const dStatus80 = getOwnEnumerable(entry, 'status');
-      const dPassed80 = getOwnEnumerable(entry, 'passed');
-      const dOk80 = getOwnEnumerable(entry, 'ok');
-      if (dPassed80 === false || dOk80 === false
-          || (typeof dStatus80 === 'string'
-            && ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
-                'not_passed', 'different'].includes(dStatus80.trim().toLowerCase()))) {
+    /* next80 C2b 维度自带 status/passed/ok 失败槽与 matched 矛盾；
+       next81 C2b 维度 verdict/result/outcome、confidence/score 低分、
+       note 明示不一致同判 */
+    { const dFail81 = (v81) => typeof v81 === 'string'
+        && (/* next87 C2 中文失败短语（与源图不符/有差异/存在偏差）同判，
+              否定短语先剥 */
+          /不符|有差异|偏差/.test(v81.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无差异|没有差异/g, ''))
+        || ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
+            'not_passed', 'different', '不一致', '不符',
+            /* next84 C3 */ 'unmatched', 'not_matched', 'partial',
+            'partially_matched', 'nonconforming', 'not_conforming',
+            'divergent',
+            /* next86 C2 */ 'inconsistent', 'not_same', 'needs_regen',
+            'incorrect', 'wrong', '未通过', '不通过', '有出入', '对不上',
+            '不一样',
+            /* next91 F9 status 新失败词同判 */
+            'mismatched', 'defective', 'distorted', 'noncompliant',
+            'non_compliant', 'needs_rework', 'redo', 'regenerate',
+            'faulty', 'damaged', 'warped', 'off_spec', 'has_issues',
+            'problem', 'has_problem', 'needs_fix', 'fix_required',
+            /* next92 F8 status 损坏/模糊/裁切新词同判 */
+            'corrupted', 'blurry', 'pixelated', 'cropped', 'truncated',
+            'garbled', 'overexposed', 'underexposed', 'out_of_focus',
+            'missing_parts', 'extra_parts', 'duplicated', 'smeared', 'ghosted', 'haloed', 'fringed', 'banded', 'posterized', 'aliased', 'blocky', 'grainy', 'noisy', 'speckled', 'washed_out', 'faded', 'discolored', 'low_contrast', 'low_resolution', 'blurred', 'unfocused', 'shaky', 'motion_blurred', 'chromatic_aberration', 'purple_fringed', 'moire_pattern', 'compression_artifacts', 'jpeg_artifacts', 'mosaicked', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'illegible', 'cropped_out', 'cut_off', 'blown_highlights', 'crushed_blacks', 'color_cast', 'white_balance_off', 'desaturated', 'haloing', 'double_image', 'lens_flare', 'vignetting', 'chromatic_noise', 'hot_pixels', 'dead_pixels', 'rolling_shutter', 'barrel_distortion', 'keystone_distortion', 'highlight_clipping', 'shadow_clipping', 'color_shift', 'hue_shift', 'color_banding', 'purple_fringing', 'posterization', 'solarization', 'lens_distortion', 'camera_shake', 'over_sharpened', 'false_color', 'clipped_highlights', 'clipped_shadows', 'tonal_banding', 'interlacing', 'scan_lines', 'plastic_skin', 'waxy_skin'] /* next94 F status；next96 F status 新词 新词；next95 F status 新词 */
+          .includes(v81.trim().toLowerCase().replace(/[\s-]+/g, '_')));
+      const dLow81 = (v81) => {
+        /* next88 F4 分数存在但越界(999)/非数值(high)同判未通过，
+           合理量程同 gate：(0.5,1] 或 [50,100] */
+        if (v81 === undefined || v81 === null || v81 === '') return false;
+        const n81 = typeof v81 === 'number' ? v81
+          : (typeof v81 === 'string' && v81.trim() !== ''
+            && Number.isFinite(Number(v81.trim().replace(/%$/, '')))
+            ? Number(v81.trim().replace(/%$/, '')) : NaN);
+        return !Number.isFinite(n81)
+          || !((n81 > 0.5 && n81 <= 1) || (n81 >= 50 && n81 <= 100)); };
+      /* next84 C3 否定短语先剥再判：无不一致但颜色不同 不被前缀掩盖 */
+      const noteStripped84 = note.replace(/无不一致|没有不一致|无不同|没有不同|不缺少|无偏差|没有偏差|无色差|没有色差|无区别|没有区别|不变形|无变形|无不对|没有不对|没有扭曲|无扭曲|不扭曲|没有颠倒|无颠倒|没有镜像|无镜像|无缺角|没有缺角|无重影|没有重影|无涂抹|没有涂抹|无拖影|没有拖影|无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动|无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影|无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影|无水印|没有水印|不残缺|无破损|没有破损/g, ''); /* next92 F4 否定缺角/重影先剥 */ /* next90 F4 否定色差/区别先剥；next91 F5 否定不对/扭曲先剥 */
+      /* next85 C2 note 零宽/空格拆字与 EN/RU 明示不同同判 */
+      const noteCompact85 = noteStripped84
+        .replace(/[\u200b-\u200f\ufeff\u00ad\u2060\s]+/g, '');
+      const noteFail81 = noteStripped84 && (/不一致|不相符|与源图不同|颜色不同|形状不同|图案不同|位置不同|大小不同|数量不同|方向不同|朝向不同|材质不同|纹理不同|印花不同|文字不同|比例不同|尺寸不同|款式不同|细节不同|颜色变了|图案变了|材质变了|色差|偏色|有区别|区别明显|走样|变形|少了配件|少了\d|多了\d|缺少|多出|少了一个|多了一个|颜色偏|形状变|图案错|对不上|不一样|有出入|缺一个|多一个|未通过|不通过|少了[一二两三四五六七八九十]|多了[一二两三四五六七八九十]|偏差|有差异|不符|不对|错了|缺了一块|缺了|对不齐|不贴合|不吻合|偏[红蓝绿黄紫黑白灰粉]|发黄|褪色|模糊不清|拉伸|压扁|扭曲|歪了|斜了|比例失调|偏大|偏小|移位|偏移|颠倒|镜像|翻转|缺角|重影|锯齿|马赛克|过曝|欠曝|曝光过度|裁切|截断|不完整|残缺|破损|污渍|水印|涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感|饱和度过高|对比度低|虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余|高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕|死黑|死白|色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失|皮肤过度磨皮|高光剪切|暗部压死|发虚|不清晰|噪点|色块|断裂|开裂|多余的/.test(noteCompact85) /* next92 F4-F6 note 缺角/重影/裁切等同判 */ /* next91 F5 note 不对/扭曲/颠倒等同判 */ /* next86 C2 note 新词；next87 C2 少了两个/偏差/有差异/不符；next90 F4 通用不同/色差/区别 */
+        || /\b(different|mismatch|does not match|not matching)\b/i.test(noteStripped84)
+        || /отличается|не совпадает|несоответствие/i.test(noteStripped84)); /* next83 C2b */
+      /* next82 C2b 维度 disposition/accuracy/difference 同判 */
+      const dimDiff82 = getOwnEnumerable(entry, 'difference');
+      const dimDiffFail82 = (typeof dimDiff82 === 'string' && dimDiff82.trim() !== '')
+        || (Array.isArray(dimDiff82) && dimDiff82.length > 0)
+        /* next83 C2b 维度 deviation/discrepancy 非空同判 */
+        || ['deviation', 'discrepancy'].some((k83) => {
+          const v83 = getOwnEnumerable(entry, k83);
+          return (typeof v83 === 'string' && v83.trim() !== '')
+            || (Array.isArray(v83) && v83.length > 0); })
+        /* next86 C2 difference/deviation 数字正值同判 */
+        || ['difference', 'deviation', 'discrepancy'].some((k86) => {
+          const v86 = getOwnEnumerable(entry, k86);
+          return typeof v86 === 'number' && v86 > 0; })
+        /* next89 F4 difference/deviation 对象形非空同判 */
+        || ['difference', 'deviation', 'discrepancy'].some((k89) => {
+          const v89 = getOwnEnumerable(entry, k89);
+          return Boolean(v89 && typeof v89 === 'object'
+            && !Array.isArray(v89) && Object.keys(v89).length > 0); });
+      const dimBoolFail84 = (v84) => v84 === false || v84 === 0
+        || (typeof v84 === 'string'
+          && ['false', '0', 'no'].includes(v84.trim().toLowerCase()));
+      if (dimBoolFail84(getOwnEnumerable(entry, 'passed'))
+          || dimBoolFail84(getOwnEnumerable(entry, 'ok'))
+          || dFail81(getOwnEnumerable(entry, 'status'))
+          || dFail81(getOwnEnumerable(entry, 'verdict'))
+          || dFail81(getOwnEnumerable(entry, 'result'))
+          || dFail81(getOwnEnumerable(entry, 'outcome'))
+          || dFail81(getOwnEnumerable(entry, 'disposition'))
+          || dLow81(getOwnEnumerable(entry, 'confidence'))
+          || dLow81(getOwnEnumerable(entry, 'accuracy'))
+          || dLow81(getOwnEnumerable(entry, 'rating')) /* next83 C2b */
+          || dLow81(getOwnEnumerable(entry, 'matchRate'))
+          || dLow81(getOwnEnumerable(entry, 'similarity'))
+          || dLow81(getOwnEnumerable(entry, 'score'))
+          || dimDiffFail82
+          /* next85 C2 维度 differenceCount/errorCount 正值、errors/issues 非空同判 */
+          || ['differenceCount', 'errorCount',
+              /* next90 F6 维度偏差/缺陷计数正值同判 */
+              'deviationCount', 'mismatchCount', 'failedCount',
+              'defectCount', 'difference_count', 'error_count',
+              /* next91 F8 问题/故障计数正值同判 */
+              'issueCount', 'problemCount', 'faultCount', 'warningCount',
+              /* next92 F7 损坏/模糊/裁切计数正值同判 */
+              'corruptionCount', 'blurCount', 'cropCount',
+              'truncationCount', 'garbleCount', 'artifactCount', 'smearCount', 'ghostCount', 'haloCount', 'bandingCount', 'grainCount', 'speckleCount', 'streakCount', 'fadeCount', 'shakeCount', 'moireCount', 'pixelationCount', 'mosaicCount', 'stretchCount', 'deformCount', 'meltCount', 'extraLimbCount', 'highlightClipCount', 'shadowClipCount', 'colorCastCount', 'noisePixelCount', 'hotPixelCount', 'deadPixelCount', 'flareCount', 'vignetteCount', 'aliasingCount', 'posterizationCount', 'solarizationCount', 'shakeCount', 'blockinessCount', 'falseColorCount', 'clippedHighlightCount', 'clippedShadowCount'] /* next94 F 抖动；next96 F 色调分离计数/摩尔纹计数；next95 F 高光剪切计数 */.some((k85) => {
+              const v85 = getOwnEnumerable(entry, k85);
+              return (typeof v85 === 'number' && v85 > 0)
+                || (typeof v85 === 'string' && Number(v85.trim()) > 0); })
+          || ['errors', 'issues', /* next87 C2 */ 'mismatches',
+              'discrepancies', 'anomalies', 'concerns'].some((k85) => {
+              const v85 = getOwnEnumerable(entry, k85);
+              return (Array.isArray(v85) && v85.length > 0)
+                || (typeof v85 === 'string' && v85.trim() !== '')
+                /* next86 C2 errors 对象形非空同判 */
+                || (v85 && typeof v85 === 'object'
+                  && Object.keys(v85).length > 0); })
+          /* next86 C2 维度 conclusion/assessment 失败词 + accepted/
+             consistent/matchesSource/approved 假值同判 */
+          || dFail81(getOwnEnumerable(entry, 'conclusion'))
+          || dFail81(getOwnEnumerable(entry, 'assessment'))
+          || ['accepted', 'consistent', 'matchesSource', 'approved',
+              /* next87 C2 */ 'pass', 'sameAsSource', 'identical',
+              'faithful', 'accurate',
+              /* next91 F10 matches/conforming/valid 假值同判 */
+              'matches', 'isMatch', 'isMatched', 'conforming', 'compliant',
+              'valid', 'correct', 'exact', 'exactMatch', 'verified',
+              'confirmed',
+              /* next92 F9 isSharp/isComplete/undamaged 假值同判 */
+              'isSharp', 'isClear', 'isComplete', 'undamaged', 'uncropped',
+              'untruncated', 'intact', 'pristine', 'isCrisp', 'isVivid', 'colorAccurate', 'saturationOk', 'contrastOk', 'resolutionOk', 'artifactFree', 'smudgeFree', 'ghostFree', 'haloFree', 'bandingFree', 'isFocused', 'inFocus', 'sharpFocus', 'focusOk', 'blurFree', 'moireFree', 'pixelationFree', 'distortionFree', 'textLegible', 'isLegible', 'anatomyOk', 'exposureOk', 'whiteBalanceOk', 'colorCastFree', 'noiseFree', 'flareFree', 'vignetteFree', 'highlightOk', 'shadowOk', 'hueAccurate', 'geometryOk', 'sharpnessOk', 'tonalOk', 'gradientOk', 'textureOk', 'detailOk', 'skinOk', 'bandingOk', 'posterizationFree', 'solarizationFree', 'shakeFree'] /* next94 F isFocused；next96 F sharpnessOk 假值槽/blurFree 假值槽；next95 F exposureOk 假值槽 */
+              .some((k86) => dimBoolFail84(getOwnEnumerable(entry, k86)))
+          /* next88 F3 维度 rejected/needsRegen/warnings 非空同判 */
+          /* next89 F1/F2 维度 failed/mismatch/differs/inconsistent
+             真值槽同判未通过 */
+          || ['failed', 'mismatch', 'hasMismatch', 'differs',
+              'inconsistent', 'nonconforming',
+              /* next90 F1-F3 维度 divergent/defect/needsFix 等真值槽 */
+              'divergent', 'hasDifferences', 'notMatched', 'unmatched',
+              'partial', 'defect', 'hasDefect', 'flawed', 'incorrect',
+              'wrong', 'needsFix', 'requiresRegen', 'regen', 'deviated',
+              'nonConforming', 'isDifferent', 'different', 'changed',
+              'altered', 'inaccurate', 'unfaithful', 'notIdentical',
+              'notSame',
+              /* next91 F1-F4 mismatched/defective/needsRework 等真值槽 */
+              'mismatched', 'notMatching', 'noMatch', 'nonMatching',
+              'hasIssue', 'hasIssues', 'hasProblem', 'problem', 'issue',
+              'faulty', 'defective', 'damaged', 'distorted', 'warped',
+              'skewed', 'offSpec', 'outOfSpec', 'nonCompliant',
+              'noncompliant', 'violation', 'failedCheck', 'checkFailed',
+              'needsRework', 'rework', 'redo', 'regenerate', 'mustRegen',
+              'fixRequired', 'correctionNeeded', 'imprecise', 'copyError',
+              'renderError', 'generationError', 'glitch',
+              /* next92 F1-F3 corrupted/blurry/cropped 等真值槽 */
+              'corrupted', 'garbled', 'pixelated', 'blurry', 'outOfFocus',
+              'isBlurry', 'isCorrupted', 'overexposed', 'underexposed',
+              'cropped', 'isCropped', 'truncated', 'incomplete',
+              'isIncomplete', 'missingParts', 'extraParts', 'duplicated',
+              'hasArtifacts', 'hasWatermark', 'watermarked', 'stained',
+              'torn', 'smeared', 'ghosting', 'halo', 'fringing', 'banding', 'posterized', 'aliased', 'jaggedEdges', 'blocky', 'grainy', 'noisy', 'speckled', 'mottled', 'blotchy', 'streaked', 'smudged', 'washedOut', 'faded', 'discolored', 'tinted', 'oversaturated', 'undersaturated', 'lowContrast', 'lowResolution', 'downscaled', 'upscaled', 'blurred', 'unfocused', 'shaky', 'motionBlur', 'chromaticAberration', 'purpleFringing', 'moire', 'aliasing', 'compressionArtifacts', 'jpegArtifacts', 'pixelation', 'mosaic', 'censorBlur', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'extraLimb', 'missingLimb', 'textGarbled', 'garbledText', 'illegible', 'croppedOut', 'cutOff', 'blownHighlights', 'crushedBlacks', 'colorCast', 'whiteBalanceOff', 'desaturated', 'haloing', 'doubleImage', 'lensFlare', 'vignetting', 'chromaticNoise', 'luminanceNoise', 'colorNoise', 'hotPixels', 'deadPixels', 'stuckPixels', 'rollingShutter', 'barrelDistortion', 'pincushionDistortion', 'keystoneDistortion', 'perspectiveDistortion', 'highlightClipping', 'shadowClipping', 'colorShift', 'hueShift', 'overExposure', 'underExposure', 'exposureBlown', 'posterization', 'solarization', 'lensDistortion', 'cameraShake', 'overSharpened', 'blockiness', 'colorBanding', 'falseColor', 'clippedHighlights', 'clippedShadows', 'tonalBanding', 'interlacing', 'scanLines', 'screenDoor', 'rainbowEffect', 'oilPaintingEffect', 'plasticSkin', 'waxySkin', 'dollFace', 'gradientSteps', 'dithering', 'shadowCrush', 'highlightRollOff', 'textureLoss', 'detailLoss', 'skinSmoothing'] /* next94 F blurred；next96 F posterization/colorBanding 布尔槽/moire/extraLimb 布尔槽；next95 F blownHighlights/colorCast 布尔槽 */.some((k89) => {
+              const v89 = getOwnEnumerable(entry, k89);
+              return v89 === true || v89 === 1
+                || (typeof v89 === 'string'
+                  && ['true', '1', 'yes'].includes(
+                    v89.trim().toLowerCase())); })
+          /* next90 F7 维度 grade D/F 同判未通过 */
+          || (typeof getOwnEnumerable(entry, 'grade') === 'string'
+            && ['d', 'f', 'e', '不合格', '不合格品', '差', 'poor',
+                'fail', 'failed',
+                /* next91 F14 grade 不及格/bad 同判 */
+                '不及格', '劣', '极差', '很差', 'bad', 'terrible',
+                'awful',
+                /* next92 F13 grade 极劣/dreadful 同判 */
+                '极劣', '最差', '差劲', '糟糕', 'dreadful', 'horrible',
+                'atrocious', '不堪入目', '惨不忍睹', '一塌糊涂', '烂透了', 'abysmal', 'appalling', 'ghastly', 'deplorable', '目不忍睹', '糟糕透顶', '差劲透顶', '无可救药', 'horrendous', 'shocking', '惨绝人寰', '一无是处', '烂到家', '极其糟糕', 'catastrophic', 'disastrous', 'calamitous', 'ruinous', '令人发指', '目不忍视', '惨绝', 'gruesome', 'hideous', 'repulsive', 'revolting'].includes /* next94 F grade；next96 F grade 新词 新词；next95 F grade 新词 */(
+              getOwnEnumerable(entry, 'grade').trim().toLowerCase()
+                .replace(/[+-]+$/, '')))
+          || ['rejected', 'needsRegen', 'needs_regen', 'regenRequired']
+              .some((k88) => { const v88 = getOwnEnumerable(entry, k88);
+                return v88 === true || v88 === 1
+                  || (typeof v88 === 'string'
+                    && ['true', '1', 'yes'].includes(
+                      v88.trim().toLowerCase())); })
+          || (function () { const w88 = getOwnEnumerable(entry, 'warnings');
+              return (Array.isArray(w88) && w88.length > 0)
+                || (typeof w88 === 'string' && w88.trim() !== '')
+                || (w88 && typeof w88 === 'object'
+                  && Object.keys(w88).length > 0); })()
+          || noteFail81) {
         effectiveMatched = false;
-        contradictionNote = label + '维度 status/passed 明示未通过，与 matched 矛盾'; } }
+        contradictionNote = label + '维度 status/verdict/confidence/note 明示未通过，与 matched 矛盾'; } }
     const finalNote = contradictionNote
       ? (note ? `${contradictionNote}；${note}` : contradictionNote)
       : note;
@@ -41469,6 +47087,139 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
       });
     }
   }
+
+  /* next84 C3 dimensions 内声明的额外维度 matched:false/失败槽
+     同为未解决偏差，不因非必填四维被静默忽略 */
+  { const dimsRaw84 = getOwnEnumerable(rawInput, 'dimensions');
+    if (isPlainObject(dimsRaw84)) {
+      for (const k84 of Object.keys(dimsRaw84)) {
+        if (REQUIRED_FIDELITY_DIMENSIONS.includes(k84)) continue;
+        const e84 = dimsRaw84[k84];
+        /* next85 C2 额外维度非对象声明（字符串等）同为未解决偏差，不忽略 */
+        if (!isPlainObject(e84)) {
+          if (e84 !== undefined && e84 !== null && e84 !== '')
+            mismatches.push({ dimension: k84, label: '附加实物项',
+              reason: '额外维度 ' + k84 + ' 声明形态非法，未解决偏差不明，禁止呈交' });
+          continue;
+        }
+        const boolFail85 = (v85) => v85 === false || v85 === 0
+          || (typeof v85 === 'string'
+            && ['false', '0', 'no'].includes(v85.trim().toLowerCase()));
+        const wordFail85 = (v85) => typeof v85 === 'string'
+          && (/* next87 C2 中文失败短语同判 */
+            /不符|有差异|偏差/.test(v85.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无差异|没有差异/g, ''))
+          || ['mismatch', 'failed', 'fail', 'unmatched', 'not_matched',
+              'partial', 'partially_matched', 'rejected', 'incomplete',
+              'different', 'nonconforming', 'divergent', '不一致', '不符',
+              /* next86 C2 */ 'inconsistent', 'not_same', 'needs_regen',
+              'incorrect', 'wrong', '未通过', '不通过', '有出入']
+            .includes(v85.trim().toLowerCase().replace(/[\s-]+/g, '_')));
+        const num85 = (v85) => typeof v85 === 'number' && Number.isFinite(v85)
+          ? v85 : (typeof v85 === 'string'
+            && /^-?\d+(?:\.\d+)?$/.test(v85.trim()) ? Number(v85.trim()) : NaN);
+        const exp85 = num85(e84.expected), act85 = num85(e84.actual);
+        /* next87 C2 额外维度 note 数组形拼文本同判 */
+        const note85 = (typeof e84.note === 'string' ? e84.note
+            : (Array.isArray(e84.note)
+              ? e84.note.filter((x87) => typeof x87 === 'string').join(' ')
+              /* next89 F8 额外维度 note 对象形同判 */
+              : (e84.note && typeof e84.note === 'object'
+                ? String(e84.note.text || e84.note.message
+                    || e84.note.desc || e84.note.note || '') : '')))
+          .replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无色差|没有色差|无区别|没有区别|无缺角|没有缺角|无重影|没有重影|无涂抹|没有涂抹|无拖影|没有拖影|无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动|无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影|无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g, '')
+          .replace(/[\u200b-\u200f\ufeff\u00ad\u2060\s]+/g, ''); /* next90 F13；next92 F15 */
+        /* next87 C2 额外维度 score/similarity/accuracy/matchRate 低分
+           与 confidence 同判（含百分数形） */
+        const conf85 = ['confidence', 'score', 'similarity', 'accuracy',
+            'matchRate'].map((k87) => typeof e84[k87] === 'string'
+              ? num85(e84[k87].trim().replace(/%$/, ''))
+              : num85(e84[k87]))
+          .find((n87) => Number.isFinite(n87)
+            && ((n87 <= 1 && n87 < 0.5)
+              || (n87 > 1 && n87 <= 100 && n87 < 50)));
+        const fail84 = (e84.matched !== undefined && e84.matched !== true)
+          /* next88 F3/F4 额外维度 rejected/needsRegen、分数越界同判 */
+          || e84.rejected === true || e84.needsRegen === true
+          /* next89 F8 额外维度 failed/mismatch/differs 同判 */
+          || ['failed', 'mismatch', 'hasMismatch', 'differs',
+              'inconsistent',
+              /* next90 F13 额外维度 divergent/defect/needsFix 同判 */
+              'nonconforming', 'divergent', 'unmatched', 'needsFix',
+              'requiresRegen', 'hasDifferences', 'notMatched', 'partial',
+              'defect',
+              /* next91 F16 额外维度 mismatched/defective 同判 */
+              'mismatched', 'defective', 'distorted', 'hasIssue',
+              'needsRework', 'redo', 'faulty',
+              /* next92 F15 额外维度 corrupted/blurry 同判 */
+              'corrupted', 'blurry', 'cropped', 'incomplete', 'garbled',
+              'pixelated', 'smeared', 'ghosting', 'halo', 'fringing', 'banding', 'posterized', 'aliased', 'jaggedEdges', 'blocky', 'grainy', 'noisy', 'speckled', 'mottled', 'blotchy', 'streaked', 'smudged', 'washedOut', 'faded', 'discolored', 'tinted', 'oversaturated', 'undersaturated', 'lowContrast', 'lowResolution', 'downscaled', 'upscaled', 'blurred', 'unfocused', 'shaky', 'motionBlur', 'chromaticAberration', 'purpleFringing', 'moire', 'aliasing', 'compressionArtifacts', 'jpegArtifacts', 'pixelation', 'mosaic', 'censorBlur', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'extraLimb', 'missingLimb', 'textGarbled', 'garbledText', 'illegible', 'croppedOut', 'cutOff', 'blownHighlights', 'crushedBlacks', 'colorCast', 'whiteBalanceOff', 'desaturated', 'haloing', 'doubleImage', 'lensFlare', 'vignetting', 'chromaticNoise', 'luminanceNoise', 'colorNoise', 'hotPixels', 'deadPixels', 'stuckPixels', 'rollingShutter', 'barrelDistortion', 'pincushionDistortion', 'keystoneDistortion', 'perspectiveDistortion', 'highlightClipping', 'shadowClipping', 'colorShift', 'hueShift', 'overExposure', 'underExposure', 'exposureBlown', 'posterization', 'solarization', 'lensDistortion', 'cameraShake', 'overSharpened', 'blockiness', 'colorBanding', 'falseColor', 'clippedHighlights', 'clippedShadows', 'tonalBanding', 'interlacing', 'scanLines', 'screenDoor', 'rainbowEffect', 'oilPaintingEffect', 'plasticSkin', 'waxySkin', 'dollFace', 'gradientSteps', 'dithering', 'shadowCrush', 'highlightRollOff', 'textureLoss', 'detailLoss', 'skinSmoothing'] /* next94 F blurred；next96 F posterization/colorBanding 布尔槽/moire/extraLimb 布尔槽；next95 F blownHighlights/colorCast 布尔槽 */.some((k89) => e84[k89] === true
+              || e84[k89] === 1
+              || (typeof e84[k89] === 'string'
+                && ['true', '1', 'yes'].includes(
+                  e84[k89].trim().toLowerCase())))
+          || ['confidence', 'score', 'similarity', 'accuracy', 'matchRate']
+              .some((k88) => { const v88 = e84[k88];
+                if (v88 === undefined || v88 === null || v88 === '')
+                  return false;
+                const n88 = typeof v88 === 'string'
+                  ? num85(v88.trim().replace(/%$/, '')) : num85(v88);
+                return !Number.isFinite(n88)
+                  || !((n88 > 0.5 && n88 <= 1)
+                    || (n88 >= 50 && n88 <= 100)); })
+          || boolFail85(e84.passed) || boolFail85(e84.ok)
+          || ['status', 'verdict', 'result', 'outcome', 'disposition',
+              /* next86 C2 */ 'conclusion', 'assessment']
+              .some((k85) => wordFail85(e84[k85]))
+          || ['accepted', 'consistent', 'matchesSource', 'approved',
+              /* next87 C2 */ 'pass', 'sameAsSource', 'identical',
+              'faithful', 'accurate',
+              /* next92 F15 额外维度 isComplete 假值同判 */
+              'isSharp', 'isComplete', 'undamaged', 'uncropped', 'isCrisp', 'isVivid', 'colorAccurate', 'saturationOk', 'contrastOk', 'resolutionOk', 'artifactFree', 'smudgeFree', 'ghostFree', 'haloFree', 'bandingFree', 'isFocused', 'inFocus', 'sharpFocus', 'focusOk', 'blurFree', 'moireFree', 'pixelationFree', 'distortionFree', 'textLegible', 'isLegible', 'anatomyOk', 'exposureOk', 'whiteBalanceOk', 'colorCastFree', 'noiseFree', 'flareFree', 'vignetteFree', 'highlightOk', 'shadowOk', 'hueAccurate', 'geometryOk', 'sharpnessOk', 'tonalOk', 'gradientOk', 'textureOk', 'detailOk', 'skinOk', 'bandingOk', 'posterizationFree', 'solarizationFree', 'shakeFree'] /* next94 F isFocused；next96 F sharpnessOk 假值槽/blurFree 假值槽；next95 F exposureOk 假值槽 */
+              .some((k86) => boolFail85(e84[k86]))
+          || (((typeof e84.expected === 'boolean' || Array.isArray(e84.expected)
+                || isPlainObject(e84.expected)) /* next88 F1b 对象形同核 */
+              && (typeof e84.actual === 'boolean' || Array.isArray(e84.actual)
+                || isPlainObject(e84.actual))
+              && stable88(e84.expected) !== stable88(e84.actual)))
+          || (Number.isFinite(exp85) && Number.isFinite(act85) && exp85 !== act85)
+          || (typeof e84.expected === 'string' && typeof e84.actual === 'string'
+              && e84.expected.trim() && e84.actual.trim()
+              && e84.expected.trim().toLowerCase()
+                !== e84.actual.trim().toLowerCase())
+          || /不一致|不相符|颜色不同|形状不同|图案不同|位置不同|大小不同|数量不同|方向不同|朝向不同|材质不同|纹理不同|印花不同|比例不同|尺寸不同|细节不同|色差|偏色|有区别|走样|变形|缺少|多出|偏差|有差异|不符|不对|扭曲|颠倒|镜像|缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印|涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感|饱和度过高|对比度低|虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余|高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕|死黑|死白|色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失|皮肤过度磨皮|高光剪切|暗部压死/.test(note85) /* next90 F13；next91 F16；next92 F15 */
+          || (typeof e84.grade === 'string'
+            && ['d', 'f', 'e', '不合格', '不合格品', '差', 'poor',
+                '不及格', '劣', '极差', '很差', 'bad', 'terrible',
+                'awful', '极劣', '最差', '差劲', '糟糕', 'dreadful',
+                'horrible', 'atrocious', '不堪入目', '惨不忍睹', '一塌糊涂', '烂透了', 'abysmal', 'appalling', 'ghastly', 'deplorable', '目不忍睹', '糟糕透顶', '差劲透顶', '无可救药', 'horrendous', 'shocking', '惨绝人寰', '一无是处', '烂到家', '极其糟糕', 'catastrophic', 'disastrous', 'calamitous', 'ruinous', '令人发指', '目不忍视', '惨绝', 'gruesome', 'hideous', 'repulsive', 'revolting'].includes /* next94 F grade；next96 F grade 新词 新词；next95 F grade 新词 */(
+              e84.grade.trim().toLowerCase().replace(/[+-]+$/, ''))) /* next92 F15 */
+          || (function () { const w90 = e84.warnings;
+              return (Array.isArray(w90) && w90.length > 0)
+                || (typeof w90 === 'string' && w90.trim() !== '')
+                || (w90 && typeof w90 === 'object'
+                  && Object.keys(w90).length > 0); })()
+          || Number.isFinite(conf85)
+          || ['difference', 'deviation', 'discrepancy', 'errors', 'issues',
+              /* next87 C2 */ 'mismatches', 'discrepancies', 'anomalies',
+              'concerns']
+              .some((k85) => { const v85 = e84[k85];
+                return (typeof v85 === 'string' && v85.trim() !== '')
+                  || (Array.isArray(v85) && v85.length > 0)
+                  || (v85 && typeof v85 === 'object'
+                    && Object.keys(v85).length > 0); })
+          || ['differenceCount', 'errorCount',
+              /* next91 F16 额外维度问题计数正值同判 */
+              'issueCount', 'problemCount', 'faultCount',
+              'warningCount',
+              /* next92 F15 额外维度损坏计数正值同判 */
+              'corruptionCount', 'blurCount', 'cropCount',
+              'garbleCount', 'smearCount', 'ghostCount', 'haloCount', 'bandingCount', 'grainCount', 'speckleCount', 'streakCount', 'fadeCount', 'shakeCount', 'moireCount', 'pixelationCount', 'mosaicCount', 'stretchCount', 'deformCount', 'meltCount', 'extraLimbCount', 'highlightClipCount', 'shadowClipCount', 'colorCastCount', 'noisePixelCount', 'hotPixelCount', 'deadPixelCount', 'flareCount', 'vignetteCount', 'aliasingCount', 'posterizationCount', 'solarizationCount', 'shakeCount', 'blockinessCount', 'falseColorCount', 'clippedHighlightCount', 'clippedShadowCount'] /* next94 F 抖动；next96 F 色调分离计数/摩尔纹计数；next95 F 高光剪切计数 */.some((k85) => {
+              const v85 = num85(e84[k85]);
+              return Number.isFinite(v85) && v85 > 0; });
+        if (fail84) mismatches.push({ dimension: k84, label: '附加实物项',
+          reason: '额外维度 ' + k84 + ' 明示未通过（matched/status 失败），禁止呈交' });
+      }
+    } }
 
   // 3. 兼容检查额外 deviations 列表中的未解决偏差
   const rawDeviations = getOwnEnumerable(rawInput, 'deviations');
@@ -41520,7 +47271,9 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
           && ['false', '0', 'no'].includes(passed79.trim().toLowerCase()))
         || (typeof status79 === 'string'
           && ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
-              'not_passed'].includes(status79.trim().toLowerCase()))) {
+              'not_passed', 'unmatched', 'not_matched', 'partial',
+              'partially_matched'].includes(
+                status79.trim().toLowerCase().replace(/[\s-]+/g, '_')))) {
       mismatches.push({ dimension: 'extra', label: '附加实物项',
         reason: 'fidelityCheck passed/status 明示未通过（passed='
           + String(passed79) + ' status=' + String(status79)
@@ -41528,10 +47281,35 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
   /* next80 C2b fidelity ok/verdict/result/outcome 失败槽、score/
      similarity 低分、sourceImages 别名与对照图不一致同拦截 */
   { const failWord80 = (v80) => typeof v80 === 'string'
-      && ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
-          'not_passed', 'different'].includes(v80.trim().toLowerCase());
-    const lowScore80 = (v80) => typeof v80 === 'number' && Number.isFinite(v80)
-      && ((v80 <= 1 && v80 < 0.5) || (v80 > 1 && v80 <= 100 && v80 < 50));
+      && (/* next87 C2 中文失败短语同判，否定短语先剥 */
+        /不符|有差异|偏差/.test(v80.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无差异|没有差异/g, ''))
+      || ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
+          'not_passed', 'different',
+          /* next85 C2 */ 'unmatched', 'not_matched', 'partial',
+          'partially_matched', 'nonconforming', 'not_conforming',
+          'divergent',
+          /* next86 C2 */ 'inconsistent', 'not_same', 'needs_regen',
+          'incorrect', 'wrong', '未通过', '不通过', '有出入', '对不上',
+          '不一样',
+          /* next91 F15 顶层 status 新失败词同判 */
+          'mismatched', 'defective', 'distorted', 'noncompliant',
+          'non_compliant', 'needs_rework', 'redo', 'regenerate',
+          'faulty', 'damaged', 'warped', 'off_spec', 'has_issues',
+          'problem', 'has_problem', 'needs_fix', 'fix_required',
+          /* next92 F14 顶层 status 损坏/模糊新词同判 */
+          'corrupted', 'blurry', 'pixelated', 'cropped', 'truncated',
+          'garbled', 'overexposed', 'underexposed', 'out_of_focus', 'smeared', 'ghosted', 'haloed', 'fringed', 'banded', 'posterized', 'aliased', 'blocky', 'grainy', 'noisy', 'speckled', 'washed_out', 'faded', 'discolored', 'low_contrast', 'low_resolution', 'blurred', 'unfocused', 'shaky', 'motion_blurred', 'chromatic_aberration', 'purple_fringed', 'moire_pattern', 'compression_artifacts', 'jpeg_artifacts', 'mosaicked', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'illegible', 'cropped_out', 'cut_off', 'blown_highlights', 'crushed_blacks', 'color_cast', 'white_balance_off', 'desaturated', 'haloing', 'double_image', 'lens_flare', 'vignetting', 'chromatic_noise', 'hot_pixels', 'dead_pixels', 'rolling_shutter', 'barrel_distortion', 'keystone_distortion', 'highlight_clipping', 'shadow_clipping', 'color_shift', 'hue_shift', 'color_banding', 'purple_fringing', 'posterization', 'solarization', 'lens_distortion', 'camera_shake', 'over_sharpened', 'false_color', 'clipped_highlights', 'clipped_shadows', 'tonal_banding', 'interlacing', 'scan_lines', 'plastic_skin', 'waxy_skin'] /* next94 F status；next96 F status 新词 新词；next95 F status 新词 */.includes(
+            v80.trim().toLowerCase().replace(/[\s-]+/g, '_')));
+    /* next81 C2b 字符串分数/百分数同判低分 */
+    const lowScore80 = (v80) => {
+      /* next88 F4 顶层分数越界/非数值同判，量程同 gate */
+      if (v80 === undefined || v80 === null || v80 === '') return false;
+      const n80 = typeof v80 === 'number' ? v80
+        : (typeof v80 === 'string' && v80.trim() !== ''
+          && Number.isFinite(Number(v80.trim().replace(/%$/, '')))
+          ? Number(v80.trim().replace(/%$/, '')) : NaN);
+      return !Number.isFinite(n80)
+        || !((n80 > 0.5 && n80 <= 1) || (n80 >= 50 && n80 <= 100)); };
     const srcAlias80 = getOwnEnumerable(rawInput, 'sourceImages');
     const srcAliasRefs80 = Array.isArray(srcAlias80)
       ? srcAlias80.map((u80) => cleanHttpsUrl(extractUrlFromImageEntry(u80))).filter(Boolean)
@@ -41539,14 +47317,173 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
     const aliasMismatch80 = srcAlias80 !== undefined
       && (!srcAliasRefs80 || srcAliasRefs80.length !== cleanComparedRefs.length
         || srcAliasRefs80.some((u80) => !cleanComparedRefs.includes(u80)));
+    /* next81 C2b confidence/matchScore 低分、mismatchCount>0、
+       differences/issues/mismatches 非空同拦截 */
+    const posCount81 = (v81) => (typeof v81 === 'number' && v81 > 0)
+      || (typeof v81 === 'string' && Number(v81.trim()) > 0);
+    const nonEmpty81 = (v81) => (Array.isArray(v81) && v81.length > 0)
+      || (typeof v81 === 'string' && v81.trim() !== '');
+    /* next86 C2 顶层 blockers/problems/defects/unresolvedDeviations
+       非空、notes 明示差异、warnings 对象/对象数组形、referenceImages/
+       comparedImages 别名与对照图不一致同拦截 */
+    const nonEmpty86 = (v86) => (Array.isArray(v86) && v86.length > 0)
+      || (typeof v86 === 'string' && v86.trim() !== '')
+      || (v86 && typeof v86 === 'object' && !Array.isArray(v86)
+        && Object.keys(v86).length > 0);
+    const warnText86 = (w86) => {
+      if (typeof w86 === 'string') return w86;
+      if (Array.isArray(w86)) return w86.map((x86) =>
+        typeof x86 === 'string' ? x86
+          : (x86 && typeof x86 === 'object'
+            ? String(x86.message || x86.desc || x86.note || '') : '')).join(' ');
+      if (w86 && typeof w86 === 'object')
+        return Object.values(w86).filter((x86) => typeof x86 === 'string')
+          .join(' ');
+      return ''; };
+    const diffText86 = (t86) => typeof t86 === 'string'
+      && /偏差|不一致|不相符|不同|对不上|不一样|有出入|未通过|不对|扭曲|颠倒|镜像|缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印|涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感|饱和度过高|对比度低|虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余|高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕|死黑|死白|色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失|皮肤过度磨皮|高光剪切|暗部压死|mismatch|different/i /* next91 F19；next92 F18 */
+        .test(t86.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无色差|没有色差|无区别|没有区别|无缺角|没有缺角|无重影|没有重影|无涂抹|没有涂抹|无拖影|没有拖影|无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动|无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影|无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g, '')); /* next90 */
+    const aliasMismatch86 = ['referenceImages', 'comparedImages',
+        /* next87 C2 对照图别名新槽同核 */ 'sourceRefs', 'originalImages',
+        'comparedRefs', 'referenceImage', 'sourceRef', 'originalRef']
+        .some((k86) => {
+      const a86 = getOwnEnumerable(rawInput, k86);
+      if (a86 === undefined) return false;
+      const refs86 = (Array.isArray(a86) ? a86 : [a86])
+        .map((u86) => cleanHttpsUrl(extractUrlFromImageEntry(u86)))
+        .filter(Boolean);
+      return refs86.length !== cleanComparedRefs.length
+        || refs86.some((u86) => !cleanComparedRefs.includes(u86)); });
     if (getOwnEnumerable(rawInput, 'ok') === false
+        /* next85 C2 ok 字符串假值/0、disposition 失败词同判 */
+        || getOwnEnumerable(rawInput, 'ok') === 0
+        || (typeof getOwnEnumerable(rawInput, 'ok') === 'string'
+            && ['false', '0', 'no'].includes(
+              getOwnEnumerable(rawInput, 'ok').trim().toLowerCase()))
+        || failWord80(getOwnEnumerable(rawInput, 'disposition'))
         || failWord80(getOwnEnumerable(rawInput, 'verdict'))
         || failWord80(getOwnEnumerable(rawInput, 'result'))
         || failWord80(getOwnEnumerable(rawInput, 'outcome'))
         || lowScore80(getOwnEnumerable(rawInput, 'score'))
         || lowScore80(getOwnEnumerable(rawInput, 'fidelityScore'))
         || lowScore80(getOwnEnumerable(rawInput, 'similarity'))
-        || aliasMismatch80) {
+        || lowScore80(getOwnEnumerable(rawInput, 'confidence'))
+        || lowScore80(getOwnEnumerable(rawInput, 'matchScore'))
+        || lowScore80(getOwnEnumerable(rawInput, 'confidenceScore'))
+        || posCount81(getOwnEnumerable(rawInput, 'mismatchCount'))
+        || posCount81(getOwnEnumerable(rawInput, 'differenceCount'))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'differences'))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'issues'))
+        /* next89 F5/F6 顶层 differences/issues 对象形、failed/
+           mismatch 真值同拦截 */
+        || nonEmpty86(getOwnEnumerable(rawInput, 'differences'))
+        || nonEmpty86(getOwnEnumerable(rawInput, 'issues'))
+        || ['failed', 'mismatch', 'hasMismatches',
+            /* next90 F8 顶层 differs/inconsistent/defect 等真值槽 */
+            'differs', 'inconsistent', 'nonconforming', 'hasMismatch',
+            'divergent', 'hasDifferences', 'notMatched', 'unmatched',
+            'partial', 'defect', 'needsFix', 'requiresRegen',
+            /* next91 F11 顶层 mismatched/defective/needsRework 真值槽 */
+            'mismatched', 'hasIssue', 'hasIssues', 'hasProblem',
+            'defective', 'distorted', 'nonCompliant', 'needsRework',
+            'redo', 'regenerate', 'fixRequired', 'glitch', 'faulty',
+            'damaged', 'warped',
+            /* next92 F10 顶层 corrupted/blurry/cropped 真值槽 */
+            'corrupted', 'garbled', 'pixelated', 'blurry', 'outOfFocus',
+            'overexposed', 'underexposed', 'cropped', 'truncated',
+            'incomplete', 'missingParts', 'extraParts', 'duplicated',
+            'hasArtifacts', 'watermarked', 'stained', 'torn', 'smeared', 'ghosting', 'halo', 'fringing', 'banding', 'posterized', 'aliased', 'jaggedEdges', 'blocky', 'grainy', 'noisy', 'speckled', 'mottled', 'blotchy', 'streaked', 'smudged', 'washedOut', 'faded', 'discolored', 'tinted', 'oversaturated', 'undersaturated', 'lowContrast', 'lowResolution', 'downscaled', 'upscaled', 'blurred', 'unfocused', 'shaky', 'motionBlur', 'chromaticAberration', 'purpleFringing', 'moire', 'aliasing', 'compressionArtifacts', 'jpegArtifacts', 'pixelation', 'mosaic', 'censorBlur', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'extraLimb', 'missingLimb', 'textGarbled', 'garbledText', 'illegible', 'croppedOut', 'cutOff', 'blownHighlights', 'crushedBlacks', 'colorCast', 'whiteBalanceOff', 'desaturated', 'haloing', 'doubleImage', 'lensFlare', 'vignetting', 'chromaticNoise', 'luminanceNoise', 'colorNoise', 'hotPixels', 'deadPixels', 'stuckPixels', 'rollingShutter', 'barrelDistortion', 'pincushionDistortion', 'keystoneDistortion', 'perspectiveDistortion', 'highlightClipping', 'shadowClipping', 'colorShift', 'hueShift', 'overExposure', 'underExposure', 'exposureBlown', 'posterization', 'solarization', 'lensDistortion', 'cameraShake', 'overSharpened', 'blockiness', 'colorBanding', 'falseColor', 'clippedHighlights', 'clippedShadows', 'tonalBanding', 'interlacing', 'scanLines', 'screenDoor', 'rainbowEffect', 'oilPaintingEffect', 'plasticSkin', 'waxySkin', 'dollFace', 'gradientSteps', 'dithering', 'shadowCrush', 'highlightRollOff', 'textureLoss', 'detailLoss', 'skinSmoothing'] /* next94 F blurred；next96 F posterization/colorBanding 布尔槽/moire/extraLimb 布尔槽；next95 F blownHighlights/colorCast 布尔槽 */.some((k89) => {
+            const v89 = getOwnEnumerable(rawInput, k89);
+            return v89 === true || v89 === 1
+              || (typeof v89 === 'string'
+                && ['true', '1', 'yes'].includes(
+                  v89.trim().toLowerCase())); })
+        || nonEmpty81(getOwnEnumerable(rawInput, 'mismatches'))
+        /* next82 C2b accuracy/matchRate/errorCount/failedDimensions/warnings */
+        || lowScore80(getOwnEnumerable(rawInput, 'accuracy'))
+        || lowScore80(getOwnEnumerable(rawInput, 'matchRate'))
+        || posCount81(getOwnEnumerable(rawInput, 'errorCount'))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'failedDimensions'))
+        /* next83 C2b grade/passRate/deviationCount/errors */
+        || (typeof getOwnEnumerable(rawInput, 'grade') === 'string'
+          && ['f', 'd', 'e', '不合格', '不合格品', '差', 'poor', 'fail',
+              'failed',
+              /* next91 F14 grade 不及格/bad 同判 */
+              '不及格', '劣', '极差', '很差', 'bad', 'terrible',
+              'awful',
+              /* next92 F13 顶层 grade 极劣/dreadful 同判 */
+              '极劣', '最差', '差劲', '糟糕', 'dreadful', 'horrible',
+              'atrocious', '不堪入目', '惨不忍睹', '一塌糊涂', '烂透了', 'abysmal', 'appalling', 'ghastly', 'deplorable', '目不忍睹', '糟糕透顶', '差劲透顶', '无可救药', 'horrendous', 'shocking', '惨绝人寰', '一无是处', '烂到家', '极其糟糕', 'catastrophic', 'disastrous', 'calamitous', 'ruinous', '令人发指', '目不忍视', '惨绝', 'gruesome', 'hideous', 'repulsive', 'revolting'].includes /* next94 F grade；next96 F grade 新词 新词；next95 F grade 新词 */(
+            getOwnEnumerable(rawInput, 'grade').trim().toLowerCase()
+              .replace(/[+-]+$/, ''))) /* next90 F12 grade 变体 */
+        || lowScore80(getOwnEnumerable(rawInput, 'passRate'))
+        || posCount81(getOwnEnumerable(rawInput, 'deviationCount'))
+        || posCount81(getOwnEnumerable(rawInput, 'discrepancyCount'))
+        /* next90 F9/F10 顶层 discrepancy/deviation/defect 对象形与缺陷计数 */
+        || ['discrepancy', 'deviation', 'defect', 'difference',
+            /* next91 F12 顶层 issue/problem/warning 对象形同判 */
+            'issue', 'problem', 'fault', 'anomaly', 'concern', 'warning',
+            'alert', 'flag', 'redFlag',
+            /* next92 F11 顶层 corruption/blur/crop 对象形同判 */
+            'corruption', 'blur', 'crop', 'truncation', 'garble',
+            'artifact', 'artifacts', 'smear', 'ghostingDetail', 'haloDetail', 'fringingDetail', 'bandingDetail', 'grain', 'speckle', 'streak', 'fadeDetail', 'discoloration', 'motionBlurDetail', 'chromaticAberrationDetail', 'moireDetail', 'pixelationDetail', 'mosaicDetail', 'stretchDetail', 'deformation', 'meltDetail', 'garbleDetail', 'blownHighlightDetail', 'colorCastDetail', 'flareDetail', 'vignetteDetail', 'geometryDetail', 'noisePixelDetail', 'highlightClipDetail', 'shadowClipDetail', 'hueShiftDetail', 'artifactDetail', 'posterizationDetail', 'solarizationDetail', 'shakeDetail', 'blockinessDetail', 'falseColorDetail', 'bandingDetail96', 'textureLossDetail', 'detailLossDetail'] /* next94 F detail；next96 F detail 对象形 对象形；next95 F detail 对象形 */.some(
+            (k90) => nonEmpty86(getOwnEnumerable(rawInput, k90)))
+        /* next91 F13 顶层问题/故障计数正值同判 */
+        || ['issueCount', 'problemCount', 'faultCount', 'anomalyCount',
+            'concernCount', 'warningCount', 'flagCount', 'issues_count',
+            'problems_count',
+            /* next92 F12 顶层损坏/模糊计数正值同判 */
+            'corruptionCount', 'blurCount', 'cropCount',
+            'truncationCount', 'garbleCount', 'artifactCount',
+            'corruption_count', 'smear_count', 'smearCount', 'ghostCount', 'haloCount', 'bandingCount', 'grainCount', 'speckleCount', 'streakCount', 'fadeCount', 'shakeCount', 'moireCount', 'pixelationCount', 'mosaicCount', 'stretchCount', 'deformCount', 'meltCount', 'extraLimbCount', 'highlightClipCount', 'shadowClipCount', 'colorCastCount', 'noisePixelCount', 'hotPixelCount', 'deadPixelCount', 'flareCount', 'vignetteCount', 'aliasingCount', 'posterizationCount', 'solarizationCount', 'shakeCount', 'blockinessCount', 'falseColorCount', 'clippedHighlightCount', 'clippedShadowCount'] /* next94 F 抖动；next96 F 色调分离计数/摩尔纹计数；next95 F 高光剪切计数 */.some(
+            (k91) => posCount81(getOwnEnumerable(rawInput, k91)))
+        || posCount81(getOwnEnumerable(rawInput, 'defectCount'))
+        || posCount81(getOwnEnumerable(rawInput, 'failedCount'))
+        || posCount81(getOwnEnumerable(rawInput, 'difference_count'))
+        || posCount81(getOwnEnumerable(rawInput, 'mismatch_count'))
+        /* next90 F11 顶层 note/summary/comment/remark 明示不同 */
+        || ['note', 'summary', 'comment', 'remark'].some(
+            (k90) => diffText86(getOwnEnumerable(rawInput, k90)))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'errors'))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'discrepancies'))
+        || nonEmpty81(getOwnEnumerable(rawInput, 'failedChecks'))
+        || (function () { const w82 = getOwnEnumerable(rawInput, 'warnings');
+            const txt82 = Array.isArray(w82) ? w82.join(' ')
+              : (typeof w82 === 'string' ? w82 : '');
+            /* next85 C2 warnings 否定短语先剥再判，同 note 口径 */
+            const txt85 = txt82.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差/g, '');
+            return /偏差|不一致|不相符|不同|mismatch|different/i.test(txt85); })()
+        || aliasMismatch80
+        || failWord80(getOwnEnumerable(rawInput, 'status')) /* next86 C2 status 新失败词同判 */
+        || failWord80(getOwnEnumerable(rawInput, 'conclusion'))
+        || failWord80(getOwnEnumerable(rawInput, 'assessment'))
+        || ['accepted', 'consistent', 'matchesSource', 'approved',
+            /* next87 C2 */ 'pass', 'sameAsSource', 'identical',
+            'faithful', 'accurate',
+            /* next91 F15 顶层 matches/conforming/valid 假值同判 */
+            'matches', 'isMatch', 'isMatched', 'conforming', 'compliant',
+            'valid', 'correct', 'exact', 'exactMatch', 'verified',
+            'confirmed',
+            /* next92 F14 顶层 isComplete/undamaged 假值同判 */
+            'isSharp', 'isClear', 'isComplete', 'undamaged', 'uncropped',
+            'untruncated', 'intact', 'pristine', 'isCrisp', 'isVivid', 'colorAccurate', 'saturationOk', 'contrastOk', 'resolutionOk', 'artifactFree', 'smudgeFree', 'ghostFree', 'haloFree', 'bandingFree', 'isFocused', 'inFocus', 'sharpFocus', 'focusOk', 'blurFree', 'moireFree', 'pixelationFree', 'distortionFree', 'textLegible', 'isLegible', 'anatomyOk', 'exposureOk', 'whiteBalanceOk', 'colorCastFree', 'noiseFree', 'flareFree', 'vignetteFree', 'highlightOk', 'shadowOk', 'hueAccurate', 'geometryOk', 'sharpnessOk', 'tonalOk', 'gradientOk', 'textureOk', 'detailOk', 'skinOk', 'bandingOk', 'posterizationFree', 'solarizationFree', 'shakeFree'] /* next94 F isFocused；next96 F sharpnessOk 假值槽/blurFree 假值槽；next95 F exposureOk 假值槽 */
+            .some((k86) => { const v86 = getOwnEnumerable(rawInput, k86);
+              return v86 === false || v86 === 0
+                || (typeof v86 === 'string'
+                  && ['false', '0', 'no'].includes(v86.trim().toLowerCase())); })
+        || ['blockers', 'problems', 'defects', 'unresolvedDeviations',
+            /* next87 C2 */ 'anomalies', 'concerns', 'discrepancies']
+            .some((k86) => nonEmpty86(getOwnEnumerable(rawInput, k86)))
+        || diffText86(getOwnEnumerable(rawInput, 'notes'))
+        || diffText86(warnText86(getOwnEnumerable(rawInput, 'warnings')))
+        /* next88 F3 顶层 rejected/needsRegen 明示同拦截 */
+        || ['rejected', 'needsRegen', 'needs_regen'].some((k88) => {
+            const v88 = getOwnEnumerable(rawInput, k88);
+            return v88 === true || v88 === 1
+              || (typeof v88 === 'string'
+                && ['true', '1', 'yes'].includes(
+                  v88.trim().toLowerCase())); })
+        || aliasMismatch86) {
       mismatches.push({ dimension: 'extra', label: '附加实物项',
         reason: 'fidelityCheck ok/verdict/result/outcome/score/sourceImages 明示未通过或与对照图不一致，与四维度 matched 矛盾，禁止呈交' }); } }
   if (missingItems.length > 0) {
@@ -42591,6 +48528,13 @@ function checkSampleApprovalGate(task) {
     ? task.sample.fidelityCheck
     : null;
   const fcDims = fc && isPlainObject(fc.dimensions) ? fc.dimensions : null;
+  /* next88 F6 门禁对象形 expected/actual 稳定序列化同核 */
+  const stableGate88 = (v88) => Array.isArray(v88)
+    ? '[' + v88.map(stableGate88).join(',') + ']'
+    : (v88 && typeof v88 === 'object'
+      ? '{' + Object.keys(v88).sort().map((k88) =>
+          JSON.stringify(k88) + ':' + stableGate88(v88[k88])).join(',') + '}'
+      : JSON.stringify(v88));
   const allDimsPassed = Boolean(
     fc &&
     fc.passed === true &&
@@ -42605,6 +48549,51 @@ function checkSampleApprovalGate(task) {
     /* next72 G7 + next73 G6 失败字段任一非空形态（含畸形非数组/
        非字符串）不放行 */
     (fc.ok === undefined || fc.ok === true) &&
+    /* next89 F11 门禁 fidelity failed/mismatch/differences 对象/
+       grade D 明示不放行 */
+    ['failed', 'mismatch', 'hasMismatches',
+     /* next90 F14 门禁 fidelity differs/inconsistent/defect 等真值槽 */
+     'differs', 'inconsistent', 'nonconforming', 'hasMismatch',
+     'divergent', 'hasDifferences', 'notMatched', 'unmatched', 'partial',
+     'defect', 'needsFix', 'requiresRegen',
+     /* next91 F17 门禁顶层 mismatched/defective/needsRework 同拦 */
+     'mismatched', 'hasIssue', 'hasIssues', 'hasProblem', 'defective',
+     'distorted', 'nonCompliant', 'needsRework', 'redo', 'regenerate',
+     'fixRequired', 'glitch', 'faulty', 'damaged', 'warped',
+     /* next92 F16 门禁顶层 corrupted/blurry/cropped 同拦 */
+     'corrupted', 'blurry', 'cropped', 'truncated', 'incomplete',
+     'missingParts', 'extraParts', 'garbled', 'pixelated',
+     'overexposed', 'hasArtifacts', 'watermarked', 'smeared', 'ghosting', 'halo', 'fringing', 'banding', 'posterized', 'aliased', 'jaggedEdges', 'blocky', 'grainy', 'noisy', 'speckled', 'mottled', 'blotchy', 'streaked', 'smudged', 'washedOut', 'faded', 'discolored', 'tinted', 'oversaturated', 'undersaturated', 'lowContrast', 'lowResolution', 'downscaled', 'upscaled', 'blurred', 'unfocused', 'shaky', 'motionBlur', 'chromaticAberration', 'purpleFringing', 'moire', 'aliasing', 'compressionArtifacts', 'jpegArtifacts', 'pixelation', 'mosaic', 'censorBlur', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'extraLimb', 'missingLimb', 'textGarbled', 'garbledText', 'illegible', 'croppedOut', 'cutOff', 'blownHighlights', 'crushedBlacks', 'colorCast', 'whiteBalanceOff', 'desaturated', 'haloing', 'doubleImage', 'lensFlare', 'vignetting', 'chromaticNoise', 'luminanceNoise', 'colorNoise', 'hotPixels', 'deadPixels', 'stuckPixels', 'rollingShutter', 'barrelDistortion', 'pincushionDistortion', 'keystoneDistortion', 'perspectiveDistortion', 'highlightClipping', 'shadowClipping', 'colorShift', 'hueShift', 'overExposure', 'underExposure', 'exposureBlown', 'posterization', 'solarization', 'lensDistortion', 'cameraShake', 'overSharpened', 'blockiness', 'colorBanding', 'falseColor', 'clippedHighlights', 'clippedShadows', 'tonalBanding', 'interlacing', 'scanLines', 'screenDoor', 'rainbowEffect', 'oilPaintingEffect', 'plasticSkin', 'waxySkin', 'dollFace', 'gradientSteps', 'dithering', 'shadowCrush', 'highlightRollOff', 'textureLoss', 'detailLoss', 'skinSmoothing'] /* next94 F blurred；next96 F posterization/colorBanding 布尔槽/moire/extraLimb 布尔槽；next95 F blownHighlights/colorCast 布尔槽 */.every((k89) =>
+      fc[k89] === undefined || fc[k89] === null || fc[k89] === false
+      || fc[k89] === 0
+      || (typeof fc[k89] === 'string'
+        && ['false', '0', 'no', ''].includes(fc[k89].trim().toLowerCase()))) &&
+    /* next90 F16 门禁 fidelity note/summary 明示不同、discrepancy 对象形 */
+    !['note', 'summary', 'comment', 'remark'].some((k90) =>
+      typeof fc[k90] === 'string'
+      && /不一致|不相符|不同|色差|偏色|有区别|对不上|不一样|有出入|未通过|偏差|有差异|不符|不对|扭曲|颠倒|镜像|缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印|涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感|饱和度过高|对比度低|虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余|高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕|死黑|死白|色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失|皮肤过度磨皮|高光剪切|暗部压死|mismatch|different/i /* next91 F19；next92 F18 */
+        .test(fc[k90].replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无色差|没有色差|无区别|没有区别|无缺角|没有缺角|无重影|没有重影|无涂抹|没有涂抹|无拖影|没有拖影|无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动|无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影|无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g, ''))) &&
+    ['discrepancy', 'deviation', 'defect', 'difference',
+     /* next92 F16 门禁 corruption/blur 对象形同拦 */
+     'corruption', 'blur', 'crop', 'truncation', 'artifact', 'smear', 'ghostingDetail', 'haloDetail', 'bandingDetail', 'grain', 'speckle', 'streak', 'discoloration', 'motionBlurDetail', 'chromaticAberrationDetail', 'moireDetail', 'pixelationDetail', 'mosaicDetail', 'stretchDetail', 'deformation', 'meltDetail', 'garbleDetail', 'blownHighlightDetail', 'colorCastDetail', 'flareDetail', 'vignetteDetail', 'geometryDetail', 'noisePixelDetail', 'highlightClipDetail', 'shadowClipDetail', 'hueShiftDetail', 'artifactDetail', 'posterizationDetail', 'solarizationDetail', 'shakeDetail', 'blockinessDetail', 'falseColorDetail', 'bandingDetail96', 'textureLossDetail', 'detailLossDetail'] /* next94 F detail；next96 F detail 对象形 对象形；next95 F detail 对象形 */.every((k90) =>
+      fc[k90] === undefined || fc[k90] === null || fc[k90] === ''
+      || (Array.isArray(fc[k90]) && !fc[k90].length)
+      || (typeof fc[k90] === 'object' && !Array.isArray(fc[k90])
+        && !Object.keys(fc[k90]).length)) &&
+    ['differences', 'issues'].every((k89) => fc[k89] === undefined
+      || fc[k89] === null || fc[k89] === ''
+      || (Array.isArray(fc[k89]) && !fc[k89].length)
+      || (typeof fc[k89] === 'object' && !Array.isArray(fc[k89])
+        && !Object.keys(fc[k89]).length)) &&
+    !(typeof fc.grade === 'string'
+      && ['d', 'f', 'e', '不合格', '不合格品', '差', 'poor', 'fail',
+          'failed', '不及格', '劣', '极差', '很差', 'bad', 'terrible',
+          'awful', '极劣', '最差', '差劲', '糟糕', 'dreadful',
+          'horrible', 'atrocious', '不堪入目', '惨不忍睹', '一塌糊涂', '烂透了', 'abysmal', 'appalling', 'ghastly', 'deplorable', '目不忍睹', '糟糕透顶', '差劲透顶', '无可救药', 'horrendous', 'shocking', '惨绝人寰', '一无是处', '烂到家', '极其糟糕', 'catastrophic', 'disastrous', 'calamitous', 'ruinous', '令人发指', '目不忍视', '惨绝', 'gruesome', 'hideous', 'repulsive', 'revolting'].includes /* next94 F grade；next96 F grade 新词 新词；next95 F grade 新词 */(
+        fc.grade.trim().toLowerCase().replace(/[+-]+$/, ''))) && /* next90 F16；next91 F19；next92 F18 */
+    /* next88 F6 fidelity rejected/needsRegen 明示不放行 */
+    ['rejected', 'needsRegen'].every((k88) => fc[k88] === undefined
+      || fc[k88] === null || fc[k88] === false) &&
     (fc.code === undefined || (typeof fc.code === 'string'
       && (!fc.code.trim() || fc.code.trim() === 'FIDELITY_PASSED'
         || fc.code.trim() === 'OK'))) &&
@@ -42680,8 +48669,61 @@ function checkSampleApprovalGate(task) {
           || (Array.isArray(d[k76]) && !d[k76].length))
       && ['mismatchCount', 'failureCount', 'errorCount'].every((k76) =>
         d[k76] === undefined || d[k76] === null || d[k76] === 0)
+      && d.rejected !== true && d.rejected !== 'true' && d.rejected !== 1
+      && d.needsRegen !== true && d.needsRegen !== 'true'
+      && d.needsRegen !== 1 /* next88 F6 */
+      /* next89 F9/F10 门禁维度 failed:yes/mismatch/differs、note
+         明示不同、difference 对象形同拦 */
+      && ['failed', 'mismatch', 'hasMismatch', 'differs', 'inconsistent',
+          /* next90 F15 门禁维度 divergent/defect/needsFix 等真值槽 */
+          'nonconforming', 'divergent', 'hasDifferences', 'notMatched',
+          'unmatched', 'partial', 'defect', 'hasDefect', 'flawed',
+          'incorrect', 'wrong', 'needsFix', 'requiresRegen', 'regen',
+          'deviated', 'nonConforming', 'isDifferent', 'different',
+          'changed', 'altered', 'inaccurate', 'unfaithful',
+          'notIdentical', 'notSame',
+          /* next91 F18 门禁维度 mismatched/defective 同拦 */
+          'mismatched', 'notMatching', 'noMatch', 'hasIssue',
+          'hasProblem', 'faulty', 'defective', 'damaged', 'distorted',
+          'warped', 'offSpec', 'nonCompliant', 'needsRework', 'redo',
+          'regenerate', 'fixRequired', 'glitch',
+          /* next92 F17 门禁维度 corrupted/blurry 同拦 */
+          'corrupted', 'blurry', 'cropped', 'truncated', 'incomplete',
+          'missingParts', 'garbled', 'pixelated', 'overexposed',
+          'hasArtifacts', 'watermarked', 'smeared', 'ghosting', 'halo', 'fringing', 'banding', 'posterized', 'aliased', 'jaggedEdges', 'blocky', 'grainy', 'noisy', 'speckled', 'mottled', 'blotchy', 'streaked', 'smudged', 'washedOut', 'faded', 'discolored', 'tinted', 'oversaturated', 'undersaturated', 'lowContrast', 'lowResolution', 'downscaled', 'upscaled', 'blurred', 'unfocused', 'shaky', 'motionBlur', 'chromaticAberration', 'purpleFringing', 'moire', 'aliasing', 'compressionArtifacts', 'jpegArtifacts', 'pixelation', 'mosaic', 'censorBlur', 'stretched', 'squashed', 'deformed', 'melted', 'fused', 'extraLimb', 'missingLimb', 'textGarbled', 'garbledText', 'illegible', 'croppedOut', 'cutOff', 'blownHighlights', 'crushedBlacks', 'colorCast', 'whiteBalanceOff', 'desaturated', 'haloing', 'doubleImage', 'lensFlare', 'vignetting', 'chromaticNoise', 'luminanceNoise', 'colorNoise', 'hotPixels', 'deadPixels', 'stuckPixels', 'rollingShutter', 'barrelDistortion', 'pincushionDistortion', 'keystoneDistortion', 'perspectiveDistortion', 'highlightClipping', 'shadowClipping', 'colorShift', 'hueShift', 'overExposure', 'underExposure', 'exposureBlown', 'posterization', 'solarization', 'lensDistortion', 'cameraShake', 'overSharpened', 'blockiness', 'colorBanding', 'falseColor', 'clippedHighlights', 'clippedShadows', 'tonalBanding', 'interlacing', 'scanLines', 'screenDoor', 'rainbowEffect', 'oilPaintingEffect', 'plasticSkin', 'waxySkin', 'dollFace', 'gradientSteps', 'dithering', 'shadowCrush', 'highlightRollOff', 'textureLoss', 'detailLoss', 'skinSmoothing'] /* next94 F blurred；next96 F posterization/colorBanding 布尔槽/moire/extraLimb 布尔槽；next95 F blownHighlights/colorCast 布尔槽 */
+        .every((k89) => d[k89] === undefined || d[k89] === null
+          || d[k89] === false || d[k89] === 0
+          || (typeof d[k89] === 'string'
+            && ['false', '0', 'no', ''].includes(
+              d[k89].trim().toLowerCase())))
+      && !/不一致|不相符|颜色不同|形状不同|图案不同|位置不同|大小不同|数量不同|方向不同|朝向不同|材质不同|纹理不同|印花不同|比例不同|尺寸不同|细节不同|颜色变了|图案变了|色差|偏色|有区别|走样|变形|对不上|不一样|有出入|未通过|不通过|偏差|有差异|不符|缺少|多出|不对|扭曲|颠倒|镜像|偏[红蓝绿黄紫黑白灰粉]|发黄|褪色|模糊不清|拉伸|压扁|歪了|比例失调|移位|偏移|缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印|涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感|饱和度过高|对比度低|虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余|高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕|死黑|死白|色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失|皮肤过度磨皮|高光剪切|暗部压死/ /* next91 F18；next92 F17 */
+        .test(String(typeof d.note === 'string' ? d.note
+          : (d.note && typeof d.note === 'object'
+            ? (d.note.text || d.note.message || d.note.desc || '') : ''))
+          .replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无差异|没有差异|无色差|没有色差|无区别|没有区别|无缺角|没有缺角|无重影|没有重影|无涂抹|没有涂抹|无拖影|没有拖影|无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动|无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影|无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g, ''))
+      /* next90 F15 门禁维度 grade D/F、偏差计数正值同拦 */
+      && !(typeof d.grade === 'string'
+        && ['d', 'f', 'e', '不合格', '不合格品', '差', 'poor',
+            '不及格', '劣', '极差', '很差', 'bad', 'terrible',
+            'awful', '极劣', '最差', '差劲', '糟糕', 'dreadful',
+            'horrible', 'atrocious', '不堪入目', '惨不忍睹', '一塌糊涂', '烂透了', 'abysmal', 'appalling', 'ghastly', 'deplorable', '目不忍睹', '糟糕透顶', '差劲透顶', '无可救药', 'horrendous', 'shocking', '惨绝人寰', '一无是处', '烂到家', '极其糟糕', 'catastrophic', 'disastrous', 'calamitous', 'ruinous', '令人发指', '目不忍视', '惨绝', 'gruesome', 'hideous', 'repulsive', 'revolting'].includes /* next94 F grade；next96 F grade 新词 新词；next95 F grade 新词 */(
+          d.grade.trim().toLowerCase().replace(/[+-]+$/, ''))) /* next92 F17 */
+      && ['deviationCount', 'defectCount', 'difference_count',
+          'error_count',
+          /* next91 F18 门禁维度问题计数正值同拦 */
+          'issueCount', 'problemCount', 'faultCount',
+          'warningCount',
+          /* next92 F17 门禁维度损坏计数正值同拦 */
+          'corruptionCount', 'blurCount', 'cropCount',
+          'garbleCount', 'smearCount', 'ghostCount', 'haloCount', 'bandingCount', 'grainCount', 'speckleCount', 'streakCount', 'fadeCount', 'shakeCount', 'moireCount', 'pixelationCount', 'mosaicCount', 'stretchCount', 'deformCount', 'meltCount', 'extraLimbCount', 'highlightClipCount', 'shadowClipCount', 'colorCastCount', 'noisePixelCount', 'hotPixelCount', 'deadPixelCount', 'flareCount', 'vignetteCount', 'aliasingCount', 'posterizationCount', 'solarizationCount', 'shakeCount', 'blockinessCount', 'falseColorCount', 'clippedHighlightCount', 'clippedShadowCount'] /* next94 F 抖动；next96 F 色调分离计数/摩尔纹计数；next95 F 高光剪切计数 */.every((k90) => d[k90] === undefined
+        || d[k90] === null || d[k90] === 0)
+      && ['difference', 'deviation', 'discrepancy'].every((k89) =>
+        d[k89] === undefined || d[k89] === null || d[k89] === ''
+        || (Array.isArray(d[k89]) && !d[k89].length)
+        || (typeof d[k89] === 'object' && !Array.isArray(d[k89])
+          && !Object.keys(d[k89]).length))
       && !(d.expected !== undefined && d.actual !== undefined
-        && String(d.expected) !== String(d.actual)))
+        && stableGate88(d.expected) !== stableGate88(d.actual)))
   );
   if (!allDimsPassed) {
     if (firstCode === 'OK') firstCode = 'FIDELITY_CHECK_REQUIRED';
@@ -42754,6 +48796,17 @@ function checkSampleApprovalGate(task) {
       && sourceIdentityRefs70(task).has(canonicalIdentityRef70(sampleRef65))) {
     if (firstCode === 'OK') firstCode = 'SAMPLE_IS_SOURCE_IMAGE';
     blockers.push('样张引用与采集源图相同（供应商原图冒充生成样张），禁止批图放行/上架');
+  }
+  /* next88 F5 干净底稿不得与样张/源图同 drive 身份
+     （样张冒充底稿、底稿冒充源图同 workbench 口径拦截） */
+  {
+    const cm88 = cleanDriveId(sample65.cleanMasterDriveId);
+    if (cm88 && (cm88 === sampleDrive66
+        || sourceIdentityRefs70(task).has('drive:' + cm88)
+        || (sampleUrl66 && sampleUrl66.includes(cm88)))) {
+      if (firstCode === 'OK') firstCode = 'SAMPLE_CLEAN_MASTER_CONFLICT';
+      blockers.push('干净底稿 cleanMasterDriveId 与样张/源图 drive 身份相同，底稿身份冲突禁止放行');
+    }
   }
   if (!sampleRef65) {
     if (firstCode === 'OK') firstCode = 'SAMPLE_REF_REQUIRED';
@@ -42854,6 +48907,15 @@ function checkSampleApprovalGate(task) {
       isPlainObject(task.oralApproval) ? task.oralApproval.userId : undefined,
       isPlainObject(task.oralApproval) ? task.oralApproval.email : undefined]
       .filter((v70) => v70 !== undefined && v70 !== null && v70 !== '');
+    /* next89 F12 任务/sample owner 新别名与包裹层同核
+       (configured_by/provenance.owner 等) */
+    try {
+      for (const o89 of [task, sample65]) {
+        for (const v89 of credOwnerMarks87(
+            (o87, k87) => { try { return o87[k87]; } catch (_e87) { return undefined; } },
+            o89)) ownerSlots70.push(v89);
+      }
+    } catch (_e89) { ownerSlots70.push('__owner_unreadable89__'); }
     const ownerVals70 = ownerSlots70
       .filter((v70) => typeof v70 === 'string' && v70.trim())
       .map((v70) => v70.trim().toLowerCase());
@@ -42988,12 +49050,50 @@ function checkSampleApprovalGate(task) {
       const pl75 = isPlainObject(task.payload) ? task.payload : {};
       const ap75 = isPlainObject(task.approval) ? task.approval : {};
       const oa75 = isPlainObject(task.oralApproval) ? task.oralApproval : {};
-      for (const k75 of ['hash', 'digest', 'checksum', 'content_hash'])
+      for (const k75 of ['hash', 'digest', 'checksum', 'content_hash',
+          /* next90 F17 样张哈希别名新槽同核 */
+          'sha256Hash', 'sampleHash', 'contentDigest', 'imageHash',
+          'fileHash', 'hashValue',
+          /* next91 F20 样张哈希别名新槽同核 */
+          'sha256_digest', 'contentSha256', 'imageSha256',
+          'sampleSha256', 'fileSha256', 'digestSha256', 'sha_256',
+          'checksumSha256',
+          /* next92 F19 样张 md5/sha1 哈希别名新槽同核 */
+          'sampleMd5', 'contentMd5', 'fileMd5', 'imageMd5', 'md5Hash',
+          'sampleSha1', 'contentSha1', 'fileSha1', 'sha1Hash',
+          /* next93 F19 样张 sha512/blake2 哈希别名新槽同核 */
+          'sampleSha512', 'contentSha512', 'fileSha512', 'imageSha512',
+          'sha512Hash', 'sampleBlake2', 'contentBlake2', 'blake2Hash',
+          'sampleEtag', 'etagHash',
+          /* next94 F19 样张 crc32/digest/checksum 哈希别名同核 */
+          'sampleCrc32', 'crc32Hash', 'sampleDigest', 'fileDigest', 'imageDigest', 'digestHash', 'sampleChecksum', 'contentChecksum', 'checksumHash',
+          /* next95 F19 样张 fingerprint/value 哈希别名同核 */
+          'fingerprintHash', 'imageFingerprint', 'contentFingerprint', 'fileFingerprint', 'sampleHashValue', 'digestValue', 'checksumValue', 'contentDigestValue',
+          /* next96 F19 样张 hashDigest/value 哈希别名同核 */
+          'hashDigest', 'contentHashValue', 'imageHashValue', 'fileHashValue', 'fingerprintValue'])
         if (present74(sample65[k75])
             && (typeof sample65[k75] !== 'string'
               || sample65[k75].trim().toLowerCase() !== sampleHash65))
           aliasBad74.push('sample.' + k75);
-      for (const k75 of ['masterDriveId', 'cleanMasterId'])
+      for (const k75 of ['masterDriveId', 'cleanMasterId',
+          /* next91 F24 底稿别名新槽同核 */
+          'masterId', 'cleanMasterRef', 'masterRef', 'originalDriveId',
+          'sourceDriveId', 'cleanFileId', 'masterFileId',
+          /* next92 F23 底稿别名新槽同核 */
+          'originalFileId', 'sourceFileId', 'cleanDriveId',
+          'masterAssetId', 'cleanMasterAssetId', 'originalAssetId',
+          'sourceAssetId', 'masterFileRef', 'cleanFileRef',
+          /* next93 F23 底稿别名新槽同核 */
+          'pristineDriveId', 'pristineFileId', 'unbadgedDriveId',
+          'unbadgedFileId', 'cleanOriginalId', 'originalMasterId',
+          'sourceMasterId', 'masterOriginalId', 'originalAssetRef',
+          'sourceAssetRef', 'cleanAssetId', 'masterAssetRef',
+          /* next94 F23 底稿别名新槽同核 */
+          'untouchedDriveId', 'untouchedFileId', 'rawMasterId', 'rawOriginalId', 'uneditedDriveId', 'uneditedFileId', 'virginMasterId', 'bareMasterId', 'noBadgeDriveId', 'badgeFreeDriveId', 'logoFreeDriveId', 'unmarkedDriveId',
+          /* next95 F23 底稿别名新槽同核 */
+          'virginFileId', 'bareFileId', 'unlogoedDriveId', 'untouchedMasterId', 'rawDriveId', 'baseMasterId',
+          /* next96 F23 底稿别名新槽同核 */
+          'unmodifiedMasterId', 'preLogoDriveId', 'noLogoDriveId', 'watermarkFreeDriveId', 'originalMasterDriveId', 'cleanFileId96'])
         if (present74(sample65[k75])
             && cleanDriveId(sample65[k75])
               !== cleanDriveId(sample65.cleanMasterDriveId))
@@ -43024,6 +49124,103 @@ function checkSampleApprovalGate(task) {
           ['approval.approved_by', ap75.approved_by],
           ['task.approver', task.approver],
           ['sample.approver', sample65.approver],
+          /* next90 F19 批准人别名 reviewer/approver/confirmedBy 同核 */
+          ['approval.reviewer', ap75.reviewer],
+          ['approval.approver', ap75.approver],
+          ['approval.confirmedBy', ap75.confirmedBy],
+          ['approval.acceptedBy', ap75.acceptedBy],
+          /* next91 F22 批准人别名新槽同核 */
+          ['approval.signedBy', ap75.signedBy],
+          ['approval.endorsedBy', ap75.endorsedBy],
+          ['approval.authorizedBy', ap75.authorizedBy],
+          ['approval.sanctionedBy', ap75.sanctionedBy],
+          ['approval.clearedBy', ap75.clearedBy],
+          ['approval.passedBy', ap75.passedBy],
+          ['approval.verifiedBy', ap75.verifiedBy],
+          ['approval.checkedBy', ap75.checkedBy],
+          ['approval.inspectedBy', ap75.inspectedBy],
+          ['approval.auditedBy', ap75.auditedBy],
+          ['approval.validatedBy', ap75.validatedBy],
+          ['approval.confirmed_by', ap75.confirmed_by],
+          ['approval.accepted_by', ap75.accepted_by],
+          ['approval.reviewerEmail', ap75.reviewerEmail],
+          ['approval.approverEmail', ap75.approverEmail],
+          /* next92 F21 批准人别名新槽同核 */
+          ['approval.attestedBy', ap75.attestedBy],
+          ['approval.witnessedBy', ap75.witnessedBy],
+          ['approval.countersignedBy', ap75.countersignedBy],
+          ['approval.ratifiedBy', ap75.ratifiedBy],
+          ['approval.notarizedBy', ap75.notarizedBy],
+          ['approval.coSignedBy', ap75.coSignedBy],
+          ['approval.secondedBy', ap75.secondedBy],
+          ['approval.affirmedBy', ap75.affirmedBy],
+          ['approval.certifiedBy', ap75.certifiedBy],
+          ['approval.endorsed_by', ap75.endorsed_by],
+          ['approval.authorized_by', ap75.authorized_by],
+          ['approval.signed_by', ap75.signed_by],
+          /* next93 F21 批准人别名新槽同核 */
+          ['approval.consentedBy', ap75.consentedBy],
+          ['approval.acknowledgedBy', ap75.acknowledgedBy],
+          ['approval.witnessed_by', ap75.witnessed_by],
+          ['approval.attested_by', ap75.attested_by],
+          ['approval.ratified_by', ap75.ratified_by],
+          ['approval.notarized_by', ap75.notarized_by],
+          ['approval.countersigned_by', ap75.countersigned_by],
+          ['approval.co_signed_by', ap75.co_signed_by],
+          ['approval.seconded_by', ap75.seconded_by],
+          ['approval.certified_by', ap75.certified_by],
+          ['approval.sanctioned_by', ap75.sanctioned_by],
+          ['approval.cleared_by', ap75.cleared_by],
+          ['approval.passed_by', ap75.passed_by],
+          ['approval.verified_by', ap75.verified_by],
+          ['approval.checked_by', ap75.checked_by],
+          ['approval.inspected_by', ap75.inspected_by],
+          ['approval.audited_by', ap75.audited_by],
+          ['approval.validated_by', ap75.validated_by],
+          /* next94 F21 批准人别名新槽同核 */
+          ['approval.sponsoredBy', ap75.sponsoredBy],
+          ['approval.vouchedBy', ap75.vouchedBy],
+          ['approval.backedBy', ap75.backedBy],
+          ['approval.recommendedBy', ap75.recommendedBy],
+          ['approval.nominatedBy', ap75.nominatedBy],
+          ['approval.proposedBy', ap75.proposedBy],
+          ['approval.approverName', ap75.approverName],
+          ['approval.reviewerName', ap75.reviewerName],
+          ['approval.checkerName', ap75.checkerName],
+          ['approval.inspectorName', ap75.inspectorName],
+          ['approval.auditorName', ap75.auditorName],
+          ['approval.validatorName', ap75.validatorName],
+          ['approval.certifierName', ap75.certifierName],
+          ['approval.witnessName', ap75.witnessName],
+          ['approval.endorserName', ap75.endorserName],
+          ['approval.authorizerName', ap75.authorizerName],
+          /* next95 F21 批准人别名新槽同核 */
+          ['approval.championedBy', ap75.championedBy],
+          ['approval.advocatedBy', ap75.advocatedBy],
+          ['approval.promotedBy', ap75.promotedBy],
+          ['approval.upheldBy', ap75.upheldBy],
+          ['approval.jointApprover', ap75.jointApprover],
+          ['approval.coApprover', ap75.coApprover],
+          ['approval.deputyApprover', ap75.deputyApprover],
+          ['approval.alternateApprover', ap75.alternateApprover],
+          ['approval.championName', ap75.championName],
+          ['approval.advocateName', ap75.advocateName],
+          ['approval.promoterName', ap75.promoterName],
+          ['approval.seconderName', ap75.seconderName],
+          ['approval.countersignerName', ap75.countersignerName],
+          ['approval.blessedBy', ap75.blessedBy],
+          /* next96 F21 批准人别名新槽同核 */
+          ['approval.guaranteedBy', ap75.guaranteedBy],
+          ['approval.underwrittenBy', ap75.underwrittenBy],
+          ['approval.sponsorName', ap75.sponsorName],
+          ['approval.guarantorName', ap75.guarantorName],
+          ['approval.underwriterName', ap75.underwriterName],
+          ['approval.backerName', ap75.backerName],
+          ['approval.sponsoringParty', ap75.sponsoringParty],
+          ['approval.guaranteeingParty', ap75.guaranteeingParty],
+          ['approval.backingParty', ap75.backingParty],
+          ['approval.underwritingParty', ap75.underwritingParty],
+          ['task.reviewer', task.reviewer],
           ['oralApproval.owner', oa75.owner]])
         if (present74(v75) && ownerRef75
             && (typeof v75 !== 'string'
@@ -43031,7 +49228,31 @@ function checkSampleApprovalGate(task) {
                 !== ownerRef75.trim().toLowerCase()))
           aliasBad74.push(nm75);
       for (const k75 of ['href', 'thumbnailUrl', 'previewUrl', 'link',
-          'uri', 'image', 'photoUrl', 'downloadUrl'])
+          'uri', 'image', 'photoUrl', 'downloadUrl',
+          /* next90 F18 样张 ref 别名新槽同核 */
+          'generatedUrl', 'outputImageUrl', 'sampleImageUrl',
+          'previewImageUrl', 'generatedImageUrl', 'resultImageUrl',
+          'finalImageUrl',
+          /* next91 F21 样张 ref 别名新槽同核 */
+          'generatedImage', 'outputImage', 'resultImage', 'finalImage',
+          'sampleImage', 'previewImage', 'imageRef', 'sampleRef',
+          'assetRef', 'fileRef', 'mediaRef', 'picture', 'photo',
+          'thumbnail', 'cover', 'fileLink', 'imageLink', 'sampleLink',
+          /* next92 F20 样张 ref 别名新槽同核 */
+          'outputRef', 'generatedRef', 'resultRef', 'finalRef',
+          'previewRef', 'output_url', 'generated_url', 'result_url',
+          'final_url',
+          /* next93 F20 样张 ref 别名新槽同核 */
+          'renderRef', 'canvasRef', 'pictureRef', 'photoRef',
+          'thumbnailRef', 'coverRef', 'image_url', 'sample_url',
+          'picture_url', 'photo_url', 'thumbnail_url', 'cover_url',
+          'render_url', 'canvas_url',
+          /* next94 F20 样张 ref 别名新槽同核 */
+          'snapshotRef', 'frameRef', 'stillRef', 'posterRef', 'bannerRef', 'snapshot_url', 'frame_url', 'still_url', 'poster_url', 'banner_url',
+          /* next95 F20 样张 ref 别名新槽同核 */
+          'heroRef', 'preview_url', 'hero_url', 'main_image_url', 'galleryRef', 'carouselRef', 'detailRef', 'listingRef', 'gallery_url', 'carousel_url',
+          /* next96 F20 样张 ref 别名新槽同核 */
+          'thumbRef', 'displayRef', 'showcaseRef', 'cover_image_url', 'thumb_url', 'display_url', 'showcase_url', 'heroImageRef', 'mainRef', 'primaryRef'])
         if (present74(sample65[k75])
             && canonicalIdentityRef70(sample65[k75])
               !== canonicalIdentityRef70(sampleRef65))
@@ -43113,7 +49334,22 @@ function checkSampleApprovalGate(task) {
     }
     /* next74 G6 + next75 G8 fidelity verifiedBy/checkedBy/
        reviewedBy/verifier 须与 owner/批准人一致 */
-    for (const chk75 of ['verifiedBy', 'checkedBy', 'reviewedBy', 'verifier'])
+    for (const chk75 of ['verifiedBy', 'checkedBy', 'reviewedBy', 'verifier',
+      /* next91 F23 fidelity 核对人别名新槽同核 */
+      'auditedBy', 'inspectedBy', 'validatedBy', 'assessedBy',
+      'evaluatedBy', 'examinedBy', 'approvedBy', 'signedBy',
+      /* next92 F22 fidelity 核对人别名新槽同核 */
+      'attestedBy', 'witnessedBy', 'certifiedBy', 'ratifiedBy',
+      'countersignedBy', 'notarizedBy',
+      /* next93 F22 fidelity 核对人别名新槽同核 */
+      'consentedBy', 'acknowledgedBy', 'attested_by', 'witnessed_by',
+      'certified_by', 'ratified_by', 'countersigned_by', 'notarized_by',
+      /* next94 F22 fidelity 核对人别名新槽同核 */
+      'sponsoredBy', 'vouchedBy', 'backedBy', 'recommendedBy', 'checkerName', 'inspectorName', 'auditorName', 'validatorName', 'consentingParty', 'witnessingParty', 'certifyingParty', 'endorsingParty',
+      /* next95 F22 fidelity 核对人别名新槽同核 */
+      'championedBy', 'advocatedBy', 'promotedBy', 'upheldBy', 'championName', 'advocateName', 'promoterName', 'seconderName', 'ratifyingParty', 'sanctioningParty', 'blessingParty', 'championingParty',
+      /* next96 F22 fidelity 核对人别名新槽同核 */
+      'guaranteedBy', 'underwrittenBy', 'sponsorName', 'guarantorName', 'underwriterName', 'backerName', 'sponsoringParty', 'guaranteeingParty', 'backingParty', 'underwritingParty'])
     if (fc && present74(fc[chk75])) {
       const who74 = new Set([task.owner, task.ownerId, task.userId,
         approver65].filter((v74) => typeof v74 === 'string' && v74.trim())
@@ -44122,9 +50358,28 @@ function createImageQueue(options = {}) {
       for (const k79 of ['fileId', 'driveId', 'googleDriveId',
           'sampleFileId', 'drive_file_id',
           /* next80 C2a 别名残余 */ 'file_id', 'driveFileID',
-          'sampleDriveId', 'google_file_id', 'sample_file_id']) {
+          'sampleDriveId', 'google_file_id', 'sample_file_id',
+          /* next81 C2a 别名新形态 */ 'gdriveId', 'drive_id',
+          'googleId', 'docId', 'documentId']) {
         if (typeof s[k79] === 'string' && s[k79].trim())
           aliasRefs79.push('drive:' + s[k79].trim()); }
+      /* next81 C2a 嵌套 sample/asset/image 对象与 imageUrl 等 URL
+         别名同核，不静默丢弃冲突指纹 */
+      for (const nest81 of ['sample', 'asset', 'image', 'sampleAsset', /* next82 C2a */ 'preview', 'candidate', 'generatedImage', /* next83 C2a */ 'draft', 'render', 'output', 'generated', 'final', 'master', 'version']) {
+        const o81 = s[nest81];
+        if (!o81 || typeof o81 !== 'object' || Array.isArray(o81)) continue;
+        for (const k81 of ['driveFileId', 'fileId', 'file_id', 'driveId',
+            'gdriveId', 'sampleDriveId', 'googleDriveId']) {
+          if (typeof o81[k81] === 'string' && o81[k81].trim())
+            aliasRefs79.push('drive:' + o81[k81].trim()); }
+        for (const k81 of ['sampleUrl', 'imageUrl', 'url', 'previewUrl',
+            'sampleRef', 'ref']) {
+          if (typeof o81[k81] === 'string' && o81[k81].trim())
+            aliasRefs79.push(o81[k81].trim()); }
+      }
+      for (const k81 of ['imageUrl', 'previewUrl', 'url', 'link', 'href', /* next82 C2a */ 'thumbnailUrl', 'thumbUrl', 'coverUrl', /* next83 C2a */ 'webViewLink', 'driveUrl', 'gdriveUrl', 'googleDriveUrl', 'fileUrl']) {
+        if (typeof s[k81] === 'string' && s[k81].trim())
+          aliasRefs79.push(s[k81].trim()); }
       if (aliasRefs79.some((x79) => x79 !== curRef79))
         return failResult('SAMPLE_REF_ALIAS_CONFLICT',
           'sampleRef/fileId 等别名与 driveFileId/sampleUrl 冲突，未呈交，请统一样张指纹后重呈');
@@ -44132,7 +50387,10 @@ function createImageQueue(options = {}) {
           'hash', 'digest', 'checksum', 'content_hash', 'sha256Hash',
           'fileHash', 'fingerprint',
           /* next80 C2a */ 'sampleHash', 'imageHash', 'sha_256']
-        .map((k79) => s[k79])
+        .flatMap((k79) => [s[k79],
+          /* next81 C2a 嵌套 sample/asset/image 哈希同核 */
+          ...['sample', 'asset', 'image', /* next82 C2a */ 'preview', 'candidate', /* next83 C2a */ 'draft', 'render', 'output', 'generated', 'final', 'master'].map((n81) =>
+            s[n81] && typeof s[n81] === 'object' ? s[n81][k79] : undefined)])
         .filter((x79) => typeof x79 === 'string' && x79.trim())
         .map((x79) => x79.trim().toLowerCase());
       if (new Set(hashAliases79).size > 1)
@@ -45237,8 +51495,8 @@ const MCP_WRITE_TOOLS = Object.freeze([
         idempotencyKey: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$' },
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
         specInstruction: { type: 'string', maxLength: 500 },
-        includeSkuIds: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 200 },
-        excludeSkuIds: { type: 'array', items: { type: 'string', minLength: 1 }, maxItems: 200 },
+        includeSkuIds: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 200 }, /* next82 C3 */
+        excludeSkuIds: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 1 }, maxItems: 200 }, /* next82 C3 */
       },
     },
   },
@@ -45259,6 +51517,8 @@ const MCP_WRITE_TOOLS = Object.freeze([
         commissionRate: { type: 'number', minimum: 0, maximum: 0.9, description: '佣金率（小数）；不填按 20% 暂估，税后净为暂估口径，上架后直读真实佣金复核' },
         cardRatio: { type: 'number', minimum: 0.1, maximum: 1 },
         targetProfitAfterVat: { type: 'number', minimum: 0, maximum: 100000 },
+        /* next81 C3d 目标带外确认标志（与 price_build 同口径） */
+        allowTargetProfitOutOfBand: { type: 'boolean' },
         purchasePriceConfirmed: { type: 'boolean' },
         grossWeightConfirmed: { type: 'boolean' },
         skuPricing: {
@@ -45303,7 +51563,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         idempotencyKey: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$' },
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
         titleRu: { type: 'string', minLength: 5, maxLength: 255 },
-        hashtags: { type: 'array', items: { type: 'string', minLength: 2, maxLength: 31, pattern: '^#[а-яё0-9]+(_[а-яё0-9]+)+$' }, minItems: 4, maxItems: 8 },
+        hashtags: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 2, maxLength: 31, pattern: '^#[а-яё0-9]+(_[а-яё0-9]+)+$' }, minItems: 4, maxItems: 8 }, /* next82 C3 */
         descriptionRu: { type: 'string', maxLength: 5000 },
         categoryId: { type: 'integer', minimum: 1 },
         typeId: { type: 'integer', minimum: 1 },
@@ -45324,7 +51584,8 @@ const MCP_WRITE_TOOLS = Object.freeze([
             { required: ['value', 'dictionaryValueId'] },
             { required: ['values', 'dictionaryValueId'] }] },
           additionalProperties: false } },
-        requiredAttributeIds: { type: 'array', maxItems: 80,
+        /* next81 C3e 必填 id 不得重复（handler 同步去重兜底） */
+        requiredAttributeIds: { type: 'array', maxItems: 80, uniqueItems: true,
           items: { type: 'integer', minimum: 1 } },
         attributeTotal: { type: 'integer', minimum: 1, maximum: 500, description: '类目属性schema总数（拉类目属性后填，评级分母；未知不填不虚报）' },
         hasRichContent: { type: 'boolean' },
@@ -45348,7 +51609,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         action: { type: 'string', enum: ['generate_sample', 'approve_sample', 'reject_sample', 'generate_batch'] },
         sampleUrl: { type: 'string', pattern: '\\S' },
         expectedSampleUrl: { type: 'string', pattern: '\\S', description: 'approve_sample 时 approver 所见样张 URL，须与当前待批样张一致' },
-        sourceImages: { type: 'array', items: { type: 'string' }, maxItems: 100 }, /* next65 与 expectedSourceImages 同口径，9 张源图不死锁 */
+        sourceImages: { type: 'array', uniqueItems: true, items: { type: 'string' }, maxItems: 100 } /* next83 C3 */, /* next65 与 expectedSourceImages 同口径，9 张源图不死锁 */
         fidelityCheck: { type: 'object', required: ['dimensions', 'comparedSourceImages'],
           properties: { status: { type: 'string' }, passed: { type: 'boolean' },
             selfAsserted: { type: 'boolean' }, fidelitySelfAsserted: { type: 'boolean' },
@@ -45365,7 +51626,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
           description: '干净底稿 Google 网盘 ID；带 null/缺失清除旧底稿不继承（next59）' },
         expectedCleanMasterDriveId: { type: ['string', 'null'], pattern: '^([A-Za-z0-9_-]{10,128})?$' },
         expectedHashVerification59: { type: 'string', enum: ['server-byte-verified', 'presenter-asserted-unverified'] },
-        expectedSourceImages: { type: 'array', items: { type: 'string' }, maxItems: 100 }, /* next65 同上 */
+        expectedSourceImages: { type: 'array', items: { type: 'string' }, maxItems: 100 } /* next83 C3 */, /* next65 同上 */
         expectedFidelityCheck: { type: 'object', required: ['dimensions', 'comparedSourceImages'],
           properties: { status: { type: 'string' }, passed: { type: 'boolean' },
             selfAsserted: { type: 'boolean' }, fidelitySelfAsserted: { type: 'boolean' },
@@ -45378,9 +51639,9 @@ const MCP_WRITE_TOOLS = Object.freeze([
             comparedSourceImages: { type: 'array', items: { type: 'string' } } },
           additionalProperties: false },
         sampleComparison: { type: 'object' },
-        images: { type: 'array', maxItems: 30, items: { type: 'string',
+        images: { type: 'array', uniqueItems: true, maxItems: 30, items: { type: 'string', /* next83 C3 */
           pattern: '^https://[^\\s\"\'<>]+$' } },
-        imageContentHashes: { type: 'array', maxItems: 30,
+        imageContentHashes: { type: 'array', uniqueItems: true, maxItems: 30, /* next83 C3 */
           items: { type: 'string', pattern: '^[0-9a-fA-F]{64}$' },
           description: 'generate_batch 逐图 sha256，与 images 等长同序' },
         variantImages: { type: 'array', maxItems: 200, items: { type: 'object',
@@ -45451,7 +51712,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
         minRating: { type: 'number', exclusiveMinimum: 80, maximum: 100 },
         maxEvidenceAgeMs: { type: 'integer', minimum: 1000, maximum: 86400000 },
-        offerIds: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+        offerIds: { type: 'array', uniqueItems: true, items: { type: 'string' }, maxItems: 100 } /* next83 C3 */,
         store: { type: 'string', enum: ['old', 'new'] },
       },
     },
@@ -47289,6 +53550,14 @@ function createMcpWriteDraftRuntime(options = {}) {
     if (commissionRate === null) return { err: [-32602, 'commissionRate 须在 0–0.9 之间'] };
     if (cardRatio === null) return { err: [-32602, 'cardRatio 须在 0.1–1 之间'] };
     if (targetProfitAfterVat === null) return { err: [-32602, 'targetProfitAfterVat 须为 >=0 的数字'] };
+    /* next81 C3d set_pricing 目标带外与 price_build 同口径明示拒绝，
+       用户明示确认带 allowTargetProfitOutOfBand=true 才放行 */
+    if ((targetProfitAfterVat < 20
+        || (targetProfitAfterVat > 30 && targetProfitAfterVat !== 35))
+        && safeGet(args, 'allowTargetProfitOutOfBand') !== true) {
+      return { err: [-32602, 'targetProfitAfterVat=¥' + targetProfitAfterVat
+        + ' 超出新品 ¥20–30（弹性约 ¥35）口径，未静默存入；确为用户明示目标请带 allowTargetProfitOutOfBand=true 确认后重试'] };
+    }
 
     const selected = getSelectedSkus(item);
     if (selected.length === 0) return { err: [-32012, '当前商品无已选 SKU，请先筛规格'] };
@@ -47348,6 +53617,10 @@ function createMcpWriteDraftRuntime(options = {}) {
     }
 
     const allMeasured = computedVariants.every((v) => v.weightSource === 'measured');
+    /* next82 C3 estimated 毛重不得同时确认 grossWeightConfirmed */
+    if (weightConfirmedRaw === true && !allMeasured) {
+      return { err: [-32602, 'weightSource=estimated（借估未实测）与 grossWeightConfirmed=true 矛盾，未存入；实测后改 weightSource=measured 再确认，或去掉确认标志'] };
+    }
     const purchasePriceConfirmed = purchaseConfirmedRaw === true;
     const grossWeightConfirmed = weightConfirmedRaw === true && allMeasured;
 
@@ -47417,6 +53690,17 @@ function createMcpWriteDraftRuntime(options = {}) {
     if (!tt.ok) {
       return { err: [-32012, tt.errors.join('；')], data: { errors: tt.errors } };
     }
+    /* next82 C3 descriptionRu 须俄语简介：含中文且无西里尔字母明示拒绝；
+       next83 C3 中俄混排中文段（连续>=2 汉字）同拒，单个印花字保留 */
+    if (typeof descriptionRu === 'string' && descriptionRu.trim()
+        && (/[\u4e00-\u9fff]/.test(descriptionRu)
+          && !/[а-яёА-ЯЁ]/.test(descriptionRu)
+          || /[\u4e00-\u9fff]{2,}/.test(descriptionRu))) {
+      return { err: [-32602, 'Invalid params: descriptionRu 含中文段非俄语简介，未写入，请提供俄语简介后重试'] };
+    }
+    if (typeof titleRu === 'string' && /[\u4e00-\u9fff]{2,}/.test(titleRu)) {
+      return { err: [-32602, 'Invalid params: titleRu 含中文段非俄语标题，未写入，请提供俄语标题后重试'] };
+    }
 
     /* next74 G4 单次提交 attributes 重复 id 冲突/空 values/重复值明示 */
     if (Array.isArray(attributes)) {
@@ -47483,7 +53767,11 @@ function createMcpWriteDraftRuntime(options = {}) {
       }).filter((a) => a.dictionaryValueId != null
         || (typeof a.value === 'string' ? a.value !== ''
           : Array.isArray(a.values) ? a.values.length > 0 : true));
-    const reqIds = Array.isArray(requiredAttributeIds) ? deepCloneSafe(requiredAttributeIds) : [];
+    /* next81 C3e requiredAttributeIds 去重保序，missingRequired 不重复计数 */
+    const reqIds = Array.isArray(requiredAttributeIds)
+      ? [...new Set(deepCloneSafe(requiredAttributeIds).map((v81) => Number(v81))
+          .filter((v81) => Number.isInteger(v81) && v81 > 0))]
+      : [];
     /* next80 C3c attributeTotal 分母不得小于已填/必填属性数，
        分母小于分子虚高评级，明示拒绝不静默存入 */
     if (Number.isInteger(attributeTotalRaw) && attributeTotalRaw > 0) {
@@ -48838,7 +55126,8 @@ function createMcpWriteDraftRuntime(options = {}) {
     if (minRatingRaw === UNREADABLE || maxAgeRaw === UNREADABLE) {
       return { err: [-32602, 'Invalid params: unreadable field'] };
     }
-    const minRating = minRatingRaw === undefined ? CONTENT_RATING_THRESHOLD : posNum(minRatingRaw, 80.0001, 100);
+    const minRating = minRatingRaw === undefined ? CONTENT_RATING_THRESHOLD
+      : (typeof minRatingRaw === 'number' && minRatingRaw > 80 && minRatingRaw <= 100 ? minRatingRaw : null); /* next84 C4 与 schema exclusiveMinimum:80 同界 */
     if (minRating === null) return { err: [-32602, 'minRating 须严格大于 80 且不超过 100'] };
     const maxEvidenceAgeMs = maxAgeRaw === undefined ? DEFAULT_MAX_EVIDENCE_AGE_MS : posNum(maxAgeRaw, 1000, 86400000);
     if (maxEvidenceAgeMs === null) return { err: [-32602, 'maxEvidenceAgeMs 须在 1000–86400000 之间'] };

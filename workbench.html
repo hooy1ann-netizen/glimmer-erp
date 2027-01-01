@@ -1169,7 +1169,11 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
  var seq=++adminSeq;
  api("/api/v1/admin/invite-codes").then(function(r){if(seq!==adminSeq)return;if(!r.j.ok){$("adminMeta").textContent=r.j.message||"加载失败";return}
   var st={active:"可用",used:"已使用",expired:"已过期",revoked:"已作废"};
-  var codes=(r.j.inviteCodes||[]).map(function(c){
+  /* next81 C5e accounts/inviteCodes 非数组明示未知，不读暂无 */
+  var codesKnown81=Array.isArray(r.j.inviteCodes),acctsKnown81=Array.isArray(r.j.accounts);
+  var codesRaw83=(codesKnown81?r.j.inviteCodes:[]);
+  var codesBad83=codesRaw83.some(function(c){return !c||typeof c!=="object"});
+  var codes=codesRaw83.filter(function(c){return c&&typeof c==="object"}).map(function(c){ /* next83 C5i 条目非对象不崩 */
    /* next67 G9/next68 G2 作废按钮认服务端 canRevoke（本人或存量
       无生成者），不靠掩码 createdBy 推导，存量不误标不可作废 */
    /* next71 G16 邀请码双/三态并列标签（used/revoked/expired
@@ -1185,9 +1189,11 @@ function loadAdmin(){if(currentRole!=="superadmin")return;
      :c.createdBy?' · 生成者 '+esc(c.createdBy):'')+
    (c.usedBy?' · 注册邮箱 <b>'+esc(c.usedBy)+'</b>':'')+
    (c.status==="active"&&(c.canRevoke===true||c.ownInvite===true)?' <button class="link" data-revoke="'+esc(c.id)+'">作废</button>':'')+'</div>'}).join("");
-  var accts=(r.j.accounts||[]).map(function(a){
+  var acctsRaw83=(acctsKnown81?r.j.accounts:[]);
+  var acctsBad83=acctsRaw83.some(function(a){return !a||typeof a!=="object"});
+  var accts=acctsRaw83.filter(function(a){return a&&typeof a==="object"}).map(function(a){ /* next83 C5i */
    return '<div><span class="tag">'+(a.role==="superadmin"?"超管":"普通账号")+'</span><b>'+esc(a.email)+'</b> · 注册 '+esc(fmtDay(a.createdAt))+'</div>'}).join("");
-  $("adminMeta").innerHTML="<b>账号</b>"+(accts||"<div>暂无</div>")+"<br><b>验证码记录</b>"+(codes||"<div>暂无，先生成一个</div>");
+  $("adminMeta").innerHTML="<b>账号</b>"+(acctsKnown81?((accts||"<div>暂无</div>")+(acctsBad83?"<div>部分账号条目未知（响应形状未识别），未核实</div>":"")):"<div>账号列表未知（响应形状未识别），未核实</div>")+"<br><b>验证码记录</b>"+(codesKnown81?((codes||"<div>暂无，先生成一个</div>")+(codesBad83?"<div>部分验证码条目未知（响应形状未识别），未核实</div>":"")):"<div>验证码记录未知（响应形状未识别），未核实</div>"); /* next83 C5i */
   $("adminMeta").querySelectorAll("button[data-revoke]").forEach(function(b){b.onclick=async function(){
    if(b.disabled)return;
    if(!await uiConfirm("作废这个验证码？",{danger:true,okText:"作废"}))return;
@@ -1212,23 +1218,36 @@ function loadCreditRecords(){if(currentRole!=="superadmin")return;
    "<div>"+esc(inv.message||"")+"</div><div>额度："+esc(cr.message||"无数据源")+"</div>"})
  .catch(function(err){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(box)box.textContent=(err&&err.message)||err||"额度记录连不上服务，稍后刷新"})}
 var lotmiStoresSeq=0;
+/* next86 C5 owner 比对同服务端 trim+lowercase，大小写/空白变体认本人 */
+function credEq86(a,b){var n86=function(v){return typeof v==="string"?v.trim().toLowerCase():""};return Boolean(n86(a)&&n86(b)&&n86(a)===n86(b))}
+/* next87 C5 owner 别名槽（owner/ownerEmail/owner_email/sellerEmail 等）
+   明示他 owner 或非字符串形状同按隔离禁用，不因换字段名可保存覆盖 */
+function credOther87(o){/* next88 W1 包裹层内再嵌包裹(meta.account.owner等)递归同判隔离，深度有界 */var ks88=["owner","ownerEmail","owner_email","sellerEmail","shopOwner","createdBy","configuredBy","accountEmail","email","updatedBy","updated_by","ownerId","userId","accountId","principal","configured_by","saved_by","adminEmail","accountOwner","merchantEmail","vendorEmail","custodian","maintainer","registeredBy","importedBy","uploadedBy","modifiedBy","lastModifiedBy","holder","assignee","contactEmail","billingEmail","primaryEmail","loginEmail","username","user_name","account_id","tenant_id","owner_name","admin_email","merchant_email","shop_email","seller_email","operatorEmail","creatorEmail","managerEmail","submittedBy","collectedBy","memberEmail","customerEmail","clientEmail","enteredBy","addedBy","provisionedBy","onboardedBy","enrolledBy","lastEditedBy","editedBy","authoredBy","ownedBy","belongsTo","custodianEmail","maintainerEmail","recoveryEmail","securityEmail","contact_email","billing_email","primary_email","login_email","member_email","customer_email","client_email","vendor_email","operator_email","creator_email","manager_email","registered_by","imported_by","uploaded_by","modified_by","submitted_by","collected_by","storeOwner","storeOwnerEmail","shopOwnerEmail","responsibleEmail","accountHolder","account_holder","primaryOwner","superAdmin","delegatedTo","signatory","legalRepresentative","representative","beneficiary","payeeEmail","payoutEmail","settlementEmail","financeEmail","ownerAccount","userAccount","loginName","login_name","assignedTo","grantedTo","issuedTo","issuedBy","grantedBy","signerEmail","guarantor","proprietor","licensee","subscriber","subscriberEmail","tenantEmail","workspaceOwner","orgOwner","teamOwner","companyOwner","businessOwner","primaryContact","mainContact","contactPerson","responsiblePerson","personInCharge","leadEmail","businessEmail","workEmail","notificationEmail","supervisorEmail","approverEmail","reviewerEmail","org_id","team_id","workspace_id","store_id","trustee","fiduciary","steward","guardian","nominee","designee","allottee","grantee","recipient","recipientEmail","holderEmail","ownerContact","accountContact","billingContact","technicalContact","adminContact","registrantEmail","domainOwner","siteOwner","shopkeeper","storekeeper","franchisee","franchisor","lessee","lessor","assignor","transferor","transferee","successor","predecessor","executor","trusteeEmail","guardianEmail","nomineeEmail","site_owner","domain_owner","account_contact","owner_contact","billing_contact","technical_contact","admin_contact","registrant_email","trustee_email","holder_email","attorney","counsel","director","shareholder","stakeholder","investor","lender","creditor","insurer","underwriter","auditor","accountant","bookkeeper","taxAgent","customsBroker","broker","intermediary","affiliate","attorneyEmail","counselEmail","directorEmail","shareholderEmail","stakeholderEmail","investorEmail","auditorEmail","accountantEmail","brokerEmail","affiliateEmail","agentEmail","resellerEmail","distributorEmail","authorizedRepresentative","authorizedPerson","responsibleOfficer","chiefExecutive","legalCounsel","tax_agent","customs_broker","attorney_email","counsel_email","director_email","shareholder_email","stakeholder_email","auditor_email","accountant_email","broker_email","affiliate_email","agent_email","reseller_email","distributor_email","legal_counsel","authorized_representative","responsible_officer","chief_executive","founder","cofounder","coFounder","chairperson","chairman","chairwoman","president","vicePresident","secretary","treasurer","controller","comptroller","officer","executive","principalPartner","managingPartner","generalPartner","limitedPartner","boardMember","boardChair","ceo","cfo","coo","cto","founderEmail","presidentEmail","secretaryEmail","treasurerEmail","controllerEmail","officerEmail","executiveEmail","chairmanEmail","partnerEmail","boardMemberEmail","chiefOperatingOfficer","chiefFinancialOfficer","chiefTechnologyOfficer","managingDirector","executiveDirector","nonExecutiveDirector","boardOfDirectors","founder_email","president_email","secretary_email","treasurer_email","controller_email","officer_email","executive_email","chairman_email","partner_email","board_member","managing_partner","managing_director","executive_director","chief_operating_officer","vice_president","co_founder","legalOwner","beneficialOwner","ultimateBeneficialOwner","controllingPerson","controlPerson","keyPerson","responsibleParty","signingAuthority","authorizedSignatory","accountAdministrator","systemAdministrator","sysadmin","rootUser","superuser","masterAccount","parentAccount","primaryAccount","mainAccount","billingOwner","technicalOwner","domainRegistrant","hostingAccount","cloudAccount","chancellor","viceChancellor","dean","provost","superintendent","commissioner","magistrate","legalOwnerEmail","beneficialOwnerEmail","chancellorEmail","deanEmail","provostEmail","superintendentEmail","commissionerEmail","signatoryEmail","administratorEmail","sysadminEmail","legal_owner","beneficial_owner","ultimate_beneficial_owner","controlling_person","responsible_party","signing_authority","authorized_signatory","account_administrator","system_administrator","root_user","master_account","parent_account","primary_account","billing_owner","technical_owner","vice_chancellor","domain_registrant","hosting_account","cloud_account"]; /* next95 W1 owner 别名同服务端补列；next96 W1 legalOwner/beneficialOwner/chancellor 同补 */ /* next94 W1 owner 别名同服务端补列 */ /* next90 W1 owner 别名同服务端补列；next91 W1 enteredBy/storeOwner 等同补；next92 W1 assignedTo/workspaceOwner 等同补 */var ws88=["meta","account","credential","identity","session","auth","profile","userInfo","ownerInfo","provenance","ownership","audit","actor","workspace","organization","org","team","company","merchant","seller","vendor","attribution","tenancy","registrant","holder","assignee","contact","billing","subscription","license","entitlement","membership","creatorInfo","ownerRecord","accountInfo","user","customer","client","partner","agent","manager","signer","party","entity","principalInfo","operatorInfo","merchantInfo","sellerInfo","shopInfo","storeInfo","tenantInfo","registration","enrollment","provisioning","onboarding","credentials","authInfo","loginInfo","sessionInfo","identityInfo","profileInfo","contactInfo","billingInfo","payment","payout","settlement","finance","legal","representative","delegate","beneficiary","payee","administrator","superAdmin","responsible","custodianInfo","maintainerInfo","holderInfo","assigneeInfo","member","accountHolder","primaryOwner","membershipInfo","subscriptionInfo","licenseInfo","entitlementInfo","ownershipInfo","provenanceInfo","attributionInfo","workspaceInfo","orgInfo","companyInfo","teamInfo","assignment","grant","issuance","authorization","supervisor","proprietor","licensee","subscriber","tenant","business","enterprise","corporation","outlet","branch","department","division","group","household","family","trust","trusteeship","fiduciaryInfo","stewardship","guardianship","nomineeInfo","franchise","lease","escrow","custody","registry","registrar","domain","site","storefront","shopfront","sellerAccount","merchantAccount","vendorAccount","customerAccount","billingAccount","paymentAccount","settlementAccount","payoutAccount","legalEntity","businessEntity","operatingCompany","parentCompany","subsidiary","holdingCompany","partnership","proprietorship","cooperative","association","foundation","representation","directorship","shareholding","investment","insurance","underwriting","accounting","taxAgency","customs","brokerage","referral","affiliation","resale","distribution","wholesale","retail","shareholderInfo","stakeholderInfo","directorInfo","attorneyInfo","counselInfo","brokerInfo","distributorInfo","resellerInfo","affiliateInfo","investorInfo","auditorInfo","founders","officeholders","executives","leadership","governance","boardroom","chairmanship","presidency","secretariat","treasury","controllership","founderInfo","presidentInfo","secretaryInfo","treasurerInfo","officerInfo","executiveInfo","chairmanInfo","boardInfo","partnerInfo","leadershipInfo","governanceInfo","administration","management","executiveTeam","seniorManagement","cSuite","headOffice","shareholders","stakeholders","investors","officers","executors","beneficiaries","legalOwnerInfo","beneficialOwnerInfo","administratorInfo","chancellorInfo","deanInfo","signatoryInfo"]; /* next95 W1 包裹同服务端补列；next96 W1 administration/management 同补 */ /* next94 W1 包裹同服务端补列 */ /* next90 W1 包裹同服务端补列；next91 W1 registration/payment 等同补；next92 W1 assignment/grant 等同补 */var seen88=[];var walk88=function(x88,d88){if(!x88||typeof x88!=="object"||d88>4||seen88.indexOf(x88)>=0)return false;seen88.push(x88);for(var i88=0;i88<ks88.length;i88++){var v88=x88[ks88[i88]];if(v88!==undefined&&v88!==null&&v88!==""){if(typeof v88!=="string")return true;if(currentUser&&!credEq86(v88,currentUser))return true}}for(var j88=0;j88<ws88.length;j88++){var w88=x88[ws88[j88]];if(Array.isArray(w88)){for(var a88=0;a88<w88.length;a88++)if(walk88(w88[a88],d88+1))return true}else if(w88&&typeof w88==="object"&&walk88(w88,d88+1))return true}return false};return walk88(o,0)}
+/* next87 C5 status/errorCode 连字符/大写变体归一后同判隔离槽 */
+function credStatus87(o){var norm87=function(v){return typeof v==="string"?v.trim().toLowerCase().replace(/[-\s]+/g,"_"):""};var bad87=["credential_owner_mismatch","credential_owner_unknown","owner_mismatch","owner_unknown"];return bad87.indexOf(norm87(o&&o.status))>=0||bad87.indexOf(norm87(o&&o.errorCode))>=0}
 function loadLotmiStores(){if(currentRole!=="superadmin")return;
  var seq=++lotmiStoresSeq;
  api("/api/v1/admin/lotmi-stores").then(function(r){if(seq!==lotmiStoresSeq)return;var box=$("lotmiStores");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
   var names={old:"TimeLife Gear",new:"口袋里的纽扣"};
-  box.innerHTML=(r.j.stores||[]).map(function(st){
-   var lotmiOther56=st.ownerMismatch59===true||st.ownerMismatch===true||(st.updatedBy&&currentUser&&st.updatedBy!==currentUser); /* next63 C3 掩码布尔禁用 */
+  var storesOk83=Array.isArray(r.j.stores); /* next83 C5h stores 非数组明示未知 */
+  box.innerHTML=(storesOk83?r.j.stores.filter(function(st){return st&&typeof st==="object"}):[]).map(function(st){
+   var lotmiOther56=st.ownerMismatch59===true||st.ownerMismatch===true||(st.configured===true&&st.authorized===false)||(st.updatedBy&&currentUser&&!credEq86(st.updatedBy,currentUser))||st.status==="credential_owner_mismatch"||st.status==="credential_owner_unknown"||st.errorCode==="credential_owner_mismatch"||st.errorCode==="credential_owner_unknown"||(st.configured!==undefined&&typeof st.configured!=="boolean")||(st.authorized!==undefined&&typeof st.authorized!=="boolean")||credOther87(st)||credStatus87(st)||(st.ownerMismatch!==undefined&&typeof st.ownerMismatch!=="boolean")||(st.ownerMismatch59!==undefined&&typeof st.ownerMismatch59!=="boolean"); /* next63 C3；next84 C6；next86 C5；next87 C5 owner 别名/status 归一/非布尔 ownerMismatch 形状未知同禁用 */
    return '<div class="my-14"><b>'+esc(names[st.store]||st.store)+'</b> '+
-   '<span class="tag">'+(lotmiOther56?"另一超管已配置·当前账号不可用":st.configured?"已授权":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
-   (st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
-   (st.apiKeyFp?'<span class="tag">密钥指纹 '+esc(st.apiKeyFp)+(st.apiKeyLen?'（长 '+esc(st.apiKeyLen)+'）':'')+'</span>':'')+
-   (st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+
-   (st.updatedBy?'<span class="tag">配置者 '+esc(st.updatedBy)+(lotmiOther56?'（非本人，保存/清除已禁用）':'')+'</span>':(lotmiOther56?'<span class="tag">配置者另一超管（非本人，保存/清除已禁用）</span>':''))+
+   '<span class="tag">'+(lotmiOther56?"另一超管已配置·当前账号不可用":st.authorized===true&&st.configured===true?"已授权":st.configured?"已配置·当前账号不可用":st.status==="lotmi_decrypt_failed"?"解密失败·请重填":st.status==="encryption_key_not_configured"?"主密钥未设置":"未授权")+'</span>'+
+   (!lotmiOther56&&st.clientIdMasked?'<span class="tag">Client-Id '+esc(st.clientIdMasked)+'</span>':'')+
+   (!lotmiOther56&&st.apiKeyFp?'<span class="tag">密钥指纹 '+esc(st.apiKeyFp)+(st.apiKeyLen?'（长 '+esc(st.apiKeyLen)+'）':'')+'</span>':'')+ /* next86 C5 非本人不展示掩码/指纹 */
+   (!lotmiOther56&&st.updatedAt?'<span class="tag">更新 '+esc(fmtDay(st.updatedAt))+'</span>':'')+ /* next87 C5 非本人不展示更新时间 */
+   (st.updatedBy&&!lotmiOther56?'<span class="tag">配置者 '+esc(st.updatedBy)+'</span>':(lotmiOther56?'<span class="tag">配置者另一超管（非本人，保存/清除已禁用）</span>':''))+ /* next86 C5 非本人不展示配置者 */
    '<div class="row mt-8" ><input id="lotmiClient-'+st.store+'" inputmode="numeric" autocomplete="off" pattern="[0-9]{3,32}" minlength="3" maxlength="32" placeholder="Client-Id" aria-label="'+esc(names[st.store])+' Client-Id" autocapitalize="off" autocorrect="off" spellcheck="false"'+(lotmiOther56?' disabled':'')+'>'+
    '<input id="lotmiKey-'+st.store+'" type="password" autocomplete="new-password" minlength="16" maxlength="512" placeholder="Api-Key（不回显）" aria-label="'+esc(names[st.store])+' Api-Key"'+(lotmiOther56?' disabled':'')+'>'+
    '<button data-lotmi-save="'+st.store+'"'+(lotmiOther56?' disabled title="授权由另一超管配置"':'')+'>保存授权</button>'+
-   (st.clientIdMasked?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'"'+(lotmiOther56?' disabled title="授权由另一超管配置"':'')+'>清除授权</button>':'')+'</div></div>'}).join("");
+   ((st.clientIdMasked||lotmiOther56)?'<button class="danger-ghost" data-lotmi-clear="'+st.store+'"'+(lotmiOther56?' disabled title="授权由另一超管配置"':'')+'>清除授权</button>':'')+'</div></div>'}).join("") +(storesOk83?(function(){var rawStores86=r.j.stores;var badEntries86=rawStores86.filter(function(st){return !st||typeof st!=="object"||Array.isArray(st)}).length;var ks85=rawStores86.filter(function(st){return st&&typeof st==="object"}).map(function(st){return st.store});
+   /* next85 C5 部分/重复/未知明示不完整；next86 C5 非对象条目同计不完整，不静默过滤冒充齐全 */
+   return !ks85.length?"<div>店铺授权列表未知（未返回两家店），未核实</div>"
+     :(badEntries86===0&&ks85.length===2&&ks85.indexOf("old")>=0&&ks85.indexOf("new")>=0)?""
+     :"<div>店铺授权列表不完整（未齐两家店或含未知/重复店铺），未核实</div>"})()
+   :"<div>店铺授权列表未知（响应形状未识别），未核实</div>"); /* next83 C5h；next84 C6 空列表明示未知不空白 */
   box.querySelectorAll("button[data-lotmi-save]").forEach(function(b){b.onclick=function(){
    if(b.disabled)return;
    var storeName=b.getAttribute("data-lotmi-save");
@@ -1262,8 +1281,8 @@ function loadOnlineProducts(storeName){
   if(seq!==onlineProductsSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
-  var items=r.j.items||[];
-  box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b> 共 "+(r.j.total==null?"未知":esc(r.j.total))+" 款（只读，已加载 "+items.length+" 款"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5a total 未知明示 */
+  var itemsOk82=Array.isArray(r.j.items);var items=itemsOk82?r.j.items:[];
+  box.innerHTML="<b>"+(storeName==="new"?"口袋里的纽扣":"TimeLife Gear")+"线上商品</b>"+(itemsOk82?"":"（商品列表未知，响应形状未识别，未核实）")+" 共 "+(r.j.total==null?"未知":esc(r.j.total))+" 款（只读，已加载 "+items.length+" 款"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5a total 未知明示 */
    (r.j.enrichNote?'<div>'+esc(errZh(r.j.enrichNote))+'</div>':"")+
    items.map(function(x){var img=(x.primaryImage&&/^https:\/\//.test(x.primaryImage))?'<img src="'+esc(x.primaryImage)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="44" height="44" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">':"";
     return '<div>'+img+'<span class="tag">'+(x.archived===true?"已归档":x.archived===false?"在售":"状态未知")+'</span><b>'+esc(x.name||x.offerId||"—")+'</b>'+
@@ -1314,7 +1333,7 @@ function loadOrders(storeName){
   if(seq!==ordersSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
-  var items=r.j.items||[];
+  var itemsOk82=Array.isArray(r.j.items);var items=itemsOk82?r.j.items:[];
   var dist={};items.forEach(function(x){var k=x.status||"—";dist[k]=(dist[k]||0)+1});
   var dkeys=Object.keys(dist),dtot=items.length||1,cols=["var(--accent)","var(--chart-1)","var(--chart-2)","var(--chart-3)","var(--chart-4)","var(--chart-5)"];
   var chart=items.length?'<div class="dist">'+dkeys.map(function(k,i){return '<i data-w="'+(dist[k]/dtot*100)+'" data-c="'+cols[i%cols.length]+'"></i>'}).join("")+'</div><div class="legend">'+dkeys.map(function(k,i){return '<span><b>'+esc(dist[k])+'</b> '+esc(statusZh(k))+'</span>'}).join("")+'</div>':"";
@@ -1325,7 +1344,7 @@ function loadOrders(storeName){
     return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||"—")+'</b> · '+prods+' · 金额 '+(amt===null?'—':'<span class="cny">¥'+amt.toFixed(2)+'</span>')+
      (x.shipmentDate?' · 发货截止 '+esc(String(x.shipmentDate).slice(0,16).replace("T"," ")):'')+
      (x.deliveringDate?' · 预计送达 '+esc(String(x.deliveringDate).slice(0,10)):'')+'</div>'}).join("")
-    :"<div>近30天无订单</div>");
+    :(itemsOk82?"<div>近30天无订单</div>":"<div>订单列表未知（响应形状未识别），未核实是否无订单</div>"));
   box.querySelectorAll(".dist i").forEach(function(el){el.style.width=el.getAttribute("data-w")+"%";el.style.background=el.getAttribute("data-c")});
  }).catch(function(err){
   if(seq!==ordersSeq)return;
@@ -1344,14 +1363,14 @@ function loadReturns(storeName){
   if(seq!==returnsSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
-  var items=r.j.items||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+(r.j.total==null?"未知":esc(r.j.total))+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5c */
+  var itemsOk82=Array.isArray(r.j.items);var items=itemsOk82?r.j.items:[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"退货</b> "+(itemsOk82?"":"（退货列表未知，响应形状未识别，未核实）")+(r.j.total==null?"未知":esc(r.j.total))+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next80 C5c */
    (items.length?items.map(function(x){
     return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.postingNumber||x.returnId||"—")+'</b> · '+
      esc((x.product&&x.product.offerId)||(x.product&&x.product.name)||"—")+
      (x.reason?' · '+esc(x.reason):'')+
      (x.createdAt?' · '+esc(String(x.createdAt).slice(0,10)):'')+'</div>'}).join("")
-    :"<div>暂无退货申请</div>");
+    :(itemsOk82?"<div>暂无退货申请</div>":"<div>退货列表未知，未核实是否暂无</div>"));
  }).catch(function(err){
   if(seq!==returnsSeq)return;
   btns.forEach(function(b){b.disabled=false});
@@ -1391,15 +1410,16 @@ function loadMarket(storeName){
   if(seq!==marketSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
-  var rows=r.j.rows||[],totals=r.j.totals||[],sn=r.j.store||storeName;
+  var rowsOk82=Array.isArray(r.j.rows),totalsOk82=Array.isArray(r.j.totals);
+  var rows=rowsOk82?r.j.rows:[],totals=totalsOk82?r.j.totals:[],sn=r.j.store||storeName;
   var tag=r.j.stale?("，限流退避·旧缓存"+(r.j.message?"（"+esc(r.j.message)+"）":"")):r.j.cached?"，缓存":"";
-  box.innerHTML="<b>"+esc(storeNameZh(sn))+"市场数据</b> 近7天（只读"+tag+"）"+
+  box.innerHTML="<b>"+esc(storeNameZh(sn))+"市场数据</b> 近7天（只读"+tag+(rowsOk82&&totalsOk82?"":"，市场数据未知，响应形状未识别，未核实")+"）"+
    (totals.length?'<div>合计：订购 '+fmtMarketVal(totals[0])+' 件 · 金额 '+moneyCny(totals[1],"RUB")+' · 签收 '+fmtMarketVal(totals[2])+' 件</div>':"")+
    (rows.length?rows.map(function(x){
     var day=(x.dimensions&&x.dimensions[0]&&(x.dimensions[0].name||x.dimensions[0].id))||"—";
     var m=x.metrics||[];
     return '<div><span class="tag">'+esc(day)+'</span>订购 '+fmtMarketVal(m[0])+' 件 · 金额 '+moneyCny(m[1],"RUB")+' · 签收 '+fmtMarketVal(m[2])+' 件</div>'}).join("")
-    :"<div>近7天暂无数据</div>");
+    :(rowsOk82?"<div>近7天暂无数据</div>":"<div>市场数据未知，未核实是否暂无</div>"));
  }).catch(function(err){
   if(seq!==marketSeq)return;
   btns.forEach(function(b){b.disabled=false});
@@ -1420,16 +1440,18 @@ function loadSelection(storeName){
   if(seq!==selectionSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
-  var j=r.j,hot=j.hotProducts||{},cat=j.categoryAnalysis||{},tax=cat.taxonomy||{},
-   kws=j.keywords||{},da=j.dataAnalysis||{},tot=da.totals||{};
+  var j=r.j,obj83=function(v){return v&&typeof v==="object"&&!Array.isArray(v)?v:null};
+  var hot=obj83(j.hotProducts),cat=obj83(j.categoryAnalysis),
+   tax=cat?obj83(cat.taxonomy):null,kws=obj83(j.keywords),
+   da=obj83(j.dataAnalysis),tot=da?obj83(da.totals):null; /* next83 C5a 子对象非对象明示未知 */
   box.innerHTML="<b>"+esc(storeNameZh(storeName))+"选品数据</b> 近"+esc(j.days)+"天（只读）"+
-   '<div><span class="tag">热销产品</span>'+esc(hot.message||"无数据源")+"</div>"+
-   '<div><span class="tag">类目分析</span>'+esc(cat.message||"无数据源")+
-    (tax.ok?"（类目树一级 "+esc(tax.topLevel)+" · 节点 "+esc(tax.nodes)+"）":"")+"</div>"+
-   '<div><span class="tag">关键词</span>'+esc(kws.message||"无数据源")+"</div>"+
-   '<div><span class="tag">数据分析</span>'+(da.available?
-    "本店订购 "+esc(tot.orderedUnits)+" 件 · 金额 "+moneyCny(tot.revenue,"RUB")+" · 签收 "+esc(tot.deliveredUnits)+" 件"+
-    (da.orderedPerView!=null?" · 订购/展示 "+esc((da.orderedPerView*100).toFixed(2))+"%":"")+
+   '<div><span class="tag">热销产品</span>'+esc(hot?(hot.message||"无数据源"):"数据未知（响应形状未识别），未核实")+"</div>"+
+   '<div><span class="tag">类目分析</span>'+esc(cat?(cat.message||"无数据源"):"数据未知（响应形状未识别），未核实")+
+    (tax&&tax.ok?"（类目树一级 "+esc(tax.topLevel)+" · 节点 "+esc(tax.nodes)+"）":"")+"</div>"+
+   '<div><span class="tag">关键词</span>'+esc(kws?(kws.message||"无数据源"):"数据未知（响应形状未识别），未核实")+"</div>"+
+   '<div><span class="tag">数据分析</span>'+(!da?"数据未知（响应形状未识别），未核实":da.available?
+    "本店订购 "+esc(tot?tot.orderedUnits:"未知")+" 件 · 金额 "+moneyCny(tot?tot.revenue:null,"RUB")+" · 签收 "+esc(tot?tot.deliveredUnits:"未知")+" 件"+
+    (typeof da.orderedPerView==="number"&&isFinite(da.orderedPerView)?" · 订购/展示 "+esc((da.orderedPerView*100).toFixed(2))+"%":"")+
     "（"+esc(da.message||"仅本店")+"）":esc(da.message||"加载失败"))+"</div>"})
  .catch(function(err){
   if(seq!==selectionSeq)return;
@@ -1448,13 +1470,14 @@ function loadPromotions(storeName){
   if(seq!==promotionsSeq)return;
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
-  var items=r.j.items||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"促销活动</b> 共 "+(r.j.total==null?"未知":esc(r.j.total))+" 个（只读，已加载 "+items.length+" 个"+(r.j.truncated?"，分页未翻完":"")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next78 C7a promo */
+  var itemsOk83=Array.isArray(r.j.items); /* next83 C5b items 非数组明示未知 */
+  var items=(itemsOk83?r.j.items:[]).filter(function(x){return x&&typeof x==="object"});
+  box.innerHTML="<b>"+storeNameZh(storeName)+"促销活动</b> 共 "+(r.j.total==null?"未知":esc(r.j.total))+" 个（只读，已加载 "+items.length+" 个"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown||!itemsOk83?"，响应形状未识别，活动列表未知，未核实":"")+"）"+ /* next78 C7a promo；next81 C5c */
    (items.length?items.map(function(x){return '<div><span class="tag">'+esc(x.actionId||"—")+'</span><b>'+esc(x.title||"—")+'</b>'+
     (x.dateStart?' · '+esc(String(x.dateStart).slice(0,10)):'')+(x.dateEnd?' 至 '+esc(String(x.dateEnd).slice(0,10)):'')+
     (x.participatingProductsCount!=null?' · 已参加 '+esc(x.participatingProductsCount)+' 款':'')+
     ' <button class="link" data-promo-products="'+esc(x.actionId)+'" data-promo-shop="'+storeName+'">看已参加商品</button></div>'}).join("")
-    :"<div>暂无促销活动</div>");
+    :(itemsOk83?"<div>暂无促销活动</div>":"<div>活动列表未知，未核实是否暂无</div>"));
   var subBtns=box.querySelectorAll("button[data-promo-products]");
   subBtns.forEach(function(b){b.onclick=function(){
    var subSeq=++promotionsSeq;
@@ -1465,9 +1488,10 @@ function loadPromotions(storeName){
     if(subSeq!==promotionsSeq)return;
     subBtns.forEach(function(x){x.disabled=false});
     if(!rr.j.ok){box.textContent=rr.j.message||"加载失败";return}
-    var ps=rr.j.items||[];
-    box.innerHTML="<b>活动 "+esc(rr.j.actionId)+" 已参加商品</b> "+(rr.j.total==null?"未知":esc(rr.j.total))+" 款（只读，已加载 "+ps.length+" 款"+(rr.j.truncated?"，分页未翻完":"")+(rr.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next78 C7a promo-products */
-     (ps.length?ps.map(function(x){return '<div><b>'+esc(x.offerId||x.productId||"—")+'</b> · 活动价 '+moneyCny(x.actionPrice,x.currency)+' · 限价 '+moneyCny(x.maxActionPrice,x.currency)+'</div>'}).join(""):"<div>暂无已参加商品</div>")})
+    var psOk83=Array.isArray(rr.j.items); /* next83 C5c */
+    var ps=(psOk83?rr.j.items:[]).filter(function(x){return x&&typeof x==="object"});
+    box.innerHTML="<b>活动 "+esc(rr.j.actionId)+" 已参加商品</b> "+(rr.j.total==null?"未知":esc(rr.j.total))+" 款（只读，已加载 "+ps.length+" 款"+(rr.j.truncated?"，分页未翻完，未显示全部":rr.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(rr.j.shapeUnknown||!psOk83?"，响应形状未识别，商品列表未知，未核实":"")+"）"+ /* next78 C7a promo-products；next81 C5c */
+     (ps.length?ps.map(function(x){return '<div><b>'+esc(x.offerId||x.productId||"—")+'</b> · 活动价 '+moneyCny(x.actionPrice,x.currency)+' · 限价 '+moneyCny(x.maxActionPrice,x.currency)+'</div>'}).join(""):(psOk83?"<div>暂无已参加商品</div>":"<div>商品列表未知，未核实是否暂无</div>"))})
    .catch(function(err){
     if(subSeq!==promotionsSeq)return;
     subBtns.forEach(function(x){x.disabled=false});
@@ -1509,12 +1533,12 @@ function loadOverview(storeName,auto){
    return moneyCny(j.orders.amountsByCurrency[c],c)}).join("、"):"";
   var bySt=j.orders&&j.orders.ok?Object.keys(j.orders.byStatus||{}).map(function(k){return statusZh(k)+" "+j.orders.byStatus[k]+" 单"}).join("、"):"";
   box.innerHTML="<b>"+storeNameZh(storeName)+"经营总览</b> 近"+esc(j.days)+"天（只读）"+
-   line("商品",j.products.ok?(j.products.total==null?"共 未知 款":"共 "+esc(j.products.total)+" 款")+",抽样归档 "+(j.products.archivedSampled==null?"未知":esc(j.products.archivedSampled)):"失败："+esc(errZh(j.products.message)))+ /* next79 C4b total null 明示未知 */
-   line("订单",j.orders.ok?((j.orders.total==null?"未知":esc(j.orders.total))+" 单"+(amounts?" · 金额 "+amounts:"")+
-    (bySt?" · "+esc(bySt):"")):"失败："+esc(errZh(j.orders.message)))+
-   line("退货",j.returns.ok?((j.returns.total==null?"未知":esc(j.returns.total))+" 条"):"失败："+esc(errZh(j.returns.message)))+
-   line("市场",j.market.ok?("订购 "+fmtMarketVal((j.market.totals||[])[0])+" 件 · 金额 "+moneyCny((j.market.totals||[])[1],"RUB")+
-    " · 签收 "+fmtMarketVal((j.market.totals||[])[2])+" 件"):"失败："+esc(errZh(j.market.message)));
+   line("商品",j.products&&j.products.ok?(j.products.total==null?"共 未知 款":"共 "+esc(j.products.total)+" 款")+",抽样归档 "+(j.products.archivedSampled==null?"未知":esc(j.products.archivedSampled)) :"失败："+esc(errZh(j.products&&j.products.message)))+ /* next79 C4b total null 明示未知 */
+   line("订单",j.orders&&j.orders.ok? /* next83 C5g */((j.orders.total==null?"未知":esc(j.orders.total))+" 单"+(amounts?" · 金额 "+amounts:"")+
+    (bySt?" · "+esc(bySt):"")) :"失败："+esc(errZh(j.orders&&j.orders.message)))+
+   line("退货",j.returns&&j.returns.ok?((j.returns.total==null?"未知":esc(j.returns.total))+" 条") :"失败："+esc(errZh(j.returns&&j.returns.message)))+
+   line("市场",j.market&&j.market.ok?("订购 "+fmtMarketVal((Array.isArray(j.market.totals)?j.market.totals:[])[0])+" 件 · 金额 "+moneyCny((Array.isArray(j.market.totals)?j.market.totals:[])[1],"RUB")+
+    " · 签收 "+fmtMarketVal((Array.isArray(j.market.totals)?j.market.totals:[])[2])+" 件") :"失败："+esc(errZh(j.market&&j.market.message)));
  }).catch(function(err){
   if(seq!==overviewSeq)return;
   btns.forEach(function(b){b.disabled=false});
@@ -1534,10 +1558,15 @@ function loadHealth(storeName){
   btns.forEach(function(b){b.disabled=false});
   if(!r.j.ok){box.textContent=errZh(r.j.message);return}
   var j=r.j;
-  box.innerHTML="<b>"+storeNameZh(storeName)+"健康 "+esc(j.score)+" 分 · "+esc(levelZh(j.level))+"</b>（"+esc(j.scoreNote)+"）"+
-   ((j.risks||[]).length?j.risks.map(function(x){
-     return '<div><span class="tag">-'+esc(x.points)+'</span>'+esc(errZh(x.message))+'</div>'}).join("")
-    :"<div>无扣分项</div>");
+  /* next81 C5f 健康分/扣分项未知明示未知，不空白不称无扣分项 */
+  box.innerHTML="<b>"+storeNameZh(storeName)+"健康 "+(j.score==null?"未知":esc(j.score))+" 分 · "+esc(levelZh(j.level))+"</b>（"+esc(j.scoreNote||"评分说明未知")+"）"+
+   (Array.isArray(j.risks)?(function(){var risks82=j.risks.filter(function(x){return x&&typeof x==="object"});
+     var bad82=risks82.length!==j.risks.length;
+     return (risks82.length?risks82.map(function(x){
+       return '<div><span class="tag">-'+esc(x.points==null?"未知":x.points)+'</span>'+esc(errZh(x.message))+'</div>'}).join("")
+      :(bad82?"":"<div>无扣分项</div>"))
+      +(bad82?"<div>部分扣分项未知（响应形状未识别），未核实</div>":"")})()
+    :"<div>扣分项未知（响应形状未识别），未核实</div>");
  }).catch(function(err){
   if(seq!==healthSeq)return;
   btns.forEach(function(b){b.disabled=false});
@@ -1592,7 +1621,8 @@ function loadChats(storeName){
   if(!r.j.ok){var d=r.j.diag||{};box.textContent=[errZh(r.j.message),r.j.upstreamMessage?("上游原文："+r.j.upstreamMessage):"",d.clientIdLast4?("Client-Id 末4位："+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹："+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间："+d.updatedAt):""].filter(Boolean).join("；");return}
   /* next80 C5d 未读数未知不读成 0/暂无未读 */
   var unread80=function(x){return x.unreadCount==null||!isFinite(Number(x.unreadCount))?null:Math.max(0,Number(x.unreadCount))};
-  var items=(r.j.items||[]).slice().sort(function(a,b){
+  var itemsOk83=Array.isArray(r.j.items); /* next83 C5d items 非数组明示未知 */
+  var items=(itemsOk83?r.j.items:[]).filter(function(x){return x&&typeof x==="object"}).slice().sort(function(a,b){
    var ua=unread80(a)||0,ub=unread80(b)||0;
    if((ub>0)!==(ua>0))return ub>0?1:-1;
    return String(b.createdAt||"").localeCompare(String(a.createdAt||""))});
@@ -1626,7 +1656,7 @@ function loadChats(storeName){
      (u===null?'<span class="chat-badge">未读未知</span>':u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
      '<div class="chat-row-summary">'+esc(summary)+'</div></button>';
    }).join("")+'</div>':'<div'+panelAttrs+' class="chat-empty">该分类暂无会话</div>';
-   box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> '+(r.j.total==null?'总数未知':('共 '+esc(r.j.total)+' 个'))+'（只读，已加载 '+items.length+' 个'+(r.j.truncated?'，分页未翻完，未显示全部':'，已加载全部')+(r.j.shapeUnknown?'，响应形状未识别':'')+'）</div>'+tabsHtml+listHtml; /* next79 C4a 客服截断披露 */
+   box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> '+(r.j.total==null?'总数未知':('共 '+esc(r.j.total)+' 个'))+'（只读，已加载 '+items.length+' 个'+(r.j.truncated?'，分页未翻完，未显示全部':r.j.total==null?'，总数未知，未核实是否全部':'，已加载全部')+(r.j.shapeUnknown||!itemsOk83?'，响应形状未识别，会话列表未知，未核实':'')+'）</div>'+tabsHtml+(itemsOk83?listHtml:'<div class="chat-empty">会话列表未知，未核实是否暂无</div>'); /* next79 C4a 客服截断披露；next81 C5a total 未知不称已加载全部 */
    var tabs=Array.prototype.slice.call(box.querySelectorAll("button[data-chat-cat]"));
    tabs.forEach(function(tb,idx){
     tb.onclick=function(){
@@ -1663,8 +1693,10 @@ function loadChats(storeName){
    .then(function(rr){
     if(hSeq!==chatsSeq)return;
     if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList(true)};return}
-    var ms=rr.j.items||[];
-    var histNote79='已加载 '+ms.length+' 条消息'+(rr.j.truncated?'，分页未翻完，未显示全部':'，已加载全部')+(rr.j.total==null?'（总数未知）':('（共 '+rr.j.total+' 条）'))+(rr.j.shapeUnknown?'，响应形状未识别':''); /* next79 C4a 消息截断披露 */
+    var msOk83=Array.isArray(rr.j.items); /* next83 C5e */
+    var ms=(msOk83?rr.j.items:[]).filter(function(x){return x&&typeof x==="object"});
+    var histNote81='已加载 '+ms.length+' 条消息'+(rr.j.truncated?'，分页未翻完，未显示全部':rr.j.total==null?'，总数未知，未核实是否全部':'，已加载全部')+(rr.j.total==null?'（总数未知，未核实是否全部）':('（共 '+rr.j.total+' 条）'))+(rr.j.shapeUnknown?'，响应形状未识别':''); /* next79 C4a 消息截断披露；next81 C5b total 未知不称已加载全部 */
+    var histNote79=histNote81;
     var renderBubbles=function(trs,note){
      var prevCb=box.querySelector(".chatbox");var stickBottom=!prevCb||(prevCb.scrollHeight-prevCb.scrollTop-prevCb.clientHeight<80);
      box.innerHTML='<div class="chat-detail-head"><button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button>'+
@@ -1676,7 +1708,7 @@ function loadChats(storeName){
        return '<div class="bubble'+(me?" me":"")+'"><div class="who">'+esc(authorZh(m.authorType))+'</div>'+
         '<div lang="ru">'+esc(m.text||"（非文本消息）")+'</div>'+
         (m.text?'<div class="tr"><span class="trlab">中文翻译</span><br>'+esc(tr||"翻译待接入")+'</div>':"")+'</div>'}).join("")+'</div>'
-       :'<div class="chat-empty">暂无消息</div>');
+       :(msOk83?'<div class="chat-empty">暂无消息</div>':'<div class="chat-empty">消息列表未知，未核实是否暂无</div>'));
      var backBtn=box.querySelector("button[data-chat-back]");
      if(backBtn)backBtn.onclick=function(){chatsSeq++;renderList(true)};
      if(stickBottom){var cb=box.querySelector(".chatbox");if(cb)cb.scrollTop=cb.scrollHeight}
@@ -1686,7 +1718,7 @@ function loadChats(storeName){
     if(texts.some(Boolean)){
      api("/api/v1/translate",{method:"POST",body:JSON.stringify({texts:texts})}).then(function(tr){
       if(hSeq!==chatsSeq)return;
-      renderBubbles(tr.j.translations||null,tr.j.ok?("翻译来源："+(tr.j.source||"机翻")):(tr.j.message||"中文翻译待接入"));
+      renderBubbles(Array.isArray(tr.j.translations)?tr.j.translations:null, /* next83 C5e translations 非数组不串译 */tr.j.ok?("翻译来源："+(tr.j.source||"机翻")):(tr.j.message||"中文翻译待接入"));
      }).catch(function(){if(hSeq===chatsSeq)renderBubbles(null,"中文翻译待接入（翻译服务连不上）")});
     }else renderBubbles(null,"");
    }).catch(function(){if(hSeq===chatsSeq)box.textContent="连不上服务，稍后刷新"})
@@ -1704,14 +1736,14 @@ function runSelfCheck(storeName){
  box.innerHTML='<span class="spinner" aria-hidden="true"></span> 自检中…';
  api("/api/v1/lotmi/self-check?store="+encodeURIComponent(storeName)).then(function(r){
   var j=r.j||{};
-  if(!j.checks){box.textContent=errZh(j.message)||"自检失败";return}
-  var parts=j.checks.map(function(c){
+  if(!Array.isArray(j.checks)){box.textContent=(errZh(j.message)||"自检失败")+"（检查项列表未知，响应形状未识别，未核实）";return} /* next83 C5f */
+  var parts=j.checks.filter(function(c){return c&&typeof c==="object"}).map(function(c){
    if(c.skipped)return c.name+": skipped";
    return c.name+": "+(c.ok?"200 OK":(c.status||"err")+(c.upstreamMessage?" ("+c.upstreamMessage+")":""));
   });
-  var rolesText="角色: "+((j.roles&&j.roles.length)?j.roles.join(", "):(j.rolesRecognized?"（上游未返回角色名）":"（响应形状未识别，不断言权限）"));
+  var rolesText="角色: "+((Array.isArray(j.roles)&&j.roles.length)?j.roles.join(", "):(j.rolesRecognized?"（上游未返回角色名）":"（响应形状未识别，角色未知，不断言权限）")); /* next83 C5f */
   var expText="到期时间: "+(j.expiresAt||"无");
-  var d=(j.checks.find(function(c){return c.diag})||{}).diag;
+  var d=(j.checks.find(function(c){return c&&typeof c==="object"&&c.diag})||{}).diag; /* next83 C5f */
   var diagText=d?[d.clientIdLast4?("Client-Id 末4位: "+d.clientIdLast4):"",d.apiKeyFp?("密钥指纹: "+d.apiKeyFp+(d.apiKeyLen?"（长 "+d.apiKeyLen+"）":"")):"",d.updatedAt?("凭证更新时间: "+d.updatedAt):""].filter(Boolean).join("；"):"";
   box.textContent=[storeNameZh(storeName)+" 凭证自检",parts.join(" | "),rolesText,expText,diagText].filter(Boolean).join("；");
  }).catch(function(e){box.textContent="请求失败："+errZh(e&&e.message)}).finally(function(){btns.forEach(function(b){b.disabled=false})});
@@ -1727,13 +1759,13 @@ function loadDiscount(storeName){
  api("/api/v1/lotmi/discount-tasks?store="+encodeURIComponent(storeName)+"&status=NEW&limit=50").then(function(r){
   if(seq!==discountSeq)return;
   if(!r.j.ok){box.textContent=r.j.message||"加载失败";return}
-  var items=r.j.items||[];
-  box.innerHTML="<b>"+storeNameZh(storeName)+"议价申请（待处理）</b> "+(r.j.total==null?"未知":esc(r.j.total))+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完":"")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next78 C7a discount */
+  var itemsOk82=Array.isArray(r.j.items);var items=itemsOk82?r.j.items:[];
+  box.innerHTML="<b>"+storeNameZh(storeName)+"议价申请（待处理）</b> "+(itemsOk82?"":"（议价列表未知，响应形状未识别，未核实）")+(r.j.total==null?"未知":esc(r.j.total))+" 条（只读，已加载 "+items.length+" 条"+(r.j.truncated?"，分页未翻完，未显示全部":r.j.total==null?"，总数未知，未核实是否全部":"，已加载全部")+(r.j.shapeUnknown?"，响应形状未识别":"")+"）"+ /* next78 C7a discount；next81 C5d */
    (items.length?items.map(function(x){
     return '<div><span class="tag">'+esc(statusZh(x.status))+'</span><b>'+esc(x.offerId||x.name||x.taskId||"—")+'</b>'+
      ' · 现价 '+moneyCny(x.price,x.currency)+' → 申请 '+moneyCny(x.requestedPrice,x.currency)+
      (x.quantity?' ×'+esc(x.quantity):"")+'</div>'}).join("")
-    :"<div>暂无待处理议价申请</div>");
+    :(itemsOk82?"<div>暂无待处理议价申请</div>":"<div>议价列表未知，未核实是否暂无</div>"));
  }).catch(function(err){if(seq===discountSeq)box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})
  .finally(function(){if(seq===discountSeq)btns.forEach(function(b){b.disabled=false})})}
 document.querySelectorAll("button[data-discount-store]").forEach(function(b){
@@ -1750,6 +1782,7 @@ function loadProfit(storeName){
   if(seq!==profitSeq)return;
   if(!r.j.ok&&!(r.j.rows||[]).length){box.textContent=r.j.message||"加载失败";return}
   var respStore=r.j.store||storeName;
+  var totalsUnknown82=!Array.isArray(r.j.totals),rowsUnknown82=!Array.isArray(r.j.rows);
   var totals=(Array.isArray(r.j.totals)?r.j.totals:[]).map(function(t){return "净额 "+moneyCny(t.net,t.currency)+
    "（收入 "+moneyCny(t.income,t.currency)+" / 费用 "+moneyCny(t.expenses,t.currency)+"）"}).join("、");
   var rows=Array.isArray(r.j.rows)?r.j.rows:[];
@@ -1764,7 +1797,7 @@ function loadProfit(storeName){
     var bs=(Array.isArray(row.byCurrency)?row.byCurrency:[]).map(function(b){return "净额 "+moneyCny(b.net,b.currency)+
      " · 收入 "+moneyCny(b.income,b.currency)+" · 费用 "+moneyCny(b.expenses,b.currency)+" · 应计 "+esc(fmtNum(b.count))+" 条"}).join("；");
     return '<div><span class="tag">'+esc(row.date||"—")+'</span>'+(bs||"无应计")+"</div>"}).join("")
-    :"<div>近7天暂无应计</div>")+
+    :(rowsUnknown82?"<div>利润数据未知（响应形状未识别），未核实是否暂无应计</div>":"<div>近7天暂无应计</div>"))+(totalsUnknown82?"<div>合计未知（响应形状未识别），未核实</div>":"")+
    (errs.length?'<div>未查到：'+errs.map(function(e){
      return esc(e.date||"—")+" "+esc(e.message||"")}).join("；")+"</div>":"");
   box.querySelectorAll(".chart .col").forEach(function(el){el.style.height=el.getAttribute("data-h")+"px"});
@@ -2599,6 +2632,234 @@ function renderMediaPanel(){
  if(st.driveFileId&&st.sample&&st.sample.driveFileId
    &&st.driveFileId!==st.sample.driveFileId)
   fcFailDetail72.push("顶层与 sample driveFileId 冲突");
+ /* next88 W2 fcFail88：rejected/needsRegen 与维度对象形
+    expected/actual 矛盾同显未通过，不渲染全绿 */
+ var fcFail88=Boolean(fc.rejected===true||fc.needsRegen===true);
+ Object.keys(dims).forEach(function(k88){var d88=dims[k88];
+  if(!d88||typeof d88!=="object")return;
+  if(d88.rejected===true||d88.needsRegen===true)fcFail88=true;
+  var stable88=function(v88){if(Array.isArray(v88))
+    return "["+v88.map(stable88).join(",")+"]";
+   if(v88&&typeof v88==="object")return "{"
+    +Object.keys(v88).sort().map(function(kk88){
+      return JSON.stringify(kk88)+":"+stable88(v88[kk88])}).join(",")+"}";
+   return JSON.stringify(v88)};
+  if(d88.expected!==undefined&&d88.actual!==undefined
+    &&stable88(d88.expected)!==stable88(d88.actual))fcFail88=true});
+ if(fcFail88)fcFailDetail72.push("fidelity rejected/needsRegen/对象形矛盾(next88)");
+ /* next89 W2 fcFail89：维度 failed/mismatch/differs、note 对象形、
+    difference/differences/issues 对象形、顶层 failed/mismatch、
+    grade D/F 同显未通过，不渲染全绿 */
+ var fcFail89=Boolean(fc.failed===true||fc.mismatch===true
+  ||(typeof fc.grade==="string"
+    &&["d","f","不合格","fail","failed"].indexOf(
+      fc.grade.trim().toLowerCase())>=0)
+  ||["differences","issues"].some(function(k89){
+    var v89=fc[k89];return v89!==undefined&&v89!==null&&v89!==""
+      &&!(Array.isArray(v89)&&!v89.length)
+      &&!(typeof v89==="object"&&!Array.isArray(v89)
+        &&!Object.keys(v89).length)}));
+ Object.keys(dims).forEach(function(k89){var d89=dims[k89];
+  if(!d89||typeof d89!=="object")return;
+  if(["failed","mismatch","hasMismatch","differs","inconsistent"]
+      .some(function(kk89){return d89[kk89]===true||d89[kk89]===1
+        ||(typeof d89[kk89]==="string"
+          &&["true","1","yes"].indexOf(
+            d89[kk89].trim().toLowerCase())>=0)}))fcFail89=true;
+  var note89=typeof d89.note==="string"?d89.note
+    :(d89.note&&typeof d89.note==="object"
+      ?String(d89.note.text||d89.note.message||d89.note.desc||""):"");
+  if(/不一致|不相符|颜色不同|形状不同|图案不同|位置不同|大小不同|数量不同|方向不同|朝向不同|对不上|不一样|有出入|未通过|不通过|偏差|有差异|不符/
+      .test(note89.replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无差异|没有差异/g,"")))
+    fcFail89=true;
+  if(["difference","deviation","discrepancy"].some(function(kk89){
+      var v89=d89[kk89];return v89&&typeof v89==="object"
+        &&!Array.isArray(v89)&&Object.keys(v89).length>0}))
+    fcFail89=true});
+ if(fcFail89)fcFailDetail72.push("fidelity failed/mismatch/note对象/differences对象/grade 失败槽(next89)");
+ /* next90 W2 fcFail90：顶层/维度 divergent/defect/needsFix、note 通用
+    不同/色差、grade 变体、discrepancy 对象形同显未通过 */
+ var fcFail90=Boolean(["differs","inconsistent","nonconforming","hasMismatch","divergent","hasDifferences","notMatched","unmatched","partial","defect","needsFix","requiresRegen"].some(function(k90){return fc[k90]===true||fc[k90]===1||(typeof fc[k90]==="string"&&["true","1","yes"].indexOf(fc[k90].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["d","f","e","不合格","不合格品","差","poor","fail","failed"].indexOf(fc.grade.trim().toLowerCase().replace(/[+-]$/,""))>=0)
+  ||["discrepancy","deviation","defect","difference"].some(function(k90){var v90=fc[k90];return v90!==undefined&&v90!==null&&v90!==""&&!(Array.isArray(v90)&&!v90.length)&&!(typeof v90==="object"&&!Array.isArray(v90)&&!Object.keys(v90).length)})
+  ||["note","summary","comment","remark"].some(function(k90){return typeof fc[k90]==="string"&&/不一致|不相符|不同|色差|偏色|有区别|对不上|不一样|未通过|偏差|不符/.test(fc[k90].replace(/无不一致|没有不一致|无不同|没有不同|无偏差|没有偏差|无色差|没有色差|无区别|没有区别/g,""))}));
+ Object.keys(dims).forEach(function(k90){var d90=dims[k90];
+  if(!d90||typeof d90!=="object")return;
+  if(["divergent","hasDifferences","notMatched","unmatched","partial","defect","hasDefect","flawed","incorrect","wrong","needsFix","requiresRegen","regen","deviated","nonConforming","isDifferent","different","changed","altered","inaccurate","unfaithful","notIdentical","notSame","nonconforming"].some(function(kk90){return d90[kk90]===true||d90[kk90]===1||(typeof d90[kk90]==="string"&&["true","1","yes"].indexOf(d90[kk90].trim().toLowerCase())>=0)}))fcFail90=true;
+  var note90=typeof d90.note==="string"?d90.note:(d90.note&&typeof d90.note==="object"?String(d90.note.text||d90.note.message||d90.note.desc||""):"");
+  if(/材质不同|纹理不同|印花不同|比例不同|尺寸不同|细节不同|颜色变了|图案变了|色差|偏色|有区别|走样|变形/.test(note90.replace(/无色差|没有色差|无区别|没有区别|不变形|无变形/g,"")))fcFail90=true;
+  if(typeof d90.grade==="string"&&["d","f","e","不合格","不合格品","差","poor"].indexOf(d90.grade.trim().toLowerCase().replace(/[+-]$/,""))>=0)fcFail90=true;
+  if(["deviationCount","mismatchCount","failedCount","defectCount"].some(function(kk90){return typeof d90[kk90]==="number"&&d90[kk90]>0}))fcFail90=true});
+ if(fcFail90)fcFailDetail72.push("fidelity divergent/defect/note通用不同/grade变体 失败槽(next90)");
+ /* next90 W3 fcAlias90：样张哈希/ref 别名与 sample 记录冲突同显未通过 */
+ var fcAlias90=false;
+ ["sha256Hash","sampleHash","contentDigest","imageHash","fileHash","hashValue"].forEach(function(k90){
+  var v90=st.sample&&st.sample[k90];
+  if(v90!==undefined&&v90!==null&&v90!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v90).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias90=true});
+ ["generatedUrl","outputImageUrl","sampleImageUrl","previewImageUrl","generatedImageUrl","resultImageUrl","finalImageUrl"].forEach(function(k90){
+  var v90=st.sample&&st.sample[k90];
+  if(typeof v90==="string"&&v90.trim()){
+   if(srcUrls.some(function(u90){return canon74(u90)===canon74(v90)})
+     ||(sampleUrl&&canon74(v90)!==canon74(sampleUrl)))fcAlias90=true}});
+ if(fcAlias90)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next90)");
+ /* next91 W2 fcFail91：顶层/维度 mismatched/defective/needsRework、
+    note 不对/扭曲、grade 不及格、问题计数同显未通过 */
+ var fcFail91=Boolean(["mismatched","hasIssue","hasIssues","hasProblem","defective","distorted","nonCompliant","needsRework","redo","regenerate","fixRequired","glitch","faulty","damaged","warped"].some(function(k91){return fc[k91]===true||fc[k91]===1||(typeof fc[k91]==="string"&&["true","1","yes"].indexOf(fc[k91].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["不及格","劣","极差","很差","bad","terrible","awful"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["issue","problem","fault","anomaly","concern","warning","alert","flag","redFlag"].some(function(k91){var v91=fc[k91];return v91!==undefined&&v91!==null&&v91!==""&&!(Array.isArray(v91)&&!v91.length)&&!(typeof v91==="object"&&!Array.isArray(v91)&&!Object.keys(v91).length)})
+  ||["issueCount","problemCount","faultCount","warningCount"].some(function(k91){return typeof fc[k91]==="number"&&fc[k91]>0})
+  ||["note","summary","comment","remark"].some(function(k91){return typeof fc[k91]==="string"&&/不对|扭曲|颠倒|镜像/.test(fc[k91].replace(/无不对|没有不对|没有扭曲|无扭曲|不扭曲/g,""))}));
+ Object.keys(dims).forEach(function(k91){var d91=dims[k91];
+  if(!d91||typeof d91!=="object")return;
+  if(["mismatched","notMatching","noMatch","hasIssue","hasProblem","faulty","defective","damaged","distorted","warped","offSpec","nonCompliant","needsRework","redo","regenerate","fixRequired","glitch"].some(function(kk91){return d91[kk91]===true||d91[kk91]===1||(typeof d91[kk91]==="string"&&["true","1","yes"].indexOf(d91[kk91].trim().toLowerCase())>=0)}))fcFail91=true;
+  var note91=typeof d91.note==="string"?d91.note:(d91.note&&typeof d91.note==="object"?String(d91.note.text||d91.note.message||d91.note.desc||""):"");
+  if(/不对|错了|缺了一块|对不齐|不贴合|偏[红蓝绿黄紫黑白灰粉]|发黄|褪色|模糊不清|拉伸|压扁|扭曲|歪了|比例失调|偏大|偏小|移位|偏移|颠倒|镜像|翻转/.test(note91.replace(/无不对|没有不对|没有扭曲|无扭曲|不扭曲|没有颠倒|无颠倒/g,"")))fcFail91=true;
+  if(typeof d91.grade==="string"&&["不及格","劣","极差","很差","bad","terrible","awful"].indexOf(d91.grade.trim().toLowerCase())>=0)fcFail91=true;
+  if(["issueCount","problemCount","faultCount","warningCount"].some(function(kk91){return typeof d91[kk91]==="number"&&d91[kk91]>0}))fcFail91=true});
+ if(fcFail91)fcFailDetail72.push("fidelity mismatched/defective/note不对/grade不及格 失败槽(next91)");
+ /* next91 W3 fcAlias91：样张哈希/ref 别名新槽与 sample 记录冲突同显未通过 */
+ var fcAlias91=false;
+ ["sha256_digest","contentSha256","imageSha256","sampleSha256","fileSha256","digestSha256","sha_256","checksumSha256"].forEach(function(k91){
+  var v91=st.sample&&st.sample[k91];
+  if(v91!==undefined&&v91!==null&&v91!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v91).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias91=true});
+ ["generatedImage","outputImage","resultImage","finalImage","sampleImage","previewImage","imageRef","sampleRef","assetRef","fileRef","mediaRef","picture","photo","thumbnail","cover","fileLink","imageLink","sampleLink"].forEach(function(k91){
+  var v91=st.sample&&st.sample[k91];
+  if(typeof v91==="string"&&v91.trim()){
+   if(srcUrls.some(function(u91){return canon74(u91)===canon74(v91)})
+     ||(sampleUrl&&canon74(v91)!==canon74(sampleUrl)))fcAlias91=true}});
+ if(fcAlias91)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next91)");
+ /* next92 W2 fcFail92：顶层/维度 corrupted/blurry/cropped、note 缺角/重影、grade 极劣、损坏计数同显未通过 */
+ var fcFail92=Boolean(["corrupted","garbled","pixelated","blurry","outOfFocus","overexposed","cropped","truncated","incomplete","missingParts","extraParts","duplicated","hasArtifacts","watermarked"].some(function(k92){return fc[k92]===true||fc[k92]===1||(typeof fc[k92]==="string"&&["true","1","yes"].indexOf(fc[k92].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["极劣","最差","差劲","糟糕","dreadful","horrible","atrocious"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["corruption","blur","crop","truncation","artifact"].some(function(k92){var v92=fc[k92];return v92!==undefined&&v92!==null&&v92!==""&&!(Array.isArray(v92)&&!v92.length)&&!(typeof v92==="object"&&!Array.isArray(v92)&&!Object.keys(v92).length)})
+  ||["corruptionCount","blurCount","cropCount","garbleCount"].some(function(k92){return typeof fc[k92]==="number"&&fc[k92]>0})
+  ||["note","summary","comment","remark"].some(function(k92){return typeof fc[k92]==="string"&&/缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印/.test(fc[k92].replace(/无缺角|没有缺角|无重影|没有重影/g,""))}));
+ Object.keys(dims).forEach(function(k92){var d92=dims[k92];
+  if(!d92||typeof d92!=="object")return;
+  if(["corrupted","garbled","pixelated","blurry","outOfFocus","overexposed","cropped","truncated","incomplete","missingParts","extraParts","duplicated","hasArtifacts","watermarked"].some(function(kk92){return d92[kk92]===true||d92[kk92]===1||(typeof d92[kk92]==="string"&&["true","1","yes"].indexOf(d92[kk92].trim().toLowerCase())>=0)}))fcFail92=true;
+  var note92=typeof d92.note==="string"?d92.note:(d92.note&&typeof d92.note==="object"?String(d92.note.text||d92.note.message||d92.note.desc||""):"");
+  if(/缺角|重影|锯齿|马赛克|过曝|欠曝|裁切|截断|不完整|残缺|破损|污渍|水印|发虚|不清晰|噪点|断裂|开裂/.test(note92.replace(/无缺角|没有缺角|无重影|没有重影/g,"")))fcFail92=true;
+  if(typeof d92.grade==="string"&&["极劣","最差","差劲","糟糕","dreadful","horrible","atrocious"].indexOf(d92.grade.trim().toLowerCase())>=0)fcFail92=true;
+  if(["corruptionCount","blurCount","cropCount","garbleCount"].some(function(kk92){return typeof d92[kk92]==="number"&&d92[kk92]>0}))fcFail92=true});
+ if(fcFail92)fcFailDetail72.push("fidelity corrupted/blurry/note缺角/grade极劣 失败槽(next92)");
+ /* next92 W3 fcAlias92：样张 md5/sha1 哈希与 ref 别名新槽冲突同显未通过 */
+ var fcAlias92=false;
+ ["sampleMd5","contentMd5","fileMd5","imageMd5","md5Hash","sampleSha1","contentSha1","fileSha1","sha1Hash"].forEach(function(k92){
+  var v92=st.sample&&st.sample[k92];
+  if(v92!==undefined&&v92!==null&&v92!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v92).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias92=true});
+ ["outputRef","generatedRef","resultRef","finalRef","previewRef","output_url","generated_url","result_url","final_url"].forEach(function(k92){
+  var v92=st.sample&&st.sample[k92];
+  if(typeof v92==="string"&&v92.trim()){
+   if(srcUrls.some(function(u92){return canon74(u92)===canon74(v92)})
+     ||(sampleUrl&&canon74(v92)!==canon74(sampleUrl)))fcAlias92=true}});
+ if(fcAlias92)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next92)");
+ /* next93 W2 fcFail93：顶层/维度 smeared/ghosting/banding、note 涂抹/拖影、grade 不堪入目、涂抹计数同显未通过 */
+ var fcFail93=Boolean(["smeared","ghosting","halo","fringing","banding","posterized","aliased","blocky","grainy","noisy","speckled","smudged","washedOut","faded","discolored","lowContrast","lowResolution"].some(function(k93){return fc[k93]===true||fc[k93]===1||(typeof fc[k93]==="string"&&["true","1","yes"].indexOf(fc[k93].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["不堪入目","惨不忍睹","一塌糊涂","烂透了","abysmal","appalling","ghastly","deplorable"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["smear","ghostingDetail","haloDetail","bandingDetail","grain","speckle","streak","discoloration"].some(function(k93){var v93=fc[k93];return v93!==undefined&&v93!==null&&v93!==""&&!(Array.isArray(v93)&&!v93.length)&&!(typeof v93==="object"&&!Array.isArray(v93)&&!Object.keys(v93).length)})
+  ||["smearCount","ghostCount","haloCount","bandingCount"].some(function(k93){return typeof fc[k93]==="number"&&fc[k93]>0})
+  ||["note","summary","comment","remark"].some(function(k93){return typeof fc[k93]==="string"&&/涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|低对比|低分辨率/.test(fc[k93].replace(/无涂抹|没有涂抹|无拖影|没有拖影/g,""))}));
+ Object.keys(dims).forEach(function(k93){var d93=dims[k93];
+  if(!d93||typeof d93!=="object")return;
+  if(["smeared","ghosting","halo","fringing","banding","posterized","aliased","blocky","grainy","noisy","speckled","smudged","washedOut","faded","discolored","lowContrast","lowResolution"].some(function(kk93){return d93[kk93]===true||d93[kk93]===1||(typeof d93[kk93]==="string"&&["true","1","yes"].indexOf(d93[kk93].trim().toLowerCase())>=0)}))fcFail93=true;
+  var note93=typeof d93.note==="string"?d93.note:(d93.note&&typeof d93.note==="object"?String(d93.note.text||d93.note.message||d93.note.desc||""):"");
+  if(/涂抹|拖影|光晕|色边|色带|颗粒|斑驳|晕染|发白|过饱和|欠饱和|低对比|低分辨率|块状感|雪花点|条纹状|阶梯感/.test(note93.replace(/无涂抹|没有涂抹|无拖影|没有拖影/g,"")))fcFail93=true;
+  if(typeof d93.grade==="string"&&["不堪入目","惨不忍睹","一塌糊涂","烂透了","abysmal","appalling","ghastly","deplorable"].indexOf(d93.grade.trim().toLowerCase())>=0)fcFail93=true;
+  if(["smearCount","ghostCount","haloCount","bandingCount"].some(function(kk93){return typeof d93[kk93]==="number"&&d93[kk93]>0}))fcFail93=true});
+ if(fcFail93)fcFailDetail72.push("fidelity smeared/ghosting/note涂抹/grade不堪入目 失败槽(next93)");
+ /* next93 W3 fcAlias93：样张 sha512/blake2 哈希与 ref 别名新槽冲突同显未通过 */
+ var fcAlias93=false;
+ ["sampleSha512","contentSha512","fileSha512","imageSha512","sha512Hash","sampleBlake2","contentBlake2","blake2Hash","sampleEtag","etagHash"].forEach(function(k93){
+  var v93=st.sample&&st.sample[k93];
+  if(v93!==undefined&&v93!==null&&v93!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v93).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias93=true});
+ ["renderRef","canvasRef","pictureRef","photoRef","thumbnailRef","coverRef","image_url","sample_url","picture_url","photo_url","thumbnail_url","cover_url","render_url","canvas_url"].forEach(function(k93){
+  var v93=st.sample&&st.sample[k93];
+  if(typeof v93==="string"&&v93.trim()){
+   if(srcUrls.some(function(u93){return canon74(u93)===canon74(v93)})
+     ||(sampleUrl&&canon74(v93)!==canon74(sampleUrl)))fcAlias93=true}});
+ if(fcAlias93)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next93)");
+ /* next94 W2 fcFail94：顶层/维度 blurred/moire/pixelation、note 虚焦/抖动、grade 目不忍睹、抖动计数同显未通过 */
+ var fcFail94=Boolean(["blurred","unfocused","shaky","motionBlur","chromaticAberration","moire","pixelation","mosaic","stretched","deformed","melted","fused","extraLimb","textGarbled","illegible","croppedOut"].some(function(k94){return fc[k94]===true||fc[k94]===1||(typeof fc[k94]==="string"&&["true","1","yes"].indexOf(fc[k94].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["目不忍睹","糟糕透顶","差劲透顶","无可救药","horrendous","shocking"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["motionBlurDetail","moireDetail","pixelationDetail","mosaicDetail","deformation","meltDetail","garbleDetail"].some(function(k94){var v94=fc[k94];return v94!==undefined&&v94!==null&&v94!==""&&!(Array.isArray(v94)&&!v94.length)&&!(typeof v94==="object"&&!Array.isArray(v94)&&!Object.keys(v94).length)})
+  ||["shakeCount","moireCount","pixelationCount","mosaicCount"].some(function(k94){return typeof fc[k94]==="number"&&fc[k94]>0})
+  ||["note","summary","comment","remark"].some(function(k94){return typeof fc[k94]==="string"&&/虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失/.test(fc[k94].replace(/无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动/g,""))}));
+ Object.keys(dims).forEach(function(k94){var d94=dims[k94];
+  if(!d94||typeof d94!=="object")return;
+  if(["blurred","unfocused","shaky","motionBlur","chromaticAberration","moire","pixelation","mosaic","stretched","deformed","melted","fused","extraLimb","textGarbled","illegible","croppedOut"].some(function(kk94){return d94[kk94]===true||d94[kk94]===1||(typeof d94[kk94]==="string"&&["true","1","yes"].indexOf(d94[kk94].trim().toLowerCase())>=0)}))fcFail94=true;
+  var note94=typeof d94.note==="string"?d94.note:(d94.note&&typeof d94.note==="object"?String(d94.note.text||d94.note.message||d94.note.desc||""):"");
+  if(/虚焦|失焦|抖动|色散|紫边|摩尔纹|融化|多指|文字乱码|看不清|被裁掉|主体缺失|肢体多余/.test(note94.replace(/无虚焦|没有虚焦|无失焦|没有失焦|无抖动|没有抖动/g,"")))fcFail94=true;
+  if(typeof d94.grade==="string"&&["目不忍睹","糟糕透顶","差劲透顶","无可救药","horrendous","shocking"].indexOf(d94.grade.trim().toLowerCase())>=0)fcFail94=true;
+  if(["shakeCount","moireCount","pixelationCount","mosaicCount"].some(function(kk94){return typeof d94[kk94]==="number"&&d94[kk94]>0}))fcFail94=true});
+ if(fcFail94)fcFailDetail72.push("fidelity blurred/moire/note虚焦/grade目不忍睹 失败槽(next94)");
+ /* next94 W3 fcAlias94：样张 crc32/digest/checksum 哈希与 ref 别名新槽冲突同显未通过 */
+ var fcAlias94=false;
+ ["sampleCrc32","crc32Hash","sampleDigest","fileDigest","imageDigest","digestHash","sampleChecksum","contentChecksum","checksumHash"].forEach(function(k94){
+  var v94=st.sample&&st.sample[k94];
+  if(v94!==undefined&&v94!==null&&v94!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v94).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias94=true});
+ ["snapshotRef","frameRef","stillRef","posterRef","bannerRef","snapshot_url","frame_url","still_url","poster_url","banner_url"].forEach(function(k94){
+  var v94=st.sample&&st.sample[k94];
+  if(typeof v94==="string"&&v94.trim()){
+   if(srcUrls.some(function(u94){return canon74(u94)===canon74(v94)})
+     ||(sampleUrl&&canon74(v94)!==canon74(sampleUrl)))fcAlias94=true}});
+ if(fcAlias94)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next94)");
+ /* next95 W2 fcFail95：顶层/维度 blownHighlights/colorCast/vignetting、note 高光溢出/暗角、grade 惨绝人寰、高光剪切计数同显未通过 */
+ var fcFail95=Boolean(["blownHighlights","crushedBlacks","colorCast","whiteBalanceOff","desaturated","haloing","doubleImage","lensFlare","vignetting","chromaticNoise","hotPixels","deadPixels","rollingShutter","barrelDistortion","highlightClipping","colorShift"].some(function(k95){return fc[k95]===true||fc[k95]===1||(typeof fc[k95]==="string"&&["true","1","yes"].indexOf(fc[k95].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["惨绝人寰","一无是处","烂到家","极其糟糕","catastrophic","disastrous","calamitous","ruinous"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["blownHighlightDetail","colorCastDetail","flareDetail","vignetteDetail","geometryDetail","noisePixelDetail"].some(function(k95){var v95=fc[k95];return v95!==undefined&&v95!==null&&v95!==""&&!(Array.isArray(v95)&&!v95.length)&&!(typeof v95==="object"&&!Array.isArray(v95)&&!Object.keys(v95).length)})
+  ||["highlightClipCount","shadowClipCount","colorCastCount","hotPixelCount"].some(function(k95){return typeof fc[k95]==="number"&&fc[k95]>0})
+  ||["note","summary","comment","remark"].some(function(k95){return typeof fc[k95]==="string"&&/高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移/.test(fc[k95].replace(/无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影/g,""))}));
+ Object.keys(dims).forEach(function(k95){var d95=dims[k95];
+  if(!d95||typeof d95!=="object")return;
+  if(["blownHighlights","crushedBlacks","colorCast","whiteBalanceOff","desaturated","haloing","doubleImage","lensFlare","vignetting","chromaticNoise","hotPixels","deadPixels","rollingShutter","barrelDistortion","highlightClipping","colorShift"].some(function(kk95){return d95[kk95]===true||d95[kk95]===1||(typeof d95[kk95]==="string"&&["true","1","yes"].indexOf(d95[kk95].trim().toLowerCase())>=0)}))fcFail95=true;
+  var note95=typeof d95.note==="string"?d95.note:(d95.note&&typeof d95.note==="object"?String(d95.note.text||d95.note.message||d95.note.desc||""):"");
+  if(/高光溢出|暗部死黑|白平衡偏|色温偏|坏点|热噪|暗角|眩光|鬼影|桶形畸变|枕形畸变|梯形畸变|透视畸变|果冻效应|色阶断层|色相偏移|曝光溢出|彩噪|渐晕/.test(note95.replace(/无高光溢出|没有高光溢出|无暗角|没有暗角|无坏点|没有坏点|无眩光|没有眩光|无鬼影|没有鬼影/g,"")))fcFail95=true;
+  if(typeof d95.grade==="string"&&["惨绝人寰","一无是处","烂到家","极其糟糕","catastrophic","disastrous","calamitous","ruinous"].indexOf(d95.grade.trim().toLowerCase())>=0)fcFail95=true;
+  if(["highlightClipCount","shadowClipCount","colorCastCount","hotPixelCount"].some(function(kk95){return typeof d95[kk95]==="number"&&d95[kk95]>0}))fcFail95=true});
+ if(fcFail95)fcFailDetail72.push("fidelity blownHighlights/colorCast/note高光溢出/grade惨绝人寰 失败槽(next95)");
+ /* next95 W3 fcAlias95：样张 fingerprint/value 哈希与 hero/gallery ref 别名新槽冲突同显未通过 */
+ var fcAlias95=false;
+ ["fingerprintHash","imageFingerprint","contentFingerprint","fileFingerprint","sampleHashValue","digestValue","checksumValue","contentDigestValue"].forEach(function(k95){
+  var v95=st.sample&&st.sample[k95];
+  if(v95!==undefined&&v95!==null&&v95!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v95).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias95=true});
+ ["heroRef","preview_url","hero_url","main_image_url","galleryRef","carouselRef","detailRef","listingRef","gallery_url","carousel_url"].forEach(function(k95){
+  var v95=st.sample&&st.sample[k95];
+  if(typeof v95==="string"&&v95.trim()){
+   if(srcUrls.some(function(u95){return canon74(u95)===canon74(v95)})
+     ||(sampleUrl&&canon74(v95)!==canon74(sampleUrl)))fcAlias95=true}});
+ if(fcAlias95)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next95)");
+ /* next96 W2 fcFail96：顶层/维度 posterization/colorBanding/cameraShake、note 色调分离/油画感、grade 令人发指、色调分离计数同显未通过 */
+ var fcFail96=Boolean(["posterization","solarization","lensDistortion","cameraShake","overSharpened","blockiness","colorBanding","falseColor","clippedHighlights","clippedShadows","tonalBanding","interlacing","scanLines","plasticSkin","waxySkin","textureLoss"].some(function(k96){return fc[k96]===true||fc[k96]===1||(typeof fc[k96]==="string"&&["true","1","yes"].indexOf(fc[k96].trim().toLowerCase())>=0)})
+  ||(typeof fc.grade==="string"&&["令人发指","目不忍视","惨绝","gruesome","hideous","repulsive","revolting"].indexOf(fc.grade.trim().toLowerCase())>=0)
+  ||["artifactDetail","posterizationDetail","solarizationDetail","shakeDetail","blockinessDetail","falseColorDetail"].some(function(k96){var v96=fc[k96];return v96!==undefined&&v96!==null&&v96!==""&&!(Array.isArray(v96)&&!v96.length)&&!(typeof v96==="object"&&!Array.isArray(v96)&&!Object.keys(v96).length)})
+  ||["aliasingCount","posterizationCount","solarizationCount","shakeCount"].some(function(k96){return typeof fc[k96]==="number"&&fc[k96]>0})
+  ||["note","summary","comment","remark"].some(function(k96){return typeof fc[k96]==="string"&&/色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线/.test(fc[k96].replace(/无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g,""))}));
+ Object.keys(dims).forEach(function(k96){var d96=dims[k96];
+  if(!d96||typeof d96!=="object")return;
+  if(["posterization","solarization","lensDistortion","cameraShake","overSharpened","blockiness","colorBanding","falseColor","clippedHighlights","clippedShadows","tonalBanding","interlacing","scanLines","plasticSkin","waxySkin","textureLoss"].some(function(kk96){return d96[kk96]===true||d96[kk96]===1||(typeof d96[kk96]==="string"&&["true","1","yes"].indexOf(d96[kk96].trim().toLowerCase())>=0)}))fcFail96=true;
+  var note96=typeof d96.note==="string"?d96.note:(d96.note&&typeof d96.note==="object"?String(d96.note.text||d96.note.message||d96.note.desc||""):"");
+  if(/色调分离|运动模糊|压缩伪影|像素化|过度锐化|色彩断层|油画感|塑料感|蜡像感|假人感|扫描线|隔行条纹|网纹干扰|彩虹纹|明暗断层|纹理丢失|细节丢失/.test(note96.replace(/无色调分离|没有色调分离|无油画感|没有油画感|无塑料感|没有塑料感|无运动模糊|没有运动模糊|无压缩伪影|没有压缩伪影/g,"")))fcFail96=true;
+  if(typeof d96.grade==="string"&&["令人发指","目不忍视","惨绝","gruesome","hideous","repulsive","revolting"].indexOf(d96.grade.trim().toLowerCase())>=0)fcFail96=true;
+  if(["aliasingCount","posterizationCount","solarizationCount","shakeCount"].some(function(kk96){return typeof d96[kk96]==="number"&&d96[kk96]>0}))fcFail96=true});
+ if(fcFail96)fcFailDetail72.push("fidelity posterization/colorBanding/note色调分离/grade令人发指 失败槽(next96)");
+ /* next96 W3 fcAlias96：样张 hashDigest/value 哈希与 thumb/display ref 别名新槽冲突同显未通过 */
+ var fcAlias96=false;
+ ["hashDigest","contentHashValue","imageHashValue","fileHashValue","fingerprintValue"].forEach(function(k96){
+  var v96=st.sample&&st.sample[k96];
+  if(v96!==undefined&&v96!==null&&v96!==""&&st.sample&&st.sample.sampleContentHash
+    &&String(v96).trim().toLowerCase()!==String(st.sample.sampleContentHash).trim().toLowerCase())fcAlias96=true});
+ ["thumbRef","displayRef","showcaseRef","cover_image_url","thumb_url","display_url","showcase_url","heroImageRef","mainRef","primaryRef"].forEach(function(k96){
+  var v96=st.sample&&st.sample[k96];
+  if(typeof v96==="string"&&v96.trim()){
+   if(srcUrls.some(function(u96){return canon74(u96)===canon74(v96)})
+     ||(sampleUrl&&canon74(v96)!==canon74(sampleUrl)))fcAlias96=true}});
+ if(fcAlias96)fcFailDetail72.push("sample 哈希/ref 别名身份冲突(next96)");
  var fcFail71=fc.passed!==true||(fcStatus71&&fcStatus71!=="passed")
    ||fcFailDetail72.length>0
    ||Object.keys(dims).some(function(k71){return dims[k71]&&dims[k71].matched===false});
@@ -3218,12 +3479,14 @@ var presetsSeq=0;
 function loadPresets(){var seq=++presetsSeq;api("/api/v1/listing-templates").then(function(r){if(seq!==presetsSeq)return;
  var box=$("presetList");if(!box)return;
  if(!r||!r.j||!r.j.ok){box.textContent=(r&&r.j&&r.j.message)||"预设加载失败";return}
- box.innerHTML=(r.j.templates||[]).length?r.j.templates.map(function(t){
+ var templatesOk83=Array.isArray(r.j.templates); /* next83 C5j templates 非数组明示未知 */
+ var templates83=(templatesOk83?r.j.templates:[]).filter(function(t){return t&&typeof t==="object"});
+ box.innerHTML=templates83.length?templates83.map(function(t){
   return "<div>"+esc(t.name)+" · "+storeNameZh(t.store||"new")+" · 仓库 "+esc(t.warehouseId||"默认")+
    " · 库存 "+esc(t.stock||"默认")+" · "+(t.priceMultiplier?"倍率 "+esc(t.priceMultiplier):
    (t.profitRate==null?"利润率未配置":"利润率 "+esc(Math.round(t.profitRate*100))+"%"))+
    " · 前缀 "+esc(t.offerPrefix||"默认")+" · 水印"+(t.watermarkEnabled===false?"关":"开")+"</div>"}).join("")
-  :"暂无预设（预设仅存档参考，不套用到口头链）"}).catch(function(err){if(seq!==presetsSeq)return;var m=(err&&err.message)||"预设加载失败，请稍后重试";var box=$("presetList");if(box)box.textContent=m;msg(m,true)})}
+  :(templatesOk83?"暂无预设（预设仅存档参考，不套用到口头链）":"预设列表未知（响应形状未识别），未核实是否暂无")}).catch(function(err){if(seq!==presetsSeq)return;var m=(err&&err.message)||"预设加载失败，请稍后重试";var box=$("presetList");if(box)box.textContent=m;msg(m,true)})}
 if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
  var btn=$("presetSaveBtn");if(btn.disabled)return;
  var name=$("presetName").value.trim();if(!name){msg("先填预设名");return}
@@ -3246,10 +3509,14 @@ function loadAiSettings(){if(currentRole!=="superadmin")return;
  var seq=++aiSettingsSeq;
  api("/api/v1/admin/ai-settings").then(function(r){if(seq!==aiSettingsSeq)return;var el=$("aiStatus");
   if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"AI 设置加载失败";if(el)el.textContent=m;msg(m,true);return}
-  var aiOther56=r.j.ai.ownerMismatch59===true||r.j.ai.ownerMismatch===true||(r.j.ai.updatedBy&&currentUser&&r.j.ai.updatedBy!==currentUser); /* next63 C3 */
-  if(el)el.textContent=r.j.ai.message+" · 模型 "+r.j.ai.model
-   +(r.j.ai.updatedBy?" · 配置者 "+r.j.ai.updatedBy
-     +(aiOther56?"（非本人，保存/清除已禁用）":""):(aiOther56?" · 配置者另一超管（非本人，保存/清除已禁用）":""));
+  var ai83=r.j.ai&&typeof r.j.ai==="object"&&!Array.isArray(r.j.ai)?r.j.ai:null; /* next83 C5k ai 子对象缺失明示未知 */
+  if(!ai83){if(el)el.textContent="AI 设置未知（响应形状未识别），未核实，保存/清除已禁用";
+   ["aiSaveBtn","aiClearBtn","aiKey","aiModel"].forEach(function(id56){
+    var n56=$(id56);if(n56)n56.disabled=true});return}
+  var aiOther56=ai83.ownerMismatch59===true||ai83.ownerMismatch===true||(ai83.updatedBy&&currentUser&&!credEq86(ai83.updatedBy,currentUser))||(ai83.configured===true&&!ai83.updatedBy)||ai83.authorized===false||ai83.status==="credential_owner_mismatch"||ai83.status==="credential_owner_unknown"||ai83.errorCode==="credential_owner_mismatch"||ai83.errorCode==="credential_owner_unknown"||(ai83.configured!==undefined&&typeof ai83.configured!=="boolean")||credOther87(ai83)||credStatus87(ai83)||(ai83.authorized!==undefined&&typeof ai83.authorized!=="boolean")||(ai83.ownerMismatch!==undefined&&typeof ai83.ownerMismatch!=="boolean"); /* next63 C3；next85 C5；next86 C5；next87 C5 owner 别名/status 归一/非布尔 authorized+ownerMismatch 同禁用 */
+  if(el)el.textContent=(ai83.message||"AI 设置未知")+" · 模型 "+(aiOther56?"未知":(ai83.model||"未知"))
+   +(ai83.updatedBy&&!aiOther56?" · 配置者 "+ai83.updatedBy
+     :(aiOther56?" · 配置者另一超管（非本人，保存/清除已禁用）":"")); /* next86 C5 非本人不展示模型/配置者 */
   ["aiSaveBtn","aiClearBtn","aiKey","aiModel"].forEach(function(id56){
    var n56=$(id56);if(n56)n56.disabled=Boolean(aiOther56)});})
  .catch(function(err){if(seq!==aiSettingsSeq)return;var el=$("aiStatus"),m=(err&&err.message)||"AI 设置连不上服务，稍后刷新";if(el)el.textContent=m;msg(m,true)})}
