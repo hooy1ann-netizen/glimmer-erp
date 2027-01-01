@@ -587,7 +587,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="meta" id="creditRecords"><span class="spinner" aria-hidden="true"></span> 额度记录加载中…</div>
 <hr class="divider">
 <h2>MCP 凭证 · 给小胖娃儿连接</h2>
-<p>点生成后复制凭证，填到聊天里的安全页（不要贴聊天正文）。凭证只显示一次，重新生成旧的仍可用至过期。</p>
+<p>点生成后复制凭证，填到聊天里的安全页（不要贴聊天正文）。凭证只显示一次，重新生成后旧凭证立即失效，须把新凭证更新到安全页。</p>
 <div class="row"><button id="genMcpBtn">生成 MCP 凭证</button><button id="mcpGateBtn" class="ghost">真提交门禁：加载中</button></div>
 <div class="codeout" id="mcpOut"><span id="mcpTokenText" class="placeholder">生成后凭证显示在这里，只显示一次</span><button id="copyMcpBtn" class="ghost" disabled>复制凭证</button></div>
 <div class="meta" id="mcpMeta">加载中…</div>
@@ -1016,6 +1016,7 @@ if($("changePasswordBtn"))$("changePasswordBtn").onclick=async function(){
   msg((r.j&&r.j.message)||"",!(r.j&&r.j.ok))}});
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
+/*ADMIN49-START*/
 var adminSeq=0;
 function loadMcp(){if(currentRole!=="superadmin")return;api("/api/v1/admin/mcp-credential").then(function(r){if(!r.j.ok)return;$("mcpMeta").textContent=(r.j.hasToken?"已生成凭证（"+fmtDay(r.j.createdAt)+"）":"尚未生成凭证")+" · 真提交门禁"+(r.j.submitEnabled?"已打开":"关闭（默认）");$("mcpGateBtn").textContent=r.j.submitEnabled?"关闭真提交门禁":"打开真提交门禁";$("mcpGateBtn").dataset.enabled=r.j.submitEnabled?"1":""}).catch(function(){})}
 document.addEventListener("click",function(e){if(e.target.id==="genMcpBtn"){e.target.disabled=true;api("/api/v1/admin/mcp-credential",{method:"POST",body:"{}"}).then(function(r){e.target.disabled=false;if(!r.j.ok){msg(r.j.message||"生成失败",true);return}$("mcpTokenText").textContent=r.j.sessionToken;$("mcpTokenText").className="";$("copyMcpBtn").disabled=false;msg(r.j.message);loadMcp()}).catch(function(err){e.target.disabled=false;msg((err&&err.message)||"连不上服务",true)})}
@@ -1117,6 +1118,7 @@ function loadOnlineProducts(storeName){
     box.textContent=(err&&err.message)||err||"连不上服务，稍后刷新"})}
 document.querySelectorAll("button[data-online-store]").forEach(function(b){
  b.onclick=function(){loadOnlineProducts(b.getAttribute("data-online-store"))}});
+/*ADMIN49-END*/
 function storeNameZh(n){return n==="new"?"口袋里的纽扣":"TimeLife Gear"}
 var FX_RUB_CNY=10.4;
 function cnyOf(v,cur){if(v===null||v===undefined)return null;if(typeof v==="string"){if(!v.trim())return null}else if(typeof v!=="number")return null;var n=Number(v);if(!isFinite(n))return null;cur=String(cur||"").trim().toUpperCase();if((cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")&&Math.abs(n)>1e15)return null;if(cur==="CNY"||cur==="RMB"||cur==="¥"||cur===""||cur==="?")return n;if(cur==="RUB"||cur==="₽"){var r=n/FX_RUB_CNY;return Math.abs(r)>1e15?null:r}return null}
@@ -1141,6 +1143,7 @@ function positionZh(v){return{"top-right":"右上","top-left":"左上","bottom-r
 function levelZh(v){return{good:"良好",fair:"一般",poor:"较差",excellent:"优秀",healthy:"健康",warning:"需注意",danger:"风险"}[String(v||"").toLowerCase()]||"—"}
 function kindZh(v){return{listing:"上架",batch:"批量上架",schedule:"定时上架",single:"单品上架",oral:"口头上架"}[String(v||"").toLowerCase()]||"上架记录"}
 
+/*ADMIN49-START*/
 var ordersSeq=0;
 function loadOrders(storeName){
  var box=$("ordersResult");if(!box)return;
@@ -1604,6 +1607,7 @@ function loadProfit(storeName){
  .finally(function(){if(seq===profitSeq)btns.forEach(function(b){b.disabled=false})})}
 document.querySelectorAll("button[data-profit-store]").forEach(function(b){
  b.onclick=function(){loadProfit(b.getAttribute("data-profit-store"))}});
+/*ADMIN49-END*/
 var opsConfigCache=null,offerStoreSel="old";
 function renderOpsConfig(){
  var sel=$("offerStore");if(sel&&sel.value!==offerStoreSel)sel.value=offerStoreSel;
@@ -1788,6 +1792,7 @@ $("oglSaveBtn").onclick=function(){
    if(!cfg||($("offerPrefix").value.trim()===cfg.prefix&&$("offerDateFormat").value===cfg.dateFormat&&$("offerSeparator").value===cfg.separator&&Number($("offerSeqDigits").value)===cfg.seqDigits&&Number($("offerNextSeq").value)===cfg.nextSeq))loadOpsConfig()}
   else{var m=r.j.message||"保存失败";var oglChanged=false;try{oglChanged=oglSaveKey()!==oglSnapshot}catch(_){}if(oglChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存组包任务";msg(m,true);if($("oglList"))$("oglList").textContent=m}})
  .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";if(oglSaveKey()!==oglSnapshot){var g="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存组包任务";$("oglList").textContent=g;msg(g,true);return}$("oglList").textContent=m;msg(m,true)})};
+/*ADMIN49-START*/
 function genInvite(){var btn=$("genInviteBtn");if(btn.disabled)return;btn.disabled=true;
  var days=Number($("inviteDays").value)||7;var genInviteKey=function(){return String(Number($("inviteDays").value)||7)};var inviteSnapshot=genInviteKey();
  api("/api/v1/admin/invite-codes",{method:"POST",body:JSON.stringify({expiresDays:days})})
@@ -1795,6 +1800,7 @@ function genInvite(){var btn=$("genInviteBtn");if(btn.disabled)return;btn.disabl
   $("inviteCodeText").textContent=r.j.inviteCode;$("inviteCodeText").className="";$("copyInviteBtn").disabled=false;
   msg(genInviteKey()!==inviteSnapshot?"输入已改，刚才生成的验证码有效期是 "+days+" 天，只显示这一次，请复制发给注册的人":"验证码已生成，只显示这一次，请复制发给注册的人");loadAdmin()})
  .catch(function(err){btn.disabled=false;msg((err&&err.message)||err||"连不上服务，稍后再试")})}
+/*ADMIN49-END*/
 function safeUrl(u){u=String(u||"").trim();return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:"#"}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function platformLabel(p){return{"1688":"1688","pdd":"拼多多","taobao":"淘宝","tmall":"天猫","other":"其他"}[p]||String(p||"其他")}
@@ -2198,10 +2204,14 @@ function renderMediaPanel(){
  var pv=$("samplePreview"),btn=$("approveSampleBtn"),rbtn=$("rejectSampleBtn");
  var st=it&&it.imageState||{};
  var sampleUrl=st.sampleUrl||(st.sample&&st.sample.sampleUrl)||"";
+ var driveFileId=st.driveFileId||(st.sample&&st.sample.driveFileId)||"";
+ var sampleRef=sampleUrl||(driveFileId?"drive:"+driveFileId:"");
+ var sampleHash=st.sampleContentHash||(st.sample&&st.sample.sampleContentHash)||"";
+ var sampleImg=sampleUrl||(driveFileId?"https://drive.google.com/uc?export=view&id="+encodeURIComponent(driveFileId):"");
  var srcIsReal=Boolean(Array.isArray(st.sourceImages)&&st.sourceImages.length);
  var srcUrls=(srcIsReal?st.sourceImages:(Array.isArray(it&&it.images)?it.images:[]))
    .filter(function(u){return typeof u==="string"&&u});
- var pending=Boolean(sampleUrl&&st.status==="sample_ready"&&st.sampleApproved!==true); /* next45 已驳回不判 pending */
+ var pending=Boolean(sampleRef&&st.status==="sample_ready"&&st.sampleApproved!==true); /* next49 drive 型样张同样待批 */
  var fc=st.lastFidelityCheck||st.fidelityCheck||{};
  var dims=fc.dimensions&&typeof fc.dimensions==="object"?fc.dimensions:{};
  var dimNames={shape:"形状",color:"颜色",accessoryCount:"配件数量",targetPattern:"标靶图案"};
@@ -2216,9 +2226,10 @@ function renderMediaPanel(){
    ?'<span>'+(srcIsReal?'待批样张与全部源图（'+srcUrls.length+' 张）并排核对：'
        :'待批样张与商品图（非采集源图，'+srcUrls.length+' 张）并排核对——采集源图缺失，请谨慎批图：')+'</span><br>'
      +srcUrls.map(function(u,i){return '<img alt="'+(srcIsReal?'源图':'商品图')+(i+1)+'" src="'+esc(u)+'" style="max-width:220px">'}).join("")
-     +'<img alt="待批样张 sampleUrl" src="'+esc(sampleUrl)+'" style="max-width:220px">'
+     +'<img alt="待批样张" src="'+esc(sampleImg)+'" style="max-width:220px">'
+     +(sampleHash?'<br><span>样张内容哈希 '+esc(sampleHash.slice(0,12))+'…（批准时带回核对）</span>':"")
      +'<br><span>'+esc(dimHtml)+'</span><br><span>'+esc(fidelityNote)+'</span>'
-   :"暂无待批样张（无 sampleUrl 或已批）";
+   :"暂无待批样张（无样张或已批）";
  if(btn)btn.disabled=!pending;
  if(rbtn)rbtn.disabled=!pending}
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
@@ -2226,26 +2237,34 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
  /* next47 先捕获所见样张再刷新；刷新后已换图则中止重核，不批未见图 */
  var seenItem=allItems.filter(function(x){return x.id===mediaItemId})[0];
- var shownUrl=seenItem&&seenItem.imageState&&(seenItem.imageState.sampleUrl
-   ||(seenItem.imageState.sample&&seenItem.imageState.sample.sampleUrl))||"";
- if(!shownUrl){box.textContent="当前无待批样张";return}
- if(!window.confirm("批准当前所见样张？\n"+shownUrl+"\n批准后将按此样张批量出图。"))return;
+ var shownSt=seenItem&&seenItem.imageState||{};
+ var shownUrl=shownSt.sampleUrl||(shownSt.sample&&shownSt.sample.sampleUrl)||"";
+ var shownDrive=shownSt.driveFileId||(shownSt.sample&&shownSt.sample.driveFileId)||"";
+ var shownRef=shownUrl||(shownDrive?"drive:"+shownDrive:"");
+ var shownHash=shownSt.sampleContentHash||(shownSt.sample&&shownSt.sample.sampleContentHash)||"";
+ if(!shownRef){box.textContent="当前无待批样张";return}
+ if(!window.confirm("批准当前所见样张？\n"+shownRef+(shownHash?"\n内容哈希 "+shownHash.slice(0,12)+"…":"")+"\n批准后将按此样张批量出图。"))return;
  try{
   await load();renderMediaPanel();
   var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
-  var freshUrl=it&&it.imageState&&(it.imageState.sampleUrl
-    ||(it.imageState.sample&&it.imageState.sample.sampleUrl))||"";
-  if(freshUrl!==shownUrl){box.textContent="样张已更新（与所见不一致），已中止批准，请重新核对后再批";return}
+  var freshSt=it&&it.imageState||{};
+  var freshRef=(freshSt.sampleUrl||(freshSt.sample&&freshSt.sample.sampleUrl)||"")
+    ||(((freshSt.driveFileId||(freshSt.sample&&freshSt.sample.driveFileId)||""))
+      ?"drive:"+(freshSt.driveFileId||freshSt.sample.driveFileId):"");
+  if(freshRef!==shownRef){box.textContent="样张已更新（与所见不一致），已中止批准，请重新核对后再批";return}
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
   var ready=tasks.filter(function(x){return x.status==="sample_ready"});
-  var matched=shownUrl?ready.filter(function(x){
-    return ((x.sample&&x.sample.sampleUrl)||x.sampleUrl)===shownUrl}):ready;
+  var matched=ready.filter(function(x){
+    var r=((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
+      ||(((x.sample&&x.sample.driveFileId)||x.driveFileId)
+        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"");
+    return r===shownRef});
   if(!matched.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
   var approvedN=0,approveErr="",remainingPending=null,itemSampleApproved=null;
   for(var i=0;i<matched.length;i++){
     var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
-      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleUrl:shownUrl,sampleUrl:shownUrl})});
+      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleRef:shownRef,expectedSampleUrl:shownUrl||undefined,sampleUrl:shownUrl||undefined,expectedSampleContentHash:((matched[i].sample&&matched[i].sample.sampleContentHash)||shownHash)||undefined})});
     if(!ar.j||ar.j.ok===false){approveErr=(ar.j&&ar.j.message)||"批准失败";break}
     if(typeof ar.j.remainingPending==="number")remainingPending=ar.j.remainingPending;
     if(typeof ar.j.itemSampleApproved==="boolean")itemSampleApproved=ar.j.itemSampleApproved;
@@ -2260,23 +2279,30 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
 if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
  var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
  var seenItem2=allItems.filter(function(x){return x.id===mediaItemId})[0];
- var shown2=seenItem2&&seenItem2.imageState&&(seenItem2.imageState.sampleUrl
-   ||(seenItem2.imageState.sample&&seenItem2.imageState.sample.sampleUrl))||"";
+ var shownSt2=seenItem2&&seenItem2.imageState||{};
+ var shown2=(shownSt2.sampleUrl||(shownSt2.sample&&shownSt2.sample.sampleUrl)||"")
+   ||(((shownSt2.driveFileId||(shownSt2.sample&&shownSt2.sample.driveFileId)||""))
+     ?"drive:"+(shownSt2.driveFileId||shownSt2.sample.driveFileId):"");
+ var shownHash2=shownSt2.sampleContentHash||(shownSt2.sample&&shownSt2.sample.sampleContentHash)||"";
  if(!window.confirm("驳回当前所见待批样张？\n"+shown2+"\n驳回后须重新生图呈交。"))return;
  try{
   await load();renderMediaPanel();
   var it2=allItems.filter(function(x){return x.id===mediaItemId})[0];
-  var fresh2=it2&&it2.imageState&&(it2.imageState.sampleUrl
-    ||(it2.imageState.sample&&it2.imageState.sample.sampleUrl))||"";
+  var freshSt2=it2&&it2.imageState||{};
+  var fresh2=(freshSt2.sampleUrl||(freshSt2.sample&&freshSt2.sample.sampleUrl)||"")
+    ||(((freshSt2.driveFileId||(freshSt2.sample&&freshSt2.sample.driveFileId)||""))
+      ?"drive:"+(freshSt2.driveFileId||freshSt2.sample.driveFileId):"");
   if(shown2&&fresh2!==shown2){box.textContent="样张已更新（与所见不一致），已中止驳回，请重新核对";return}
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
-  var ready2=tasks.filter(function(x){return x.status==="sample_ready"
-    &&(!shown2||((x.sample&&x.sample.sampleUrl)||x.sampleUrl)===shown2)});
+  var ready2=tasks.filter(function(x){var r=((x.sample&&x.sample.sampleUrl)||x.sampleUrl||"")
+      ||(((x.sample&&x.sample.driveFileId)||x.driveFileId)
+        ?"drive:"+((x.sample&&x.sample.driveFileId)||x.driveFileId):"");
+    return x.status==="sample_ready"&&r===shown2});
   if(!ready2.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
   for(var i=0;i<ready2.length;i++){
     var rr=await api("/api/v1/image-jobs/"+encodeURIComponent(ready2[i].taskId)+"/reject",
-      {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleUrl:shown2})});
+      {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleRef:shown2,expectedSampleContentHash:((ready2[i].sample&&ready2[i].sample.sampleContentHash)||shownHash2)||undefined})});
     if(!rr.j||rr.j.ok===false)throw new Error((rr.j&&rr.j.message)||"驳回失败")}
   box.textContent="样张已驳回（"+ready2.length+" 个任务），等待重新生图呈交";load();
  }catch(e){box.textContent="驳回失败："+((e&&e.message)||e)}
@@ -2481,7 +2507,9 @@ if($("query"))$("query").onclick=function(){if(requireLoaded())render()};
 if($("reset"))$("reset").onclick=function(){$("search").value="";$("platform").value="";if(loaded)render()};
 
 if($("genInviteBtn"))$("genInviteBtn").onclick=genInvite;
+/*ADMIN49-START*/
 if($("refreshAdminBtn"))$("refreshAdminBtn").onclick=loadAdmin;
+/*ADMIN49-END*/
 if($("copyInviteBtn"))$("copyInviteBtn").onclick=function(){var t=$("inviteCodeText").textContent;
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){msg("验证码已复制")},function(){msg("复制失败，请手动选中复制")});
  else msg("请手动选中验证码复制")};
@@ -2537,6 +2565,7 @@ if($("presetSaveBtn"))$("presetSaveBtn").onclick=function(){
   .then(function(r){btn.disabled=false;if(!r||!r.j||!r.j.ok){var m=(r&&r.j&&r.j.message)||"预设保存失败";var presetChanged=false;try{presetChanged=presetSaveKey()!==saveKey}catch(_){}if(presetChanged)m="输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设";msg(m,true);return}if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本，请重新保存预设",true);loadPresets();return}msg(r.j.message||"预设已保存");loadPresets()})
   .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"预设保存失败，请稍后重试";if(presetSaveKey()!==saveKey){msg("输入已改，刚才保存的是改动前版本（"+m+"），请核对并重新保存预设",true);return}msg(m,true)})};
 /* AI 设置：DeepSeek 密钥加密存服务端，不回显；未配置聊天上架用规则模板 */
+/*ADMIN49-START*/
 var aiSettingsSeq=0;
 function loadAiSettings(){if(currentRole!=="superadmin")return;
  var seq=++aiSettingsSeq;
@@ -2563,6 +2592,7 @@ if($("aiClearBtn"))$("aiClearBtn").onclick=async function(){
   .then(function(r){btn.disabled=false;var changed=aiClearSnap()!==aiClearSnapshot;if(!r.j.ok){var m=r.j.message||"清除失败";if(changed){msg("清除失败，输入已改（"+m+"），请核对后重试",true);return}msg(m,true);return}if(changed){msg("密钥已清除，但输入已改，请核对后重新保存 AI 设置",true);loadAiSettings();return}msg(r.j.message||"已清除");loadAiSettings()})
   .catch(function(err){btn.disabled=false;var m=(err&&err.message)||"连不上服务，稍后再试";if($("aiKey")&&$("aiModel")&&aiClearSnap()!==aiClearSnapshot){msg("清除失败，输入已改（"+m+"），请核对后重试",true);return}msg(m,true)})};
 
+/*ADMIN49-END*/
 </script>
 <script>
 /* 企鹅骨架重排 2026-12-20：经营总览独立 + 智能上架/订单履约/店铺中心/定价利润/辅助工具；
