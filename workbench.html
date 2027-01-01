@@ -706,7 +706,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 </div>
 
 <div class="meta" id="stampWarning" role="alert" style="display:none"></div>
-<div class="panel" id="presetPanel">
+<div class="panel is-hidden" id="presetPanel">
 <h2>上架配置预设</h2>
 <p>预设口径明示：口头上架链的店铺以聊天指定为准、仓库走该店捷达仓默认、库存默认 100、定价按税后净¥25定版；下方预设仓库/库存/利润率/倍率不套用到口头链（仅存档参考），货号前缀/简介后缀/水印以服务端规则为准。上架直接在聊天里告诉小胖娃儿。</p>
 <div class="row"><input id="presetName" maxlength="80" placeholder="预设名，如：口袋里的纽扣童装" aria-label="预设名" class="f-1-180">
@@ -740,7 +740,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 <div class="row"><select id="mediaItem" aria-label="选择采集箱商品" class="f-1-320"><option value="">登录并加载采集箱后选择商品</option></select></div>
 <div class="meta" id="mediaSummary">未选择商品</div>
 <div class="meta" id="samplePreview">暂无待批样张</div>
-<div class="row"><button class="ghost" id="approveSampleBtn" type="button" disabled data-sample-approved="sampleApproved">批准样张</button></div>
+<div class="row"><button class="ghost" id="approveSampleBtn" type="button" disabled data-sample-approved="sampleApproved">批准样张</button><button class="ghost" id="rejectSampleBtn" type="button" disabled>驳回样张</button></div>
 <div class="meta" id="approveSampleResult"></div>
 </div>
 </main>
@@ -983,6 +983,7 @@ function showAuth(){var w=$("authWho");if(w)w.classList.toggle("is-hidden",!curr
  var f=$("authForm");if(f)f.classList.toggle("is-hidden",Boolean(currentUser));
  if(currentUser)$("whoName").textContent=currentUser+(currentRole==="superadmin"?"（超管）":"");conn(Boolean(currentUser));
  var ap=$("adminPanel");if(ap)ap.classList.toggle("is-hidden",currentRole!=="superadmin");
+ var pp=$("presetPanel");if(pp)pp.classList.toggle("is-hidden",currentRole!=="superadmin");
  if(currentRole==="superadmin"){loadAdmin();loadMcp();loadCreditRecords();loadLotmiStores();loadOpsConfig();loadAiSettings();loadPresets()}}
 function fmtDay(iso){var d=new Date(iso||"");if(isNaN(d.getTime()))return"—";
  function p(n){return(n<10?"0":"")+n}return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
@@ -2237,22 +2238,36 @@ function renderMediaPanel(){
  sel.value=mediaItemId;
  var it=allItems.filter(function(x){return x.id===mediaItemId})[0];
  box.innerHTML=it?mediaSummaryHtml(it):"未选择商品";
- var pv=$("samplePreview"),btn=$("approveSampleBtn");
+ var pv=$("samplePreview"),btn=$("approveSampleBtn"),rbtn=$("rejectSampleBtn");
  var st=it&&it.imageState||{};
  var sampleUrl=st.sampleUrl||(st.sample&&st.sample.sampleUrl)||"";
- var srcUrl=(Array.isArray(st.sourceImages)&&st.sourceImages[0])
-   ||(Array.isArray(it&&it.images)&&it.images[0])||"";
+ var srcUrls=(Array.isArray(st.sourceImages)&&st.sourceImages.length
+   ?st.sourceImages:(Array.isArray(it&&it.images)?it.images:[]))
+   .filter(function(u){return typeof u==="string"&&u});
  var pending=Boolean(sampleUrl&&st.status==="sample_ready"&&st.sampleApproved!==true); /* next45 已驳回不判 pending */
+ var fc=st.lastFidelityCheck||st.fidelityCheck||{};
+ var dims=fc.dimensions&&typeof fc.dimensions==="object"?fc.dimensions:{};
+ var dimNames={shape:"形状",color:"颜色",accessoryCount:"配件数量",targetPattern:"标靶图案"};
+ var dimHtml=Object.keys(dimNames).map(function(k){
+   var d=dims[k];return dimNames[k]+"："+(d&&d.matched===true?"一致（调用方自报）"
+     :d&&d.matched===false?"不一致":"未核对")}).join(" · ");
+ var fidelityNote=(st.fidelitySelfAsserted===true||fc.selfAsserted===true
+   ||fc.fidelitySelfAsserted===true)
+   ?"fidelity 为调用方自报核对（fidelitySelfAsserted，服务端未做视觉比对），请本人并排核对后再批"
+   :"fidelity 来源未明示/未核对，请本人并排核对后再批";
  if(pv)pv.innerHTML=pending
-   ?'<span>待批样张与源图并排核对：</span><br>'
-     +(srcUrl?'<img alt="源图" src="'+esc(srcUrl)+'" style="max-width:220px">':"")
+   ?'<span>待批样张与全部源图（'+srcUrls.length+' 张）并排核对：</span><br>'
+     +srcUrls.map(function(u,i){return '<img alt="源图'+(i+1)+'" src="'+esc(u)+'" style="max-width:220px">'}).join("")
      +'<img alt="待批样张 sampleUrl" src="'+esc(sampleUrl)+'" style="max-width:220px">'
+     +'<br><span>'+esc(dimHtml)+'</span><br><span>'+esc(fidelityNote)+'</span>'
    :"暂无待批样张（无 sampleUrl 或已批）";
- if(btn)btn.disabled=!pending}
+ if(btn)btn.disabled=!pending;
+ if(rbtn)rbtn.disabled=!pending}
 if($("mediaItem"))$("mediaItem").addEventListener("change",function(){mediaItemId=$("mediaItem").value;renderMediaPanel()});
 if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
  var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
  try{
+  await load();renderMediaPanel();
   var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
   var tasks=(r&&r.j&&r.j.tasks)||[];
   /* next45 批准对象=预览所见样张：按 sampleUrl 匹配全部待批任务逐个批，不盲批首个 */
@@ -2265,10 +2280,30 @@ if($("approveSampleBtn"))$("approveSampleBtn").onclick=async function(){
   if(!matched.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
   for(var i=0;i<matched.length;i++){
     var ar=await api("/api/v1/image-jobs/"+encodeURIComponent(matched[i].taskId)+"/approve",
-      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张"})});
+      {method:"POST",body:JSON.stringify({actorType:"user",sampleApproved:true,approvalText:"批准样张",expectedSampleUrl:shownUrl,sampleUrl:shownUrl})});
     if(!ar.j||ar.j.ok===false)throw new Error((ar.j&&ar.j.message)||"批准失败")}
   box.textContent="样张已批准（"+matched.length+" 个任务）";load();
  }catch(e){box.textContent="批准失败："+((e&&e.message)||e)}
+};
+if($("rejectSampleBtn"))$("rejectSampleBtn").onclick=async function(){
+ var box=$("approveSampleResult");if(!mediaItemId){box.textContent="先选择商品";return}
+ if(!window.confirm("驳回当前待批样张？驳回后须重新生图呈交。"))return;
+ try{
+  await load();renderMediaPanel();
+  var r=await api("/api/v1/inbox/"+encodeURIComponent(mediaItemId)+"/image-jobs");
+  var tasks=(r&&r.j&&r.j.tasks)||[];
+  var it2=allItems.filter(function(x){return x.id===mediaItemId})[0];
+  var shown2=it2&&it2.imageState&&(it2.imageState.sampleUrl
+    ||(it2.imageState.sample&&it2.imageState.sample.sampleUrl))||"";
+  var ready2=tasks.filter(function(x){return x.status==="sample_ready"
+    &&(!shown2||((x.sample&&x.sample.sampleUrl)||x.sampleUrl)===shown2)});
+  if(!ready2.length){box.textContent="当前无与预览一致的待批样张（请刷新后核对）";return}
+  for(var i=0;i<ready2.length;i++){
+    var rr=await api("/api/v1/image-jobs/"+encodeURIComponent(ready2[i].taskId)+"/reject",
+      {method:"POST",body:JSON.stringify({rejectReason:"用户驳回样张",expectedSampleUrl:shown2})});
+    if(!rr.j||rr.j.ok===false)throw new Error((rr.j&&rr.j.message)||"驳回失败")}
+  box.textContent="样张已驳回（"+ready2.length+" 个任务），等待重新生图呈交";load();
+ }catch(e){box.textContent="驳回失败："+((e&&e.message)||e)}
 };
 fetch("/health").then(function(r){return r.json()}).then(function(h){
  var w=$("stampWarning");if(!w)return;
@@ -2394,10 +2429,10 @@ function filteredItems(){
   var hay=[it.title,it.shop,it.platform,platformLabel(it.platform),it.note,it.specs,sourceId(it)].join(" ").toLowerCase();
   return hay.indexOf(q)>=0})}
 var inboxSeq=0;
-function load(){if(!currentUser){msg("先登录");return}
+function load(){if(!currentUser){msg("先登录");return Promise.resolve()}
  var seq=++inboxSeq;
  msg("同步中…");
- api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
+ return api("/api/v1/inbox").then(function(r){if(seq!==inboxSeq)return;if(!r.j.ok){if(r.status===401){currentUser=null;showAuth()}conn(false);msg(r.j.message||"加载失败");return}
   conn(true);loaded=true;allItems=r.j.items||[];lastTableNotice=r.j.lastTableNotice||null;lastDedupeDrop=r.j.lastDedupeDrop||null;inboxMeta={hiddenCount:r.j.hiddenCount,metaError:r.j.metaError,hiddenUnknown:r.j.hiddenUnknown,deletedHiddenCount:r.j.deletedHiddenCount,deletedMetaError:r.j.deletedMetaError,deletedHiddenUnknown:r.j.deletedHiddenUnknown};
   var alive={};allItems.forEach(function(it){alive[it.id]=1});
   msg("已连接 · 共 "+r.j.total+" 件"
