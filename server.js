@@ -462,6 +462,7 @@ function normStore61(v){
   return t==="old"||t==="new"?t:""}
 /* next78 A1/A2/A6-A8 容器级 snake 双认、epoch 日期、共用失败行判定 */
 function epochMs78(v,maxFutureMs){
+  if(typeof v==="string"&&/^\s*\d+(\.\d+)?\s*$/.test(v))v=Number(v); /* next79 A4 */
   if(typeof v!=="number"||!Number.isFinite(v))return NaN;
   const max=Date.now()+(Number.isFinite(maxFutureMs)?maxFutureMs:300000);
   if(v>=1577836800000&&v<=max)return v;
@@ -479,11 +480,7 @@ function canonicalizeSub78(sub){
     if((typeof sub.claimId!=="string"||!sub.claimId.trim())
         &&typeof sub.claim_id==="string"&&sub.claim_id.trim())
       sub.claimId=sub.claim_id.trim();
-    const used78=new Set([...(Array.isArray(sub.usedClaimIds63)
-        ?sub.usedClaimIds63:[]),
-      ...(Array.isArray(sub.used_claim_ids)?sub.used_claim_ids
-        :typeof sub.used_claim_ids==="string"?[sub.used_claim_ids]:[])]
-      .filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()));
+    const used78=new Set(idList79([sub.usedClaimIds63,sub.used_claim_ids])); /* next79 A5 */
     if(used78.size)sub.usedClaimIds63=[...used78];
   }catch(_e){}
   return sub}
@@ -504,12 +501,8 @@ function mergeSub78(c,s){
         "priceWatch","price_watch","lastError","last_error"])
       if((c[k78]===undefined||c[k78]===null||c[k78]==="")
           &&s[k78]!==undefined)c[k78]=s[k78];
-    const used78=new Set([...(Array.isArray(c.usedClaimIds63)
-        ?c.usedClaimIds63:[]),
-      ...(Array.isArray(s.usedClaimIds63)?s.usedClaimIds63:[]),
-      ...(Array.isArray(s.used_claim_ids)?s.used_claim_ids
-        :typeof s.used_claim_ids==="string"?[s.used_claim_ids]:[])]
-      .filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()));
+    const used78=new Set(idList79([c.usedClaimIds63,c.used_claim_ids, /* next79 A5 */
+      s.usedClaimIds63,s.used_claim_ids]));
     for(const cid78 of[s.claimId,s.claim_id])
       if(typeof cid78==="string"&&cid78.trim()
           &&cid78.trim()!==c.claimId)used78.add(cid78.trim());
@@ -548,12 +541,8 @@ function tombsOf78(state){
   try{return arr78(state&&state.occupancyTombstones64,
     state&&state.occupancy_tombstones)}catch(_e){return[]}}
 function tombClaimIds78(t){
-  const out=[];
-  try{for(const v of[...(Array.isArray(t&&t.claimIds)?t.claimIds:[]),
-      ...(Array.isArray(t&&t.claim_ids)?t.claim_ids:[]),
-      t&&t.claimId,t&&t.claim_id])
-    if(typeof v==="string"&&v.trim())out.push(v.trim())}catch(_e){}
-  return out}
+  try{return idList79([t&&t.claimIds,t&&t.claim_ids,
+    t&&t.claimId,t&&t.claim_id,t&&t.claimID])}catch(_e){return[]}} /* next79 A5 */
 function failRow78(row){
   try{
     if(!row||typeof row!=="object"||Array.isArray(row))return false;
@@ -581,7 +570,37 @@ function failRow78(row){
       if(typeof v==="string"&&v.trim()
           &&!["ok","success","succeeded","0","200"]
             .includes(v.trim().toLowerCase()))return true}
+    if(boolFalse(row.is_updated)||boolFalse(row.isUpdated)
+        ||boolFalse(row.applied)||boolFalse(row.ok))return true; /* next79 A8 */
+    for(const v of[row.http_status,row.httpStatus,row.result_code,
+        row.resultCode,row.ret_code,row.retCode,row.code]){
+      if(v===undefined||v===null||v==="")continue;
+      if(v===true||failStr(v))return true;
+      const n=typeof v==="number"?v:(typeof v==="string"
+        &&/^\s*-?\d+(\.\d+)?\s*$/.test(v)?Number(v):NaN);
+      if(Number.isFinite(n)&&n!==0&&n!==200)return true}
     return false}catch(_e){return true}}
+/* next79 A1/A2/A5/A7 列表形态归一：逗号/分号/空白拼接、对象 map、
+   嵌套数组、数字货号同认（清洗/cross/墓碑/record 同源，防形态绕占号） */
+function offerList79(v,depth){
+  const out=[];const d=depth||0;if(d>4)return out;
+  const push79=x=>{if(typeof x==="string"){for(const p of x.split(/[,;|\s]+/))
+      if(p.trim())out.push(p.trim())}
+    else if(typeof x==="number"&&Number.isSafeInteger(x)&&x>0)out.push(String(x))
+    else if(Array.isArray(x))for(const y of x)out.push(...offerList79(y,d+1))
+    else if(x&&typeof x==="object")for(const y of Object.values(x))
+      out.push(...offerList79(y,d+1))};
+  push79(v);return [...new Set(out)]}
+function idList79(v){return offerList79(v)}
+function itemsList79(v){
+  if(Array.isArray(v))return v;
+  if(v&&typeof v==="object")return Object.values(v)
+    .filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+  return[]}
+function verifiedList79(ver){
+  if(!ver||typeof ver!=="object")return[];
+  return[...itemsList79(ver.verified),...itemsList79(ver.verified_live),
+    ...itemsList79(ver.verifiedLive)]}
 function draftOfferIds61(item){
   const out=[];const d=item&&typeof item==="object"?item.listingDraft:null;
   if(d&&typeof d==="object"){
@@ -715,7 +734,7 @@ function draftPriceDigest(draft){
   const imgArr=v=>(Array.isArray(v)?v:[]).map(x=>typeof x==="string"?x:str(x&&x.url)).filter(Boolean);
   const attrArr=v=>(Array.isArray(v)?v:[]).map(a=>[num(a&&a.id),
     str(a&&a.name), /* next68 A3 属性名同绑 digest */
-    str(a&&a.value),num(a&&a.dictionaryValueId),num(a&&(a.complexId??a.complex_id)),
+    str(a&&a.value),num(a&&a.dictionaryValueId),num(a&&a.dictionary_value_id),num(a&&(a.complexId??a.complex_id)), /* next79 A9 */
     (Array.isArray(a&&a.values)?a.values:[]).map(x=>str(x&&x.value)||str(x))]);
   const pkgOf=v=>{const pk=v&&typeof v==="object"?v:{};
     const js=x=>{try{return JSON.stringify(x??null)}catch(_e){return String(x??"")}};
@@ -769,6 +788,16 @@ function draftPriceDigest(draft){
      selected_colors:(Array.isArray(d.selected_colors)?d.selected_colors:[]).map(str),
      image_state:js67(d.image_state),asset_lifecycle:js67(d.asset_lifecycle),
      image_plan:js67(d.image_plan),
+     category_name:str(d.category_name),warehouse_name:str(d.warehouse_name), /* next79 A9 */
+     weight_g:num(d.weight_g),card_price:num(price.card_price),
+     net_weight_g:num(d.net_weight_g),product_dims_mm:js67(d.product_dims_mm),
+     package_type:str(d.package_type),weight_source:str(d.weight_source),
+     dims_source:str(d.dims_source),attribute_total:num(d.attribute_total),
+     evidence_status:str(d.evidence_status),
+     missing_required:js67(d.missing_required),
+     content_rating:js67(d.content_rating),
+     source_images:imgArr(d.source_images),
+     variant_images:js67(d.variant_images),
      package:pkgOf(d.package),attributes:attrArr(d.attributes),vars,
      schemaAttributeIds:(Array.isArray(d.schemaAttributeIds)?d.schemaAttributeIds:[]).map(num).sort((a,b)=>a-b),
      requiredAttributeIds:(Array.isArray(d.requiredAttributeIds)?d.requiredAttributeIds:[]).map(num).sort((a,b)=>a-b),
@@ -1579,30 +1608,23 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
   const occStatuses=["submitted","verified_live","unknown_pending_verify",
     "partial_failed","confirmed_absent","submitting"];
   const offersOf60=sub=>{
-    const out=[];
-    /* next76 A4 顶层单数 offerId/offer_id 与字符串形 offerIds 并入 */
-    if(Array.isArray(sub.offerIds))out.push(...sub.offerIds);
-    else if(typeof sub.offerIds==="string")out.push(sub.offerIds);
-    if(Array.isArray(sub.offer_ids))out.push(...sub.offer_ids); /* next78 A1 */
-    else if(typeof sub.offer_ids==="string")out.push(sub.offer_ids);
-    if(sub.offerId)out.push(sub.offerId);
-    if(sub.offer_id)out.push(sub.offer_id);
-    if(Array.isArray(sub.items))for(const x of sub.items)
-      if(x&&(x.offer_id||x.offerId))out.push(x.offer_id||x.offerId);
+    const out=offerList79([sub.offerIds,sub.offer_ids, /* next79 A1 */
+      sub.offerId,sub.offer_id,sub.offerID]);
+    for(const x of itemsList79(sub.items)) /* next79 A2 */
+      if(x&&(x.offer_id||x.offerId||x.offerID))out.push(x.offer_id||x.offerId||x.offerID);
     /* next72 A2/A9 verified 活卡货号+history 货号同进占号面
        （submission/record 同口径；占号态 verified 不论活行同认） */
     const occSt72=occStatuses.includes(normalizedSubmissionStatus(sub.status));
-    for(const x of(sub.verification&&Array.isArray(sub.verification.verified)
-        ?sub.verification.verified:[]))
+    for(const x of verifiedList79(sub.verification)) /* next79 A2 */
       if(x&&(x.offerId||x.offer_id)&&(occSt72
           ||(Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))))
         out.push(x.offerId||x.offer_id); /* next75 A5 snake verified */
-    for(const h of(Array.isArray(sub.history)?sub.history:[])){
-      if(h&&Array.isArray(h.offerIds))out.push(...h.offerIds);
-      if(h&&(h.offerId||h.offer_id))out.push(h.offerId||h.offer_id)} /* next75 A5 单数 */
+    for(const h of(Array.isArray(sub.history)?sub.history:[]))
+      out.push(...offerList79([h&&h.offerIds,h&&h.offer_ids, /* next79 A7 */
+        h&&h.offerId,h&&h.offer_id]));
     return out.map(x=>String(x||"").trim()).filter(Boolean)};
-  const liveItems61=sub=>Array.isArray(sub.items)&&sub.items.some(x=>x
-    &&(Number(x.product_id||x.productId)>0||Number(x.sku)>0));
+  const liveItems61=sub=>itemsList79(sub.items).some(x=>x /* next79 A2 */
+    &&(Number(x.product_id||x.productId||x.productID)>0||Number(x.sku)>0));
   for(const it of(Array.isArray(items)?items:[])){
     if(!it||typeof it!=="object"||String(it.id)===String(excludeId))continue;
     const subRaw78=subOf78(it); /* next78 A1 容器双认 */
@@ -1630,10 +1652,9 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
       ||normStore61(it.targetStore);
     if(subStore&&subStore!==storeName)continue;
     const histOffers61=[];
-    for(const h of(Array.isArray(sub.history)?sub.history:[])){
-      if(h&&Array.isArray(h.offerIds))histOffers61.push(...h.offerIds);
-      else if(h&&typeof h.offerIds==="string")histOffers61.push(h.offerIds);
-      if(h&&(h.offerId||h.offer_id))histOffers61.push(h.offerId||h.offer_id)} /* next76 A1/A4 */
+    for(const h of(Array.isArray(sub.history)?sub.history:[]))
+      histOffers61.push(...offerList79([h&&h.offerIds,h&&h.offer_ids, /* next79 A7 */
+        h&&h.offerId,h&&h.offer_id]));
     const hit=[...offersOf60(sub),...draftOfferIds61(it),
       ...histOffers61.map(x=>String(x||"").trim()).filter(Boolean)]
       .filter(o=>want.has(o));
@@ -1653,11 +1674,11 @@ function crossItemOccupancy60(items,records,storeName,offerIds,excludeId,opts61)
     const recStore61=normStore61(rec.store);
     if(recStore61&&recStore61!==storeName)continue;
     const st=normalizedSubmissionStatus(rec.status);
-    const evidence61=(Number(rec.taskId)>0)||liveItems61(rec)
+    const evidence61=(Number(rec.taskId??rec.task_id??rec.taskID)>0) /* next79 A7 */
+      ||(Number(rec.prevTaskId??rec.prev_task_id??rec.prevTaskID)>0)||liveItems61(rec)
       /* next72 A9 record verified 活行同占号证据 */
-      ||(rec.verification&&Array.isArray(rec.verification.verified)
-        ?rec.verification.verified:[])
-        .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived)) /* next76 A2 snake */
+      ||verifiedList79(rec.verification) /* next79 A2 */
+        .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))
       /* next73 A3 record history 证据同占号 */
       ||isOccupancyRecord59(rec);
     if(!occStatuses.includes(st)&&!evidence61)continue;
@@ -4704,6 +4725,8 @@ async function pollListingImport(storeName,taskId,opts){
      const topSucc78=read(res,"is_success")??read(res,"isSuccess");
      const topCode78=read(res,"status_code")??read(res,"statusCode");
      const topErrCode78=read(res,"error_code")??read(res,"errorCode");
+     const topOk79=read(res,"ok"),topCode79=read(res,"code"), /* next79 A8 */
+       topHttp79=read(res,"http_status")??read(res,"httpStatus");
      if([topErr78,topMsg78,topSucc78,topCode78,topErrCode78]
          .includes(UNREADABLE))return unknown("上游响应 errors 不可读");
      if((Array.isArray(topErr78)&&topErr78.length>0)
@@ -4712,7 +4735,8 @@ async function pollListingImport(storeName,taskId,opts){
          ||(typeof topMsg78==="string"&&topMsg78.trim()!=="")
          ||failRow78({is_success:topSucc78,status_code:topCode78,
              error_code:topErrCode78,result:read(res,"result"),
-             outcome:read(res,"outcome")}))failedCount++}
+             outcome:read(res,"outcome"),ok:topOk79,code:topCode79,
+             http_status:topHttp79}))failedCount++} /* next79 A8 */
     const terminalOk=["completed","success","done","imported","processed","created","updated","submitted","verified_live"].includes(resStatusNorm); /* next57 A12 */
     /* next55 A7 item status 归一（连字符/空格→_）后，未知/未终态
        一律 pending（in-progress/pending_review/moderation/waiting
@@ -6722,16 +6746,15 @@ function cleanListingItemErrors(arr){
   return out;
 }
 function cleanListingItems(arr){
-  try{if(!Array.isArray(arr))return[]}catch(_e){return[]}
   const out=[];
-  for(const x of safeArrayItems(arr)){
+  for(const x of itemsList79(arr)){ /* next79 A2 items map 同认 */
     if(out.length>=100)break;
     try{if(!x||typeof x!=="object"||Array.isArray(x))continue;Object.getPrototypeOf(x)}catch(_e){continue}
     let fails=0;const g=k=>{try{return x[k]}catch(_e){fails++;return undefined}};
     const rawSt=g("status"),rawOid=g("offer_id"),rawPid=g("product_id"),rawSku=g("sku"),rawUpd=g("updated"),rawErrs=g("errors");
     /* next72 A4 items camelCase offerId/productId 同认（同 Neon SQL
        coalesce 口径，清洗不丢活证据）；snake 空/无效时才回落 camel */
-    const rawOidC=g("offerId"),rawPidC=g("productId");
+    const rawOidC=g("offerId")??g("offerID"),rawPidC=g("productId")??g("productID"); /* next79 A3 */
     if(fails===8)continue;
     const ist=typeof rawSt==="string"?safe(rawSt,40):"";
     const oidRaw=typeof rawOid==="string"&&rawOid.trim()?rawOid:rawOidC;
@@ -6854,14 +6877,17 @@ function cleanListingSubmission_raw(raw){
     rawConsumedNonce78=top.g("consumed_resubmit_nonce"),
     rawLatestNonceHash78=top.g("latest_resubmit_nonce_hash"),
     rawPriceWatch78=top.g("price_watch"),rawOfferIds78=top.g("offer_ids");
+  const rawTaskId79=top.g("taskID"),rawPrevTaskId79=top.g("prevTaskID"), /* next79 A3 */
+    rawClaimId79=top.g("claimID"),rawOfferId79=top.g("offerID"),
+    rawStore79=top.g("target_store")??top.g("targetStore")??top.g("store_id");
   if(top.allFailed())return null;
   /* next75 A1 store 全角/大写/同形字同 normStore61 归一（墓碑不翻店） */
-  const store=normStore61(rawStore);
+  const store=normStore61(rawStore)||normStore61(rawStore79); /* next79 A3 */
   let verification=null;
   if(isPlainObjSafe(rawVerification)){
     const vr=safeFieldReader(rawVerification);
     const vOk=vr.g("ok"),vReady=vr.g("ready"),vUnverified=vr.g("unverified"),vPages=vr.g("pages"),
-      vTruncated=vr.g("truncated"),vReason=vr.g("reason"),vVerified=vr.g("verified"),vMissing=vr.g("missing"),
+      vTruncated=vr.g("truncated"),vReason=vr.g("reason"),vVerified=verifiedList79(rawVerification),vMissing=vr.g("missing"), /* next79 A2 */
       vRatingUnknown=vr.g("ratingUnknown"),vFailed=vr.g("failed"),vRatingBelow=vr.g("ratingBelow"),vCountMismatch=vr.g("countMismatch");
     if(!vr.allFailed()){
       const cleanStrArr=arr=>{const out=[];
@@ -6952,15 +6978,12 @@ function cleanListingSubmission_raw(raw){
     }
   }
   return{
-    taskId:posSafeInt(rawTaskId)??posSafeInt(rawTaskId77), /* next77 A1 */
+    taskId:posSafeInt(rawTaskId)??posSafeInt(rawTaskId77)??posSafeInt(rawTaskId79), /* next79 A3 */
     /* 提交货号落盘（parallel-0020）：重启后 verify 按 offerId 直读兜底，不靠内存工作流 */
     /* next76 A4 单数 offerId/offer_id 与字符串形 offerIds 并入数组 */
-    offerIds:[...new Set([...indexItems(rawOfferIds), /* next78 A3 offer_ids */
-      ...indexItems(rawOfferIds78),
-      ...(typeof rawOfferIds78==="string"?[rawOfferIds78]:[]),
-      ...(typeof rawOfferIds==="string"?[rawOfferIds]:[]),
-      rawOfferId76,rawOfferIdSnake76]
-      .map(x=>cleanOffer(x)).filter(Boolean))].slice(0,100),
+    offerIds:offerList79([rawOfferIds,rawOfferIds78, /* next79 A1 */
+      rawOfferId76,rawOfferIdSnake76,rawOfferId79])
+      .map(x=>cleanOffer(x)).filter(Boolean).slice(0,100),
     expectedModelCount:nonNegSafeInt(rawExpectedModelCount,false)??nonNegSafeInt(rawExpected77,false), /* next77 A1 */
     store,
     status:normalizedSubmissionStatus(cleanStatus(rawStatus))||"",
@@ -6972,16 +6995,15 @@ function cleanListingSubmission_raw(raw){
     /* next42 claim lease：claimId CAS 终局落盘 + 过期回收，force 保 prevTaskId/history */
     claimId:typeof rawClaimId==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId.trim())
       ?rawClaimId.trim():(typeof rawClaimId77==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId77.trim())
-      ?rawClaimId77.trim():""), /* next77 A1 */
+      ?rawClaimId77.trim():(typeof rawClaimId79==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(rawClaimId79.trim())
+      ?rawClaimId79.trim():"")), /* next79 A3 */
     /* next63 A-G2 已用 claimId 全集（隔代 ABA 复用拒绝，清洗去重限量） */
     usedClaimIds63:(()=>{/* next65 B2 已用 claimId 全集永久保留不截断
         （同 Neon claim 键永不删除口径）：原 cap 5000 保留最新会
         把最旧 claimId 挤出 used 集隔代 ABA 复用；外部 patch
         used 恒保留 cur（next64 A1）防 junk 填集，内部代际只增 */
       const seen64=new Set(),all64=[];
-      const rawUsed77=[...(Array.isArray(rawUsedClaimIds63)?rawUsedClaimIds63:[]),
-        ...(Array.isArray(rawUsedClaimIds77)?rawUsedClaimIds77
-          :typeof rawUsedClaimIds77==="string"?[rawUsedClaimIds77]:[])]; /* next77 A1 */
+      const rawUsed77=idList79([rawUsedClaimIds63,rawUsedClaimIds77]); /* next79 A5 */
       if(Array.isArray(rawUsed77)){
         let len63=0;try{len63=rawUsed77.length}catch(_e){}
         for(let i=0;i<len63;i++){
@@ -6991,7 +7013,7 @@ function cleanListingSubmission_raw(raw){
       return all64})(),
     claimedAt:cleanDate(rawClaimedAt)||cleanDate(rawClaimedAt77), /* next77 A1 */
     claimExpiresAt:cleanLeaseDate(rawClaimExpiresAt)||cleanLeaseDate(rawClaimExpiresAt77),
-    prevTaskId:posSafeInt(rawPrevTaskId)??posSafeInt(rawPrevTaskId77),
+    prevTaskId:posSafeInt(rawPrevTaskId)??posSafeInt(rawPrevTaskId77)??posSafeInt(rawPrevTaskId79), /* next79 A3 */
     /* next51 A-G1/G3 history 状态归一（小写/空白连字符→_）+ cap 优先保留
        未核 orphan/resolved 条目再补最新普通条目，第 11 条 orphan 不被截掉 */
     history:(()=>{/* next52 A-G6 全量扫描（至 100000 条）再优先保留，
@@ -7003,7 +7025,7 @@ function cleanListingSubmission_raw(raw){
         for(let i=0;i<scan52;i++){let x;try{x=rawHistory[i]}catch(_e){continue}
           if(!isPlainObjSafe(x))continue;
           const rd=safeFieldReader(x);
-          const t52=rd.g("taskId")??rd.g("task_id"),s52=rd.g("status"),
+          const t52=rd.g("taskId")??rd.g("task_id")??rd.g("taskID"),s52=rd.g("status"), /* next79 A3 */
             a52=rd.g("at")??rd.g("resolved_at")??rd.g("resolvedAt") /* next78 A11 */
               ??rd.g("created_at")??rd.g("createdAt");
           /* next72 A2/A3 history offerIds 清洗保留（占号证据不随
@@ -7020,9 +7042,8 @@ function cleanListingSubmission_raw(raw){
             st59="orphan_dirty_status";
           /* next59 A19 orphan 条目 taskId 无效（浮点/缺失）注入未核哨兵
              fail-closed，同 history 超限 orphan_history_truncated 口径 */
-          const histOffers72=[...new Set([...indexItems(o72),
-            ...(typeof o72==="string"?[o72]:[]),oSing75,oSing75b] /* next76 A4 字符串形 */
-            .map(v72=>cleanOffer(v72)).filter(Boolean))].slice(0,100);
+          const histOffers72=offerList79([o72,rd.g("offer_ids"),oSing75,oSing75b]) /* next79 A1/A7 */
+            .map(v72=>cleanOffer(v72)).filter(Boolean).slice(0,100);
           all.push({taskId:posSafeInt(t52)
               ||(/orphan/.test(st59)&&!/orphan_resolved/.test(st59)
                 ?999999998:null),
@@ -7396,10 +7417,10 @@ function cleanListingRecord_raw(raw){
     rawStatus=g("status"),rawMsg=g("message"),rawSch=g("scheduleId")??g("schedule_id"),rawItemIds=g("itemIds")??g("item_ids"),rawOfferIds=g("offerIds")??g("offer_ids"),rawItems=g("items"),rawOwner55=g("owner"),rawVer72=g("verification"),rawHist73=g("history"), /* next77 A1 */
     rawOfferId76=g("offerId"),rawOfferIdSnake76=g("offer_id"); /* next76 A4 */
   if(fails===16)return null;
-  const rawClaimId78=g("claimId")??g("claim_id"), /* next78 A3 */
-    rawUsedClaimIds78=[...(Array.isArray(g("usedClaimIds63"))?g("usedClaimIds63"):[]),
-      ...(Array.isArray(g("used_claim_ids"))?g("used_claim_ids")
-        :typeof g("used_claim_ids")==="string"?[g("used_claim_ids")]:[])];
+  const rawClaimId78=g("claimId")??g("claim_id")??g("claimID"), /* next79 A3 */
+    rawUsedClaimIds78=idList79([g("usedClaimIds63"),g("used_claim_ids")]), /* next79 A5/A7 */
+    rawPrevTaskId79=g("prevTaskId")??g("prev_task_id")??g("prevTaskID"),
+    rawTaskId79b=g("taskID"),rawStore79b=g("target_store")??g("store_id");
   /* next73 A3 record history 同 submission 清洗口径保留（占号证据不丢） */
   const history73=Array.isArray(rawHist73)
     ?(cleanListingSubmission({history:rawHist73})||{}).history
@@ -7411,13 +7432,13 @@ function cleanListingRecord_raw(raw){
     :null;
   const idTrim=typeof rawId==="string"?rawId.trim():"";
   const id=/^[A-Za-z0-9_-]{1,80}$/.test(idTrim)?idTrim:("rec_"+crypto.randomBytes(6).toString("hex"));
-  const taskId=posSafeInt(rawTaskId);
+  const taskId=posSafeInt(rawTaskId)??posSafeInt(rawTaskId79b); /* next79 A3 */
   const caStr=typeof rawCa==="string"?rawCa.trim():"";
   const createdAt=strictOrigUpdatedAt(caStr)||now;
   const kindTrim=typeof rawKind==="string"?rawKind.trim():"";
   const kind=["submit","single","batch","oral","schedule","poll"].includes(kindTrim)?kindTrim:"submit";
   /* next75 A1 store 全角/大写/同形字同 normStore61 归一（墓碑不翻店） */
-  const store=normStore61(rawStore);
+  const store=normStore61(rawStore)||normStore61(rawStore79b); /* next79 A7 */
   const stSafe=typeof rawStatus==="string"?safe(rawStatus,40):"";
   /* next60 A23 非法 status 不回退 submitted 占号：白名单外非空一律
      failed（不占号）；缺失存量形态保留 submitted 兼容 */
@@ -7456,9 +7477,9 @@ function cleanListingRecord_raw(raw){
     kind,store,taskId,
     itemIds:cleanIdArray(rawItemIds,80,100),
     /* next76 A4 单数 offerId/offer_id 与字符串形 offerIds 并入 */
-    offerIds:cleanIdArray([...(Array.isArray(rawOfferIds)?rawOfferIds
-      :typeof rawOfferIds==="string"?[rawOfferIds]:[]),
-      rawOfferId76,rawOfferIdSnake76],80,100),
+    offerIds:cleanIdArray(offerList79([rawOfferIds, /* next79 A1 */
+      rawOfferId76,rawOfferIdSnake76,g("offerID")]),80,100),
+    ...(posSafeInt(rawPrevTaskId79)?{prevTaskId:posSafeInt(rawPrevTaskId79)}:{}), /* next79 A7 */
     status,message,
     scheduleId,createdAt,updatedAt:now,
     ...(claimId78?{claimId:claimId78}:{}), /* next78 A3 */
@@ -7476,13 +7497,12 @@ function isOccupancyRecord59(rec){
     "partial_failed","confirmed_absent"]
     .includes(normalizedSubmissionStatus(rec&&rec.status))
     /* next62 A-G1/G4 failed 等带 task/活 items 同占号，cap/合并不得丢 */
-    ||Number(rec&&rec.taskId)>0
-    ||(Array.isArray(rec&&rec.items)&&rec.items.some(x=>x
-      &&(Number(x.product_id||x.productId)>0||Number(x.sku)>0)))
-    /* next72 A9 failed+verified 活行 record 同占号（cap 不截） */
-    ||(rec&&rec.verification&&Array.isArray(rec.verification.verified)
-      ?rec.verification.verified:[])
-      .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived)) /* next76 A2 */
+    ||Number(rec&&(rec.taskId??rec.task_id??rec.taskID))>0 /* next79 A7 */
+    ||Number(rec&&(rec.prevTaskId??rec.prev_task_id??rec.prevTaskID))>0
+    ||itemsList79(rec&&rec.items).some(x=>x
+      &&(Number(x.product_id||x.productId)>0||Number(x.sku)>0))
+    ||verifiedList79(rec&&rec.verification)
+      .some(x=>x&&Number(x.productId||x.product_id)>0&&!isArchivedTruthy59(x.archived))
     /* next73 A3 history 带 task/已提交货号 record 同占号（cap 不截） */
     ||(Array.isArray(rec&&rec.history)?rec.history:[])
       .some(h73=>h73&&(Number(h73.taskId)>0
@@ -13689,6 +13709,17 @@ function parseSpecInstruction(text,item){
      const badSize70=z70=>!sizes60.includes(z70)
        ?{error:"口头规格未命中：尺码「"+z70+"」不在该商品可选规格中（可选："
          +sizes60.join("、")+"），未反选被排除规格，请核对规格"}:null;
+     /* next79-B01 要么二选一拦截/以后再说待定不选/不是色补集/以外与不要X的Y补集 */
+     {if(/要么/.test(t60)&&pairs70.length>=2)
+        return{error:"口头规格「"+t60+"」要么…要么二选一未指明选哪件，歧义未双选未扩选，请改说具体颜色尺码"};
+      if(/(?:以后再说|待定)/.test(t60)&&pairs70.length>=2)
+        return{error:"口头规格「"+t60+"」含以后再说/待定段，未选中待定规格，请确认后改说只上需要的规格"};
+      const mNot79=t60.match(new RegExp("^(?:只上|上架|上)?\\s*不是\\s*("+colorAlt60+")的?$"));
+      if(mNot79)return complement70(c79=>c79===mNot79[1]);
+      const mEx79=t60.match(new RegExp("^("+colorAlt60+")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?\\s*以外的?(?:都上|全上|都|上)?$"))
+        ||t60.match(new RegExp("^(?:不要|剔除|排除)\\s*("+colorAlt60+")的\\s*(\\d+(?:\\.\\d+)?)\\s*(?:cm|码)?$"));
+      if(mEx79){const e79=badSize70(mEx79[2]);if(e79)return e79;
+        return complement70((c79,z79)=>c79===mEx79[1]&&z79===mEx79[2])}}
      /* next77-B01/B02/B03 否定补集新说法不反选、非色码歧义拦截、
         双双上逐对不笛卡尔、随便哪个任选拦截、单双数序号按位选 */
      {const neg77="(?:按下不表|不参与|缺席|雪藏|冷藏|封存|不纳入|未入选|skip|out)";
@@ -15761,23 +15792,23 @@ function comparePluginVersion(a,b){const ca=cleanPluginVersion(a),cb=cleanPlugin
   if(!ca||!cb)return ca===cb?0:(ca?1:-1);
   const pa=ca.split(".").map(x=>parseInt(x,10)||0),pb=cb.split(".").map(x=>parseInt(x,10)||0);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d<0?-1:1}return 0}
-const PLUGIN_LATEST_VERSION="0.7.56";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
+const PLUGIN_LATEST_VERSION="0.7.57";const PLUGIN_MIN_SUPPORTED_VERSION="0.7.5";
 function pluginVersionWarning(v){const c=cleanPluginVersion(v);if(!c||comparePluginVersion(c,PLUGIN_MIN_SUPPORTED_VERSION)<0)return "插件旧版（"+(c||"未知")+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";if(comparePluginVersion(c,PLUGIN_LATEST_VERSION)<0)return "插件可更新（"+c+" → "+PLUGIN_LATEST_VERSION+"），请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";return ""}
 /* next20 版本文案同源：更新目标只认 PLUGIN_LATEST_VERSION，禁止硬编码旧版号（413 曾引导更新到 0.7.5，
    该版缺多站推送/裸域/面板守卫，用户照做仍旧版）；0.7.8/0.7.9 为历史功能门槛说明保留。 */
 /* next66 C66-V1/V2 条款结构化：最新两版摘要置首（截断也看得到为何更新），
    其余按版本升序；0.7.27/0.7.28 为中间版本无单独缺陷条款，明示跳号；
    带 current 时只列高于 current 的条款，不把无关旧条款塞给用户 */
-const PLUGIN_VERSION_CLAUSES66=[["0.7.5", "整页异步推送/Cookie代拉未启用"], ["0.7.8", "拼多多裸域 pinduoduo.com 不触发采集/整页推送"], ["0.7.9", "短号/重复 id 页误挂采集面板"], ["0.7.10", "插件端版本检查不区分最低支持版/畸形版号"], ["0.7.11", "采集面板不主动提示插件更新（要采集后才警告）"], ["0.7.12", "版本提示首查失败/SPA 长驻不复查"], ["0.7.13", "采集后插件旧版/自动链失败警告被中间层丢弃不显示"], ["0.7.14", "整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失）"], ["0.7.15", "采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱"], ["0.7.16", "净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重）"], ["0.7.17", "多规格借顶层净重/商品尺寸/体积未标借用"], ["0.7.18", "队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢"], ["0.7.19", "重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After"], ["0.7.20", "未知响应误判成功/死信无出口不可见"], ["0.7.21", "400 不可重试不进死信/死信无重发出口/badge 不显死信数"], ["0.7.22", "死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口"], ["0.7.23", "换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新"], ["0.7.24", "同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击"], ["0.7.25", "插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报"], ["0.7.26", "同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险"], ["0.7.29", "健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记"], ["0.7.30", "同 dedupeKey 跨账号采集/死信重发/进死信互相吞件、健康检查缺 accountFp 也报 connected、loopback endpoint 任意路径可收 token"], ["0.7.31", "在途采集跨账号复用结果/异载荷递归丢暂停标记直发、死信改绑双份待发、队列满挤他账号件并回显标题、清空与最近记录跨账号、flush outcome 跨账号误删 legacy 件"], ["0.7.32", "队列重发/改绑/清除可被内容页 sender 调用、死信摘要跨账号暴露标题、清除文案与实际范围不一致、本账号死信重发误弹高风险确认"], ["0.7.33", "弹窗队列操作不绑确认账号、死信/recent 全局淘汰他账号、badge 跨账号计数、GET_STATE 全量暴露队列、死信部分重发误报失败、未知归属改绑无入口、1688 Cookie 绑定可串账号"], ["0.7.34", "内容页可触发带 token 的版本检查、整页/采集未绑 sender 页 URL、队列状态向宿主页暴露账号指纹与他账号计数、切账号同步单飞丢弃、清空队列/最近记录不绑确认账号"], ["0.7.35", "同键异载荷在途递归可切账号串发/入队待发计数含他账号/采集箱总数跨账号残留/扩展 UI sender 可抛错无回执/1688 Cookie 绑定账号指纹可省略"], ["0.7.36", "采集成功清队列按当前账号误删他账号同键件/flush 等锁期间登出仍用旧 token 发/session 同步旧 endpoint 覆盖新配置/死信 rebind 可绑确认后切换账号"], ["0.7.37", "409 冲突/判重竞态误报采集成功、session 同步旧账号 token 可配新 endpoint、畸形 cookie 编码挂死同步、flush 续跑沿用首轮账号语义、auth 重试锁外并发、普通状态刷新误作账号确认、1688 Cookie 不带 scope、sender 白名单不逐类 fail-closed"], ["0.7.38", "明文 http 商品页仍注入、localhost 任意端口、死信摘要截断不披露、面板按钮不核 isTrusted/无 shadow 回落宿主页、1688 Cookie 全量采集"], ["0.7.39", "交换 cookie 指纹不落盘、每次同步轮换撤销旧 plugin token，legacy 待发同键被当前账号认领，身份未知健康检查误报 connected，rebind 确认不报构成"], ["0.7.40", "采集/队列引导按钮 isTrusted 弱口径可被程序化触发、session 交换等待期间切账号仍保存旧 token、清队列/死信/recent/rebind 确认后切账号仍按旧指纹执行"], ["0.7.41", "切账号/登出保存配置抛错断链、sender 校验不核 sender.url"], ["0.7.42", "驳回样张 reason/rejectReason 口径未对齐、占号墓碑与过期 finalize 口径未同步"], ["0.7.43", "保存配置/队列发送假成功、健康检查坏件数当确切数、队列去重回执外露他账号指纹与死信计数不分账号"], ["0.7.44", "邀请码双态/过期作废口径不一致、非 owner 凭证解密失败误导重填、批图指纹可选与跨槽拼装、成图/变体图与样张同哈希及重复 sku、队列 flush 与版本检查假成功、死信按 dedupeKey 跨账号删除、回执计数不分账号"], ["0.7.45", "空队列 flush 死信计数归零报完成、flush 首轮抛错排队 waiter 悬挂、清空/清除死信/最近记录/改绑零效应假成功"], ["0.7.46", "flush waiter 账号复核抛错悬挂、死信重发/改绑写前不复核切号、中止清空误取消在途发送"], ["0.7.47", "队列满假报已排队、flush 删他账号损坏条目、死信去重吞新载荷、recent 记录抛错丢回执"], ["0.7.48", "假成功回执（201+rejected/500+duplicate）清队列丢采集、attempts 字符串型一次失败进死信"], ["0.7.49", "duplicate 明确失败回执（ok:false 无判重标记）/created 冲突槽/串件 dedupeKey·itemId 回执清队列丢采集"], ["0.7.50", "明示失败回执（success:false/error/201空body）与嵌套 item 串件回执清队列丢采集"], ["0.7.51", "失败槽字符串/零形（ok/success=\"false\"/0）、回执身份别名槽（顶层 owner/accountFp、嵌套 ownerId/userId、本地未绑时嵌套 owner）与 duplicate retryable/裸 itemId 回执清队列丢采集"], ["0.7.56", "包裹层失败槽/件身份串件、queued/pending字符串与retryAfterSeconds假created清队列丢采集"], ["0.7.55", "回执失败词残留（result=fail/state=cancelled/retryable=later）、包裹层 item 身份别名串账号、duplicate updated 字符串假更新、popup 结果文案被刷新覆盖清队列丢采集/看不到结果"], ["0.7.54", "duplicate 路径失败兄弟槽/retry/非终局2xx/回执身份别名与账号指纹大小写去重双发清队列丢采集"], ["0.7.53", "失败兄弟槽残留（persisted/committed/inserted=false、processing/inProgress、outcome/verdict 失败词、errors 对象、errorCode/failure、data/item status=failed）、retry/shouldRetry 与 retryable=on/2、非终局 2xx（203/206）、回执身份别名残留（username/user_id/account_id/tenantId/createdBy、data.item/payload/record 包裹 owner、item_id/collectId）回执清队列丢采集，及账号身份/指纹大小写变体误判他账号孤儿队列"], ["0.7.52", "失败兄弟槽（accepted/stored/saved=false、queued/pending、result/state 失败词、errors、ok/success=\"no\"）、retryable 真值形与 202 Accepted、回执身份别名槽（accountId/email/ownerEmail、嵌套 accountFp/accountId、data/result 包裹 owner、id/itemId/dedupe_key/key）回执清队列丢采集"]];
+const PLUGIN_VERSION_CLAUSES66=[["0.7.5", "整页异步推送/Cookie代拉未启用"], ["0.7.8", "拼多多裸域 pinduoduo.com 不触发采集/整页推送"], ["0.7.9", "短号/重复 id 页误挂采集面板"], ["0.7.10", "插件端版本检查不区分最低支持版/畸形版号"], ["0.7.11", "采集面板不主动提示插件更新（要采集后才警告）"], ["0.7.12", "版本提示首查失败/SPA 长驻不复查"], ["0.7.13", "采集后插件旧版/自动链失败警告被中间层丢弃不显示"], ["0.7.14", "整页推送失败一次同页永不重试（先开页后登录 token 未同步则后台分析缺失）"], ["0.7.15", "采集异步期间 SPA 换商品会拼出跨商品混合条目进采集箱"], ["0.7.16", "净重/商品尺寸/体积未分槽贯通（净重可能冒充毛重）"], ["0.7.17", "多规格借顶层净重/商品尺寸/体积未标借用"], ["0.7.18", "队列满静默丢弃/换 token 旧 401 卡 paused/登出后旧 token 继续发/队首 500 堵全队/400 静默丢"], ["0.7.19", "重复队列条目旧载荷复活覆盖新采集/重试无上限/429 不读 Retry-After"], ["0.7.20", "未知响应误判成功/死信无出口不可见"], ["0.7.21", "400 不可重试不进死信/死信无重发出口/badge 不显死信数"], ["0.7.22", "死信重发可超待发上限/同 dedupeKey 双份/死信无 uid/badge 消息后不刷新/面板无清除死信出口"], ["0.7.23", "换账号旧队列/死信以新 token 串发/未知死信 uid 假成功/CLEAR_QUEUE 与 SAVE_CONFIG 后 badge 不刷新"], ["0.7.24", "同账号重登录换 token 队列无 rebind 出口/存量死信无确认入口/他账号死信假成功/发送中换 token 旧件串发/仅换 endpoint 不盖指纹/采集面板裸 DOM 可被宿主页程序化点击"], ["0.7.25", "插件存 web 全权 token/任意 https endpoint 收 token/legacy 待发直发/同键覆盖改绑/sender 未校验/死信淘汰不报"], ["0.7.26", "同账号 token 轮换误判换账号暂停队列/发送前不先同步登录态串账号/交换失败保留旧 token/整页与1688 Cookie 硬编码生产端串发/登出不清 token/死信确认不分风险"], ["0.7.29", "健康检查不核账号身份/非标准端口 origin 可收 token 与 Cookie/采集成功与 flush 跨账号误删待发队列/换账号保存无差别清他账号暂停标记"], ["0.7.30", "同 dedupeKey 跨账号采集/死信重发/进死信互相吞件、健康检查缺 accountFp 也报 connected、loopback endpoint 任意路径可收 token"], ["0.7.31", "在途采集跨账号复用结果/异载荷递归丢暂停标记直发、死信改绑双份待发、队列满挤他账号件并回显标题、清空与最近记录跨账号、flush outcome 跨账号误删 legacy 件"], ["0.7.32", "队列重发/改绑/清除可被内容页 sender 调用、死信摘要跨账号暴露标题、清除文案与实际范围不一致、本账号死信重发误弹高风险确认"], ["0.7.33", "弹窗队列操作不绑确认账号、死信/recent 全局淘汰他账号、badge 跨账号计数、GET_STATE 全量暴露队列、死信部分重发误报失败、未知归属改绑无入口、1688 Cookie 绑定可串账号"], ["0.7.34", "内容页可触发带 token 的版本检查、整页/采集未绑 sender 页 URL、队列状态向宿主页暴露账号指纹与他账号计数、切账号同步单飞丢弃、清空队列/最近记录不绑确认账号"], ["0.7.35", "同键异载荷在途递归可切账号串发/入队待发计数含他账号/采集箱总数跨账号残留/扩展 UI sender 可抛错无回执/1688 Cookie 绑定账号指纹可省略"], ["0.7.36", "采集成功清队列按当前账号误删他账号同键件/flush 等锁期间登出仍用旧 token 发/session 同步旧 endpoint 覆盖新配置/死信 rebind 可绑确认后切换账号"], ["0.7.37", "409 冲突/判重竞态误报采集成功、session 同步旧账号 token 可配新 endpoint、畸形 cookie 编码挂死同步、flush 续跑沿用首轮账号语义、auth 重试锁外并发、普通状态刷新误作账号确认、1688 Cookie 不带 scope、sender 白名单不逐类 fail-closed"], ["0.7.38", "明文 http 商品页仍注入、localhost 任意端口、死信摘要截断不披露、面板按钮不核 isTrusted/无 shadow 回落宿主页、1688 Cookie 全量采集"], ["0.7.39", "交换 cookie 指纹不落盘、每次同步轮换撤销旧 plugin token，legacy 待发同键被当前账号认领，身份未知健康检查误报 connected，rebind 确认不报构成"], ["0.7.40", "采集/队列引导按钮 isTrusted 弱口径可被程序化触发、session 交换等待期间切账号仍保存旧 token、清队列/死信/recent/rebind 确认后切账号仍按旧指纹执行"], ["0.7.41", "切账号/登出保存配置抛错断链、sender 校验不核 sender.url"], ["0.7.42", "驳回样张 reason/rejectReason 口径未对齐、占号墓碑与过期 finalize 口径未同步"], ["0.7.43", "保存配置/队列发送假成功、健康检查坏件数当确切数、队列去重回执外露他账号指纹与死信计数不分账号"], ["0.7.44", "邀请码双态/过期作废口径不一致、非 owner 凭证解密失败误导重填、批图指纹可选与跨槽拼装、成图/变体图与样张同哈希及重复 sku、队列 flush 与版本检查假成功、死信按 dedupeKey 跨账号删除、回执计数不分账号"], ["0.7.45", "空队列 flush 死信计数归零报完成、flush 首轮抛错排队 waiter 悬挂、清空/清除死信/最近记录/改绑零效应假成功"], ["0.7.46", "flush waiter 账号复核抛错悬挂、死信重发/改绑写前不复核切号、中止清空误取消在途发送"], ["0.7.47", "队列满假报已排队、flush 删他账号损坏条目、死信去重吞新载荷、recent 记录抛错丢回执"], ["0.7.48", "假成功回执（201+rejected/500+duplicate）清队列丢采集、attempts 字符串型一次失败进死信"], ["0.7.49", "duplicate 明确失败回执（ok:false 无判重标记）/created 冲突槽/串件 dedupeKey·itemId 回执清队列丢采集"], ["0.7.50", "明示失败回执（success:false/error/201空body）与嵌套 item 串件回执清队列丢采集"], ["0.7.51", "失败槽字符串/零形（ok/success=\"false\"/0）、回执身份别名槽（顶层 owner/accountFp、嵌套 ownerId/userId、本地未绑时嵌套 owner）与 duplicate retryable/裸 itemId 回执清队列丢采集"], ["0.7.57", "回执非终局词/删除归档/落库计数0/retry延迟别名/包裹残余键与数组形串件清队列丢采集"], ["0.7.56", "包裹层失败槽/件身份串件、queued/pending字符串与retryAfterSeconds假created清队列丢采集"], ["0.7.55", "回执失败词残留（result=fail/state=cancelled/retryable=later）、包裹层 item 身份别名串账号、duplicate updated 字符串假更新、popup 结果文案被刷新覆盖清队列丢采集/看不到结果"], ["0.7.54", "duplicate 路径失败兄弟槽/retry/非终局2xx/回执身份别名与账号指纹大小写去重双发清队列丢采集"], ["0.7.53", "失败兄弟槽残留（persisted/committed/inserted=false、processing/inProgress、outcome/verdict 失败词、errors 对象、errorCode/failure、data/item status=failed）、retry/shouldRetry 与 retryable=on/2、非终局 2xx（203/206）、回执身份别名残留（username/user_id/account_id/tenantId/createdBy、data.item/payload/record 包裹 owner、item_id/collectId）回执清队列丢采集，及账号身份/指纹大小写变体误判他账号孤儿队列"], ["0.7.52", "失败兄弟槽（accepted/stored/saved=false、queued/pending、result/state 失败词、errors、ok/success=\"no\"）、retryable 真值形与 202 Accepted、回执身份别名槽（accountId/email/ownerEmail、嵌套 accountFp/accountId、data/result 包裹 owner、id/itemId/dedupe_key/key）回执清队列丢采集"]];
 function pluginVersionMessage(current66){
   const cur66=cleanPluginVersion(typeof current66==="string"?current66:"");
   if(cur66&&comparePluginVersion(cur66,PLUGIN_LATEST_VERSION)>=0)
     return "插件已是最新版 "+PLUGIN_LATEST_VERSION;
   const rel66=PLUGIN_VERSION_CLAUSES66.filter(c66=>!cur66
     ||comparePluginVersion(c66[0],cur66)>0);
-  const latest66=rel66.filter(c66=>c66[0]==="0.7.56"||c66[0]==="0.7.55")
+  const latest66=rel66.filter(c66=>c66[0]==="0.7.57"||c66[0]==="0.7.56")
     .slice().reverse();
-  const hist66=rel66.filter(c66=>c66[0]!=="0.7.56"&&c66[0]!=="0.7.55");
+  const hist66=rel66.filter(c66=>c66[0]!=="0.7.57"&&c66[0]!=="0.7.56");
   const fmt66=c66=>"低于 "+c66[0]+" 时"+c66[1];
   let out66="请覆盖更新到 "+PLUGIN_LATEST_VERSION+"（固定ID文件夹）";
   if(latest66.length)out66+="："+latest66.map(fmt66).join("；");
@@ -16611,6 +16642,15 @@ function matchCategoryByTitle(item){
     categoryName:"类目存疑（"+kw+"，真实类目 ID 未核 Lotmi 类目树，待指认）",
     ruCategory:ru,estimatedWeightG:300,matched:false,categoryUncertain:true,
     matchSource:"title-keyword-uncertain",matchedKeyword:kw});
+  /* next79-B02 修饰词书包/非服装套装/收纳盒尾词/书包文具套装存疑不编ID */
+  {if(/(?:积木|恐龙|公主|卡通|动物|星星|花朵)书包/.test(combined)
+      ||/书包文具套装/.test(combined))
+     return uncertain("书包","Рюкзак","general");
+   if(/收纳盒(?:儿童|女童|男童)?\s*$/.test(title.trim()))
+     return uncertain("收纳盒","Органайзер","general");
+   const mSet79=combined.match(/(杯子|桌椅|科学|餐具|茶具)套装/);
+   if(mSet79&&!/连衣裙|卫衣|开衫|毛衣|衬衫|外套|睡衣|裤子|裙子/.test(combined))
+     return uncertain(mSet79[1]+"套装","Набор",mSet79[1]==="科学"?"teaching":"general")}
   /* next77-B04 成人混写不落童装建议ID；本体+配/含配件、图案名词、
      收纳盒尾词以尾本体判定，不被配件/图案/内容物劫持 */
   {if(/(?:女士|男士|孕妇|妈妈款|爸爸款)/.test(combined)
@@ -17767,7 +17807,7 @@ function validatePenguinTitle(title,f,colorRu,size){
   if(f&&!snap.craftKnown&&DECOR_CRAFT_RE.test(t))
     errs.push("实物原则：绣花/图案/工艺无属性或图片证据，不得进标题");
   if(/(?:мягкяя|мягкее|лёгкяя|легкяя|строгяя|тихяя|сухяя)/i.test(t)
-      ||/(?:^|\s)[а-яё]+(?:кяя|гяя|хяя|жяя|шяя|чяя|щяя)(?:\s|,|$)/i.test(t))
+      ||/(?:^|\s)[а-яё]+(?:кяя|гяя|хяя|жяя|шяя|чяя|щяя|ыя)(?:\s|,|$)/i.test(t)) /* next79-B08 标题ыя造词拦截 */
     errs.push("标题含俄语变格造词（如 мягкяя/мягкее），须修正形容词变格");
   /* next44 阳性形容词配非阳性品类（мягкий/летний/развивающий 等） */
   if(gender42!=="m"){
@@ -17842,7 +17882,7 @@ function validatePenguinHashtags(tags,f){
         const headAdj=idx>0?body.slice(0,idx):"";
         if(MASC42.has(tail)||MASC42.has(headAdj))
           errs.push("标签性别不一致：品类「"+snap.category+"」形容词须变格："+t)}}} 
-  if(strTags.some(t=>/[а-яё]+(?:кяя|гяя|хяя|жяя|шяя|чяя|щяя)(?:_|$)/.test(t))) /* next78-B09 标签变格造词同标题口径拦截 */
+  if(strTags.some(t=>/[а-яё]+(?:кяя|гяя|хяя|жяя|шяя|чяя|щяя|ыя)(?:_|$)/.test(t))) /* next78-B09 next79-B08 标签ыя造词拦截 */
     errs.push("标签含俄语变格造词（如 обучающяя），须修正形容词变格");
   return errs}
 function cleanHashtags_raw(list){
@@ -18076,11 +18116,30 @@ function generateListingCopy_raw(item,selSkus,opts){
   if(!f.craftKnown)descriptionRu=stripCraftDescription(descriptionRu);
   return{titleRu:variants[0].titleRu,hashtags,descriptionRu,variants,facts:f,missing,source:"rule"}}
 /* 内部入口 opts/input 门禁（2026-12-23）：撤销 Proxy/throwing getter fail-closed 不抛错、不误报通过 */
-function generateListingCopy(item,selSkus,opts){try{return generateListingCopy_raw(item,selSkus,opts)}catch(_e){
-  try{const r=generateListingCopy_raw(item,selSkus,{});r.missing.push("文案选项不可读，简介后缀未采用");return r}catch(_e2){
-  return{ok:false,code:"invalid_options",titleRu:"",hashtags:[],descriptionRu:"",
-    variants:[{color:"",size:"",titleRu:"",purchasePrice:null,stock:null}],facts:{},
-    missing:["文案生成输入不可读"],source:"rule"}}}}
+function generateListingCopy(item,selSkus,opts){ /* next79-B07/B08 工艺材质规格missing+丙烯修正 */
+  let r79;
+  try{r79=generateListingCopy_raw(item,selSkus,opts)}catch(_e){
+    try{r79=generateListingCopy_raw(item,selSkus,{});
+      r79.missing.push("文案选项不可读，简介后缀未采用")}catch(_e2){
+      return{ok:false,code:"invalid_options",titleRu:"",hashtags:[],descriptionRu:"",
+        variants:[{color:"",size:"",titleRu:"",purchasePrice:null,stock:null}],facts:{},
+        missing:["文案生成输入不可读"],source:"rule"}}}
+  try{
+    const title79=item&&typeof item.title==="string"?item.title:"";
+    if(r79&&Array.isArray(r79.missing)){
+      for(const w79 of ["短袖","V领","圆领","高领","翻领","立领","大颗粒","磁力",
+          "彩窗","双目","双筒","浮雕","防泼水","皮质","麻质","草编","网面",
+          "316不锈钢","Tritan","EVA","PVC"]){
+        if(w79==="磁力"&&title79.includes("磁力片"))continue;
+        if(title79.includes(w79)
+            &&!r79.missing.some(x=>typeof x==="string"
+              &&x.toLowerCase().includes(w79.toLowerCase())))
+          r79.missing.push("工艺/材质/规格词「"+w79+"」未进俄文标题（未静默丢弃），请确认俄文卖点写法或补证据后重说")}
+      if(/丙烯/.test(title79)&&!/水彩/.test(title79)&&typeof r79.titleRu==="string")
+        r79.titleRu=r79.titleRu.replace(/для акварели и гуаши/g,"акриловые")
+          .replace(/акварели/g,"акрила")}}
+  catch(_e79){}
+  return r79}
 /* 教学变体规格俄化：只译有实物证据的计数规格（颗/图案/人仔/颗装），款式名不机译不编造 */
 function teachingSpecRu(specCn){
   const t=typeof specCn==="string"?specCn:"";if(!t)return"";
@@ -18156,7 +18215,42 @@ function sanitizeImageInstruction(text){
     if(BAD.test(part)){blocked++;continue}
     kept.push(part)}
   return{text:kept.join("").replace(/^[，。；;\s]+/,"").trim(),blocked}}
-function parseOralListInstruction(text,items){
+function parseOralListInstruction(text,items){ /* next79-B03/B04/B05/B11 口头新说法归一+歧义明示 */
+  let t79=typeof text==="string"?text:"";
+  const orig79=t79;
+  t79=t79.replace(/别开弹性|不开弹性/g,"弹性不进")
+    .replace(/不要进活动|活动别进|别进活动|活动不搞|促销免谈|活动免谈|折扣不搞|不做活动|别做促销|活动先不参加|弹性暂不进|从弹性里退出来|弹性里不要/g,"活动不参加")
+    .replace(/顶格弹性/g,"弹性顶格").replace(/满格弹性/g,"弹性拉满格")
+    .replace(/利润三十个点|三十个点的利润|赚三十个点|留30个点/g,"利润30个点")
+    .replace(/三成毛利/g,"毛利三成").replace(/三成净利/g,"净利三成")
+    .replace(/利润三点五成|利润3\.5成/g,"利润三成五")
+    .replace(/每件挣(\d+(?:\.\d+)?)/g,"每件赚$1")
+    .replace(/(\d+(?:\.\d+)?)一个的利润/g,"利润$1一个")
+    .replace(/每件(\d+(?:\.\d+)?)上下/g,"每件赚$1")
+    .replace(/入弹性后每件(\d+(?:\.\d+)?)/g,"入弹性，每件赚$1")
+    .replace(/卖一百二(?!十)/g,"售价一百二")
+    .replace(/(?:源头价|工厂价|供货价|买入价)(\d+(?:\.\d+)?)/g,"进价$1")
+    .replace(/(?:供货|采购)(\d+(?:\.\d+)?)/g,"进价$1")
+    .replace(/(?:整箱|一箱|展开尺寸|实物尺寸|箱规|衣服平铺|平铺尺寸)(\d+(?:\.\d+)?[xX×]\d+(?:\.\d+)?(?:[xX×]\d+(?:\.\d+)?)?(?:cm)?)/g,"外箱$1")
+    .replace(/(\d+(?:\.\d+)?)长(\d+(?:\.\d+)?)宽(\d+(?:\.\d+)?)高/g,"长$1宽$2高$3");
+  const r79=parseOralListInstruction_raw79(t79,items);
+  if(r79&&r79.overrides){
+    const o79=r79.overrides;
+    if(/五五分利润/.test(orig79)){delete o79.profitRate;
+      o79.profitParseError="五五分利润说法歧义（利润率50%还是利润对半分），未按5%采纳，请改说利润率三成或每件净25后重说"}
+    if(/单价\s*\d/.test(orig79)&&o79.targetCard!==undefined){delete o79.targetCard;
+      o79.targetCardParseError="单价说法歧义（采购单价还是售价），未按卡价采纳，请改说进价N或售价N后重说"}
+    if((/(?:^|[，,])\s*\d+(?:\.\d+)?上下/.test(orig79)||/一百二左右卖/.test(orig79))
+        &&o79.targetCard===undefined&&!o79.targetCardParseError)
+      o79.targetCardParseError="近似价说法（上下/左右）未定确切卡价，未静默丢弃也未取近似值，请改说确切售价后重说";
+    if(/弹性半开|弹性进一半|弹性开一半|助推一半/.test(orig79)){
+      delete o79.elasticJoin;delete o79.elasticMaxBoost;
+      o79.elasticParseError="弹性半开/一半说法无对应档位，未默认全入或全不入，请改说入弹性/不入弹性/弹性拉满后重说"}
+    if(/(?:整箱|一箱|展开尺寸|实物尺寸|箱规|平铺)/.test(orig79)
+        &&!o79.packageDimsParseError){delete o79.packageDims;
+      o79.packageDimsParseError="口头整箱/展开/实物/平铺尺寸≠单件包装尺寸，未按包装采纳，请补单件包装长宽高（如包装21x15x5）后重说"}}
+  return r79}
+function parseOralListInstruction_raw79(text,items){
   const cleaned=cleanInstructionText(text,"口头指令不能为空，如“上架最新采集的开衫到口袋里的纽扣，只上白色粉色110到140”");
   if(cleaned.error)return{error:cleaned.error};
   const raw=cleaned.raw;
@@ -21526,6 +21620,27 @@ function estimateContentRating_raw(input){
     improve.push("标签与商品相关性不足（相关 "+relTags60+"/"+validTags59+"），无关标签不计 pass，请按品类/标题词根重写标签");
   /* next58 B33/B34 pass 须简介质量+标签齐全，Rich 不单独放行空/灌水简介 */
   const passBlockers58=[];
+  { /* next79-B09/B10-raw 站外促销新变体/灌水新面/标题侧检查 */
+    const d79=rawDesc,t79=typeof input.titleRu==="string"?input.titleRu:"";
+    if(/wa\.me|(?:^|\D)8\s?9\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}/.test(d79))
+      passBlockers58.push("简介含站外联系方式（wa.me/8开头电话），删除后复算");
+    if(/бесплатн|помогает от|копия бренда|подарок каждому|купи\s+(?:два|2)\s+получи|дешевле всех|самое деш[её]вое/i.test(d79))
+      passBlockers58.push("简介含促销/医疗/仿牌话术，删除后复算");
+    const words79=d79.toLowerCase().match(/[а-яё]{2,}/g)||[];
+    const freq79={};
+    for(const w79 of words79)freq79[w79]=(freq79[w79]||0)+1;
+    const maxFreq79=Math.max(0,...Object.values(freq79));
+    if(maxFreq79>=15||/\.{10,}|★{10,}|(?:#\S+\s*){5,}/.test(d79)
+        ||/(?:\b\d{2,3}\b[\s,]*){10,}/.test(d79)
+        ||/(?:\bsale\b[\s,]*){5,}/i.test(d79)
+        ||/[\u4e00-\u9fff]{10,}/.test(d79)
+        ||/[\u200b-\u200f\ufeff]{10,}/.test(d79)
+        ||/(детское платье розовое[\s,]*){3,}/i.test(d79))
+      passBlockers58.push("简介灌水（重复词/标点星号/标签/数字/拉丁中文/零宽/关键词堆砌），删除后复算");
+    if(/\p{Extended_Pictographic}/u.test(t79)
+        ||(t79.length>10&&t79===t79.toUpperCase()&&/[А-ЯЁ]/.test(t79))
+        ||/!{5,}/.test(t79)||/\+7[\s-]?\d{3}/.test(t79))
+      passBlockers58.push("标题含emoji/全大写/感叹堆砌/电话，删除后复算")}
   if(!descQuality)passBlockers58.push("简介质量未达标（须真实俄文100-500字，词序反转/词袋灌水不计）");
   if(validTags59<4)passBlockers58.push("标签不足4个有效标签（须#俄文下划线连词且有义，无#空格/无义标签不计）");
   if(smallDenom59)passBlockers58.push("属性总数过小（<5）按未知处理，须真实 schema 总数复算");
@@ -24553,9 +24668,7 @@ function cleanFileState_raw(raw){
      .filter(t=>t&&typeof t==="object"&&!Array.isArray(t))
      .map(t=>({store:normStore61(t.store), /* next77 A3 */
        status:typeof t.status==="string"?t.status.slice(0,40):"",
-       offerIds:[...(Array.isArray(t.offerIds)?t.offerIds:[]),
-         ...(Array.isArray(t.offer_ids)?t.offer_ids:[])]
-         .filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()).slice(0,1000),
+       offerIds:offerList79([t.offerIds,t.offer_ids]).slice(0,1000), /* next79 A5 */
        taskId:(Number.isSafeInteger(t.taskId)&&t.taskId>0?t.taskId
          :Number.isSafeInteger(t.task_id)&&t.task_id>0?t.task_id:null),
        /* next65 B3 prev/history task 墓碑面清洗保留不截断 */
@@ -25138,6 +25251,7 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
             ?[cleanListingSubmission(it.listingSubmission).taskId]:[]),
           ...persistedFinalizeOrphanTaskIds49(it.id),
           ...(((this.state.listingOps||{}).finalizeRetryQueue)||[])
+            .map(e=>cleanFinalizeRetryEntry49(e)) /* next79 A6 */
             .filter(e=>e&&String(e.itemId)===String(it.id))
             .map(e=>finalizeEntryOrphanId50(e)).filter(v=>v!=null)])];
         /* next55 A1 verified orphan 只在 force 时核销，无 force 列表不认 */
@@ -25160,8 +25274,7 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
          return{ok:false,status:409,code:"claim_id_reused",currentStatus:curNorm,
            message:"claimId 已被使用（已删件墓碑，代际复用），claim 已拒绝，请重新预览生成新 claim"};
        const tombHit64=tombs64.find(t=>t&&(!normStore61(t.store)||normStore61(t.store)===_cs.store) /* next77 A3 */
-         &&[...(Array.isArray(t.offerIds)?t.offerIds:[]),
-           ...(Array.isArray(t.offer_ids)?t.offer_ids:[])]
+         &&offerList79([t.offerIds,t.offer_ids]) /* next79 A5 */
            .some(o=>_cs.offerIds.includes(o)));
        if(tombHit64)return{ok:false,status:409,code:"already_submitted",
          currentStatus:curNorm,
@@ -26087,7 +26200,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
        history+带证据非终局同占号、claimId 他件复用同拦） */
     const ns61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission'))='string' THEN x.data->>'listingSubmission' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'status' END)"); /* next62 A-G5+next76 A4 字符串形 */
     const store61="(CASE WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
-    const task61="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''))::numeric>0 ELSE false END)";
+    const task61="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric>0 ELSE false END)";
     const live61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) li WHERE (CASE WHEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) OR (CASE WHEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv71 WHERE (CASE WHEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv71->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on'))"; /* next71 A10 verified 活行同占号 */
     const histNs61=a=>sqlCanon62(a+"->>'status'");
     const orphan61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE "+histNs61("h")+" LIKE '%orphan%' AND "+histNs61("h")+" NOT LIKE '%orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE "+histNs61("r")+" LIKE '%orphan_resolved%' AND btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),''))<>'' AND (CASE WHEN btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' THEN btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric=btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric ELSE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),''))=btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) END) AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
@@ -26097,11 +26210,11 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     const ca61="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',''),'')";
     const expiry61="(CASE WHEN "+validTs61(ce61)+" THEN ("+ce61+")::timestamptz<=now() WHEN "+validTs61(sa61)+" THEN ("+sa61+")::timestamptz+interval '10 minutes'<=now() WHEN "+validTs61(ca61)+" THEN ("+ca61+")::timestamptz+interval '10 minutes'<=now() ELSE true END)";
     /* next62 A-G1 prevTaskId/非 orphan history 未核销 task 同占号证据 */
-    const prevTask61="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''))::numeric))";
+    const prevTask61="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric))";
     const histEv61="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric>0 AND "+histNs61("h")+"<>'confirmed_absent' AND "+histNs61("h")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs61("r")+"='confirmed_absent' OR "+histNs61("r")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
     const evidence62="("+prevTask61+" OR "+histEv61+")";
     const occ61="(("+ns61+"<>'' AND "+ns61+" NOT IN ('failed','not_submitted','draft','ready','ready_to_submit','cancelled','canceled','rejected','declined')) OR "+task61+" OR "+live61+" OR "+orphan61+" OR "+evidence62+")";
-    const hit61="(regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+ns61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))))"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
+    const hit61="(EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+ns61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))))"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
     /* next63 A-G3 占号键原子插入：claim 键永不复用（ABA），offer 键
        过期/本件可接管、他件未过期占号冲突 fail-closed 不落 claim */
     {const occKeys63=_cs.offerIds.map(o63=>"offer:"+_cs.store+":"+o63);
@@ -26520,7 +26633,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       const nsOwn61=sqlCanon62("coalesce(data->'listingSubmission',data->'listing_submission')->>'status'"); /* next62 A-G5 */
       const nsOther61=sqlCanon62("(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission'))='string' THEN x.data->>'listingSubmission' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'status' END)"); /* next76 A4 */
       const storeOther61="(CASE WHEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'store'")+" WHEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" IN ('old','new') THEN "+sqlCanon62("x.data->'listingDraft'->>'store'")+" WHEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" IN ('old','new') THEN "+sqlCanon62("coalesce(x.data->>'targetStore',x.data->>'target_store','')")+" ELSE '' END)";
-      const hitOther61="(regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+nsOther61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))))"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
+      const hitOther61="(EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offer_ids' ELSE '[]'::jsonb END) o79 WHERE regexp_replace(o79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified_live' ELSE '[]'::jsonb END) vv79 WHERE regexp_replace(coalesce(vv79->>'offerId',vv79->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offer_ids')='array' THEN h72->'offer_ids' ELSE '[]'::jsonb END) ho79 WHERE regexp_replace(ho79,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR (regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR regexp_replace(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='string' AND regexp_replace(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',x.data->'listingDraft'->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',v->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'attributes')='array' THEN x.data->'listingDraft'->'attributes' ELSE '[]'::jsonb END) a9024 WHERE (CASE WHEN a9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(a9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(a9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a9024->'values')='array' THEN a9024->'values' ELSE '[]'::jsonb END) av9024 WHERE regexp_replace(coalesce(av9024->>'value',CASE WHEN jsonb_typeof(av9024)='string' THEN av9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) vv9024 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vv9024->'attributes')='array' THEN vv9024->'attributes' ELSE '[]'::jsonb END) va9024 WHERE (CASE WHEN va9024->>'id' ~ '^[[:space:]]*[0-9]+(\\.0+)?[[:space:]]*$' THEN regexp_replace(va9024->>'id','^[[:space:]]+|[[:space:]]+$','','g')::numeric=9024 ELSE false END) /* next72 A4 9024 id 数值认含 9024.0 */ AND (regexp_replace(coalesce(va9024->>'value',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(va9024->'values')='array' THEN va9024->'values' ELSE '[]'::jsonb END) vav9024 WHERE regexp_replace(coalesce(vav9024->>'value',CASE WHEN jsonb_typeof(vav9024)='string' THEN vav9024#>>'{}' ELSE '' END),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h72 WHERE (EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(h72->'offerIds')='array' THEN h72->'offerIds' ELSE '[]'::jsonb END) ho72 WHERE regexp_replace(ho72,'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31)))) OR regexp_replace(coalesce(h72->>'offerId',h72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) OR (jsonb_typeof(h72->'offerIds')='string' AND regexp_replace(h72->>'offerIds','^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))))) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv72 WHERE regexp_replace(coalesce(vv72->>'offerId',vv72->>'offer_id',''),'^[[:space:]]+|[[:space:]]+$','','g')=ANY(string_to_array($7,chr(31))) AND (("+nsOther61+" IN ('submitted','verified_live','unknown_pending_verify','partial_failed','submitting','confirmed_absent')) OR ((CASE WHEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv72->>'productId',vv72->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv72->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on')))))"; /* next72 A2/A3 hit 面并入 history/verified 货号 */
       const unknownOther61="(NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'offerIds' ELSE '[]'::jsonb END) o WHERE regexp_replace(o,'^[[:space:]]+|[[:space:]]+$','','g')<>'') AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) i WHERE regexp_replace(coalesce(i->>'offer_id',i->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')<>'') AND regexp_replace(coalesce(x.data->'listingDraft'->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')='' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.data->'listingDraft'->'variants')='array' THEN x.data->'listingDraft'->'variants' ELSE '[]'::jsonb END) v WHERE regexp_replace(coalesce(v->>'offerId',''),'^[[:space:]]+|[[:space:]]+$','','g')<>''))";
       /* next65 B10 finalize CAS 扩跨件核面（同 File cross+
          claim CAS）：submitted/unknown 终局他件 submission 同店
@@ -26529,7 +26642,7 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
          occupancy 行；failed/not_submitted 释放不拦 offer 面。
          参数序 $3=status $4=claimId $5=newRev $6=rev
          $7=offers $8=store $9=taskId $10=finalStatus */
-      const task65="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''))::numeric>0 ELSE false END)";
+      const task65="(CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric>0 ELSE false END)";
       const live65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'items' ELSE '[]'::jsonb END) li WHERE (CASE WHEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(NULLIF(btrim(coalesce(li->>'product_id',''),' '||chr(9)||chr(10)||chr(13)),''),li->>'productId',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) OR (CASE WHEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(li->>'sku',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'verification'->'verified' ELSE '[]'::jsonb END) vv71 WHERE (CASE WHEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13)) ~ '^[0-9]+$' THEN btrim(coalesce(vv71->>'productId',vv71->>'product_id',''),' '||chr(9)||chr(10)||chr(13))::numeric>0 ELSE false END) AND lower(btrim(coalesce(vv71->>'archived',''),' '||chr(9)||chr(10)||chr(13))) NOT IN ('true','1','yes','y','on'))"; /* next71 A10 */
       const histNs65=a=>sqlCanon62(a+"->>'status'");
       const orphan65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE "+histNs65("h")+" LIKE '%orphan%' AND "+histNs65("h")+" NOT LIKE '%orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE "+histNs65("r")+" LIKE '%orphan_resolved%' AND btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),''))<>'' AND (CASE WHEN btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' THEN btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric=btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric ELSE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),''))=btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) END) AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
@@ -26538,12 +26651,12 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       const sa65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submittedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'submitted_at',''),'')";
       const ca65="coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimedAt',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimed_at',''),'')";
       const expiry65="(CASE WHEN "+validTs65(ce65)+" THEN ("+ce65+")::timestamptz<=now() WHEN "+validTs65(sa65)+" THEN ("+sa65+")::timestamptz+interval '10 minutes'<=now() WHEN "+validTs65(ca65)+" THEN ("+ca65+")::timestamptz+interval '10 minutes'<=now() ELSE true END)";
-      const prevTask65="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs65("r")+"='confirmed_absent' OR "+histNs65("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''))::numeric))";
+      const prevTask65="((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric>0 ELSE false END) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs65("r")+"='confirmed_absent' OR "+histNs65("r")+" LIKE 'orphan_resolved%') AND coalesce(r->>'at','')<>'' AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'')) ~ '^[[:space:]]*[0-9]+[[:space:]]*$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric))";
       const histEv65="EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric>0 AND "+histNs65("h")+"<>'confirmed_absent' AND "+histNs65("h")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+histNs65("r")+"='confirmed_absent' OR "+histNs65("r")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))";
       const evidence65="("+prevTask65+" OR "+histEv65+")";
       const occ65="(("+nsOther61+"<>'' AND "+nsOther61+" NOT IN ('failed','not_submitted','draft','ready','ready_to_submit','cancelled','canceled','rejected','declined')) OR "+task65+" OR "+live65+" OR "+orphan65+" OR "+evidence65+")";
       let hit;
-      try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data#>>'{dedupeKey}' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+nsOwn61+"=$3 AND COALESCE(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND (btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',''),''))=$4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u65 WHERE btrim(u65)=$4) OR ($9 ~ '^[0-9]+$' AND ((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',''))::numeric=$9::numeric ELSE false END) OR (CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',''))::numeric=$9::numeric ELSE false END) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric=$9::numeric AND "+sqlCanon62("h->>'status'")+"<>'confirmed_absent' AND "+sqlCanon62("h->>'status'")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+sqlCanon62("r->>'status'")+"='confirmed_absent' OR "+sqlCanon62("r->>'status'")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=$9::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))) AND "+storeOther61+" IN ('',$8) AND ("+hitOther61+" OR "+unknownOther61+")) OR ($10 IN ('submitted','unknown_pending_verify') AND "+occ65+" AND "+storeOther61+" IN ('',$8) AND NOT ("+nsOther61+"='submitting' AND NOT "+task65+" AND NOT "+live65+" AND NOT "+orphan65+" AND NOT "+evidence65+" AND "+expiry65+") AND "+hitOther61+"))) RETURNING glimmer_items.id",
+      try{hit=await this.sql("WITH t AS (SELECT id,dedupe_key FROM glimmer_items WHERE id=$1 OR (jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1) ORDER BY ((jsonb_typeof(data->'id')='string' AND data#>>'{id}'=$1)) DESC,created_at DESC,(CASE WHEN jsonb_typeof(data->'id')='string' THEN data#>>'{id}' END) DESC,(CASE WHEN jsonb_typeof(data->'dedupeKey')='string' THEN data#>>'{dedupeKey}' END) DESC,id DESC LIMIT 1) UPDATE glimmer_items SET data=jsonb_set(jsonb_set(data-'listing_submission','{listingSubmission}',$2::jsonb),'{_rev}',to_jsonb($5::text)) /* next78 A10 */ FROM t WHERE glimmer_items.id=t.id AND glimmer_items.dedupe_key=t.dedupe_key AND "+nsOwn61+"=$3 AND COALESCE(coalesce(coalesce(data->'listingSubmission',data->'listing_submission')->>'claimId',coalesce(data->'listingSubmission',data->'listing_submission')->>'claim_id',''),'')=$4 AND COALESCE(data->>'_rev','')=$6 AND data->>'id'=$1 AND NOT EXISTS (SELECT 1 FROM glimmer_items x WHERE x.id<>glimmer_items.id AND (btrim(coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claimId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'claim_id',''),''))=$4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof((CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END))='array' THEN (CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'usedClaimIds63' ELSE coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'used_claim_ids' END) ELSE '[]'::jsonb END) u65 WHERE btrim(u65)=$4) OR ($9 ~ '^[0-9]+$' AND ((CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'taskID',''))::numeric=$9::numeric ELSE false END) OR (CASE WHEN coalesce(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''),'') ~ '^[[:space:]]*[0-9]+[[:space:]]*$' THEN btrim(coalesce(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskId',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prev_task_id',coalesce(x.data->'listingSubmission',x.data->'listing_submission')->>'prevTaskID',''))::numeric=$9::numeric ELSE false END) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) h WHERE btrim(coalesce(coalesce(h->>'taskId',h->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(h->>'taskId',h->>'task_id',''))::numeric=$9::numeric AND "+sqlCanon62("h->>'status'")+"<>'confirmed_absent' AND "+sqlCanon62("h->>'status'")+" NOT LIKE 'orphan_resolved%' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history')='array' THEN coalesce(x.data->'listingSubmission',x.data->'listing_submission')->'history' ELSE '[]'::jsonb END) r WHERE ("+sqlCanon62("r->>'status'")+"='confirmed_absent' OR "+sqlCanon62("r->>'status'")+" LIKE 'orphan_resolved%') AND btrim(coalesce(coalesce(r->>'taskId',r->>'task_id',''),'')) ~ '^[0-9]+$' AND btrim(coalesce(r->>'taskId',r->>'task_id',''))::numeric=$9::numeric AND coalesce(r->>'at','')<>'' AND coalesce(h->>'at','')<>'' AND (r->>'at')>=(h->>'at')))) AND "+storeOther61+" IN ('',$8) AND ("+hitOther61+" OR "+unknownOther61+")) OR ($10 IN ('submitted','unknown_pending_verify') AND "+occ65+" AND "+storeOther61+" IN ('',$8) AND NOT ("+nsOther61+"='submitting' AND NOT "+task65+" AND NOT "+live65+" AND NOT "+orphan65+" AND NOT "+evidence65+" AND "+expiry65+") AND "+hitOther61+"))) RETURNING glimmer_items.id",
         [id,JSON.stringify(merged),"submitting",claimId,crypto.randomUUID(),row.rev||"",(_fs.offerIds||[]).join("\u001f"),_fs.store||"",_fs.taskId?String(_fs.taskId):"" /* next71 A5 无 task 传空哨兵，不回填 claimId 误撞他件 task */,_fs.status])}
       catch(e67){
         /* next68 A2 finalize CAS 抛错可能是已落盘响应丢失：先重读
@@ -30365,7 +30478,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
          return send(res,409,{ok:false,code:"SAMPLE_CONTENT_HASH_REQUIRED",
            message:"样张无内容哈希，无法核对所见即所批，未批准，请重新呈交带哈希样张"});
        {
-         if([inp.sampleContentHash,inp.contentHash].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash))return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+         if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
          const seenHash=typeof inp.expectedSampleContentHash==="string"
            ?inp.expectedSampleContentHash.trim().toLowerCase():"";
          if(seenHash!==curHash)
@@ -30399,7 +30512,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
        if(!curHash)
          return send(res,409,{ok:false,code:"SAMPLE_CONTENT_HASH_REQUIRED",
            message:"样张无内容哈希，无法核对所见即所驳，未驳回，请重新呈交带哈希样张"});
-       if([inp.sampleContentHash,inp.contentHash].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash))return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
+       if([inp.sampleContentHash,inp.contentHash,inp.expectedSha256,inp.expectedHash,inp.expectedContentHash,inp.sha256,inp.hash,inp.digest,inp.expectedDigest].some(x=>typeof x==="string"&&x.trim()&&x.trim().toLowerCase()!==curHash) /* next79 C2c */)return send(res,409,{ok:false,code:"SAMPLE_HASH_ALIAS_CONFLICT",message:"批图体 sampleContentHash/contentHash 别名与当前样张哈希冲突，未批准"});
          const seenHash=typeof inp.expectedSampleContentHash==="string"
          ?inp.expectedSampleContentHash.trim().toLowerCase():"";
        if(seenHash!==curHash)
@@ -30434,6 +30547,15 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         const drive56=typeof a56.driveFileId==="string"?a56.driveFileId.trim():"";
         if(url56&&drive56){doneErr56="outputAssets 单图只能带 publicUrl 或 driveFileId 之一（双 ref 第二个未见图不得混入 done）";break}
         const ref56=url56||(drive56?"drive:"+drive56:"");
+        /* next79 C2d 成图 fileId/driveId 等 drive 别名与 driveFileId
+           冲突（或只有别名无 driveFileId）即拒，不静默丢弃 */
+        {const driveAlias79=["fileId","driveId","googleDriveId",
+            "sampleFileId","drive_file_id"]
+            .map(k79=>a56[k79])
+            .filter(x79=>typeof x79==="string"&&x79.trim())
+            .map(x79=>x79.trim());
+         if(driveAlias79.some(x79=>x79!==drive56)){
+           doneErr56="outputAssets 成图 fileId/driveId 等别名与 driveFileId 冲突，未 done，请统一成图 drive 指纹后重呈";break}}
         if(!ref56){dropped60++;continue} /* next60 IMG60-03 计 dropped 明示 */
         if(approvedRef56===ref56
             ||(url56&&approvedRef56===canonicalSampleUrl56(url56)))
@@ -30514,6 +30636,40 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           return send(res,422,{ok:false,
             code:"DONE_PROVENANCE_ALIAS_CONFLICT",droppedAssets:0,
             message:"done provenance 与顶层 sampleRef/sampleContentHash 别名冲突，未 done，请统一已批样张指纹后重呈"});}
+       /* next79 C2d provenance drive 别名与已批 ref 冲突、
+          provenance.owner 等身份槽为他人、done 带 fidelity 失败
+          均拒，不静默忽略 */
+       {const provDrive79=["driveFileId","fileId","driveId","googleDriveId"]
+            .flatMap(k79=>[prov67[k79],inp[k79]])
+            .filter(x79=>typeof x79==="string"&&x79.trim())
+            .map(x79=>"drive:"+x79.trim());
+        if(provDrive79.some(x79=>x79!==approvedRef56))
+          return send(res,422,{ok:false,
+            code:"DONE_PROVENANCE_ALIAS_CONFLICT",droppedAssets:0,
+            message:"done provenance driveFileId/fileId 别名与已批准样张冲突，未 done，请统一已批样张指纹后重呈"});
+        const provOwner79=["owner","ownerId","userId","email","ownerEmail"]
+            .flatMap(k79=>[prov67[k79],inp[k79]])
+            .filter(x79=>typeof x79==="string"&&x79.trim());
+        if(provOwner79.some(x79=>x79.trim().toLowerCase()
+            !==String(info.username||"").trim().toLowerCase()))
+          return send(res,422,{ok:false,
+            code:"DONE_PROVENANCE_OWNER_MISMATCH",droppedAssets:0,
+            message:"done provenance.owner 与当前账号不一致，未 done，他人 provenance 不得冒充已批样张来源"});
+        const fid79=inp.fidelityCheck&&typeof inp.fidelityCheck==="object"
+            ?inp.fidelityCheck
+            :(inp.sideBySideCheck&&typeof inp.sideBySideCheck==="object"
+              ?inp.sideBySideCheck:null);
+        const fidDims79=fid79&&fid79.dimensions&&typeof fid79.dimensions==="object"
+            ?fid79.dimensions:null;
+        if(fid79&&(fid79.passed===false
+            ||(typeof fid79.status==="string"
+              &&["mismatch","failed","fail","incomplete","rejected"]
+                .includes(fid79.status.trim().toLowerCase()))
+            ||(fidDims79&&Object.values(fidDims79).some(d79=>d79
+              &&typeof d79==="object"&&d79.matched===false))))
+          return send(res,422,{ok:false,
+            code:"DONE_FIDELITY_FAILED",droppedAssets:0,
+            message:"done 带 fidelityCheck 明示未通过（passed/status/维度 matched=false），未 done，请重生并排核对通过后重呈"});}
        if(approvedRef56&&(provRef67!==approvedRef56
            ||(sampleHash67&&provHash67!==sampleHash67)))
          return send(res,422,{ok:false,code:"DONE_PROVENANCE_REQUIRED",
@@ -32166,9 +32322,12 @@ function badgeForCategory_raw(input){
     &&!/显微镜|实验|教学|микроскоп|эксперимент|обучающ|металлоискатель|кристалл/.test(text);
   /* next65 B2-B5 春秋跨季/成人词表与类目共用/配件/教学否定先行不贴徽章 */
   {const raw65=((pureStr(catRaw)||"")+" "+(pureStr(titleRaw)||"")+" "+season58).toLowerCase();
-   if(clothing&&/夏春|秋春|春冬|两季|三季|去春|前春|旧春|过春|春季尾货|春季不穿|避开春季|春运|反季|春晚|春游|(?:春天|春日|春季|春)(?:图案|印花)/.test(raw65)) /* next77-B08 next78-B07 非季节春字不贴春徽章 */
+   if(clothing&&/夏春|秋春|春冬|两季|三季|去春|前春|旧春|过春|春季尾货|春季不穿|避开春季|春花|春草|春燕|春光|春蕾|春季旧款|无春款|春运|反季|春晚|春游|(?:春天|春日|春季|春)(?:图案|印花)/.test(raw65)) /* next79-B06 春花 */ /* next77-B08 next78-B07 非季节春字不贴春徽章 */
      return{badge:null,kind:"season-conflict",position:"top-right",
        blocker:"服装为跨季/旧春/尾货/非春季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
+   if(teaching&&/旧款/.test(raw65)) /* next79-B06b 旧款教学礼物不贴2027教学徽章 */
+     return{badge:null,kind:"season-conflict",position:"top-right",
+       blocker:"教学礼物为旧款，不贴«Лучший обучающий подарок 2027»徽章，徽章待用户确认"};
    if(clothing&&/春秋/.test(raw65))
      return{badge:null,kind:"season-conflict",position:"top-right",
        blocker:"服装为春秋跨季款，不贴春季新款徽章«НОВИНКА 2027 ВЕСНА»，徽章待用户确认"};
@@ -34467,6 +34626,9 @@ const MCP_COLLECT_TOOLS=[
          另两数必填，与 handler pricing_invalid 口径对齐 */
       dependentRequired:{netWeightSource:["netWeightG"],
         productDimsSource:["productDimsMm"],volumeSource:["volumeRaw"],
+        /* next79 C3a 三字段值须带 source，无来源不回显申报 */
+        netWeightG:["netWeightSource"],productDimsMm:["productDimsSource"],
+        volumeRaw:["volumeSource"],
         lenCm:["widCm","heiCm"],widCm:["lenCm","heiCm"],
         heiCm:["lenCm","widCm"]},
       additionalProperties:false
@@ -34737,11 +34899,11 @@ function sampleRefOf48(task){
 function expectedSampleRefsOf52(inp){
   const o=inp&&typeof inp==="object"?inp:{},refs=[];
   /* next53 C53-04 异型别名即冲突哨兵，不静默忽略 */
-  for(const k of ["expectedSampleRef","expectedSampleUrl","sampleUrl"]){
+  for(const k of ["expectedSampleRef","expectedSampleUrl","sampleUrl","sampleRef"]){ /* next79 C2c */
     if(o[k]===undefined||o[k]===null||o[k]==="")continue;
     if(typeof o[k]==="string"&&o[k].trim())refs.push(o[k].trim());
     else refs.push("\0invalid-alias:"+k)}
-  for(const k of ["expectedDriveFileId","driveFileId"]){
+  for(const k of ["expectedDriveFileId","driveFileId","expectedFileId","fileId","expectedDriveId","driveId","googleDriveId"]){
     if(o[k]===undefined||o[k]===null||o[k]==="")continue;
     if(typeof o[k]==="string"&&o[k].trim())refs.push("drive:"+o[k].trim());
     else refs.push("\0invalid-alias:"+k)}
@@ -37669,6 +37831,22 @@ async function handleMcpJsonRpc(body,store,authCtx){
           &&!normalizeProductDimsMm(a.productDimsMm))
         return invalid68("商品尺寸 productDimsMm「"+String(a.productDimsMm).slice(0,40)
           +"」无法归一（须 2-3 维数字如 100x50 或 10x5cm），未丢值回来源，请核对后重试");
+      /* next79 C3a/C3b 三字段无 source、target 与 mode 不匹配
+         明示 pricing_invalid，不静默回显/忽略异 mode 目标 */
+      {const present79=v79=>v79!==undefined&&v79!==null&&v79!=="";
+       for(const [val79,src79,label79] of[["netWeightG","netWeightSource","净重"],
+           ["productDimsMm","productDimsSource","商品尺寸"],
+           ["volumeRaw","volumeSource","体积"]]){
+         if(present79(a[val79])&&!present79(a[src79]))
+           return invalid68(label79+" "+val79+" 无来源 "+src79
+             +"，无来源三字段不得回显申报，请补实采来源后重试");}
+       const targetByMode79={card:"targetCard",rate:"targetRate",
+         profitAfterVat:"targetProfitAfterVat"};
+       for(const tk79 of["targetCard","targetRate","targetProfitAfterVat"]){
+         if(present79(a[tk79])&&targetByMode79[mode]!==tk79)
+           return invalid68("target 与 mode 不匹配：mode="+mode+" 只认 "
+             +targetByMode79[mode]+"，异 mode 目标 "+tk79
+             +" 未静默忽略，请二选一后重试");}}
       const r=cleanPricing({...a,mode});
       if(r.error)return mcpOk({ok:false,readOnly:true,submitted:false,code:"pricing_invalid",message:r.error});
       return mcpOk({ok:true,readOnly:true,submitted:false,mode,pricing:r.pricing,calc:r.calc,
@@ -37676,6 +37854,7 @@ async function handleMcpJsonRpc(body,store,authCtx){
         maxPrice:r.pricing.maxPrice??r.calc.maxPrice,
         listPrice:r.pricing.listPrice??r.calc.listPrice,
         profitAfterVat:r.calc.profitAfterVat,
+        ...(r.warning?{warning:r.warning}:{}), /* next79 C3b 定价 warning 披露不丢弃 */
         note:"纯测算未写草案未改价；售价=弹性后卡价，最高价由系统反推，划线价=2×最高价"});
     }
     if((mcpTool==="glimmer_category_search"||mcpTool==="glimmer_category_attributes")
@@ -41034,6 +41213,20 @@ function evaluateSideBySideFidelityCheck(rawInput, taskSourceImages = [], taskPr
     }
   }
 
+  /* next79 C2b fidelityCheck 自带 passed:false/失败 status 槽与
+     四维度 matched 矛盾时不静默忽略，按未解决偏差拦截呈交 */
+  { const passed79 = getOwnEnumerable(rawInput, 'passed');
+    const status79 = getOwnEnumerable(rawInput, 'status');
+    if (passed79 === false || passed79 === 0
+        || (typeof passed79 === 'string'
+          && ['false', '0', 'no'].includes(passed79.trim().toLowerCase()))
+        || (typeof status79 === 'string'
+          && ['mismatch', 'failed', 'fail', 'incomplete', 'rejected',
+              'not_passed'].includes(status79.trim().toLowerCase()))) {
+      mismatches.push({ dimension: 'extra', label: '附加实物项',
+        reason: 'fidelityCheck passed/status 明示未通过（passed='
+          + String(passed79) + ' status=' + String(status79)
+          + '），与四维度 matched 矛盾，禁止呈交' }); } }
   if (missingItems.length > 0) {
     return {
       ok: false,
@@ -43596,6 +43789,30 @@ function createImageQueue(options = {}) {
       return failResult('SAMPLE_REF_AMBIGUOUS',
         'sampleUrl 与 driveFileId 只能二选一呈交（双带时 drive 文件未验字节且批图不可见），未呈交');
     }
+    /* next79 C2a sampleRef/fileId/driveId 与 sha256/hash 等别名
+       与 driveFileId/sampleUrl/sampleContentHash 冲突即拒，
+       不取主字段静默丢弃冲突别名 */
+    { const curRef79 = sampleUrl || (driveFileId ? 'drive:' + driveFileId : '');
+      const aliasRefs79 = [];
+      for (const k79 of ['sampleRef', 'expectedSampleRef']) {
+        if (typeof s[k79] === 'string' && s[k79].trim())
+          aliasRefs79.push(s[k79].trim()); }
+      for (const k79 of ['fileId', 'driveId', 'googleDriveId',
+          'sampleFileId', 'drive_file_id']) {
+        if (typeof s[k79] === 'string' && s[k79].trim())
+          aliasRefs79.push('drive:' + s[k79].trim()); }
+      if (aliasRefs79.some((x79) => x79 !== curRef79))
+        return failResult('SAMPLE_REF_ALIAS_CONFLICT',
+          'sampleRef/fileId 等别名与 driveFileId/sampleUrl 冲突，未呈交，请统一样张指纹后重呈');
+      const hashAliases79 = ['sampleContentHash', 'contentHash', 'sha256',
+          'hash', 'digest', 'checksum', 'content_hash', 'sha256Hash',
+          'fileHash', 'fingerprint']
+        .map((k79) => s[k79])
+        .filter((x79) => typeof x79 === 'string' && x79.trim())
+        .map((x79) => x79.trim().toLowerCase());
+      if (new Set(hashAliases79).size > 1)
+        return failResult('SAMPLE_HASH_ALIAS_CONFLICT',
+          'sha256/hash 等哈希别名与 sampleContentHash 冲突，未呈交，请统一哈希后重呈'); }
 
     // 样张呈交前必须与源图并排逐项核对（形状/颜色/配件数量/标靶图案），未核对拦下，不一致自动重生
     const taskSources = Array.isArray(task.payload && task.payload.sourceImages)
@@ -44738,6 +44955,7 @@ const MCP_WRITE_TOOLS = Object.freeze([
       type: 'object',
       additionalProperties: false,
       required: ['idempotencyKey', 'itemId', 'titleRu', 'hashtags'],
+      dependentRequired: { categoryId: ['typeId'], typeId: ['categoryId'] }, /* next79 C3c 类目成对 */
       properties: {
         idempotencyKey: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$' },
         itemId: { type: 'string', minLength: 1, maxLength: 128 },
@@ -45390,6 +45608,28 @@ function estimateContentRating(input) {
     improve.push('标签与商品相关性不足（相关 ' + relTags60 + '/' + validTags59 + '），无关标签不计 pass，请按品类/标题词根重写标签');
   /* next58 B33/B34 同 raw 口径：pass 须简介质量+标签齐全 */
   const passBlockers58 = [];
+  { /* next79-B09/B10-mcp 站外促销新变体/灌水新面/标题侧检查 */
+    const d79 = rawDesc, t79 = typeof inp.titleRu === 'string' ? inp.titleRu : '';
+    if (/wa\.me|(?:^|\D)8\s?9\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}/.test(d79))
+      passBlockers58.push('简介含站外联系方式（wa.me/8开头电话），删除后复算');
+    if (/бесплатн|помогает от|копия бренда|подарок каждому|купи\s+(?:два|2)\s+получи|дешевле всех|самое деш[её]вое/i.test(d79))
+      passBlockers58.push('简介含促销/医疗/仿牌话术，删除后复算');
+    const words79 = d79.toLowerCase().match(/[а-яё]{2,}/g) || [];
+    const freq79 = {};
+    for (const w79 of words79) freq79[w79] = (freq79[w79] || 0) + 1;
+    const maxFreq79 = Math.max(0, ...Object.values(freq79));
+    if (maxFreq79 >= 15 || /\.{10,}|★{10,}|(?:#\S+\s*){5,}/.test(d79)
+        || /(?:\b\d{2,3}\b[\s,]*){10,}/.test(d79)
+        || /(?:\bsale\b[\s,]*){5,}/i.test(d79)
+        || /[\u4e00-\u9fff]{10,}/.test(d79)
+        || /[\u200b-\u200f\ufeff]{10,}/.test(d79)
+        || /(детское платье розовое[\s,]*){3,}/i.test(d79))
+      passBlockers58.push('简介灌水（重复词/标点星号/标签/数字/拉丁中文/零宽/关键词堆砌），删除后复算');
+    if (/\p{Extended_Pictographic}/u.test(t79)
+        || (t79.length > 10 && t79 === t79.toUpperCase() && /[А-ЯЁ]/.test(t79))
+        || /!{5,}/.test(t79) || /\+7[\s-]?\d{3}/.test(t79))
+      passBlockers58.push('标题含emoji/全大写/感叹堆砌/电话，删除后复算');
+  }
   if (!descQuality) passBlockers58.push('简介质量未达标（须真实俄文100-500字，词序反转/词袋灌水不计）');
   if (validTags59 < 4) passBlockers58.push('标签不足4个有效标签（须#俄文下划线连词且有义，无#空格/无义标签不计）');
   if (smallDenom59) passBlockers58.push('属性总数过小（<5）按未知处理，须真实 schema 总数复算');
@@ -46819,6 +47059,10 @@ function createMcpWriteDraftRuntime(options = {}) {
       return { err: [-32602, 'Invalid params: unreadable field'] };
     }
 
+    /* next79 C3c categoryId/typeId 单传半对明示拒绝，不静默存半对类目 */
+    if ((categoryId === undefined) !== (typeId === undefined)) {
+      return { err: [-32602, 'Invalid params: categoryId 与 typeId 须成对传入（单传半对类目未写入），请补齐成对类目后重试'] };
+    }
     const tt = validateTitleAndTags(titleRu, hashtags, descriptionRu === undefined ? '' : descriptionRu);
     if (!tt.ok) {
       return { err: [-32012, tt.errors.join('；')], data: { errors: tt.errors } };

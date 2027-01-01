@@ -1203,9 +1203,10 @@ function loadCreditRecords(){if(currentRole!=="superadmin")return;
  api("/api/v1/admin/credit-records").then(function(r){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(!box)return;
   if(!r.j.ok){box.textContent=r.j.message||"额度记录加载失败";return}
   var inv=r.j.inviteCodes||{},sum=inv.summary||{},cr=r.j.credit||{};
-  box.innerHTML="<b>邀请码 / 额度记录</b><div>邀请码共 "+esc(sum.total||0)+" 个：可用 "+esc(sum.active||0)+
-   " · 已使用 "+esc(sum.used||0)+" · 已过期 "+esc(sum.expired||0)+" · 已作废 "+esc(sum.revoked||0)+
-   "（分类为双态重复计：含已使用且已作废 "+esc(sum.usedAndRevoked||0)+" 个、已使用且已过期 "+esc(sum.usedAndExpired||0)+" 个、已作废且已过期 "+esc(sum.revokedAndExpired||0)+" 个，分类和可大于总数）</div>"+
+  var sumNum79=function(v){return typeof v==="number"&&isFinite(v)?v:"未知"}; /* next79 C4d summary 未知明示未知不读 0 */
+  box.innerHTML="<b>邀请码 / 额度记录</b><div>邀请码共 "+esc(sumNum79(sum.total))+" 个：可用 "+esc(sumNum79(sum.active))+
+   " · 已使用 "+esc(sumNum79(sum.used))+" · 已过期 "+esc(sumNum79(sum.expired))+" · 已作废 "+esc(sumNum79(sum.revoked))+
+   "（分类为双态重复计：含已使用且已作废 "+esc(sumNum79(sum.usedAndRevoked))+" 个、已使用且已过期 "+esc(sumNum79(sum.usedAndExpired))+" 个、已作废且已过期 "+esc(sumNum79(sum.revokedAndExpired))+" 个，分类和可大于总数）</div>"+
    "<div>"+esc(inv.message||"")+"</div><div>额度："+esc(cr.message||"无数据源")+"</div>"})
  .catch(function(err){if(seq!==creditRecordsSeq)return;var box=$("creditRecords");if(box)box.textContent=(err&&err.message)||err||"额度记录连不上服务，稍后刷新"})}
 var lotmiStoresSeq=0;
@@ -1506,10 +1507,10 @@ function loadOverview(storeName,auto){
    return moneyCny(j.orders.amountsByCurrency[c],c)}).join("、"):"";
   var bySt=j.orders&&j.orders.ok?Object.keys(j.orders.byStatus||{}).map(function(k){return statusZh(k)+" "+j.orders.byStatus[k]+" 单"}).join("、"):"";
   box.innerHTML="<b>"+storeNameZh(storeName)+"经营总览</b> 近"+esc(j.days)+"天（只读）"+
-   line("商品",j.products.ok?("共 "+esc(j.products.total)+" 款，抽样归档 "+esc(j.products.archivedSampled)):"失败："+esc(errZh(j.products.message)))+
-   line("订单",j.orders.ok?(esc(j.orders.total)+" 单"+(amounts?" · 金额 "+amounts:"")+
+   line("商品",j.products.ok?(j.products.total==null?"共 未知 款":"共 "+esc(j.products.total)+" 款")+",抽样归档 "+(j.products.archivedSampled==null?"未知":esc(j.products.archivedSampled)):"失败："+esc(errZh(j.products.message)))+ /* next79 C4b total null 明示未知 */
+   line("订单",j.orders.ok?((j.orders.total==null?"未知":esc(j.orders.total))+" 单"+(amounts?" · 金额 "+amounts:"")+
     (bySt?" · "+esc(bySt):"")):"失败："+esc(errZh(j.orders.message)))+
-   line("退货",j.returns.ok?(esc(j.returns.total)+" 条"):"失败："+esc(errZh(j.returns.message)))+
+   line("退货",j.returns.ok?((j.returns.total==null?"未知":esc(j.returns.total))+" 条"):"失败："+esc(errZh(j.returns.message)))+
    line("市场",j.market.ok?("订购 "+fmtMarketVal((j.market.totals||[])[0])+" 件 · 金额 "+moneyCny((j.market.totals||[])[1],"RUB")+
     " · 签收 "+fmtMarketVal((j.market.totals||[])[2])+" 件"):"失败："+esc(errZh(j.market.message)));
  }).catch(function(err){
@@ -1619,7 +1620,7 @@ function loadChats(storeName){
      (u?'<span class="chat-badge">未读 '+esc(u)+'</span>':"")+'</div>'+
      '<div class="chat-row-summary">'+esc(summary)+'</div></button>';
    }).join("")+'</div>':'<div'+panelAttrs+' class="chat-empty">该分类暂无会话</div>';
-   box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> 共 '+esc(items.length)+' 个（只读，已加载'+(r.j.truncated?'，分页未翻完，未显示全部':'全部')+'）</div>'+tabsHtml+listHtml;
+   box.innerHTML='<div><b>'+esc(storeNameZh(storeName))+'客服会话</b> '+(r.j.total==null?'总数未知':('共 '+esc(r.j.total)+' 个'))+'（只读，已加载 '+items.length+' 个'+(r.j.truncated?'，分页未翻完，未显示全部':'，已加载全部')+(r.j.shapeUnknown?'，响应形状未识别':'')+'）</div>'+tabsHtml+listHtml; /* next79 C4a 客服截断披露 */
    var tabs=Array.prototype.slice.call(box.querySelectorAll("button[data-chat-cat]"));
    tabs.forEach(function(tb,idx){
     tb.onclick=function(){
@@ -1657,11 +1658,12 @@ function loadChats(storeName){
     if(hSeq!==chatsSeq)return;
     if(!rr.j.ok){box.innerHTML='<button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button><div class="meta">'+esc(rr.j.message||"加载失败")+'</div>';var bb=box.querySelector("button[data-chat-back]");if(bb)bb.onclick=function(){chatsSeq++;renderList(true)};return}
     var ms=rr.j.items||[];
+    var histNote79='已加载 '+ms.length+' 条消息'+(rr.j.truncated?'，分页未翻完，未显示全部':'，已加载全部')+(rr.j.total==null?'（总数未知）':('（共 '+rr.j.total+' 条）'))+(rr.j.shapeUnknown?'，响应形状未识别':''); /* next79 C4a 消息截断披露 */
     var renderBubbles=function(trs,note){
      var prevCb=box.querySelector(".chatbox");var stickBottom=!prevCb||(prevCb.scrollHeight-prevCb.scrollTop-prevCb.clientHeight<80);
      box.innerHTML='<div class="chat-detail-head"><button type="button" class="ghost chat-back" data-chat-back="1">← 返回列表</button>'+
       '<div class="chat-detail-title">'+esc(catZh)+' · '+esc(stZh)+'（只读，不回复不标已读）</div></div>'+
-      (note?'<div class="meta">'+esc(note)+'</div>':"")+
+      '<div class="meta">'+esc(histNote79)+'</div>'+(note?'<div class="meta">'+esc(note)+'</div>':"")+
       (ms.length?'<div class="chatbox" tabindex="0" role="region" aria-label="对话消息，可滚动查看">'+ms.slice().reverse().map(function(m,i){
        var me=/seller|shop|support/i.test(m.authorType||"");
        var tr=trs?trs[ms.length-1-i]:null;
@@ -1747,7 +1749,7 @@ function loadProfit(storeName){
   var rows=Array.isArray(r.j.rows)?r.j.rows:[];
   var errs=Array.isArray(r.j.errors)?r.j.errors:[];
   /* next78 C7b 未知净额(cnyOf=null)不画零柱：明示未知、无柱 */
-  var nets=rows.map(function(row){var b=(row.byCurrency||[])[0];return b?cnyOf(b.net,b.currency):null});
+  var nets=rows.map(function(row){var bs=Array.isArray(row.byCurrency)?row.byCurrency:[];if(!bs.length)return null;var sum79=0;for(var i79=0;i79<bs.length;i79++){var c79=cnyOf(bs[i79].net,bs[i79].currency);if(c79===null)return null;sum79+=c79}return sum79}); /* next79 C4c 多币种全汇总，任一未知则未知不画柱 */
   var mx=Math.max.apply(null,nets.filter(function(v){return v!==null}).map(Math.abs).concat([1]));
   var pchart=rows.length?'<div class="chart">'+rows.map(function(row,i){var v=nets[i];if(v===null)return '<div class="bar"><span class="vl">未知</span><div class="col" data-h="0"></div><span class="lb">'+esc(String(row.date||"").slice(5))+'</span></div>';return '<div class="bar"><span class="vl">'+"¥"+v.toFixed(2)+'</span><div class="col'+(v<0?" neg":"")+'" data-h="'+Math.max(3,Math.abs(v)/mx*72)+'"></div><span class="lb">'+esc(String(row.date||"").slice(5))+'</span></div>'}).join("")+'</div><div class="legend"><span>每日净额（人民币，卢布按 ¥1≈₽10.4 平台实测汇率换算；平台应计，非纯利润；未知净额不画柱）</span></div>':"";
   box.innerHTML="<b>"+esc(storeNameZh(respStore))+"利润日报</b> 近"+esc(fmtNum(r.j.days))+"天 · "+esc(r.j.profitNote||"")+pchart+
