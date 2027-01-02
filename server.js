@@ -21065,7 +21065,7 @@ function matchCategoryByTitle(item){
      ["积木桌","Стол для конструктора","general"],["橡皮","Ластик","art"],
      ["尺子","Линейка","art"],["足球","Футбольный мяч","toy"],
      ["风筝","Воздушный змей","toy"],["泡泡机","Генератор мыльных пузырей","toy"],
-     ["水枪","Водяной пистолет","toy"],["魔方","Кубик Рубика","toy"],
+     ["水枪","Водяная пусковая игрушка","toy"],["魔方","Кубик Рубика","toy"],
      ["学习桌","Стол учебный","general"]];
    for(const [kw,ru,tk] of NEW52){
      if(kw==="纽扣"&&/纽扣(?:开衫|连衣裙|卫衣|衬衫|外套|裙|裤)/.test(combined))continue;
@@ -21120,8 +21120,8 @@ function matchCategoryByTitle(item){
      return uncertain(kw61,ru61,"clothing");}
   /* next62 B17/B18 常见品类/玩具枪存疑给俄文本体名，不编ID、不落泛玩具ID */
   if(/西装裤/.test(combined))return uncertain("西装裤","Брюки классические","clothing"); /* next75 T12 */
-  {const NEW62=[["泡泡枪","Пистолет для мыльных пузырей","toy"],["玩具枪","Игрушечный пистолет","toy"],
-     ["仿真枪","Игрушечный пистолет","toy"],["冲锋衣","Куртка ветрозащитная","clothing"],
+  {const NEW62=[["泡泡枪","Пусковая игрушка для мыльных пузырей","toy"],["玩具枪","Пусковая игрушка","toy"],
+     ["仿真枪","Пусковая игрушка","toy"],["冲锋衣","Куртка ветрозащитная","clothing"],
      ["大衣","Пальто","clothing"],["西装","Костюм","clothing"],["秋衣","Термобельё","clothing"],
      ["睡袋","Спальный мешок","general"],["马桶","Горшок детский","general"]];
    for(const [kw62,ru62,tk62] of NEW62)if(combined.includes(kw62))
@@ -21974,7 +21974,13 @@ function validatePenguinTitle(title,f,colorRu,size){
   if(/[!?;:"«»()\[\]{}|/\\*]/.test(t)||/\d\s*[хxX]\s*\d/.test(t)||/\p{Extended_Pictographic}/u.test(t))
     errs.push("只用逗号连字符、无emoji、尺寸乘号须用×");
   if(!t.includes(","))errs.push("须逗号属性串");
-  if((snap.templateKind==="toy"||snap.templateKind==="teaching"||snap.templateKind==="art"||snap.isToy)&&NON_CLOTHING_FORBIDDEN_TITLE_RE.test(t))
+  if(/пистолет/i.test(t)&&!/(?:клеев|термо|массажн|для полива|строительн|покрасочн|монтажн|пневматическ)/i.test(t)
+     &&(snap.templateKind==="toy"||snap.templateKind==="teaching"||snap.templateKind==="art"||snap.isToy
+        ||/(?:водян|мыльн|игруш|детск|пузыр)/i.test(t)))
+    errs.push("玩具类标题不得含禁词пистолет，改用пусковая игрушка"); /* n4-rebase agy1/2: 工具类合法词豁免,未知模板玩具词兜底 */
+const GENERAL_CLOTHING_TEMPLATE_RE=/(?:удобный крой|мягкий и удобный|детская одежда|одежда для|рост\s+\d+\s*см)/i;
+  if(((snap.templateKind==="toy"||snap.templateKind==="teaching"||snap.templateKind==="art"||snap.isToy)&&NON_CLOTHING_FORBIDDEN_TITLE_RE.test(t))
+     ||(snap.templateKind==="general"&&GENERAL_CLOTHING_TEMPLATE_RE.test(t)))
     errs.push("非服装类目标题不得包含服装模板词");
   const head=t.split(",")[0].toLowerCase();
   if(snap.category&&!head.startsWith(snap.category.toLowerCase()))errs.push("标题须品类开头");
@@ -35980,6 +35986,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     }
     const r=imageQueue.enqueue({...body,itemId,owner:info.username,generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages,referenceImages:Array.isArray(body.referenceImages)?body.referenceImages.slice(0,6):srcCheck.sourceImages},{userId:info.username});
     if(!r.ok)return send(res,400,{ok:false,code:r.code,message:r.message,errors:r.errors||[]});
+    noteGeminiWorkerOwner62(info.username);
+    const holdKey62a=geminiTaskKey62(info.username,r.task.taskId);
+    geminiWorkerHold62.add(holdKey62a);
     imageJobOwners.set(r.task.taskId,info.username);persistImageJobOwner(r.task.taskId,info.username);
     /* next58 IMG-03 持久撤销旧批准（运行时+落盘同口径）；
        next62 IMG62-02 待批样张保留身份/状态不被入队覆盖，已批撤销回执披露 */
@@ -35987,17 +35996,21 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     const pending62a=prev62a.status==="sample_ready"&&(prev62a.sampleUrl||prev62a.driveFileId);
     const revoked62a=prev62a.status==="approved"||prev62a.sampleApproved===true;
     if(!pending62a){
-      mcpWriteRuntime.syncItemImageState(itemId,{sampleApproved:false,status:"queued",oralApproval:null});
-      try{await store.patch(itemId,{imageState:{...prev62a,sampleApproved:false,status:"queued",oralApproval:null}})}
-      catch(e59){return send(res,503,{ok:false,code:"IMAGE_STATE_PERSIST_FAILED",persisted:false,
-        task:{...r.task,owner:info.username},
-        message:"生图任务已入运行时队列但持久 imageState 撤销旧批准失败（旧批准可能残留），未报 queued 成功，请重试/核对后再批图："+String(e59&&e59.message||e59).slice(0,160)})}}
+      try{mcpWriteRuntime.syncItemImageState(itemId,{sampleApproved:false,status:"queued",oralApproval:null,sampleTaskId:r.task.taskId});
+      await store.patch(itemId,{imageState:{...prev62a,sampleApproved:false,status:"queued",oralApproval:null,sampleTaskId:r.task.taskId}})}
+      catch(e59){geminiWorkerHold62.delete(holdKey62a);
+        try{mcpWriteRuntime.syncItemImageState(itemId,prev62a)}catch(_e){}
+        try{imageQueue.failTask(r.task.taskId,{reason:"image_state_persist_failed",autoRetry:false},info.username)}catch(_e){}
+        return send(res,503,{ok:false,code:"IMAGE_STATE_PERSIST_FAILED",persisted:false,
+        task:{...(getUserImageTask(r.task.taskId,info.username)||r.task),owner:info.username},
+        message:"生图任务持久 imageState 绑定失败，任务已取消防计费（旧批准可能残留），未报 queued 成功，请重试/核对后再批图："+String(e59&&e59.message||e59).slice(0,160)})}}
+    geminiWorkerHold62.delete(holdKey62a);kickGeminiWorker62();
     return send(res,201,{ok:true,code:r.code,persisted:true,
       ...(pending62a?{imageStatePreserved:true,
         message:"新任务已入队；件级已有待批样张，imageState 保留待批身份未覆盖，请先批/驳待批样张"}:{}),
       ...(revoked62a&&!pending62a?{revokedPriorApproval:true,
         message:"新任务已入队；原已批样张批准已撤销，须等新样张呈交后重新批图"}:{}),
-      task:{...r.task,owner:info.username}});
+      task:{...(getUserImageTask(r.task.taskId,info.username)||r.task),owner:info.username}});
   }
   const imgJobGateMatch=p.match(/^\/api\/v1\/image-jobs\/([^/]+)\/gate$/);
   if(imgJobGateMatch&&req.method==="GET"){
@@ -36062,6 +36075,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
          message:"请求体 owner/approver 与当前账号不一致，未执行，他人身份不得冒充批图/呈交"});}
     const action=imgJobActionMatch[2];
     let r;let persisted59=true;let persistNote59="";let imageStateSyncSkipped61=false;
+    let itemApproved62=null; /* approve/reject 件级实态，回执以此为准 */
+    let suppressKick62=false; /* fail 补批后取消重排任务，禁 kick 计费 */
     if(action==="start"){
       r=imageQueue.startGenerating(taskId,info.username);
     }else if(action==="sample-ready"){
@@ -36417,11 +36432,17 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       inp.driveUnverifiedConfirmed56=inp.confirmUnverifiedDriveAssets===true;
       r=imageQueue.markDone(taskId,inp,info.username);
     }else if(action==="fail"){
+      geminiWorkerHold62.add(geminiTaskKey62(info.username,taskId));
       r=imageQueue.failTask(taskId,inp,info.username);
+      if(r&&r.task&&r.task.itemId)
+        geminiRecentlyFailed62.set(r.task.itemId,Date.now());
     }else{
+      geminiWorkerHold62.add(geminiTaskKey62(info.username,taskId));
       r=imageQueue.retryTask(taskId,inp,info.username);
     }
     if(!r.ok){
+      geminiWorkerHold62.delete(geminiTaskKey62(info.username,taskId));
+      if(r.task&&r.task.status==="queued"){noteGeminiWorkerOwner62(info.username);kickGeminiWorker62()}
       const status=[
         "SAMPLE_NOT_APPROVED",
         "APPROVAL_REQUIRED",
@@ -36444,14 +36465,14 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         ...(Array.isArray(r.mismatches)?{mismatches:r.mismatches}:{}),
         ...(Array.isArray(r.missingItems)?{missingItems:r.missingItems}:{}),
         ...(r.regenDirective?{regenDirective:r.regenDirective}:{}),
-        ...(r.task?{task:{...r.task,owner:info.username}}:{})
+        ...(r.task?{task:{...(getUserImageTask(taskId,info.username)||r.task),owner:info.username}}:{})
       });
     }
     if(action==="sample-ready"){
       /* next47 sample-ready 同步 item.imageState，workbench 待批区看得见样张 */
       const sampleUrl=(r.task.sample&&r.task.sample.sampleUrl)||r.task.sampleUrl||"";
       /* next50 C-B2 新样张显式写 drive/hash（含 null 清除旧值） */
-      const patch={sampleUrl,status:"sample_ready",sampleApproved:false,oralApproval:null,
+      const patch={sampleUrl,status:"sample_ready",sampleApproved:false,oralApproval:null,sampleTaskId:r.task.taskId,
         driveFileId:(r.task.sample&&r.task.sample.driveFileId)||null,
         cleanMasterDriveId:(r.task.sample&&r.task.sample.cleanMasterDriveId)||null,
         /* next56 新样张同步本次 fidelity（无则清旧），wb 不渲染上一张维度 */
@@ -36484,46 +36505,70 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       const relevantTasks=userTasks.filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
       /* next52 C-B3 在途 generating/queued 计入件级汇总，不假 allApproved */
       const allApproved=relevantTasks.length>0&&relevantTasks.every(t=>t.sampleApproved===true);
-      const imgStatePatch={
+      /* 驳新后剩余全批：件级状态写剩余已批任务身份，不写被驳任务 */
+      const preItem62=await store.get(r.task.itemId).catch(()=>null);
+      const preSt62=preItem62&&preItem62.imageState&&typeof preItem62.imageState==="object"
+        &&!Array.isArray(preItem62.imageState)?preItem62.imageState:{};
+      /* 驳回当前绑定新样张（手动入队已撤销旧批）不得静默复活旧批 */
+      const preRef62=preSt62.sampleUrl
+        ||(preSt62.driveFileId?"drive:"+preSt62.driveFileId:"");
+      /* 驳回件级当前待批样张（绑定 taskId 或 ref 与被驳任务一致，含 MCP
+         呈交未写 sampleTaskId 路径）不得复活旧批/滞留被驳样张 */
+      const preHash62=String(preSt62.sampleContentHash||"").toLowerCase();
+      const rejHash62=String((r.task.sample
+        &&r.task.sample.sampleContentHash)||"").toLowerCase();
+      const rejectBound62=action==="reject"&&preSt62.status==="sample_ready"
+        &&preSt62.sampleApproved!==true
+        &&!(preHash62&&rejHash62&&preHash62!==rejHash62)
+        &&(preSt62.sampleTaskId===taskId
+          ||(preRef62&&preRef62===sampleRefOf48(r.task)
+            &&(!preSt62.sampleTaskId||preSt62.sampleTaskId===taskId
+              ||preHash62===rejHash62)));
+      const stateTask62=(action==="reject"&&allApproved&&!rejectBound62)
+        ?(relevantTasks.find(t=>t.sampleApproved===true)||r.task):r.task;
+      const effectiveApproved62=allApproved&&stateTask62.sampleApproved===true
+        &&!rejectBound62;
+      itemApproved62=effectiveApproved62;
+      const imgStatePatch={sampleTaskId:stateTask62.taskId,
         /* next51 C-B4 approve/reject 显式写全样张身份三字段（含 null 清除异型旧值） */
-        sampleUrl:(r.task.sample&&r.task.sample.sampleUrl)||r.task.sampleUrl||null,
-        driveFileId:(r.task.sample&&r.task.sample.driveFileId)||null,
-        cleanMasterDriveId:(r.task.sample&&r.task.sample.cleanMasterDriveId)||null,
-        lastFidelityCheck:r.task.lastFidelityCheck||null,
-        fidelityCheck:r.task.lastFidelityCheck
-          ||(r.task.sample&&r.task.sample.fidelityCheck)||null,
-        sampleHashVerification:(r.task.sample
-          &&r.task.sample.hashVerification)
+        sampleUrl:(stateTask62.sample&&stateTask62.sample.sampleUrl)||stateTask62.sampleUrl||null,
+        driveFileId:(stateTask62.sample&&stateTask62.sample.driveFileId)||null,
+        cleanMasterDriveId:(stateTask62.sample&&stateTask62.sample.cleanMasterDriveId)||null,
+        lastFidelityCheck:stateTask62.lastFidelityCheck||null,
+        fidelityCheck:stateTask62.lastFidelityCheck
+          ||(stateTask62.sample&&stateTask62.sample.fidelityCheck)||null,
+        sampleHashVerification:(stateTask62.sample
+          &&stateTask62.sample.hashVerification)
           ||"presenter-asserted-unverified",
-        sampleHashVerifiedByServer:Boolean(r.task.sample
-          &&r.task.sample.hashVerifiedByServer===true),
-        sampleContentHash:(r.task.sample&&r.task.sample.sampleContentHash)||"",
-        ...(Array.isArray(r.task.sourceImages)&&r.task.sourceImages.length
-          ?{sourceImages:r.task.sourceImages}:{}),
-        sampleApproved:allApproved,
-        status:allApproved?"approved":(action==="reject"?"rejected":"sample_ready"),
-        approvedBy:allApproved?info.username:null,
-        approvedAt:allApproved&&r.task.approval?r.task.approval.approvedAt:null,
-        approvalSource:allApproved?"workbench_cookie":null,
-        oralApproval:allApproved?{
+        sampleHashVerifiedByServer:Boolean(stateTask62.sample
+          &&stateTask62.sample.hashVerifiedByServer===true),
+        sampleContentHash:(stateTask62.sample&&stateTask62.sample.sampleContentHash)||"",
+        ...(Array.isArray(stateTask62.sourceImages)&&stateTask62.sourceImages.length
+          ?{sourceImages:stateTask62.sourceImages}:{}),
+        sampleApproved:effectiveApproved62,
+        status:effectiveApproved62?"approved":(action==="reject"?"rejected":"sample_ready"),
+        approvedBy:effectiveApproved62?info.username:null,
+        approvedAt:effectiveApproved62&&stateTask62.approval?stateTask62.approval.approvedAt:null,
+        approvalSource:effectiveApproved62?"workbench_cookie":null,
+        oralApproval:effectiveApproved62?{
           approvedBy:info.username,
-          approvedAt:(r.task.approval&&r.task.approval.approvedAt)
+          approvedAt:(stateTask62.approval&&stateTask62.approval.approvedAt)
             ||new Date().toISOString(),
           approvalText:String(inp.approvalText||inp.oralApprovalText||"").slice(0,300),
           sampleFingerprint:sampleFingerprint60({
-            owner:r.task.owner||info.username,approvedBy:info.username,
-            itemId:r.task.itemId||"",
-            variantSelection:r.task.variantSelection||[],
-            store:r.task.store||r.task.targetStore||"",
-            fidelityCheck:r.task.lastFidelityCheck
-              ||(r.task.sample&&r.task.sample.fidelityCheck)||null,
-            hashVerification:(r.task.sample
-              &&r.task.sample.hashVerification)
+            owner:stateTask62.owner||info.username,approvedBy:info.username,
+            itemId:stateTask62.itemId||"",
+            variantSelection:stateTask62.variantSelection||[],
+            store:stateTask62.store||stateTask62.targetStore||"",
+            fidelityCheck:stateTask62.lastFidelityCheck
+              ||(stateTask62.sample&&stateTask62.sample.fidelityCheck)||null,
+            hashVerification:(stateTask62.sample
+              &&stateTask62.sample.hashVerification)
               ||"presenter-asserted-unverified",
-            sampleRef:sampleRefOf48(r.task),
-            sampleContentHash:(r.task.sample&&r.task.sample.sampleContentHash)||"",
-            cleanMasterDriveId:(r.task.sample&&r.task.sample.cleanMasterDriveId)||null,
-            sourceImages:Array.isArray(r.task.sourceImages)?r.task.sourceImages:[]})}:null /* next60 IMG60-04 绑 fidelity/验证等级 */
+            sampleRef:sampleRefOf48(stateTask62),
+            sampleContentHash:(stateTask62.sample&&stateTask62.sample.sampleContentHash)||"",
+            cleanMasterDriveId:(stateTask62.sample&&stateTask62.sample.cleanMasterDriveId)||null,
+            sourceImages:Array.isArray(stateTask62.sourceImages)?stateTask62.sourceImages:[]})}:null /* next60 IMG60-04 绑 fidelity/验证等级 */
       };
       /* next56 patch 前复核任务 ref/hash/status 仍是本次终态，
          期间新样张呈交不被旧 approve/reject 覆盖复活 */
@@ -36541,13 +36586,38 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           const prevRef56=prevState.sampleUrl
             ||(prevState.driveFileId?"drive:"+prevState.driveFileId:"");
           const prevHash62=String(prevState.sampleContentHash||"").toLowerCase();
-          const taskHash62=String((r.task.sample
-            &&r.task.sample.sampleContentHash)||"").toLowerCase();
+          const taskHash62=String((stateTask62.sample
+            &&stateTask62.sample.sampleContentHash)||"").toLowerCase();
+          const prevTask62=prevState.sampleTaskId
+            ?relevantTasks.find(t=>t.taskId===prevState.sampleTaskId):null;
+          /* 物化须身份一致：MCP 呈交继承旧 sampleTaskId 但 ref/hash 已变仍未物化 */
+          const prevMaterialized62=Boolean(prevTask62
+            &&sampleRefOf48(prevTask62)===prevRef56
+            &&(!prevHash62||String((prevTask62.sample
+              &&prevTask62.sample.sampleContentHash)||"").toLowerCase()===prevHash62));
           const newer62=Boolean(curItem&&curItem.owner===info.username
             &&(prevState.status==="sample_ready"||prevState.status==="approved")
-            &&prevRef56&&(prevRef56!==sampleRefOf48(r.task)
-              ||(prevHash62&&taskHash62&&prevHash62!==taskHash62)));
-          if(newer62){
+            &&prevRef56&&(prevRef56!==sampleRefOf48(stateTask62)
+              ||(prevHash62&&taskHash62&&prevHash62!==taskHash62))
+            &&!(effectiveApproved62&&prevMaterialized62));
+          if(newer62&&action==="reject"&&prevState.status==="sample_ready"
+            &&prevState.sampleApproved!==true
+            &&prevRef56===sampleRefOf48(r.task)
+            &&!(prevHash62&&String((r.task.sample
+              &&r.task.sample.sampleContentHash)||"").toLowerCase()
+              &&prevHash62!==String((r.task.sample
+              &&r.task.sample.sampleContentHash)||"").toLowerCase())){
+            /* 件级待批正是被驳样张：写 rejected 实态，防滞留死锁 */
+            const rejPatch62={...imgStatePatch,status:"rejected",
+              sampleApproved:false,sampleTaskId:r.task.taskId,
+              sampleUrl:(r.task.sample&&r.task.sample.sampleUrl)||r.task.sampleUrl||null,
+              sampleContentHash:(r.task.sample&&r.task.sample.sampleContentHash)||"",
+              approvedBy:null,approvedAt:null,approvalSource:null,oralApproval:null};
+            itemApproved62=false;
+            mcpWriteRuntime.syncItemImageState(r.task.itemId,rejPatch62);
+            if(curItem&&curItem.owner===info.username)
+              await store.patch(r.task.itemId,{imageState:{...prevState,...rejPatch62}});
+          }else if(newer62){
             imageStateSyncSkipped61=true;
             persistNote59="件级已有更新的待批/已批样张，本次批/驳未同步覆盖 imageState（任务自身状态已更新，更新样张身份保留）";
           }else{
@@ -36577,27 +36647,94 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           &&r.task.sample.sampleContentHash)||"").toLowerCase();
         const newerSample61=Boolean(curItem59
           &&curItem59.owner===info.username
-          &&(prev59.status==="sample_ready"||prev59.status==="approved")
+          &&(prev59.status==="sample_ready"||prev59.status==="approved"
+            ||prev59.status==="done")
           &&prevRef61&&(prevRef61!==taskRef61
             ||(prevHash61&&taskHash61&&prevHash61!==taskHash61)));
-        if(newerSample61){
+        if(action==="fail")geminiRecentlyFailed62.set(r.task.itemId,Date.now());
+        const failRel62=action==="fail"
+          &&["failed","queued"].includes(r.task.status)
+          &&prev59.status==="sample_ready"
+          ?listUserImageTasks(info.username,{itemId:r.task.itemId})
+            .filter(t=>t.taskId!==r.task.taskId
+              &&["sample_ready","approved","done","generating","queued"]
+              .includes(t.status)):[];
+        const failAp62=failRel62.length&&failRel62.every(t=>t.sampleApproved===true)
+          ?failRel62.find(t=>t.taskId===prev59.sampleTaskId
+            &&t.sampleApproved===true):null;
+        const failPrevRef62=prev59.sampleUrl
+          ||(prev59.driveFileId?"drive:"+prev59.driveFileId:"");
+        const failPrevHash62=String(prev59.sampleContentHash||"").toLowerCase();
+        if(failAp62&&failPrevRef62&&failPrevRef62===sampleRefOf48(failAp62)
+          &&failPrevHash62===String((failAp62.sample
+            &&failAp62.sample.sampleContentHash)||"").toLowerCase()
+          &&(prev59.cleanMasterDriveId||null)===((failAp62.sample
+            &&failAp62.sample.cleanMasterDriveId)||null)){
+          /* 批旧+在途新 HTTP fail：剩余全批且件级确属已批任务则补批 */
+          const apAt62=(failAp62.approval&&failAp62.approval.approvedAt)
+            ||new Date().toISOString();
+          const patch62={...prev59,status:"approved",sampleApproved:true,
+            sampleTaskId:failAp62.taskId,approvedBy:info.username,
+            approvedAt:apAt62,approvalSource:"workbench_cookie",
+            oralApproval:{approvedBy:info.username,approvedAt:apAt62,
+              source:"workbench_cookie",
+              sampleFingerprint:sampleFingerprint60({
+                owner:info.username,approvedBy:info.username,
+                itemId:failAp62.itemId||r.task.itemId,
+                variantSelection:failAp62.variantSelection||[],
+                store:failAp62.store||failAp62.targetStore||"",
+                fidelityCheck:failAp62.lastFidelityCheck
+                  ||(failAp62.sample&&failAp62.sample.fidelityCheck)||null,
+                hashVerification:(failAp62.sample
+                  &&failAp62.sample.hashVerification)
+                  ||"presenter-asserted-unverified",
+                sampleRef:sampleRefOf48(failAp62),
+                sampleContentHash:(failAp62.sample
+                  &&failAp62.sample.sampleContentHash)||"",
+                cleanMasterDriveId:(failAp62.sample
+                  &&failAp62.sample.cleanMasterDriveId)||null,
+                sourceImages:Array.isArray(failAp62.sourceImages)
+                  ?failAp62.sourceImages:[]})}};
+          mcpWriteRuntime.syncItemImageState(r.task.itemId,patch62);
+          if(curItem59&&curItem59.owner===info.username)
+            await store.patch(r.task.itemId,{imageState:patch62});
+          if(r.task.status==="queued"){suppressKick62=true;
+            try{imageQueue.failTask(taskId,
+              {reason:"sample_already_approved",autoRetry:false},
+              info.username)}catch(_e){}}
+        }else if(newerSample61){
           imageStateSyncSkipped61=true;
           persistNote59="件级已有更新的待批/已批样张，旧任务状态未同步覆盖 imageState（任务自身状态已更新，待批样张身份保留）";
+        }else if(prev59.sampleTaskId&&prev59.sampleTaskId!==r.task.taskId
+            &&["queued","generating"].includes(prev59.status)){
+          /* 旧任务不劫持/覆写在途新任务件级状态 */
+          imageStateSyncSkipped61=true;
+          persistNote59="件级已有在途新任务绑定，本次旧任务状态未同步覆盖 imageState";
         }else{
-          mcpWriteRuntime.syncItemImageState(r.task.itemId,syncPatch59);
+          mcpWriteRuntime.syncItemImageState(r.task.itemId,
+            {...syncPatch59,sampleTaskId:r.task.taskId});
           if(curItem59&&curItem59.owner===info.username)
             await store.patch(r.task.itemId,
-              {imageState:{...prev59,...syncPatch59}})}}
+              {imageState:{...prev59,...syncPatch59,sampleTaskId:r.task.taskId}})}}
       catch(e59){persisted59=false;
         persistNote59="持久 imageState 同步失败："
           +String(e59&&e59.message||e59).slice(0,160)}}
+    geminiWorkerHold62.delete(geminiTaskKey62(info.username,taskId));
+    if(r.task&&r.task.status==="queued"&&(!persisted59||imageStateSyncSkipped61)){
+      /* 未绑定/未落盘的 queued 任务取消防定时器领取计费，用户可重试 */
+      try{imageQueue.failTask(taskId,{reason:"image_state_unbound",autoRetry:false},
+        info.username)}catch(_e){}}
+    if(r.task&&r.task.status==="queued"&&persisted59&&!imageStateSyncSkipped61
+      &&!suppressKick62){
+      noteGeminiWorkerOwner62(info.username);kickGeminiWorker62()}
     /* next48 B4 approve/reject 回执明示剩余待批与件级批准状态 */
     if(action==="approve"||action==="reject"){
       const rest=listUserImageTasks(info.username,{itemId:r.task.itemId})
         .filter(t=>["sample_ready","generating","queued"].includes(t.status));
       const rel=listUserImageTasks(info.username,{itemId:r.task.itemId})
         .filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
-      const itemApproved=rel.length>0&&rel.every(t=>t.sampleApproved===true);
+      const itemApproved=itemApproved62!==null?itemApproved62
+        :(rel.length>0&&rel.every(t=>t.sampleApproved===true));
       return send(res,200,{...r,persisted:persisted59,
         ...(persistNote59?{persistNote:persistNote59}:{}),
         ...(imageStateSyncSkipped61?{imageStateSyncSkipped:true}:{}), /* next62 IMG62-01 */
@@ -36612,7 +36749,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     return send(res,200,{...r,persisted:persisted59,
       ...(persistNote59?{persistNote:persistNote59}:{}),
       ...(imageStateSyncSkipped61?{imageStateSyncSkipped:true}:{}),
-      task:{...r.task,owner:info.username}});
+      task:{...(getUserImageTask(taskId,info.username)||r.task),owner:info.username}});
   }
   const imgJobGetMatch=p.match(/^\/api\/v1\/image-jobs\/([^/]+)$/);
   if(imgJobGetMatch&&req.method==="GET"){await restoreImageJobOwners();
@@ -36647,7 +36784,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
   const inboxImgMatch=p.match(/^\/api\/v1\/inbox\/([^/]+)\/image-jobs$/);
   if(inboxImgMatch&&(req.method==="GET"||req.method==="POST")){
     let id;try{id=decodeURIComponent(inboxImgMatch[1])}catch(_e){return send(res,400,{ok:false,message:"商品 ID 编码无效"})}
-    const it=await store.get(id);
+    let it=await store.get(id);
     if(!it||it.owner!==info.username)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     if(req.method==="GET"){await restoreImageJobOwners();
       /* next60 IMG60-05 GET 无写副作用：不物化，只明示待物化；
@@ -36670,6 +36807,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     if(body!==null&&body!==undefined&&(typeof body!=="object"||Array.isArray(body)))
       return send(res,400,{ok:false,code:"INVALID_INPUT",message:"请求体必须为 JSON 对象"});
     const inp=body||{};
+    it=await store.get(id); /* readBody 后复读，pending 判定不用陈旧快照 */
+    if(!it||it.owner!==info.username)return send(res,404,{ok:false,status:"not_found",message:"未找到该商品"});
     if(inp.generationMode!==undefined&&inp.generationMode!==GENERATION_MODE_IMG2IMG){
       return send(res,400,{ok:false,code:"TEXT2IMG_FORBIDDEN",message:"禁止纯文生图或凭标题想象生图，必须使用以采集源图为参考图的 img2img（产品锁）模式",errors:["禁止 text2img"]});
     }
@@ -36713,23 +36852,30 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       category:inp.category!==undefined?inp.category:(it.category||it.title||"")
     },{userId:info.username});
     if(!r.ok)return send(res,400,{ok:false,code:r.code,message:r.message,errors:r.errors||[]});
+    noteGeminiWorkerOwner62(info.username);
+    const holdKey62b=geminiTaskKey62(info.username,r.task.taskId);
+    geminiWorkerHold62.add(holdKey62b);
     imageJobOwners.set(r.task.taskId,info.username);persistImageJobOwner(r.task.taskId,info.username);
     /* next58 IMG-03 持久撤销旧批准；next62 IMG62-02 待批保留/已批撤销披露（同 /image-jobs） */
     const prev62b=it.imageState&&typeof it.imageState==="object"&&!Array.isArray(it.imageState)?it.imageState:{};
     const pending62b=prev62b.status==="sample_ready"&&(prev62b.sampleUrl||prev62b.driveFileId);
     const revoked62b=prev62b.status==="approved"||prev62b.sampleApproved===true;
     if(!pending62b){
-      mcpWriteRuntime.syncItemImageState(id,{sampleApproved:false,status:"queued",oralApproval:null});
-      try{await store.patch(id,{imageState:{...prev62b,sampleApproved:false,status:"queued",oralApproval:null}})}
-      catch(e60){return send(res,503,{ok:false,code:"IMAGE_STATE_PERSIST_FAILED",persisted:false,
-        task:{...r.task,owner:info.username},
-        message:"生图任务已入运行时队列但持久 imageState 撤销旧批准失败（旧批准可能残留），未报 queued 成功，请重试/核对后再批图："+String(e60&&e60.message||e60).slice(0,160)})}}
+      try{mcpWriteRuntime.syncItemImageState(id,{sampleApproved:false,status:"queued",oralApproval:null,sampleTaskId:r.task.taskId});
+      await store.patch(id,{imageState:{...prev62b,sampleApproved:false,status:"queued",oralApproval:null,sampleTaskId:r.task.taskId}})}
+      catch(e60){geminiWorkerHold62.delete(holdKey62b);
+        try{mcpWriteRuntime.syncItemImageState(id,prev62b)}catch(_e){}
+        try{imageQueue.failTask(r.task.taskId,{reason:"image_state_persist_failed",autoRetry:false},info.username)}catch(_e){}
+        return send(res,503,{ok:false,code:"IMAGE_STATE_PERSIST_FAILED",persisted:false,
+        task:{...(getUserImageTask(r.task.taskId,info.username)||r.task),owner:info.username},
+        message:"生图任务持久 imageState 绑定失败，任务已取消防计费（旧批准可能残留），未报 queued 成功，请重试/核对后再批图："+String(e60&&e60.message||e60).slice(0,160)})}}
+    geminiWorkerHold62.delete(holdKey62b);kickGeminiWorker62();
     return send(res,201,{ok:true,code:r.code,persisted:true,
       ...(pending62b?{imageStatePreserved:true,
         message:"新任务已入队；件级已有待批样张，imageState 保留待批身份未覆盖，请先批/驳待批样张"}:{}),
       ...(revoked62b&&!pending62b?{revokedPriorApproval:true,
         message:"新任务已入队；原已批样张批准已撤销，须等新样张呈交后重新批图"}:{}),
-      task:{...r.task,owner:info.username}});
+      task:{...(getUserImageTask(r.task.taskId,info.username)||r.task),owner:info.username}});
   }
   if(req.method==="POST"&&p==="/api/v1/mcp/write"){
     const body=await readBody(req);
@@ -36970,7 +37116,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       saved=(await store.patch(r.item.id,{autoChain:chain,...(chain.threeNumbers?{threeNumbers:chain.threeNumbers}:{}),...(chain.packageInfo?{packageInfo:chain.packageInfo}:{}),...(chain.packageDimensions?{packageDimensions:chain.packageDimensions}:{}),...(Array.isArray(chain.sourceAttributes)&&chain.sourceAttributes.length&&(!Array.isArray(r.item.attributes)||chain.sourceAttributes.length>r.item.attributes.length)?{attributes:chain.sourceAttributes}:{}),...((chain.weightAssignments&&chain.weightAssignments.length)||(Array.isArray(chain.skus)&&chain.skus.some(x=>x&&x.weightG)&&(!Array.isArray(r.item.skus)||!r.item.skus.some(x=>x&&x.weightG)))?{skus:chain.skus}:{}),...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{}),...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),...(chain.imagePlan?{imagePlan:chain.imagePlan}:{}),...(chain.imageState?{imageState:chain.imageState}:{})}))||r.item}catch(_e){chain=null;chainWarning="自动链执行失败，商品已入库，请重试后台自动链"}
     let sampleAuto=null;try{sampleAuto=chain?await autoEnqueueSampleAfterChain(saved,chain,info.username):null;
       if(sampleAuto&&chain){chain.sampleAuto=sampleAuto;
-        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
+        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep=sampleAuto.nextStep||sampleQueuedNextStep62()}
         else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
         else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
         else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
@@ -37003,7 +37149,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     let saved=(await store.patch(id,patch))||rawItem;
     let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved,chain,info.username);
       chain.sampleAuto=sampleAuto;
-      if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
+      if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep=sampleAuto.nextStep||sampleQueuedNextStep62()}
       else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
       else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
       else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
@@ -37979,7 +38125,7 @@ function elasticJoinCheck_raw(input){
     return{ok:false,tier,currentMaxPrice,joinMaxPrice,derivedMaxPrice,maxPriceDerived,
       targetCard:targetCardVal,cardPrice:null,salePrice:null,elasticCardPrice:null,
       profit:null,rate:null,profitAfterVat:null,rateAfterVat:null,
-      priceBasis:ELASTIC_PRICE_BASIS,blockers,autoJoin:false};
+      priceBasis:ELASTIC_PRICE_BASIS,blockers,autoJoin:false,warnings:[]};
   }
 
   const baseRes=calcAtMax({
@@ -38032,6 +38178,7 @@ function elasticJoinCheck_raw(input){
     rateAfterVat,
     priceBasis:ELASTIC_PRICE_BASIS,
     blockers,
+    warnings:[],
     autoJoin:false
   };
 }
@@ -38067,6 +38214,21 @@ function elasticJoinCheck(input){try{const r85=elasticJoinCheck_raw(input);
     r85.ok=false;
     const msg85="口袋里的纽扣入弹性税后净 ¥"+r85.profitAfterVat+" 低于约¥35 口径，未明示可加入，抬最高价守约¥35 或经用户确认接受后再加入";
     if(Array.isArray(r85.blockers)&&!r85.blockers.includes(msg85))r85.blockers.push(msg85)}
+  const autoAct85=o85.autoActionEnabled===true||o85.autoActionEnabled===1
+    ||(typeof o85.autoActionEnabled==="string"&&/^(?:true|enabled|1)$/i.test(o85.autoActionEnabled.trim()));
+  if(autoAct85){
+    const msgAuto="已开启 autoActionEnabled，如属店铺级开关请直读确认当前弹性状态，不无条件阻断首次加入";
+    if(Array.isArray(r85.warnings)&&!r85.warnings.includes(msgAuto))r85.warnings.push(msgAuto)}
+  const rawMinP=o85.min_price!==undefined&&o85.min_price!==null&&o85.min_price!==""?o85.min_price:o85.minPrice;
+  const minP=(rawMinP!==undefined&&rawMinP!==null&&rawMinP!=="")?parsePrice(rawMinP):null;
+  if(minP!==null&&(!Number.isFinite(minP)||minP<0)){ /* n4-rebase agy1/2: min_price不可读/负数fail-closed,0=无锁放行 */
+    r85.ok=false;
+    const msgMinBad="最低价锁 min_price 不可读（现 "+String(rawMinP).slice(0,40)+"），直读核实后再加入";
+    if(Array.isArray(r85.blockers)&&!r85.blockers.includes(msgMinBad))r85.blockers.push(msgMinBad)}
+  if(minP!==null&&Number.isFinite(minP)&&minP>0&&typeof r85.joinMaxPrice==="number"&&Number.isFinite(r85.joinMaxPrice)&&minP>r85.joinMaxPrice){
+    r85.ok=false;
+    const msgMinP="最低价锁 min_price ¥"+minP+" 高于本次 joinMaxPrice ¥"+r85.joinMaxPrice+"，须先经用户确认调整最低价锁再加入";
+    if(Array.isArray(r85.blockers)&&!r85.blockers.includes(msgMinP))r85.blockers.push(msgMinP)}
   return r85}catch(_e){
   const r=elasticJoinCheck_raw({});r.inputUnreadable=true;r.blockers.unshift("弹性加入复算输入不可读");return r}}
 /* ---------- 今日上架实操新学（2026-12-23 用户令搬进微光） ----------
@@ -38429,7 +38591,7 @@ function elasticPatrolPlan_raw(input){
   const inRaw=pureField(o,"inElastic"),candRaw=pureField(o,"candidateLimit"),cardRaw=pureField(o,"targetCardPrice");
   if(inRaw===UNREADABLE||candRaw===UNREADABLE||cardRaw===UNREADABLE)
     return{action:"recheck",blockers:["弹性状态不可读，巡查直读后再定"]};
-  if(inRaw===true)return{action:"none",note:"已在弹性内，巡查守卡价",blockers:[]};
+  if(inRaw===true)return{action:"none",note:"已在弹性内，巡查守卡价；退出弹性不会自动涨回最高价，退出后须手动抬最高价并直读验证",blockers:[]};
   if(inRaw!==false)return{action:"recheck",blockers:["inElastic 须直读为 true/false，巡查直读后再定"]};
   const parsePrice=(v)=>{
     let n=null;
@@ -38439,6 +38601,9 @@ function elasticPatrolPlan_raw(input){
   };
   const cand=parsePrice(candRaw),card=parsePrice(cardRaw);
   if(cand===null)return{action:"patrol",note:"弹性候选名单滞后未生成，巡查候选出现即加入守卡价"+(card?"¥"+card:""),blockers:[]};
+  if(card!==null&&cand<card)return{action:"recheck",candidateLimit:cand,targetCardPrice:card,
+    note:"候选限价¥"+cand+"低于守卡价¥"+card+"，不要硬加，等限价重算或单测后再定",
+    blockers:["候选限价低于守卡价，等限价重算或单测后再定"]};
   return{action:"join",candidateLimit:cand,targetCardPrice:card,
     note:"候选已出现，以限价¥"+cand+"加入守卡价"+(card?"¥"+card:"")+"；限价守不住不要硬加，等限价重算或单测后再定",blockers:[]}}
 function elasticPatrolPlan(input){try{return elasticPatrolPlan_raw(input)}catch(_e){
@@ -40690,6 +40855,13 @@ const MCP_COLLECT_TOOLS=[
   }
 ];
 const imageQueue=createImageQueue();
+const imageJobOwners=new Map(); /* 落盘 store.putListingOps，重启 restoreImageJobOwners；声明前置防 worker TDZ */
+let imageJobOwnersLoaded=false;
+let imageJobOwnersRestoreRetryAt59=0;
+const geminiWorkerOwners62=new Set(); /* 已知 owner 登记表（map 同 taskId 跨 owner 碰撞时不丢枚举） */
+const geminiWorkerHold62=new Set(); /* 绑定 imageState.sampleTaskId 落盘前 hold，防 worker 早跑计费后自毁 */
+function geminiTaskKey62(owner,taskId){return String(owner||"")+"\n"+String(taskId||"")}
+function noteGeminiWorkerOwner62(owner){if(typeof owner==="string"&&owner)geminiWorkerOwners62.add(owner)}
 /* gemini-worker: 真生图 worker。key 只读 Render 环境变量
    GLIMMER_GEMINI_API_KEY / GEMINI_API_KEY / GOOGLE_API_KEY，不落库不回显；
    无 key 明示阻塞、任务留 queued 不假生成。生成图字节存 Neon
@@ -40741,12 +40913,12 @@ async function geminiCall62(parts,jsonMode){
   return out}
 async function runGeminiSampleTask62(task){
   const taskId=task.taskId,owner=task.owner;
-  if(!owner||geminiWorkerInFlight62.has(taskId))return;
+  if(!owner||geminiWorkerInFlight62.has(geminiTaskKey62(owner,taskId)))return;
   if(!geminiImageConfigured62()){
     if(!geminiWorkerNoKeyLogged62){geminiWorkerNoKeyLogged62=true;
       console.error("[glimmer] gemini-worker 未配置 GLIMMER_GEMINI_API_KEY，样张任务留 queued 待领取/填 key，不假生成")}
     return}
-  geminiWorkerInFlight62.add(taskId);
+  geminiWorkerInFlight62.add(geminiTaskKey62(owner,taskId));
   try{
     const started=imageQueue.startGenerating(taskId,owner);
     if(!started||!started.ok)return;
@@ -40800,38 +40972,98 @@ async function runGeminiSampleTask62(task){
       +" "+String(mr&&mr.message||"").slice(0,200));
     const item=await store.get(task.itemId);
     if(item){const prev=item.imageState&&typeof item.imageState==="object"?item.imageState:{};
-      if(prev.sampleTaskId&&prev.sampleTaskId!==taskId)
-        throw new Error("imageState 已被新任务接管，旧任务样张不覆盖");
-      await store.patch(task.itemId,{imageState:{...prev,sampleApproved:false,
+      const prevRef62=prev.sampleUrl||(prev.driveFileId?"drive:"+prev.driveFileId:"");
+      if((["queued","generating"].includes(prev.status)
+          &&prev.sampleTaskId&&prev.sampleTaskId!==taskId)
+        ||((["sample_ready","approved","done"].includes(prev.status)
+            ||prev.sampleApproved===true)&&prevRef62&&prevRef62!==sampleUrl)){
+        /* 件级已被其他任务/待批样张接管：不覆盖 imageState，也不 failTask
+           销毁已付费样张（队列里 sample_ready 仍可批），防 recover 重复计费 */
+        console.log("[glimmer] gemini-worker 样张就绪但件级已被接管，未覆盖 imageState",taskId,sampleUrl);
+      }else await store.patch(task.itemId,{imageState:{...prev,sampleApproved:false,
         status:"sample_ready",sampleUrl,sampleContentHash:hash,sampleTaskId:taskId,
         oralApproval:null}})}
     console.log("[glimmer] gemini-worker 样张就绪",taskId,sampleUrl);
   }catch(e){
     console.error("[glimmer] gemini-worker 失败",taskId,String(e&&e.message||e).slice(0,300));
+    geminiRecentlyFailed62.set(task.itemId,Date.now());
     try{imageQueue.failTask(taskId,{reason:String(e&&e.message||e).slice(0,300)},owner)}catch(_e){}
     const item=await store.get(task.itemId).catch(()=>null);
     if(item){const prev=item.imageState&&typeof item.imageState==="object"?item.imageState:{};
       if((prev.status==="queued"||prev.status==="generating")
         &&(!prev.sampleTaskId||prev.sampleTaskId===taskId))
         await store.patch(task.itemId,{imageState:{...prev,status:"failed",
-          sampleError:String(e&&e.message||e).slice(0,300)}}).catch(()=>{})}
-  }finally{geminiWorkerInFlight62.delete(taskId)}}
-let geminiRecoverAt62=0;
-async function recoverQueuedSamples62(){
+          sampleError:String(e&&e.message||e).slice(0,300)}}).catch(()=>{});
+      else if(prev.status==="sample_ready"){
+        /* 先批旧+在途新失败：剩余任务全批则件级补批，防永久 SAMPLE_NOT_APPROVED */
+        const rel62=listUserImageTasks(owner,{itemId:task.itemId})
+          .filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
+        if(rel62.length&&rel62.every(t=>t.sampleApproved===true)){
+          const ap62=rel62.find(t=>t.taskId===prev.sampleTaskId
+            &&t.sampleApproved===true)||rel62.find(t=>t.sampleApproved===true);
+          const prevRef62=prev.sampleUrl||(prev.driveFileId?"drive:"+prev.driveFileId:"");
+          /* 仅件级样张确属已批任务才补批，防越权代批未批/被驳样张 */
+          const prevHash62=String(prev.sampleContentHash||"").toLowerCase();
+          const apHash62=String((ap62.sample&&ap62.sample.sampleContentHash)||"")
+            .toLowerCase();
+          if(prev.sampleTaskId===ap62.taskId&&prevRef62
+            &&prevRef62===sampleRefOf48(ap62)
+            &&prevHash62===apHash62
+            &&(prev.cleanMasterDriveId||null)===((ap62.sample
+              &&ap62.sample.cleanMasterDriveId)||null)){
+            const apAt62=(ap62.approval&&ap62.approval.approvedAt)
+              ||new Date().toISOString();
+            const patch62={...prev,status:"approved",sampleApproved:true,
+              sampleTaskId:ap62.taskId,approvedBy:owner,approvedAt:apAt62,
+              approvalSource:"workbench_cookie",
+              oralApproval:{approvedBy:owner,approvedAt:apAt62,
+                source:"workbench_cookie",
+                sampleFingerprint:sampleFingerprint60({
+                  owner,approvedBy:owner,itemId:ap62.itemId||task.itemId,
+                  variantSelection:ap62.variantSelection||[],
+                  store:ap62.store||ap62.targetStore||"",
+                  fidelityCheck:ap62.lastFidelityCheck
+                    ||(ap62.sample&&ap62.sample.fidelityCheck)||null,
+                  hashVerification:(ap62.sample&&ap62.sample.hashVerification)
+                    ||"presenter-asserted-unverified",
+                  sampleRef:sampleRefOf48(ap62),
+                  sampleContentHash:(ap62.sample&&ap62.sample.sampleContentHash)||"",
+                  cleanMasterDriveId:(ap62.sample&&ap62.sample.cleanMasterDriveId)||null,
+                  sourceImages:Array.isArray(ap62.sourceImages)?ap62.sourceImages:[]})}};
+            await store.patch(task.itemId,{imageState:patch62}).catch(()=>{});
+            try{mcpWriteRuntime.syncItemImageState(task.itemId,patch62)}catch(_e){}}}}}
+  }finally{geminiWorkerInFlight62.delete(geminiTaskKey62(owner,taskId))}}
+let geminiRecoverAt62=0,geminiRecoverInFlight62=null;
+const geminiRecentlyFailed62=new Map(); /* itemId->ts，fail 落盘窗口内 recover 不复活 */
+function recoverQueuedSamples62(){
+  if(geminiRecoverInFlight62)return geminiRecoverInFlight62;
+  geminiRecoverInFlight62=recoverQueuedSamplesInner62()
+    .catch(()=>{}).finally(()=>{geminiRecoverInFlight62=null});
+  return geminiRecoverInFlight62}
+async function recoverQueuedSamplesInner62(){
   /* 重启后内存队列丢失：imageState queued/generating 且无活任务的件重建任务，
      防 Airtag 类存量 queued 永久卡死；无 key 时不重建不计费 */
   if(!geminiImageConfigured62()||Date.now()-geminiRecoverAt62<60000)return;
+  const items=await store.list().catch(()=>null);
+  if(!Array.isArray(items))return; /* list 失败不烧 60s 冷却，下轮重试 */
   geminiRecoverAt62=Date.now();
-  const items=await store.list().catch(()=>[]);
-  for(const item of Array.isArray(items)?items:[]){
+  for(const snap of items){
+    if(snap&&Date.now()-(geminiRecentlyFailed62.get(snap.id)||0)<120000)continue;
+    if(!snap||!snap.owner||!snap.imageState
+      ||!["queued","generating"].includes(snap.imageState.status))continue;
+    const item=await store.get(snap.id).catch(()=>null); /* 复读防陈旧快照复活终态 */
+    if(Date.now()-(geminiRecentlyFailed62.get(snap.id)||0)<120000)continue;
     const st=item&&item.imageState;
     if(!item||!item.owner||!st||!["queued","generating"].includes(st.status))continue;
+    noteGeminiWorkerOwner62(item.owner);
     const live=listUserImageTasks(item.owner,{itemId:item.id})
       .some(t=>["queued","generating","sample_ready","approved"].includes(t.status));
     if(live)continue;
     if(Number(st.recoverCount62||0)>=2)continue; /* 恢复上限2次防失败回写再失败时重复计费 */
     const srcCheck=normalizeSourceImages(collectItemSourceImages(item));
     if(!srcCheck.ok)continue;
+    const packet62=buildDesktopImageJobPacket({...item,sourceImages:srcCheck.sourceImages});
+    if(packet62&&packet62.imagePlanStale)continue;
     const shot=item.imagePlan&&Array.isArray(item.imagePlan.shots)&&item.imagePlan.shots[0];
     const r=imageQueue.enqueue({itemId:item.id,owner:item.owner,provider:"gemini",
       generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages,
@@ -40839,16 +41071,50 @@ async function recoverQueuedSamples62(){
       prompt:(shot&&shot.prompt)||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量完全一致，生成俄罗斯电商主图样张",
       shotKind:(shot&&shot.kind)||"main",autoEnqueued:true,recovered62:true},
       {userId:item.owner});
-    if(r&&r.ok){imageJobOwners.set(r.task.taskId,item.owner);
+    if(r&&r.ok){const holdKey=geminiTaskKey62(item.owner,r.task.taskId);
+      geminiWorkerHold62.add(holdKey);
+      imageJobOwners.set(r.task.taskId,item.owner);
       persistImageJobOwner(r.task.taskId,item.owner);
-      await store.patch(item.id,{imageState:{...st,status:"queued",
-        recoverCount62:Number(st.recoverCount62||0)+1,
-        sampleTaskId:r.task.taskId}}).catch(()=>{});
-      console.log("[glimmer] gemini-worker 重启恢复样张任务",item.id,r.task.taskId)}}}
+      try{const fresh62=await store.get(item.id).catch(()=>null);
+        const fst62=fresh62&&fresh62.imageState&&typeof fresh62.imageState==="object"
+          ?fresh62.imageState:{};
+        if(!fresh62||!["queued","generating"].includes(fst62.status)
+          ||(fst62.sampleTaskId&&fst62.sampleTaskId!==r.task.taskId
+            &&fst62.sampleTaskId!==st.sampleTaskId))
+          throw new Error("recover_bind_superseded");
+        await store.patch(item.id,{imageState:{...fst62,status:"queued",
+          recoverCount62:Number(fst62.recoverCount62||st.recoverCount62||0)+1,
+          sampleTaskId:r.task.taskId}});
+        console.log("[glimmer] gemini-worker 重启恢复样张任务",item.id,r.task.taskId)}
+      catch(e){ /* 绑定落盘失败：取消恢复任务防计费后自毁+无限恢复 */
+        try{imageQueue.failTask(r.task.taskId,
+          {reason:"recover_bind_failed",autoRetry:false},item.owner)}catch(_e){}
+        console.error("[glimmer] gemini-worker 恢复绑定失败已取消任务",item.id,
+          String(e&&e.message||e).slice(0,160))}
+      finally{geminiWorkerHold62.delete(holdKey)}}}}
+function sampleQueuedNextStep62(){return geminiImageConfigured62()
+  ?"await_sample_then_user_approve":"pickup_sample_task_generate_then_user_approve"}
+function runQueuedGeminiTasks62(){
+  /* worker-kick: listTasks 无 owner 只返回 owner="" 任务，真实 owner 的
+     queued 任务永远领不到。按已知 owner 逐个枚举（登记表+映射表，
+     全部入队路径均登记）；legacy owner="" 无归属不领取。 */
+  if(!geminiImageConfigured62())return;
+  const owners=new Set(geminiWorkerOwners62);
+  try{for(const o of imageJobOwners.values())
+    if(typeof o==="string"&&o)owners.add(o)}catch(_e){}
+  const seen=new Set();
+  for(const owner of owners){
+    let tasks=[];try{tasks=imageQueue.listTasks(
+      {status:"queued",provider:"gemini"},{userId:owner})}catch(_e){}
+    for(const t of tasks){const k=geminiTaskKey62(owner,t.taskId);
+      if(seen.has(k)||geminiWorkerHold62.has(k))continue;seen.add(k);
+      runGeminiSampleTask62(t).catch(()=>{})}}}
 function kickGeminiWorker62(){
-  recoverQueuedSamples62().catch(()=>{});
-  try{for(const t of imageQueue.listTasks({status:"queued"}))
-    if(t.provider==="gemini")runGeminiSampleTask62(t).catch(()=>{})}catch(_e){}}
+  runQueuedGeminiTasks62();
+  /* 串行 restore->recover->再枚举：恢复出的任务不等下一轮定时器，
+     recover 内 listUserImageTasks 也能看到已恢复的 owner 映射。 */
+  restoreImageJobOwners().then(ok62=>ok62===false?null:recoverQueuedSamples62())
+    .then(()=>runQueuedGeminiTasks62()).catch(()=>{})}
 const geminiWorkerTimer62=setInterval(kickGeminiWorker62,30000);
 if(geminiWorkerTimer62.unref)geminiWorkerTimer62.unref();
 
@@ -40877,14 +41143,56 @@ async function autoEnqueueSampleInner(item,chain,owner){
     return{status:"preserved_approved",code:"SAMPLE_ALREADY_APPROVED",message:"已有已批样张，保留批准未重复入队"};
   if(st.status==="sample_ready")
     return{status:"preserved_pending",code:"SAMPLE_PENDING_APPROVAL",message:"已有待批样张，保留待批未重复入队"};
-  if(st.status==="queued"||st.status==="generating")
-    return{status:"already_queued",code:"ALREADY_QUEUED",taskId:st.sampleTaskId||null,taskStatus:st.status,
-      message:"样张已在生成队列（"+st.status+"），未重复入队"};
+  noteGeminiWorkerOwner62(owner);
   await restoreImageJobOwners();
-  const existing=listUserImageTasks(owner,{itemId:item.id})
-    .find(t=>["queued","generating","sample_ready","approved"].includes(t.status));
-  if(existing)return{status:"already_queued",code:"ALREADY_QUEUED",taskId:existing.taskId,taskStatus:existing.status,
-    message:"已有生图任务（"+existing.status+"），未重复入队"};
+  const existingCands=listUserImageTasks(owner,{itemId:item.id})
+    .filter(t=>["queued","generating","sample_ready","approved"].includes(t.status));
+  const existing=existingCands.find(t=>t.status==="sample_ready")
+    ||existingCands.find(t=>t.provider==="gemini"
+      &&["queued","generating"].includes(t.status))
+    ||existingCands.find(t=>["queued","generating"].includes(t.status))
+    ||existingCands.find(t=>t.status==="approved");
+  if(existing&&!(existing.status==="approved"
+    &&st.sampleApproved!==true&&st.status!=="approved")){
+    if(existing.status==="sample_ready")
+      return{status:"preserved_pending",code:"SAMPLE_PENDING_APPROVAL",taskId:existing.taskId,taskStatus:existing.status,
+        message:"已有待批样张任务，保留待批未重复入队"};
+    if(existing.status==="approved")
+      return{status:"preserved_approved",code:"SAMPLE_ALREADY_APPROVED",taskId:existing.taskId,taskStatus:existing.status,
+        message:"已有已批样张任务，保留批准未重复入队"};
+    if(existing.provider!=="gemini")
+      return{status:"already_queued",code:"ALREADY_QUEUED",taskId:existing.taskId,taskStatus:existing.status,
+        geminiImageConfigured:geminiImageConfigured62(),
+        nextStep:"pickup_sample_task_generate_then_user_approve",
+        message:"已有非 Gemini 生图任务（"+existing.provider+"/"+existing.status+"），微光 worker 不领取，未重复入队，须助手领取外部生图"};
+    kickGeminiWorker62(); /* 已排队也 kick，防任务躺在队列无人领 */
+    return{status:"already_queued",code:"ALREADY_QUEUED",taskId:existing.taskId,taskStatus:existing.status,
+    geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62(),
+    message:"已有生图任务（"+existing.status+"），未重复入队"+(geminiImageConfigured62()?"，worker 已 kick 生成":"，但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成")}}
+  if(st.status==="queued"||st.status==="generating"){
+    /* imageState 说排队中但内存队列无活任务（重启丢失）：不拿旧 taskId 误报 */
+    if(!geminiImageConfigured62())
+      return{status:"blocked",code:"SAMPLE_TASK_LOST_NO_KEY",taskId:null,taskStatus:st.status,
+        geminiImageConfigured:false,nextStep:"fix_sample_blocker",
+        message:"样张任务已随重启丢失且服务端未配置 GLIMMER_GEMINI_API_KEY，填 key 后重新触发自动链恢复生成，不假生成"};
+    if(Number(st.recoverCount62||0)>=2)
+      return{status:"blocked",code:"SAMPLE_RECOVER_EXHAUSTED",taskId:null,taskStatus:st.status,
+        geminiImageConfigured:true,nextStep:"fix_sample_blocker",
+        message:"样张任务恢复已达上限（2 次）仍未生成，未重复计费，请核对源图/key 后手动重试"};
+    if(!normalizeSourceImages(collectItemSourceImages(item)).ok)
+      return{status:"blocked",code:"SOURCE_IMAGES_REQUIRED",taskId:null,taskStatus:st.status,
+        geminiImageConfigured:true,nextStep:"fix_sample_blocker",
+        message:"样张任务已丢失且缺本件采集源图，无法恢复生成（禁止凭标题生图）"};
+    {const packet62=buildDesktopImageJobPacket({...item,
+        sourceImages:normalizeSourceImages(collectItemSourceImages(item)).sourceImages});
+     if(packet62&&packet62.imagePlanStale)
+       return{status:"blocked",code:"IMAGE_PLAN_STALE",taskId:null,taskStatus:st.status,
+         geminiImageConfigured:true,nextStep:"fix_sample_blocker",
+         message:"样张任务已丢失且生图策划已失效，未恢复生成："+packet62.imagePlanStale.reason}}
+    kickGeminiWorker62(); /* recover 重建后串行再枚举领取（60s 冷却内由定时器补跑） */
+    return{status:"already_queued",code:"ALREADY_QUEUED_RECOVERING",taskId:null,taskStatus:st.status,
+      geminiImageConfigured:true,nextStep:"await_sample_then_user_approve",
+      message:"样张任务已随重启丢失，已排入自动恢复生成（恢复冷却内最迟约 60s 后重建），未重复入队"}}
   const srcCheck=normalizeSourceImages(collectItemSourceImages(item));
   if(!srcCheck.ok)return{status:"blocked",code:srcCheck.code||"SOURCE_IMAGES_REQUIRED",
     message:"缺本件采集源图，未自动入队（禁止凭标题生图）"};
@@ -40902,23 +41210,39 @@ async function autoEnqueueSampleInner(item,chain,owner){
     autoEnqueued:true,autoChainSample:true},{userId:owner});
   if(!r||!r.ok)return{status:"blocked",code:(r&&r.code)||"ENQUEUE_FAILED",
     message:(r&&r.message)||"自动入队失败"};
-  imageJobOwners.set(r.task.taskId,owner);await persistImageJobOwner(r.task.taskId,owner);kickGeminiWorker62();
+  const holdKey62=geminiTaskKey62(owner,r.task.taskId);
+  geminiWorkerHold62.add(holdKey62); /* 绑定落盘前 hold，防 worker 早跑 */
+  imageJobOwners.set(r.task.taskId,owner);await persistImageJobOwner(r.task.taskId,owner);
   const freshItem=await store.get(item.id).catch(()=>null);
   const freshSt=freshItem&&freshItem.imageState&&typeof freshItem.imageState==="object"&&!Array.isArray(freshItem.imageState)?freshItem.imageState:st;
-  if(freshSt.sampleApproved===true||freshSt.status==="approved"||freshSt.status==="sample_ready"){
-    try{imageQueue.failTask(r.task.taskId,{reason:"auto_sample_state_changed"},owner)}catch(_e){}
-    return{status:"preserved_pending",code:"SAMPLE_STATE_CHANGED",taskId:r.task.taskId,
+  if(freshSt.sampleApproved===true||freshSt.status==="approved"||freshSt.status==="sample_ready"
+    ||(["queued","generating"].includes(freshSt.status)
+      &&freshSt.sampleTaskId&&freshSt.sampleTaskId!==r.task.taskId)){
+    geminiWorkerHold62.delete(holdKey62);
+    try{imageQueue.failTask(r.task.taskId,{reason:"auto_sample_state_changed",autoRetry:false},owner)}catch(_e){}
+    if(["queued","generating"].includes(freshSt.status)&&freshSt.sampleTaskId
+      &&freshSt.sampleTaskId!==r.task.taskId){
+      kickGeminiWorker62();
+      return{status:"already_queued",code:"SAMPLE_STATE_CHANGED",
+        taskId:freshSt.sampleTaskId,taskStatus:freshSt.status,
+        geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62(),
+        message:"入队期间已有并发样张任务接管，幽灵任务已取消"}}
+    return{status:(freshSt.sampleApproved===true||freshSt.status==="approved")
+        ?"preserved_approved":"preserved_pending",
+      code:"SAMPLE_STATE_CHANGED",taskId:r.task.taskId,
       message:"入队期间样张状态已变（待批/已批），幽灵任务已取消，未覆盖批准状态"}}
   try{await store.patch(item.id,{imageState:{...freshSt,sampleApproved:false,status:"queued",oralApproval:null,
     sampleTaskId:r.task.taskId}})}
-  catch(e){return{status:"queued_unpersisted",code:"IMAGE_STATE_PERSIST_FAILED",taskId:r.task.taskId,
-    message:"样张任务已入队但 imageState 落盘失败，请核对："+String(e&&e.message||e).slice(0,160)}}
+  catch(e){geminiWorkerHold62.delete(holdKey62);
+    try{imageQueue.failTask(r.task.taskId,{reason:"image_state_persist_failed",autoRetry:false},owner)}catch(_e){}
+    return{status:"blocked",code:"IMAGE_STATE_PERSIST_FAILED",taskId:r.task.taskId,
+    geminiImageConfigured:geminiImageConfigured62(),nextStep:"fix_sample_blocker",
+    message:"样张任务 imageState 绑定落盘失败，任务已取消防计费，请重试："+String(e&&e.message||e).slice(0,160)}}
+  geminiWorkerHold62.delete(holdKey62);kickGeminiWorker62();
   return{status:"queued",code:"QUEUED",taskId:r.task.taskId,taskStatus:"queued",
-    message:geminiImageConfigured62()?"样张生成已自动入队，生成后用户只批样张":"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:geminiImageConfigured62()?"await_sample_then_user_approve":"pickup_sample_task_generate_then_user_approve"};
+    message:geminiImageConfigured62()?"样张生成已自动入队，生成后用户只批样张":"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62()};
 }
 
-const imageJobOwners=new Map(); /* imageJobOwners 落盘 store.putListingOps，重启 restoreImageJobOwners */
-let imageJobOwnersLoaded=false;
 async function persistImageJobOwner(taskId,owner){
   /* next48 owner 映射加锁读改写防并发互覆；上限 5000 且淘汰明示日志，
      任务本体已带 owner，映射只服务 legacy 任务 */
@@ -40934,7 +41258,6 @@ async function persistImageJobOwner(taskId,owner){
           +evict.length+" 条（任务本体 owner 不受影响）");}
       await store.putListingOps(ops)});return true}
   catch(e){console.error("[glimmer] imageJobOwners 持久失败（legacy 任务 owner 映射可能重启后不可见）:",String(e&&e.message||e).slice(0,200));return false}}
-let imageJobOwnersRestoreRetryAt59=0;
 async function restoreImageJobOwners(){
   if(imageJobOwnersLoaded)return true;
   if(Date.now()<imageJobOwnersRestoreRetryAt59)return false;
@@ -44587,7 +44910,7 @@ async function handleMcpJsonRpc(body,store,authCtx){
          此前漏调用致 plan_ready 但 sampleAuto=null 未入队 */
       let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved||{...rawItem,...patch,id:itemId},chain,authCtx&&authCtx.userId);
         chain.sampleAuto=sampleAuto;
-        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
+        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep=sampleAuto.nextStep||sampleQueuedNextStep62()}
         else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
         else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
         else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
@@ -46659,8 +46982,7 @@ function listedMaintenanceGate_raw(input){
         add("EVIDENCE_MISSING",label,"证据文件不在位，补证据后才进投诉候选");
       else if(pureField(evidence,"signed")!==true){summary.unsignedEvidence++;
         decisions.push({code:"UNSIGNED_EVIDENCE",item:label,detail:"权利声明无签名，待用户授权补签"});
-        if(!acked("unsignedEvidence"))
-          add("UNSIGNED_EVIDENCE_UNACKNOWLEDGED",label,"无签名证据未明示知悉");}
+        add("UNSIGNED_EVIDENCE_BLOCKED",label,"权利声明无签名，不进投诉候选、待用户授权补签（ack 不解除）");}
       const promoRaw=pureField(it,"promoFuture");
       if(promoRaw!==undefined&&promoRaw!==null){
         if(!Array.isArray(promoRaw))add("PROMO_UNKNOWN",label,"未来活动名单不可读","unknown");
