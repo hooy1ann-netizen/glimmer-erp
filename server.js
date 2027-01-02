@@ -35963,7 +35963,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(staleInfo.stale)return send(res,422,{ok:false,code:"IMAGE_PLAN_STALE",
         message:staleInfo.reason+"（禁止按陈旧计划生图，未入队）",blockers:[staleInfo.reason]});
     }
-    const r=imageQueue.enqueue({...body,itemId,owner:info.username,generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages},{userId:info.username});
+    const r=imageQueue.enqueue({...body,itemId,owner:info.username,generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages,referenceImages:Array.isArray(body.referenceImages)?body.referenceImages.slice(0,6):srcCheck.sourceImages},{userId:info.username});
     if(!r.ok)return send(res,400,{ok:false,code:r.code,message:r.message,errors:r.errors||[]});
     imageJobOwners.set(r.task.taskId,info.username);persistImageJobOwner(r.task.taskId,info.username);
     /* next58 IMG-03 持久撤销旧批准（运行时+落盘同口径）；
@@ -36694,7 +36694,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       sourceImages:srcCheck.sourceImages,
       prompt:inp.prompt!==undefined?inp.prompt:(fallbackPrompt||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量/标靶图案完全一致，优化俄罗斯电商场景与光线"),
       shotKind:inp.shotKind!==undefined?inp.shotKind:((packet&&packet.sampleShot&&packet.sampleShot.kind)||"main"),
-      referenceImages:inp.referenceImages!==undefined?inp.referenceImages:fallbackRefs,
+      referenceImages:inp.referenceImages!==undefined?(Array.isArray(inp.referenceImages)?inp.referenceImages.slice(0,6):inp.referenceImages):fallbackRefs.slice(0,6),
       category:inp.category!==undefined?inp.category:(it.category||it.title||"")
     },{userId:info.username});
     if(!r.ok)return send(res,400,{ok:false,code:r.code,message:r.message,errors:r.errors||[]});
@@ -39202,14 +39202,14 @@ function collectItemSourceImages(item,opts){
   const out=[];
   const seen=new Set();
   const pushList=(list)=>{
-    if(!Array.isArray(list)||out.length>=8)return; /* sample-source2: 全局上限，防多组各8合计>8被normalize判INVALID */
+    if(!Array.isArray(list)||out.length>=6)return; /* sample-source3: Gemini上限6，全局截6 */
     for(const entry of list){
       const rawUrl=typeof entry==="string"?entry:(entry&&typeof entry==="object"&&!Array.isArray(entry)?(entry.url||entry.src||entry.image||""):"");
       /* sample-source: 1688采集图常为 http:// 或 // 协议相对，CDN支持https，升级后入策划；此前被cleanHttpsUrl全剔致INVALID_SOURCE_IMAGES */
       let u=String(rawUrl||"").trim();
       if(u.startsWith("//"))u="https:"+u; else if(/^http:\/\//i.test(u))u="https://"+u.slice(7);
       let cleaned="";try{const pu=new URL(u);if(pu.protocol==="https:"&&!pu.username&&!pu.password&&pu.hostname.includes(".")&&!/^(?:localhost|0\.|127\.|10\.|192\.168\.|169\.254\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(?:1[6-9]|2\d|3[01])\.|\[(?:::1?\]|::ffff:|f[cd]|fe[89ab]))/i.test(pu.hostname))cleaned=cleanHttpsUrl(u)}catch(_e){}
-      if(cleaned&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=8)return;}
+      if(cleaned&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=6)return;}
     }
   };
   pushList(input.sourceImages);
@@ -39246,7 +39246,7 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
   const warnings=[];
   const referenceImages=[];
   const seenRefs=new Set();
-  const MAX_REFS=8;
+  const MAX_REFS=6; /* sample-source3 */
   const collectRefs=(list,role)=>{
     if(!Array.isArray(list))return;
     for(const entry of list){
@@ -40721,7 +40721,7 @@ async function autoEnqueueSampleInner(item,chain,owner){
   const r=imageQueue.enqueue({itemId:item.id,owner,provider:"gemini",
     generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages,
     prompt,shotKind:(packet&&packet.sampleShot&&packet.sampleShot.kind)||"main",
-    referenceImages:refs,category:item.category||item.title||"",
+    referenceImages:refs.slice(0,6),category:item.category||item.title||"",
     autoEnqueued:true,autoChainSample:true},{userId:owner});
   if(!r||!r.ok)return{status:"blocked",code:(r&&r.code)||"ENQUEUE_FAILED",
     message:(r&&r.message)||"自动入队失败"};
@@ -40803,8 +40803,8 @@ function ensureSampleQueueTask(item,username){
     const existing=listUserImageTasks(username,{itemId:item.id})
       .find(t=>sampleRefOf48(t)===(st.sampleUrl||("drive:"+st.driveFileId)));
     if(existing)return existing;
-    const srcs=(Array.isArray(st.sourceImages)&&st.sourceImages.length
-      ?st.sourceImages:collectItemSourceImages(item))||[];
+    const srcs=((Array.isArray(st.sourceImages)&&st.sourceImages.length
+      ?st.sourceImages:collectItemSourceImages(item))||[]).slice(0,6);
     if(!srcs.length)return null;
     const enq=imageQueue.enqueue({itemId:item.id,owner:username,provider:"unknown", /* next60 IMG60-05 存量来源未知明示 */
       generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcs,
@@ -44077,8 +44077,8 @@ async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
           }
         }
         if(!existing&&itemId){
-          const srcs=(sc.samplePresentation&&sc.samplePresentation.sourceImages)
-            ||args.sourceImages||[];
+          const srcs=((sc.samplePresentation&&sc.samplePresentation.sourceImages)
+            ||args.sourceImages||[]).slice(0,6);
           const enq=imageQueue.enqueue({itemId,owner:authCtx.userId,provider:(IMAGE_QUEUE_PROVIDERS.includes(args.provider)?args.provider:"unknown"), /* next61 MCP61-01 来源未知不冒充 gemini */
             generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcs,
             prompt:"MCP 呈交样张（已生成，待用户批图）",shotKind:"main",
@@ -47260,7 +47260,7 @@ const DEFAULT_MAX_RETRIES = 3;
 const MAX_ALLOWED_RETRIES = 10;
 const MAX_ANNOTATION_LENGTH = 80;
 const MAX_PROMPT_LENGTH = 4000;
-const MAX_REFERENCE_IMAGES = 8;
+const MAX_REFERENCE_IMAGES = 6; /* sample-source3: Gemini上限 */
 const GENERATION_MODE_IMG2IMG = 'img2img';
 
 const REQUIRED_FIDELITY_DIMENSIONS = Object.freeze([
@@ -47689,14 +47689,7 @@ function normalizeSourceImages(rawSourceImages, maxLimit = MAX_REFERENCE_IMAGES)
       errors: ['缺失采集源图 sourceImages：服务端生图队列强制要求带采集源图，禁止凭标题想象生图（产品锁）'],
     };
   }
-  if (rawSourceImages.length > maxLimit) {
-    return {
-      ok: false,
-      code: 'INVALID_SOURCE_IMAGES',
-      sourceImages: [],
-      errors: [`sourceImages 超过上限（最多 ${maxLimit} 张）`],
-    };
-  }
+  /* sample-source3: 全局截6在去重校验后,超限不blocked */
   const errors = [];
   const clean = [];
   for (let i = 0; i < rawSourceImages.length; i++) {
@@ -47717,7 +47710,7 @@ function normalizeSourceImages(rawSourceImages, maxLimit = MAX_REFERENCE_IMAGES)
       errors: errors.length > 0 ? errors : ['sourceImages 须包含至少 1 张有效 https 采集源图'],
     };
   }
-  return { ok: true, code: 'OK', sourceImages: clean, errors: [] };
+  return { ok: true, code: 'OK', sourceImages: clean.slice(0, maxLimit), errors: [] };
 }
 
 function normalizeProductSpec(rawSpec) {
@@ -49005,9 +48998,7 @@ function validateCommonProviderParams(params, limits = {}) {
   if (params.referenceImages !== undefined) {
     if (!Array.isArray(params.referenceImages)) {
       errors.push('referenceImages 若传入须为 https 参考图数组');
-    } else if (params.referenceImages.length > maxRefs) {
-      errors.push(`referenceImages 超过上限（最多 ${maxRefs} 张）`);
-    } else {
+    } else { /* sample-source3: referenceImages校验后截6 */
       for (let i = 0; i < params.referenceImages.length; i++) {
         const url = cleanHttpsUrl(extractUrlFromImageEntry(params.referenceImages[i]));
         if (!url) {
@@ -49212,7 +49203,7 @@ function createPenguinCoinAdapter() {
       sampleFirst: true,
       supportsReferenceImages: true,
       supportsAspectRatio: true,
-      maxReferenceImages: 8,
+      maxReferenceImages: 6,
       supportedAspectRatios: ['1:1', '3:4', '4:3', '16:9'],
     },
     validateSpecific(params) {
@@ -49343,7 +49334,7 @@ function createUnknownAdapter() {
     capabilities: {
       sampleFirst: true,
       supportsReferenceImages: true,
-      maxReferenceImages: 8,
+      maxReferenceImages: 6,
     },
     validateSpecific() { return { ok: true, options: {} }; },
   });
