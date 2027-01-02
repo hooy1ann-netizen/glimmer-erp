@@ -28449,7 +28449,7 @@ function autoCollectChain(rawItem,instruction,opts){
   }
   const planIsDraft=Boolean(!curPlan||!curPlan.status||curPlan.status==="draft");
   const narrowDraftPlan=Boolean((hasPricingDrop||variantSetChanged)&&planIsDraft&&curPlan&&Array.isArray(curPlan.shots)&&curPlan.shots.length>0);
-  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)))&&!narrowDraftPlan&&!stalePlanInfo;
+  const hasExistingPlan=Boolean(curPlan&&((curPlan.status&&curPlan.status!=="draft")||(Array.isArray(curPlan.shots)&&curPlan.shots.length>0)))&&!narrowDraftPlan&&!stalePlanInfo; /* sample-plan: 已有策划须回填imagePlan否则sampleStatus误报no_plan且autoEnqueue不入队(Airtag真因) */ if(hasExistingPlan)imagePlan=curPlan;
   if(stalePlanInfo){
     const warn="规格已变，已批生图策划已失效降级为草案，样张批准已撤销，须按当前规格重新批图（"+stalePlanInfo.reason+"）";
     missing.push(warn);notes.push(warn);
