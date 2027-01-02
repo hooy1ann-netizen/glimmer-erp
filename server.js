@@ -37147,7 +37147,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       ...(chain.imageState?{imageState:chain.imageState}:{})
     };
     let saved=(await store.patch(id,patch))||rawItem;
-    let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved,chain,info.username);
+    let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved,chain,info.username,{manualRetry:true}); /* HTTP auto-chain=显式手动重试 */
       chain.sampleAuto=sampleAuto;
       if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep=sampleAuto.nextStep||sampleQueuedNextStep62()}
       else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
@@ -41122,18 +41122,19 @@ if(geminiWorkerTimer62.unref)geminiWorkerTimer62.unref();
    幂等：已有 queued/generating/sample_ready/approved 任务或待批/已批样张不重复入队、
    不撤销批准；无源图/stale 明示 blocked 不凭标题生图；provider=gemini（微光通道）。 */
 const autoSampleLocks=new Map();
-function autoEnqueueSampleAfterChain(item,chain,owner){
+function autoEnqueueSampleAfterChain(item,chain,owner,opts62){
   const lockKey=item&&item.id?String(item.id):"";
-  if(!lockKey)return autoEnqueueSampleInner(item,chain,owner);
+  if(!lockKey)return autoEnqueueSampleInner(item,chain,owner,opts62);
   const prev=autoSampleLocks.get(lockKey)||Promise.resolve();
   const cur=prev.catch(()=>{}).then(async()=>{
     const fresh=await store.get(lockKey).catch(()=>null);
-    return autoEnqueueSampleInner(fresh&&fresh.owner===owner?fresh:item,chain,owner)});
+    return autoEnqueueSampleInner(fresh&&fresh.owner===owner?fresh:item,chain,owner,opts62)});
   const tracked=cur.catch(()=>{});
   autoSampleLocks.set(lockKey,tracked);
   tracked.finally(()=>{if(autoSampleLocks.get(lockKey)===tracked)autoSampleLocks.delete(lockKey)});
   return cur}
-async function autoEnqueueSampleInner(item,chain,owner){
+async function autoEnqueueSampleInner(item,chain,owner,opts62){
+  const manualRetry62=Boolean(opts62&&opts62.manualRetry===true);let manualSupersede62=false; /* 仅显式手动触发重置恢复计数，自动链/定时recover不重置防重复计费 */
   const plan=chain&&chain.imagePlan;
   if(!item||!item.id||!owner)return{status:"blocked",code:"INVALID_ITEM",message:"缺商品/owner，未自动入队"};
   if(!plan||!Array.isArray(plan.shots)||!plan.shots.length)
@@ -41175,10 +41176,11 @@ async function autoEnqueueSampleInner(item,chain,owner){
       return{status:"blocked",code:"SAMPLE_TASK_LOST_NO_KEY",taskId:null,taskStatus:st.status,
         geminiImageConfigured:false,nextStep:"fix_sample_blocker",
         message:"样张任务已随重启丢失且服务端未配置 GLIMMER_GEMINI_API_KEY，填 key 后重新触发自动链恢复生成，不假生成"};
-    if(Number(st.recoverCount62||0)>=2)
+    const recoverExhausted62=Number(st.recoverCount62||0)>=2;
+    if(recoverExhausted62&&!manualRetry62)
       return{status:"blocked",code:"SAMPLE_RECOVER_EXHAUSTED",taskId:null,taskStatus:st.status,
         geminiImageConfigured:true,nextStep:"fix_sample_blocker",
-        message:"样张任务恢复已达上限（2 次）仍未生成，未重复计费，请核对源图/key 后手动重试"};
+        message:"样张任务恢复已达上限（2 次）仍未生成，未重复计费，请核对源图/key 后手动重试（手动触发自动链将重置恢复计数并重新入队）"};
     if(!normalizeSourceImages(collectItemSourceImages(item)).ok)
       return{status:"blocked",code:"SOURCE_IMAGES_REQUIRED",taskId:null,taskStatus:st.status,
         geminiImageConfigured:true,nextStep:"fix_sample_blocker",
@@ -41189,10 +41191,14 @@ async function autoEnqueueSampleInner(item,chain,owner){
        return{status:"blocked",code:"IMAGE_PLAN_STALE",taskId:null,taskStatus:st.status,
          geminiImageConfigured:true,nextStep:"fix_sample_blocker",
          message:"样张任务已丢失且生图策划已失效，未恢复生成："+packet62.imagePlanStale.reason}}
+    if(!(recoverExhausted62&&manualRetry62)){
     kickGeminiWorker62(); /* recover 重建后串行再枚举领取（60s 冷却内由定时器补跑） */
     return{status:"already_queued",code:"ALREADY_QUEUED_RECOVERING",taskId:null,taskStatus:st.status,
       geminiImageConfigured:true,nextStep:"await_sample_then_user_approve",
       message:"样张任务已随重启丢失，已排入自动恢复生成（恢复冷却内最迟约 60s 后重建），未重复入队"}}
+    /* 手动重试且恢复耗尽：清 recently-failed 守卫，落到下方新鲜入队，
+       绑定 patch 同步把 recoverCount62 重置为 0（见 manualRetry62 分支） */
+    geminiRecentlyFailed62.delete(item.id);manualSupersede62=true}
   const srcCheck=normalizeSourceImages(collectItemSourceImages(item));
   if(!srcCheck.ok)return{status:"blocked",code:srcCheck.code||"SOURCE_IMAGES_REQUIRED",
     message:"缺本件采集源图，未自动入队（禁止凭标题生图）"};
@@ -41215,9 +41221,12 @@ async function autoEnqueueSampleInner(item,chain,owner){
   imageJobOwners.set(r.task.taskId,owner);await persistImageJobOwner(r.task.taskId,owner);
   const freshItem=await store.get(item.id).catch(()=>null);
   const freshSt=freshItem&&freshItem.imageState&&typeof freshItem.imageState==="object"&&!Array.isArray(freshItem.imageState)?freshItem.imageState:st;
+  const supersedeLost62=manualSupersede62&&["queued","generating"].includes(freshSt.status)
+    &&freshSt.sampleTaskId&&freshSt.sampleTaskId===st.sampleTaskId
+    &&Number(freshSt.recoverCount62||0)>=2; /* 旧丢失任务未变才允许手动 supersede，并发新任务仍走幽灵取消 */
   if(freshSt.sampleApproved===true||freshSt.status==="approved"||freshSt.status==="sample_ready"
     ||(["queued","generating"].includes(freshSt.status)
-      &&freshSt.sampleTaskId&&freshSt.sampleTaskId!==r.task.taskId)){
+      &&freshSt.sampleTaskId&&freshSt.sampleTaskId!==r.task.taskId&&!supersedeLost62)){
     geminiWorkerHold62.delete(holdKey62);
     try{imageQueue.failTask(r.task.taskId,{reason:"auto_sample_state_changed",autoRetry:false},owner)}catch(_e){}
     if(["queued","generating"].includes(freshSt.status)&&freshSt.sampleTaskId
@@ -41232,6 +41241,7 @@ async function autoEnqueueSampleInner(item,chain,owner){
       code:"SAMPLE_STATE_CHANGED",taskId:r.task.taskId,
       message:"入队期间样张状态已变（待批/已批），幽灵任务已取消，未覆盖批准状态"}}
   try{await store.patch(item.id,{imageState:{...freshSt,sampleApproved:false,status:"queued",oralApproval:null,
+    ...(manualRetry62?{recoverCount62:0,recoverResetAt62:new Date().toISOString()}:{}),
     sampleTaskId:r.task.taskId}})}
   catch(e){geminiWorkerHold62.delete(holdKey62);
     try{imageQueue.failTask(r.task.taskId,{reason:"image_state_persist_failed",autoRetry:false},owner)}catch(_e){}
@@ -41240,7 +41250,8 @@ async function autoEnqueueSampleInner(item,chain,owner){
     message:"样张任务 imageState 绑定落盘失败，任务已取消防计费，请重试："+String(e&&e.message||e).slice(0,160)}}
   geminiWorkerHold62.delete(holdKey62);kickGeminiWorker62();
   return{status:"queued",code:"QUEUED",taskId:r.task.taskId,taskStatus:"queued",
-    message:geminiImageConfigured62()?"样张生成已自动入队，生成后用户只批样张":"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62()};
+    ...(manualRetry62?{manualRetry:true,recoverCountReset:true}:{}),
+    message:geminiImageConfigured62()?(manualRetry62?"手动重试：恢复计数已重置，样张生成已重新入队，生成后用户只批样张":"样张生成已自动入队，生成后用户只批样张"):"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62()};
 }
 
 async function persistImageJobOwner(taskId,owner){
@@ -44908,7 +44919,7 @@ async function handleMcpJsonRpc(body,store,authCtx){
       let saved=await store.patch(itemId,patch);
       /* sample-auto2 MCP trigger 与 HTTP collect/oral 同口径自动入队样张，
          此前漏调用致 plan_ready 但 sampleAuto=null 未入队 */
-      let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved||{...rawItem,...patch,id:itemId},chain,authCtx&&authCtx.userId);
+      let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved||{...rawItem,...patch,id:itemId},chain,authCtx&&authCtx.userId,{manualRetry:true}); /* MCP trigger=显式手动重试 */
         chain.sampleAuto=sampleAuto;
         if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep=sampleAuto.nextStep||sampleQueuedNextStep62()}
         else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
