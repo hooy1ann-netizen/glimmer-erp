@@ -10275,13 +10275,19 @@ function normalizeListingOps(raw){
       return out58})(), /* next58 CRED-04 按 owner 分存 */
     lastDedupeDrop:cleanLastDedupeDrop(get(o,"lastDedupeDrop")),
     aiSettings:cleanAiSettings(rawAi),
-    sampleBlobs62:(()=>{const m=get(o,"sampleBlobs62"),out={};
-      if(isObjSafe(m))for(const k of Object.keys(m).slice(-50)){
+    /* db-large: 样张字节改存 glimmer_sample_blobs 分行表；listingOps 内
+       旧 sampleBlobs62 只作兼容保留且总 b64 封顶 3MB（新→旧），
+       防单行 state 超 Neon 响应上限 16MB 致 db_response_too_large */
+    sampleBlobs62:(()=>{const m=get(o,"sampleBlobs62"),out={};let total62=0;
+      if(isObjSafe(m))for(const k of Object.keys(m).slice(-50).reverse()){
         const v=m[k];if(!/^[0-9a-f]{64}$/.test(k)||!isObjSafe(v))continue;
         if(typeof v.b64!=="string"||v.b64.length>6000000||!/^[A-Za-z0-9+/=]+$/.test(v.b64))continue;
+        if(total62+v.b64.length>3000000)continue;total62+=v.b64.length;
         out[k]={mime:["image/png","image/jpeg","image/webp"].includes(v.mime)?v.mime:"image/png",
           b64:v.b64,itemId:String(v.itemId||"").slice(0,128),taskId:String(v.taskId||"").slice(0,128),
-          at:String(v.at||"").slice(0,40)}}return out})(),
+          at:String(v.at||"").slice(0,40)}}
+      const ordered62={};for(const k of Object.keys(out).reverse())ordered62[k]=out[k];
+      return ordered62})(),
     imageJobOwners:(()=>{const m=get(o,"imageJobOwners"),out={};
       if(isObjSafe(m))for(const k of Object.keys(m).slice(0,5000)){
         if(/^[A-Za-z0-9_-]{1,128}$/.test(k)&&cleanInviteEmail(m[k])===m[k])
@@ -30441,6 +30447,15 @@ class FileStore{constructor(){this.file=path.join(DATA_DIR,"state.json");this.st
     return[...out65]}
   async putListingOps(v){return this._withFileLock48(()=>this._putStateMerged("listing_ops","listingOps",
       normalizeListingOps(v),normalizeListingOps))}
+  async putSampleBlob(hash,blob){return this._withFileLock48(()=>{this._reloadIfChanged();
+    const ops=normalizeListingOps(this.state.listingOps);
+    ops.sampleBlobs62={...(ops.sampleBlobs62||{}),[hash]:blob};
+    const keys=Object.keys(ops.sampleBlobs62);
+    for(const k of keys.slice(0,Math.max(0,keys.length-50)))delete ops.sampleBlobs62[k];
+    this.state.listingOps=normalizeListingOps(ops);this.save();return true})}
+  async getSampleBlob(hash){this._reloadIfChanged();
+    const ops=normalizeListingOps(this.state.listingOps);
+    return (ops.sampleBlobs62&&ops.sampleBlobs62[hash])||null}
   async getSessions(){this._reloadIfChanged();
     const v=cleanSessionsContainer(this.state.sessions);
     this._setStateBase("sessions",v);return v}
@@ -30976,6 +30991,14 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
       Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_state(k TEXT PRIMARY KEY,v TEXT)")),
       Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_items(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,data JSONB,created_at TIMESTAMPTZ DEFAULT now())")),
       Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_deleted(dedupe_key TEXT PRIMARY KEY,deleted_at TIMESTAMPTZ DEFAULT now())")),
+      /* db-large: 样张分行表，一张一行，读写只碰单行不拉整 state */
+      Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_sample_blobs(hash TEXT PRIMARY KEY,mime TEXT,b64 TEXT,item_id TEXT,task_id TEXT,created_at TIMESTAMPTZ DEFAULT now())"))
+        /* 存量迁移+瘦身全在服务端 SQL 内完成（响应不回传字节）：
+           先把 listing_ops.sampleBlobs62 迁入分行表，再从 state 行删键，
+           已超 16MB 的行由此自愈，不再 db_response_too_large */
+        .then(()=>this.sql("INSERT INTO glimmer_sample_blobs(hash,mime,b64,item_id,task_id,created_at) SELECT e.key,COALESCE(e.value->>'mime','image/png'),e.value->>'b64',e.value->>'itemId',e.value->>'taskId',CASE WHEN e.value->>'at' ~ '^\d{4}-\d{2}-\d{2}T' THEN (e.value->>'at')::timestamptz ELSE now() END FROM glimmer_state s CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s.v::jsonb->'sampleBlobs62')='object' THEN s.v::jsonb->'sampleBlobs62' ELSE '{}'::jsonb END) e WHERE s.k='listing_ops' AND left(ltrim(s.v),1)='{' AND e.key ~ '^[0-9a-f]{64}$' AND COALESCE(e.value->>'b64','')<>'' ON CONFLICT(hash) DO NOTHING"))
+        .then(()=>this.sql("UPDATE glimmer_state SET v=(v::jsonb-'sampleBlobs62')::text WHERE k='listing_ops' AND left(ltrim(v),1)='{' AND v::jsonb ? 'sampleBlobs62'"))
+        .catch(e=>{console.error("[glimmer-db] sample blob migration skipped",stripSecret(e&&e.message||"",this.conn))}),
       /* next63 A-G3 跨行占号唯一约束：claim 占 offer 键、finalize 占
          task 键，READ COMMITTED 下并发不同行 NOT EXISTS 不再双胜 */
       Promise.resolve().then(()=>this.sql("CREATE TABLE IF NOT EXISTS glimmer_occupancy63(offer_task_key TEXT NOT NULL,item_id TEXT NOT NULL,claim_id TEXT,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ DEFAULT now())"))
@@ -31046,6 +31069,17 @@ class NeonStore{constructor(url,opts){this.lastError=null;this.ready=null;this._
     return[...out65]}
   async putListingOps(v){return this._putStateCas("listing_ops",
       normalizeListingOps(v),normalizeListingOps)}
+  async putSampleBlob(hash,blob){await this.init();
+    await this.sql("INSERT INTO glimmer_sample_blobs(hash,mime,b64,item_id,task_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(hash) DO UPDATE SET mime=EXCLUDED.mime,b64=EXCLUDED.b64,item_id=EXCLUDED.item_id,task_id=EXCLUDED.task_id,created_at=now() RETURNING hash",
+      [hash,blob.mime,blob.b64,String(blob.itemId||""),String(blob.taskId||"")]);
+    /* 淘汰最旧至 50 张：DELETE 响应不回传字节 */
+    await this.sql("DELETE FROM glimmer_sample_blobs WHERE hash IN (SELECT hash FROM glimmer_sample_blobs ORDER BY created_at DESC,hash DESC OFFSET 50)");
+    return true}
+  async getSampleBlob(hash){await this.init();
+    const r=await this.sql("SELECT mime,b64 FROM glimmer_sample_blobs WHERE hash=$1",[hash]);
+    const row=neonRows(r)[0];
+    if(!row||typeof row.b64!=="string"||!row.b64)return null;
+    return{mime:["image/png","image/jpeg","image/webp"].includes(row.mime)?row.mime:"image/png",b64:row.b64}}
   async getSessions(){return this._getState("sessions",cleanSessionsContainer)}
   async putSessions(v){const r=await this._putStateCas("sessions",
       cleanSessionsContainer(v),cleanSessionsContainer);
@@ -34373,8 +34407,11 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8","Content-Length":String(Buffer.byteLength(ROBOTS_TXT)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":ROBOTS_TXT_ETAG});
     return res.end(isHead?undefined:ROBOTS_TXT)}
   if(req.method==="GET"&&/^\/samples\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(p)){
-    const hash62=p.slice(9,73);try{const ops62=normalizeListingOps(await store.getListingOps());
-      const blob62=ops62.sampleBlobs62&&ops62.sampleBlobs62[hash62];
+    const hash62=p.slice(9,73);try{
+      let blob62=typeof store.getSampleBlob==="function"
+        ?await store.getSampleBlob(hash62).catch(()=>null):null;
+      if(!blob62){const ops62=normalizeListingOps(await store.getListingOps());
+        blob62=ops62.sampleBlobs62&&ops62.sampleBlobs62[hash62]}
       if(!blob62)return send(res,404,{ok:false,code:"sample_not_found",message:"样张不存在或已淘汰"});
       const buf62=Buffer.from(blob62.b64,"base64");
       res.writeHead(200,{"Content-Type":blob62.mime,"Content-Length":buf62.length,
@@ -40908,7 +40945,7 @@ function noteGeminiWorkerOwner62(owner){if(typeof owner==="string"&&owner)gemini
 /* gemini-worker: 真生图 worker。key 只读 Render 环境变量
    GLIMMER_GEMINI_API_KEY / GEMINI_API_KEY / GOOGLE_API_KEY，不落库不回显；
    无 key 明示阻塞、任务留 queued 不假生成。生成图字节存 Neon
-   listingOps.sampleBlobs62（最近50张，超限淘汰最旧），/samples/<sha256> 出 https 链，
+   glimmer_sample_blobs 分行表（最近50张，超限淘汰最旧），/samples/<sha256> 出 https 链，
    回写 imageState sample_ready 待用户批；fidelity 由二次 Gemini 视觉
    并排核对源图与样张后如实呈交，不伪造 matched。 */
 function geminiImageKey62(){return String(process.env.GLIMMER_GEMINI_API_KEY
@@ -41030,13 +41067,9 @@ async function runGeminiSampleTask62(task){
     const buf=Buffer.from(img.data,"base64");
     if(!buf.length||buf.length>4500000)throw new Error("生成图大小异常 "+buf.length);
     const hash=crypto.createHash("sha256").update(buf).digest("hex");
-    await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
-      ops.sampleBlobs62={...(ops.sampleBlobs62||{}),
-        [hash]:{mime,b64:buf.toString("base64"),itemId:String(task.itemId||""),
-          taskId,at:new Date().toISOString()}};
-      const keys=Object.keys(ops.sampleBlobs62);
-      for(const k of keys.slice(0,Math.max(0,keys.length-50)))delete ops.sampleBlobs62[k];
-      await store.putListingOps(ops)});
+    /* db-large: 只写分行表一行，不再 get/put 整 listingOps（防超限） */
+    await store.putSampleBlob(hash,{mime,b64:buf.toString("base64"),
+      itemId:String(task.itemId||""),taskId,at:new Date().toISOString()});
     const ext=mime==="image/jpeg"?"jpg":mime==="image/webp"?"webp":"png";
     const sampleUrl=geminiPublicBase62()+"/samples/"+hash+"."+ext;
     /* 二次视觉并排核对：源图+样张，逐维 matched 如实报。
