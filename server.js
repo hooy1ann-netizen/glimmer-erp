@@ -25507,6 +25507,36 @@ function imageRulesForColors(colors){
   if(list.length===1)rules[3]="单色上架（本次只上「"+list[0]+"」）：全部图片（主图/详情/场景/特写）都用"+list[0]+"，不混其他颜色规格图，采集图里其他颜色一律不用。";
   else if(list.length>1)rules[3]="多色上架（本次颜色："+list.join("、")+"）：每规格专属主图，详情/场景/特写图按对应颜色生成，不得串色、不得混其他未上架颜色。";
   return rules}
+/* dual-sample3: 套装规格解析——「五件套」须左右各一整套同色，
+   旧「每色恰好一件」与套装打架致拼套/漏件。只认明示件套数，
+   无明示不编件数（照参考图全部组件、单件不增件）。 */
+function parseSetSpec62(v){
+  const t=String(v||"").trim();if(!t)return null;
+  const cn={"两":2,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10,
+    "十一":11,"十二":12,"十三":13,"十四":14,"十五":15,"十六":16,"十七":17,"十八":18,"十九":19,"二十":20};
+  const m=t.match(/(二十|十[一二三四五六七八九]|[两二三四五六七八九十]|\d{1,2})\s*件套/);
+  if(m){const n=cn[m[1]]||parseInt(m[1],10);
+    if(Number.isInteger(n)&&n>=2&&n<=20)return{label:n+"件套",pieceCount:n}}
+  if(/套装|成套/.test(t))return{label:"套装",pieceCount:0};
+  return null}
+function cleanSetSpec62(label,count){
+  const parsed=parseSetSpec62(label);
+  if(!parsed)return{label:"",pieceCount:0}; /* count 单独注入不生效，须有套装标签 */
+  const n=parsed.pieceCount?parsed.pieceCount
+    :(Number.isInteger(count)&&count>=2&&count<=20?count:0);
+  return{label:n?n+"件套":parsed.label,pieceCount:n}}
+function dualSetClause62(colors,set){
+  const n=colors.length;
+  const piece=set&&set.pieceCount?set.pieceCount:0;
+  const setName=set&&set.label?set.label:"整套";
+  const sides=n===2?["左半幅","右半幅"]:colors.map((c,i)=>"第"+(i+1)+"列");
+  const layout=colors.map((c,i)=>sides[i]+"一整套「"+c+"」"+setName).join("、");
+  const total=piece?"全图共 "+n+" 套、每套恰好 "+piece+" 件、合计 "+(n*piece)+" 件，":"";
+  return layout+"；每套是完整"+setName+"（不是一件单品），"
+    +(piece?"套内 "+piece+" 件全部同一颜色、件数照该色参考图逐件齐全，"
+      :"套内全部组件照该色参考图齐全且全部同一颜色（参考图只有单件则该色单件、不得凭空增件），")
+    +total+"禁止左右拼套（禁止把不同颜色的单件混进同一套）、禁止两套共用/借用单件、"
+    +"禁止只画一套、禁止一色整套另一色只有单件、禁止把多色拼成一件渐变/拼色商品"}
 function buildImagePlanPrompt(plan,colors,opts62){
   let planOk=false;try{planOk=!!plan&&typeof plan==="object"&&!Array.isArray(plan)}catch(_e){planOk=false}
   const shotsRaw=planOk?pureField(plan,"shots"):undefined;
@@ -25536,6 +25566,7 @@ function buildImagePlanPrompt(plan,colors,opts62){
     .map(cleanColor62);
   const refMap62=dual62&&refColors62.length&&refColors62.every(c=>colorList62.includes(c))
     ?"参考图顺序与颜色一一对应："+refColors62.map((c,i)=>"第"+(i+1)+"张="+c).join("、")+"。":"";
+  const set62=cleanSetSpec62(opts62&&opts62.setLabel,opts62&&opts62.setPieceCount);
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
     imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r
       /* dual-sample: 徽章/Logo 原文不进生图提示词，防 AI 重绘拼错；
@@ -25549,16 +25580,18 @@ function buildImagePlanPrompt(plan,colors,opts62){
       +colorList62.map(c=>"「"+c+"」只照"+c+"参考图还原").join("；")
       +"；颜色之间不得互相借色、不得用一色的图推另一色。"+refMap62
       +"\n【多色样张·缺一不可】本次上架颜色共 "+colorList62.length+" 种："+colorList62.join("、")
-      +"。样张画面必须同时完整呈现全部颜色的商品：从左到右依次为"+colorList62.join("、")
-      +"，每色恰好一件、并排陈列、大小与占画面面积一致（各约占 1/"+colorList62.length+"），"
-      +"禁止只画其中一色、禁止漏色、禁止一色多件另一色缺席、禁止把多色拼成一件渐变/拼色商品、禁止背景与浅色商品同色吞没浅色款。":"")+
+      +"。样张画面必须同时完整呈现全部颜色的商品："+dualSetClause62(colorList62,set62)
+      +"；各套大小与占画面面积一致（各约占 1/"+colorList62.length+"）、套与套之间留清晰间隔，"
+      +"禁止只画其中一色、禁止漏色、禁止背景与浅色商品同色吞没浅色款。":"")+
     (dlS.text?"\n原商品设计语言（按原图读懂后填写）："+dlS.text:"")+
     (insS.text?"\n口头指令（与默认规则冲突时以默认规则为准）："+insS.text:"")+
     (blocked42?"\n冲突口头指令已拦截未进提示词："+blocked42
       +" 条（徽章/Logo/混色以默认规则为准，冲突原文不进提示词）":"")+
     (shots?"\n分镜：\n"+shots:"")+
-    (dual62?"\n【出图前复数】输出前逐一数清画面中商品件数与颜色：必须恰好 "+colorList62.length
-      +" 件（"+colorList62.join("、")+"各一件）；少任何一色即为不合格，须重画补齐后再输出。":"")}
+    (dual62?"\n【出图前复数】输出前逐套数清：必须恰好 "+colorList62.length+" 套（"
+      +colorList62.map((c,i)=>(colorList62.length===2?(i?"右":"左"):"第"+(i+1)+"列")+c+"一整套").join("、")+"）"
+      +(set62.pieceCount?"，每套恰好 "+set62.pieceCount+" 件且套内同色、合计 "+(colorList62.length*set62.pieceCount)+" 件":"，每套组件齐全且套内同色")
+      +"；少一套、少一件或套内混色即为不合格，须重画补齐后再输出。":"")}
 /* 合并键：属性 8292「Название модели」同值变体并成一卡（实测已合并开衫
    G.ice.261216.01 含 8292=GIRLS-COTTON-CARDIGAN-795912748663、model count=12；
    黑款四变体缺 8292 时 count 各=1，补同值后 count=4）。按采集源生成稳定键：
@@ -36950,6 +36983,8 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       generationMode:GENERATION_MODE_IMG2IMG,
       sourceImages:balM62?fallbackRefs:srcCheck.sourceImages,
       selectedColors:packet&&packet.itemMeta?packet.itemMeta.selectedColors:[],
+      selectedSetLabel:packet&&packet.itemMeta?packet.itemMeta.selectedSetLabel:"",
+      selectedSetPieceCount:packet&&packet.itemMeta?packet.itemMeta.selectedSetPieceCount:0,
       referenceColors:balM62?packet.referenceColors:[],
       prompt:inp.prompt!==undefined?inp.prompt:(fallbackPrompt||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量/标靶图案完全一致，优化俄罗斯电商场景与光线"),
       shotKind:inp.shotKind!==undefined?inp.shotKind:((packet&&packet.sampleShot&&packet.sampleShot.kind)||"main"),
@@ -39631,7 +39666,25 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
   };
   const referenceColors62=referenceImages.map(r=>refColorByUrl62.get(r.url)||"");
   for(let i=0;i<referenceImages.length;i++)if(referenceColors62[i])referenceImages[i].color=referenceColors62[i];
-  const promptOpts62={referenceColors:balanced62?referenceColors62:[]};
+  /* dual-sample3: 套装规格取已选轴值/已选SKU规格段（如 套装:五件套），
+     多个已选套装值不一致则不编统一件数 */
+  const setVals62=[];
+  if(input.specSelection&&input.specSelection.axes&&typeof input.specSelection.axes==="object")
+    for(const [k,v] of Object.entries(input.specSelection.axes))
+      if(!/颜色|color|цвет/i.test(k)&&Array.isArray(v))setVals62.push(...v);
+  if(input.specSelection&&Array.isArray(input.specSelection.selectedSkuIds)&&Array.isArray(input.skus))
+    for(const x of input.skus)
+      if(x&&input.specSelection.selectedSkuIds.map(String).includes(String(x.skuId||x.id||"")))
+        setVals62.push(...String(x.specValue||"").split("/")); /* 规格段序不定，全段扫描只认件套模式 */
+  let setParsed62=[...new Map(setVals62.map(v=>parseSetSpec62(v)).filter(Boolean)
+    .map(x=>[x.label,x])).values()];
+  if(setParsed62.some(x=>x.pieceCount))setParsed62=setParsed62.filter(x=>x.pieceCount);
+  /* 泛「套装」字样不与明示件数冲突清空 */
+  const setSpec62=setParsed62.length===1?setParsed62[0]:{label:"",pieceCount:0};
+  if(setParsed62.length>1)warnings.push("已选规格含多个套装件数（"
+    +setParsed62.map(x=>x.label).join("、")+"），样张不统一套装件数，请拆分上架");
+  const promptOpts62={referenceColors:balanced62?referenceColors62:[],
+    setLabel:setSpec62.label,setPieceCount:setSpec62.pieceCount};
   const prompt=buildImagePlanPrompt(planForPrompt,selectedColors,promptOpts62);
   const sampleApproved=options.sampleApproved===true;
   let sampleIdx=0;
@@ -39649,8 +39702,8 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
        样张改为双色并排对照分镜，单色专属主图留批量阶段 */
     const sRaw=selectedColors.length>1?{kind:sRaw0.kind,
       title:"双色并排主图样张（"+selectedColors.join("＋")+"）",copyRu:sRaw0.copyRu,
-      note:"先逐张学习各色源图再生成："+selectedColors.join("、")
-        +"各一件从左到右并排、大小一致、每色照其对应参考图还原，缺一色不合格；"
+      note:"先逐张学习各色源图再生成："+dualSetClause62(selectedColors,setSpec62)
+        +"；各套大小一致、每套照其对应颜色参考图还原，缺一套/缺一件/套内混色不合格；"
         +"干净底稿无徽章无Logo后期贴入。"}:sRaw0;
     sampleShot={
       slotId:"shot-1",
@@ -39753,7 +39806,9 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
       id:safe(input.id||options.itemId,120),
       title:safe(input.title||options.title,200),
       sourceUrl,
-      selectedColors
+      selectedColors,
+      selectedSetLabel:setSpec62.label,
+      selectedSetPieceCount:setSpec62.pieceCount
     },
     sampleShot:sourceImages.length>0&&!staleInfo.stale?sampleShot:null,
     batchShots:sourceImages.length>0&&!staleInfo.stale?batchShots:[],
@@ -41141,6 +41196,7 @@ async function runGeminiSampleTask62(task){
     let prompt=String(payload.compiledPrompt||payload.prompt
       ||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量完全一致，生成俄罗斯电商主图样张").slice(0,6000);
     const selColors62=Array.isArray(payload.selectedColors)?payload.selectedColors:[];
+    const set62=cleanSetSpec62(payload.selectedSetLabel,payload.selectedSetPieceCount);
     const refColors62=Array.isArray(payload.referenceColors)
       &&payload.referenceColors.length===srcUrls.length?payload.referenceColors:[];
     /* dual-sample2 先学源图再策划：多色先视觉对照各色源图提取设计语言
@@ -41150,7 +41206,7 @@ async function runGeminiSampleTask62(task){
       try{
         const learnParts=[{text:"逐张学习这些商品参考图（顺序与颜色："
           +refColors62.map((c,i)=>"第"+(i+1)+"张="+c).join("、")
-          +"）。用中文简要输出对照结论：每种颜色各一行，写该色商品的形状结构、配件数量、图案/印花位置、"
+          +"）。用中文简要输出对照结论：每种颜色各一行，逐件列出该色一整套的全部组件（件数与每件形状）、图案/印花位置、"
           +"与另一色的相同点和不同点；只写图中可见事实，无证据不编造。不要输出徽章/Logo文字。"},
           ...srcParts];
         const lp=await geminiCall62(learnParts,true);
@@ -41158,10 +41214,15 @@ async function runGeminiSampleTask62(task){
         if(learned62)prompt+="\n【源图学习对照（生成前视觉核读，逐色照此还原）】"+learned62;
         else console.error("[glimmer] gemini 源图学习无文本，按参考图映射生成",taskId);
       }catch(e){console.error("[glimmer] gemini 源图学习失败，按参考图映射生成",taskId,safeSampleError62(e))}}
-    if(selColors62.length>1)prompt+="\n【出图前复数】画面必须恰好 "+selColors62.length
-      +" 件（"+selColors62.join("、")+"各一件），少任何一色不合格须重画补齐。";
+    if(selColors62.length>1)prompt+="\n【左右各一整套·出图前复数】"+dualSetClause62(selColors62,set62)
+      +"。输出前逐套数清：恰好 "+selColors62.length+" 套"
+      +(set62.pieceCount?"、每套 "+set62.pieceCount+" 件同色、合计 "+(selColors62.length*set62.pieceCount)+" 件":"、每套组件齐全同色")
+      +"，少一套/少一件/套内混色不合格须重画补齐。";
     const labeled62=refColors62.length
-      ?srcParts.flatMap((sp,i)=>[{text:"参考图"+(i+1)+"（颜色："+refColors62[i]+"，画面中须出现此色商品一件）"},sp])
+      ?srcParts.flatMap((sp,i)=>[{text:"参考图"+(i+1)+"（颜色："+refColors62[i]+"，画面"
+        +(selColors62.length===2?(refColors62[i]===selColors62[0]?"左半幅":"右半幅")
+          :"第"+(selColors62.indexOf(refColors62[i])+1)+"列")
+        +"须出现此色一整套"+(set62.label||"")+"、套内全部同色）"},sp])
       :srcParts;
     const parts=await geminiCall62([{text:prompt},...labeled62],false);
     const img=parts.map(x=>x.inlineData||x.inline_data).find(x=>x&&x.data);
@@ -41182,13 +41243,18 @@ async function runGeminiSampleTask62(task){
        不伪造 matched=true，批图/提交门禁照常。 */
     let fidelity=null,fidelityErr62="";
     for(let attempt62=0;attempt62<3&&!fidelity;attempt62++){
-    try{const checkSrc62=attempt62?srcParts.slice(0,2):srcParts;
+    try{const checkSrc62=attempt62
+      ?(refColors62.length?selColors62.map(c=>srcParts[refColors62.indexOf(c)]).filter(Boolean)
+        :srcParts.slice(0,2)):srcParts; /* 重试按色各取首图，三色不丢对照 */
       const checkParts=[{text:"Compare the generated sample (last image) against the source product images (all previous). "
       +"Reply JSON only: {\"shape\":{\"matched\":true},\"color\":{\"matched\":true},"
       +"\"accessoryCount\":{\"matched\":true},\"targetPattern\":{\"matched\":true}}. "
       +"Use false instead of true for any aspect that differs from the source product."
-      +(selColors62.length>1?" The sample must contain exactly one product in EACH of these colors: "
-        +selColors62.join(", ")+"; if any listed color is missing or duplicated, color.matched must be false.":"")},
+      +(selColors62.length>1?" The sample must contain exactly one COMPLETE SET per color, side by side ("
+        +selColors62.map((c,i)=>(selColors62.length===2?(i?"right":"left"):"column "+(i+1))+" = one complete "+c+" set").join(", ")
+        +"); every piece inside a set must be that set's color"
+        +(set62.pieceCount?(", each set exactly "+set62.pieceCount+" pieces, "+(selColors62.length*set62.pieceCount)+" pieces total"):", with all components from its reference")
+        +". If a set is missing, a piece is missing/duplicated, or colors are mixed within a set, color.matched AND accessoryCount.matched must be false.":"")},
       ...checkSrc62,{inlineData:{mimeType:mime,data:buf.toString("base64")}}];
       const cp=await geminiCall62(checkParts,attempt62!==1,attempt62===1?geminiImageModel62():attempt62===2?"gemini-2.5-flash-lite":undefined);
       const txt=cp.map(x=>x&&x.text||"").join("").replace(/```(?:json)?/gi,"");
@@ -41322,6 +41388,8 @@ async function recoverQueuedSamplesInner62(){
     const r=imageQueue.enqueue({itemId:item.id,owner:item.owner,provider:"gemini",
       generationMode:GENERATION_MODE_IMG2IMG,sourceImages:refsR62,
       selectedColors:packet62&&packet62.itemMeta?packet62.itemMeta.selectedColors:[],
+      selectedSetLabel:packet62&&packet62.itemMeta?packet62.itemMeta.selectedSetLabel:"",
+      selectedSetPieceCount:packet62&&packet62.itemMeta?packet62.itemMeta.selectedSetPieceCount:0,
       referenceColors:balR62?packet62.referenceColors:[],
       referenceImages:refsR62,
       prompt:(packet62&&packet62.sampleShot&&packet62.sampleShot.prompt)||(shot&&shot.prompt)||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量完全一致，生成俄罗斯电商主图样张",
@@ -41486,6 +41554,8 @@ async function autoEnqueueSampleInner(item,chain,owner,opts62){
   const r=imageQueue.enqueue({itemId:item.id,owner,provider:"gemini",
     generationMode:GENERATION_MODE_IMG2IMG,sourceImages:bal62?packetRefs:srcCheck.sourceImages,
     selectedColors:packet&&packet.itemMeta?packet.itemMeta.selectedColors:[],
+    selectedSetLabel:packet&&packet.itemMeta?packet.itemMeta.selectedSetLabel:"",
+    selectedSetPieceCount:packet&&packet.itemMeta?packet.itemMeta.selectedSetPieceCount:0,
     referenceColors:bal62?packet.referenceColors:[],
     prompt,shotKind:(packet&&packet.sampleShot&&packet.sampleShot.kind)||"main",
     referenceImages:refs.slice(0,6),category:item.category||item.title||"",
@@ -48581,6 +48651,8 @@ function compileProductLockedPrompt({
   sourceImages,
   selectedColors = [],
   referenceColors = [],
+  selectedSetLabel = '',
+  selectedSetPieceCount = 0,
   annotations = [],
   productSpec = null,
   regenerationFeedback = [],
@@ -48608,7 +48680,8 @@ function compileProductLockedPrompt({
     lockParts.push('【先学源图·双色对照】生成前先逐张学习参考图，每色只照其对应参考图还原形状/结构/配件/图案，不得借色。'
       +(refC62.length===sourceImages.length&&refC62.every(c=>selColors62.includes(c))
         ?'参考图顺序：'+refC62.map((c,i)=>'第'+(i+1)+'张='+c).join('、')+'。':'')
-      +'画面须同时呈现'+selColors62.join('、')+'各一件并排、大小一致，缺一色不合格，禁止只画一色。');
+      +'画面须'+dualSetClause62(selColors62,cleanSetSpec62(selectedSetLabel,selectedSetPieceCount))
+      +'；各套大小一致，缺一套/缺一件/套内混色不合格，禁止只画一色。');
   }
   const lines = [
     lockParts.join(' '),
@@ -49907,6 +49980,8 @@ function validateCommonProviderParams(params, limits = {}) {
 
   const selColors62=[...new Set((Array.isArray(params.selectedColors)?params.selectedColors:[])
     .filter(c=>typeof c==='string').map(c=>sanitizePromptText(c.trim().slice(0,40))).filter(Boolean))].slice(0,8);
+  const set62=cleanSetSpec62(typeof params.selectedSetLabel==='string'
+    ?sanitizePromptText(params.selectedSetLabel.trim().slice(0,20)):'',params.selectedSetPieceCount);
   /* referenceColors 按 cleanRefs 实际顺序重映射（cleanRefs 以 sourceImages 打头），
      对不齐则丢弃标注不乱标颜色 */
   let refColors62=[];
@@ -49943,6 +50018,8 @@ function validateCommonProviderParams(params, limits = {}) {
         sourceImages: srcCheck.sourceImages,
         selectedColors: selColors62,
         referenceColors: refColors62,
+        selectedSetLabel: set62.label,
+        selectedSetPieceCount: set62.pieceCount,
         annotations: validAnnotations,
         productSpec: specCheck.spec,
         regenerationFeedback: regenFeedback,
@@ -49951,6 +50028,7 @@ function validateCommonProviderParams(params, limits = {}) {
       sourceImages: srcCheck.sourceImages,
       referenceImages: cleanRefs,
       ...(selColors62.length?{selectedColors:selColors62}:{}),
+      ...(set62.label?{selectedSetLabel:set62.label,selectedSetPieceCount:set62.pieceCount}:{}),
       ...(refColors62.length?{referenceColors:refColors62}:{}),
       ...(cleanStyleRefs.length > 0 ? { styleReferenceImages: cleanStyleRefs } : {}),
       productLock,
@@ -52097,6 +52175,8 @@ function createImageQueue(options = {}) {
       sourceImages: preSrcCheck.sourceImages,
       selectedColors: input.selectedColors,
       referenceColors: input.referenceColors,
+      selectedSetLabel: input.selectedSetLabel,
+      selectedSetPieceCount: input.selectedSetPieceCount,
       referenceImages: input.referenceImages,
       styleReferenceImages: input.styleReferenceImages,
       productSpec: input.productSpec,
