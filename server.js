@@ -20567,6 +20567,13 @@ function matchCategoryByTitle(item){
     categoryName:"类目存疑（"+kw+"，真实类目 ID 未核 Lotmi 类目树，待指认）",
     ruCategory:ru,estimatedWeightG:300,matched:false,categoryUncertain:true,
     matchSource:"title-keyword-uncertain",matchedKeyword:kw});
+  /* category-fix AirTag/定位器保护套本体优先：宠物/衣服/儿童/老人是适用场景，
+     不是宠物服饰；类目树无 AirTag 叶子（2027-01-02 实查 чехол/трекер/
+     брелок 均无），存疑拦截不编 ID，标题用保护套本体词、general 模板。 */
+  if(/airtag|air\s*tag/i.test(combined)&&/保护套|保护壳|壳|套|别针|防丢/.test(combined))
+    return uncertain("AirTag保护套","Чехол-держатель для AirTag","general");
+  if(/(?:定位器|防丢器)(?:保护套|保护壳|壳|套)/.test(combined))
+    return uncertain("定位器保护套","Чехол-держатель для трекера","general");
   /* next88-B C01-C04 配件尾（雨罩/皮带/领带）/书包套装存疑不编建议ID */
   {const mAcc88=title.trim().match(/(雨罩|皮带|领带)\s*$/);
    if(mAcc88)return uncertain(mAcc88[1],
@@ -21615,7 +21622,7 @@ function itemFacts(item){
       :(ruFromDict(all,RU_CATEGORY)||catMatch.ruCategory||""));
   const isClothingMatch=catMatch.templateKind==="clothing";
   /* next55 B55-19 配件本体表述：收纳盒/支架等不按玩具/教学本体生成标题 */
-  let isAccessory55=/收纳(?:盒|箱|袋|包|桶|架|筐|册)|展示架|挂架|支架|毛衣链|烫画|抱枕|拼图(?:垫|框)|帽子徽章|桌垫|地垫|说明书|镜头|积木桌|载玻片|盖玻片|目镜|物镜|显微镜配件|配件包|替换头|滤芯|耗材|胶片|标本盒|填充棉|镜片盖|三脚架|寻星镜|底片|幕布|调色盘|背带|护目镜|防尘盖|填充物|假发|挤压瓶|连接器|数据线|电源适配器|包装盒|灯罩|外壳|内存卡|螺丝|电池盖|清洁布|电源线|手提箱|存储卡|镜头盖|望远镜包|三脚架包/.test(title); /* next83-B C01-C08 同步；next81-B 配件不当本体；next82-B C01-C10 同步 */ /* next56 B56-16 配件不当本体；next63 B25 显微镜配件对齐类目表；next80-B T06 */
+  let isAccessory55=/[Aa]ir[Tt]ag|定位器保护|防丢器保护|收纳(?:盒|箱|袋|包|桶|架|筐|册)|展示架|挂架|支架|毛衣链|烫画|抱枕|拼图(?:垫|框)|帽子徽章|桌垫|地垫|说明书|镜头|积木桌|载玻片|盖玻片|目镜|物镜|显微镜配件|配件包|替换头|滤芯|耗材|胶片|标本盒|填充棉|镜片盖|三脚架|寻星镜|底片|幕布|调色盘|背带|护目镜|防尘盖|填充物|假发|挤压瓶|连接器|数据线|电源适配器|包装盒|灯罩|外壳|内存卡|螺丝|电池盖|清洁布|电源线|手提箱|存储卡|镜头盖|望远镜包|三脚架包/.test(title); /* next83-B C01-C08 同步；next81-B 配件不当本体；next82-B C01-C10 同步 */ /* next56 B56-16 配件不当本体；next63 B25 显微镜配件对齐类目表；next80-B T06 */
   /* next66 T4 本体服装/玩具词优先于配件词定类目（女童连衣裙纽扣=Платье，
      儿童显微镜盖玻片=Микроскоп），配件词只作细节不抢本体 */
   {const BODY66=[["连衣裙","Платье"],["卫衣","Толстовка"],["开衫","Кардиган"],
@@ -21649,7 +21656,7 @@ function itemFacts(item){
     .replace(/(?:去年|前年|旧款)\s*(?:的)?\s*(?:春季|春款|春天)(?:款)?/g," ");
   const out={title,category:matchedRuCat,
     templateKind,isToy:isToyMatch,autoCategory:catMatch,
-    audience:(/女童|女孩|女宝宝/.test(allNoNegKids56)&&/男童|男孩|男宝宝/.test(allNoNegKids56))?"для детей":ruFromDict(allNoNegKids56,RU_AUDIENCE),
+    audience:isAccessory55?"":((/女童|女孩|女宝宝/.test(allNoNegKids56)&&/男童|男孩|男宝宝/.test(allNoNegKids56))?"для детей":ruFromDict(allNoNegKids56,RU_AUDIENCE)),
     material:blend59?"":(materialAttr?ruFromDict(stripNegatedFeature63(materialAttr.value),RU_MATERIAL)
       :ruFromDict(stripNegatedFeature63(title).replace(/棉(?=拖鞋|服|袜|鞋|裤|衣|被|帽|手套)/g,""),RU_MATERIAL)),
     /* next45 棉拖鞋/棉服等品类词不当成分证据 */
@@ -21663,7 +21670,7 @@ function itemFacts(item){
     /* next64 T5 无纽扣/拉链款无纽扣不写 на пуговицах（普通开衫口径不变） */
     buttons:!/无纽扣|没有纽扣|不带纽扣|没纽扣|假纽扣|纽扣装饰|装饰纽扣|装饰扣|不可打开|不能打开|打不开|无扣|没扣|不带扣|拉链款|拉链开衫|按扣|魔术贴|磁吸扣|套头/.test(all) /* next81-B T01 套头不编纽扣 */&&/纽扣|开衫/.test(allNoNeg63), /* next65 T5 装饰扣不可打开不写纽扣款；next80-B T01/T02 无扣/拉链不编纽扣 */
     dimension:dimM?dimM[1].replace(/\s*[xX*]\s*/g,"×").replace(/\s+/g,"")+(dimM[2]?" "+dimM[2].replace("cm","см").replace("mm","мм"):" см"):"",
-    kids:/小孩子|中学生|男娃|女娃|小子|丫头|女童|男童|儿童|宝宝|童装|女孩|男孩|亲子|大童|中童|小童|幼儿|青少年|婴儿|新生儿|婴幼儿|小公主|姐妹装|兄弟装|女宝|男宝|女婴|男婴|小王子|小学生|少年|少女|姐弟|兄妹|双胞胎|三胞胎|四胞胎|婴童|幼童|学童|孩童|萌娃|宝贝|大孩子|儿子|闺女|女儿|男女同款|男女孩|小姑娘|小伙子|小朋友|姐妹|兄弟|龙凤胎|全家/.test(allNoNegKids56), /* next68 G1-G4；next69 G1-G7；next70 G1-G6 */
+    kids:!isAccessory55&&/小孩子|中学生|男娃|女娃|小子|丫头|女童|男童|儿童|宝宝|童装|女孩|男孩|亲子|大童|中童|小童|幼儿|青少年|婴儿|新生儿|婴幼儿|小公主|姐妹装|兄弟装|女宝|男宝|女婴|男婴|小王子|小学生|少年|少女|姐弟|兄妹|双胞胎|三胞胎|四胞胎|婴童|幼童|学童|孩童|萌娃|宝贝|大孩子|儿子|闺女|女儿|男女同款|男女孩|小姑娘|小伙子|小朋友|姐妹|兄弟|龙凤胎|全家/.test(allNoNegKids56), /* next68 G1-G4；next69 G1-G7；next70 G1-G6 */
     season:/春秋/.test(allSeason64)?"демисезонный":/春/.test(allSeason64)?"весенний":/秋/.test(allSeason64)?"осенний":/冬/.test(allSeason64)?"зимний":/夏/.test(allSeason64)?"летний":"",
     selling:templateKind==="clothing"?(craft?"повседневный":"удобный повседневный"):(templateKind==="toy"?"развивающая игрушка":(templateKind==="teaching"?"обучающий подарок":"практичный")),
     spring:/春|весн/i.test(allSeason64)&&!/20(?!27)\d\d\s*年?\s*春|冬春|四季/.test(all)
