@@ -36239,9 +36239,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       /* next55 D3-1 regen await 后重读任务，指纹对当前样张比对 */
       existing=getUserImageTask(taskId,info.username);
       if(!existing)return send(res,404,{ok:false,status:"not_found",message:"未找到该生图任务"});
-      if(info.trustedApprovalChannel!==true){
+      if(info.trustedApprovalChannel!==true&&!chatApprovalRelay62(inp).ok){
         return send(res,403,{ok:false,code:"APPROVAL_CHANNEL_UNTRUSTED",
-          message:"批图须浏览器登录 web session 可信通道，MCP 凭证挪到 Cookie 头也不算可信"});
+          message:"批图须浏览器登录 web session 可信通道，或 approvalChannel=chat 带 approvalText 用户批图原话（非空≤300）并带 expected 样张指纹全校验；MCP 凭证挪到 Cookie 头不算可信"});
       }
       if(inp.actorType!==undefined&&inp.actorType!=="user"&&inp.actorType!=="human"){
         return send(res,403,{ok:false,code:"AI_APPROVAL_FORBIDDEN",message:"禁止 AI/助手自动代批样张，必须由用户本人确认"});
@@ -36284,9 +36284,9 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(inp.actorType!==undefined&&inp.actorType!=="user"&&inp.actorType!=="human")
         return send(res,403,{ok:false,code:"AI_REJECTION_FORBIDDEN",
           message:"禁止 AI/助手自动驳回样张，必须由用户本人确认"});
-      if(info.trustedApprovalChannel!==true)
+      if(info.trustedApprovalChannel!==true&&!chatApprovalRelay62(inp).ok)
         return send(res,403,{ok:false,code:"APPROVAL_CHANNEL_UNTRUSTED",
-          message:"驳回样张须浏览器登录 web session 可信通道（待批/已批同口径）"});
+          message:"驳回样张须浏览器登录 web session 可信通道，或 approvalChannel=chat 带 approvalText 用户驳回原话（待批/已批同口径）"});
       /* next48 驳回同批图绑所见指纹，错位不驳当前待批 */
       {const curRef=sampleRefOf48(existing);
        const seenRef=expectedSampleRefOf48(inp);
@@ -36674,12 +36674,20 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         status:effectiveApproved62?"approved":(action==="reject"?"rejected":"sample_ready"),
         approvedBy:effectiveApproved62?info.username:null,
         approvedAt:effectiveApproved62&&stateTask62.approval?stateTask62.approval.approvedAt:null,
-        approvalSource:effectiveApproved62?"workbench_cookie":null,
+        approvalSource:effectiveApproved62
+          ?(chatApprovalRelay62(inp).ok?"chat_relay":"workbench_cookie"):null,
         oralApproval:effectiveApproved62?{
           approvedBy:info.username,
           approvedAt:(stateTask62.approval&&stateTask62.approval.approvedAt)
             ||new Date().toISOString(),
-          approvalText:String(inp.approvalText||inp.oralApprovalText||"").slice(0,300),
+          source:chatApprovalRelay62(inp).ok?"chat_relay":"workbench_cookie",
+          approvalChannel:chatApprovalRelay62(inp).ok?"chat":"browser_cookie",
+          trustBoundary:chatApprovalRelay62(inp).ok
+            ?CHAT_RELAY_TRUST62:"browser_cookie_session",
+          approvalText:chatApprovalRelay62(inp).ok
+            ?chatApprovalRelay62(inp).text
+            :String(inp.approvalText||inp.oralApprovalText||"")
+              .trim().slice(0,300),
           sampleFingerprint:sampleFingerprint60({
             owner:stateTask62.owner||info.username,approvedBy:info.username,
             itemId:stateTask62.itemId||"",
@@ -36860,7 +36868,28 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         .filter(t=>["sample_ready","approved","done","generating","queued"].includes(t.status));
       const itemApproved=itemApproved62!==null?itemApproved62
         :(rel.length>0&&rel.every(t=>t.sampleApproved===true));
+      /* batch-auto: HTTP 批准落库后自动入队剩余分镜（幂等） */
+      if(action==="reject"){
+        try{for(const t62 of listUserImageTasks(info.username,
+            {itemId:r.task.itemId,includeBatch62:true})
+            .filter(t=>isBatchTask62(t)
+              &&["queued","generating"].includes(t.status)))
+          imageQueue.failTask(t62.taskId,
+            {reason:"sample_rejected_batch_cancelled",autoRetry:false},
+            info.username)}catch(_e){}}
+      let batchAutoHttp62=null;
+      if(action==="approve"&&itemApproved&&persisted59
+          &&!imageStateSyncSkipped61){
+        try{const it62=await store.get(r.task.itemId).catch(()=>null);
+          if(it62&&it62.owner===info.username)
+            batchAutoHttp62=await enqueueBatchAfterApproval62(it62,info.username);
+        }catch(e62){batchAutoHttp62={status:"blocked",
+          code:"BATCH_ENQUEUE_ERROR",
+          message:"批量自动入队异常："+String(e62&&e62.message||e62).slice(0,160),
+          nextStep:"await_batch_generation_then_preview"}}}
       return send(res,200,{...r,persisted:persisted59,
+        ...(batchAutoHttp62?{batchAuto:batchAutoHttp62,
+          nextStep:batchAutoHttp62.nextStep}:{}),
         ...(persistNote59?{persistNote:persistNote59}:{}),
         ...(imageStateSyncSkipped61?{imageStateSyncSkipped:true}:{}), /* next62 IMG62-01 */
         task:{...r.task,owner:info.username},
@@ -37368,7 +37397,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
               ...(cur.imageState.sampleUrl?{previousSampleUrl:cur.imageState.sampleUrl}:{}),
               sampleInvalidatedAt:new Date().toISOString(),sampleInvalidatedReason:staleInfo.reason};
           specMsg+="；规格已变，生图策划已失效降级为草案，样张批准已撤销，须按当前规格重新批图";
-          try{for(const t62 of listUserImageTasks(info.username,{itemId:id})
+          try{for(const t62 of listUserImageTasks(info.username,{itemId:id,includeBatch62:true})
               .filter(t=>["queued","generating","sample_ready","approved"].includes(t.status)))
             imageQueue.failTask(t62.taskId,{reason:"spec_selection_changed_sample_invalidated",autoRetry:false},info.username)}catch(_e){}
         }
@@ -41254,6 +41283,25 @@ async function runGeminiSampleTask62(task){
       else fidelityErr62="fidelity 返回缺维度布尔值";
     }catch(e){fidelityErr62=safeSampleError62(e);
       console.error("[glimmer] gemini fidelity 核对失败 attempt"+attempt62,fidelityErr62)}}
+    /* batch-auto: 批量分镜任务生成后按 slot 回填，不走 sample_ready、
+       不覆盖 sampleUrl/sampleApproved；fidelity 明确不一致标
+       fidelity_failed 可单张重试，未核明示 fidelityError 不伪造 matched */
+    const batchSlot62=task.batchSlot||payload.batchSlot||null;
+    if(batchSlot62){
+      const flags62=fidelityFlags62(fidelity);
+      const slotStatus62=flags62.anyFalse?"fidelity_failed":"generated";
+      try{imageQueue.markBatchDone62(taskId,{url:sampleUrl,hash,
+        fidelity},owner)}catch(_e){}
+      const rec62=await recordBatchSlotResult62(task.itemId,owner,
+        batchSlot62.slotIndex,{status:slotStatus62,url:sampleUrl,hash,
+          taskId,fidelity,fidelityError:fidelityErr62,
+          sampleHash:batchSlot62.sampleHash,
+          error:slotStatus62==="fidelity_failed"
+            ?"fidelity 与源图不一致，未进成品图，可单张重试":""});
+      console.log("[glimmer] gemini-worker 批量分镜就绪",taskId,
+        "slot",batchSlot62.slotIndex,slotStatus62,sampleUrl,
+        rec62&&rec62.allDone?"8图齐":"");
+      return}
     let mr;
     if(fidelity){mr=imageQueue.markSampleReady(taskId,{sampleUrl,sampleContentHash:hash,
       hashVerifiedByServer54:true,fidelityCheck:fidelity,
@@ -41289,6 +41337,20 @@ async function runGeminiSampleTask62(task){
     console.log("[glimmer] gemini-worker 样张就绪",taskId,sampleUrl);
   }catch(e){
     console.error("[glimmer] gemini-worker 失败",taskId,safeSampleError62(e));
+    const batchSlotFail62=task.batchSlot
+      ||(task.payload&&task.payload.batchSlot)||null;
+    if(batchSlotFail62){
+      /* batch-auto 单张失败：队列自动重试未耗尽留 queued，耗尽明示
+         failed slot 可重试补单张，已生成图不丢、不动样张批准 */
+      let fr62=null;
+      try{fr62=imageQueue.failTask(taskId,
+        {reason:safeSampleError62(e)},owner)}catch(_e){}
+      if(!(fr62&&fr62.requeued))
+        await recordBatchSlotResult62(task.itemId,owner,
+          batchSlotFail62.slotIndex,{status:"failed",taskId,
+            sampleHash:batchSlotFail62.sampleHash,
+            error:safeSampleError62(e)}).catch(()=>null);
+      return}
     geminiRecentlyFailed62.set(task.itemId,Date.now());
     try{imageQueue.failTask(taskId,{reason:safeSampleError62(e)},owner)}catch(_e){}
     const item=await store.get(task.itemId).catch(()=>null);
@@ -41424,6 +41486,7 @@ function kickGeminiWorker62(){
   /* 串行 restore->recover->再枚举：恢复出的任务不等下一轮定时器，
      recover 内 listUserImageTasks 也能看到已恢复的 owner 映射。 */
   restoreImageJobOwners().then(ok62=>ok62===false?null:recoverQueuedSamples62())
+    .then(()=>recoverBatchAfterRestart62())
     .then(()=>runQueuedGeminiTasks62()).catch(()=>{})}
 const geminiWorkerTimer62=setInterval(kickGeminiWorker62,30000);
 if(geminiWorkerTimer62.unref)geminiWorkerTimer62.unref();
@@ -41453,7 +41516,7 @@ async function autoEnqueueSampleInner(item,chain,owner,opts62){
   const sampleInvalidated62=Boolean(chain&&(chain.sampleInvalidated===true||chain.imagePlanStale));
   if(sampleInvalidated62){
     noteGeminiWorkerOwner62(owner);await restoreImageJobOwners();
-    for(const t62 of listUserImageTasks(owner,{itemId:item.id})
+    for(const t62 of listUserImageTasks(owner,{itemId:item.id,includeBatch62:true})
         .filter(t=>["queued","generating","sample_ready","approved"].includes(t.status))){
       try{imageQueue.failTask(t62.taskId,{reason:"spec_selection_changed_sample_invalidated",autoRetry:false},owner)}catch(_e){}}
     if(st.sampleApproved===true||["sample_ready","approved","queued","generating"].includes(st.status)||st.sampleUrl){
@@ -41465,8 +41528,18 @@ async function autoEnqueueSampleInner(item,chain,owner,opts62){
       item={...item,imageState:st};
     }
   }
-  if(st.sampleApproved===true||st.status==="approved")
-    return{status:"preserved_approved",code:"SAMPLE_ALREADY_APPROVED",message:"已有已批样张，保留批准未重复入队"};
+  if(st.sampleApproved===true||st.status==="approved"){
+    /* batch-auto: 已批样张触发时补齐批量分镜（幂等，已生成不重复计费）；
+       显式手动重试（manualRetry）才补 failed/fidelity_failed/缺失 slot，
+       自动链触发（采集重复等）只补重启丢失的 queued/generating，
+       防非瞬态失败被自动反复重试计费（agy1 中） */
+    let batchAuto62=null;
+    try{batchAuto62=await enqueueBatchAfterApproval62(item,owner,
+      {recoverOnlyQueued62:!manualRetry62})}catch(_e){}
+    return{status:"preserved_approved",code:"SAMPLE_ALREADY_APPROVED",
+      ...(batchAuto62?{batchAuto:batchAuto62,nextStep:batchAuto62.nextStep}:{}),
+      message:"已有已批样张，保留批准未重复入队样张"
+        +(batchAuto62?"；"+batchAuto62.message:"")}}
   if(st.status==="sample_ready")
     return{status:"preserved_pending",code:"SAMPLE_PENDING_APPROVAL",message:"已有待批样张，保留待批未重复入队"};
   noteGeminiWorkerOwner62(owner);
@@ -41585,6 +41658,348 @@ async function autoEnqueueSampleInner(item,chain,owner,opts62){
     message:geminiImageConfigured62()?(manualRetry62?"手动重试：恢复计数已重置，样张生成已重新入队，生成后用户只批样张":"样张生成已自动入队，生成后用户只批样张"):"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:sampleQueuedNextStep62()};
 }
 
+/* batch-auto（parallel-0132）：聊天批图转述通道 + 批准后批量自动生成。
+   企鹅无感：用户在聊天批样张（原话落库），其余分镜服务端自动入队生成，
+   一变体一任务（第二变体主图用 variantTasks 本变体 prompt/参考，共享分镜
+   用第一变体），样张占第 1 张不重复计费；7 张齐组装 8 图进 preview 门禁。
+   信任边界（agy1 高，明示不冒充可信通道）：approvalText 是持 MCP 凭证的
+   助手转述的用户原话，服务端无聊天平台签名/一次性口令，无法密码学验证
+   原话真伪——凭证即用户对助手的委托（企鹅模型同此），本通道防的是无原话
+   的误批/错批样张（expected 指纹全校验），不防持凭证者伪造原话。审计靠
+   oralApproval/rejectHistory 落库 source=chat_relay+原话+时刻+指纹+
+   trustBoundary 明示未验真，事后可查可追责；凭证保管/撤销是唯一真防线。
+   收紧评估：关键词/最短长度/须含颜色等文本规则对持凭证者零增益（可照填）
+   且误伤真实批图（「好」「嗯」），故不加，只统一口径：原始长度≤300
+   （与 schema maxLength 同口径）、trim 后非空、落库 trim 后文本。 */
+const CHAT_RELAY_TRUST62="mcp_credential_delegated_chat_relay_unverified";
+function chatApprovalRelay62(inp){
+  const o=inp&&typeof inp==="object"?inp:{};
+  const raw=typeof o.approvalText==="string"?o.approvalText:"";
+  const text=raw.trim();
+  return{ok:o.approvalChannel==="chat"&&raw.length<=300&&text.length>0,
+    text,trustBoundary:CHAT_RELAY_TRUST62}}
+function isBatchTask62(t){
+  return Boolean(t&&(t.batchSlot||(t.payload&&t.payload.batchSlot)))}
+function batchSlotPlan62(item){
+  const srcCheck=normalizeSourceImages(collectItemSourceImages(item||{}));
+  const packet=buildDesktopImageJobPacket({...item,
+    sourceImages:srcCheck.ok?srcCheck.sourceImages:[]},{sampleApproved:true});
+  if(!packet||!packet.sampleShot||packet.imagePlanStale)
+    return{ok:false,code:"NO_BATCH_PLAN",packet,
+      message:(packet&&packet.imagePlanStale&&packet.imagePlanStale.reason)
+        ||"生图分镜/源图不足，批量自动生成未入队",slots:[],variants:[]};
+  const variants=Array.isArray(packet.variantTasks)?packet.variantTasks:[];
+  const first=variants[0]||{skuId:"",color:"",specValue:""};
+  const firstRefs=(packet.referenceImages||[]).map(r=>r.url).filter(Boolean).slice(0,3);
+  const slots=[{slotIndex:0,slotId:"shot-1",shotKind:"main",
+    title:packet.sampleShot.title,variantIndex:0,skuId:first.skuId||"",
+    color:first.color||"",specValue:first.specValue||"",isVariantMain:true,
+    shared:false,isSample:true,prompt:packet.sampleShot.prompt,
+    referenceImages:firstRefs}];
+  const extra=variants.slice(1).slice();
+  for(const b of(packet.batchShots||[])){
+    if(/^(main|hero|primary)$/i.test(b.kind||"")&&extra.length){
+      const v=extra.shift();
+      slots.push({shotKind:"main",title:v.title,variantIndex:v.variantIndex,
+        skuId:v.skuId||"",color:v.color||"",specValue:v.specValue||"",
+        isVariantMain:true,shared:false,isSample:false,prompt:v.prompt,
+        referenceImages:(v.referenceImages||[]).slice(0,3)});
+    }else{
+      slots.push({shotKind:b.kind||"scene",title:b.title,variantIndex:0,
+        skuId:first.skuId||"",color:first.color||"",
+        specValue:first.specValue||"",isVariantMain:false,shared:true,
+        isSample:false,prompt:b.prompt,referenceImages:firstRefs.slice()});
+    }
+  }
+  /* 分镜未含其余变体主图时补在样张后（双变体 1 主图+6 共享 -> 8 图） */
+  let insertAt=1;
+  while(extra.length){
+    const v=extra.shift();
+    slots.splice(insertAt++,0,{shotKind:"main",title:v.title,
+      variantIndex:v.variantIndex,skuId:v.skuId||"",color:v.color||"",
+      specValue:v.specValue||"",isVariantMain:true,shared:false,
+      isSample:false,prompt:v.prompt,
+      referenceImages:(v.referenceImages||[]).slice(0,3)});
+  }
+  slots.forEach((s,i)=>{s.slotIndex=i;s.slotId="shot-"+(i+1)});
+  return{ok:slots.length>=2,code:slots.length>=2?"OK":"NO_BATCH_PLAN",packet,
+    slots,variants,
+    selectedSetLabel:packet.itemMeta?packet.itemMeta.selectedSetLabel:"",
+    selectedSetPieceCount:packet.itemMeta?packet.itemMeta.selectedSetPieceCount:0,
+    message:slots.length>=2?"":"分镜不足 2 张，批量自动生成未入队"}}
+function fidelityFlags62(fidelity){
+  const d=fidelity&&fidelity.dimensions?fidelity.dimensions:{};
+  const m=k=>Boolean(d[k]&&(d[k].matched===true||d[k]===true));
+  return{color:m("color"),
+    structure:m("shape")&&m("accessoryCount"),
+    anyFalse:["shape","color","accessoryCount","targetPattern"]
+      .some(k=>d[k]&&(d[k].matched===false||d[k]===false)),
+    known:["shape","color","accessoryCount","targetPattern"]
+      .some(k=>d[k]&&(typeof d[k].matched==="boolean"||typeof d[k]==="boolean"))}}
+function assembleBatchState62(state,plan){
+  const st={...(state||{})};
+  const entries=new Map((Array.isArray(st.batchImages)?st.batchImages:[])
+    .filter(e=>e&&Number.isInteger(e.slotIndex)).map(e=>[e.slotIndex,e]));
+  const sampleUrl=typeof st.sampleUrl==="string"?st.sampleUrl:"";
+  const sampleHash=String(st.sampleContentHash||"").toLowerCase();
+  const resolved=plan.slots.map(slot=>{
+    if(slot.slotIndex===0)return{...slot,url:sampleUrl,hash:sampleHash,
+      status:sampleUrl&&sampleHash?"generated":"missing",
+      fidelity:st.lastFidelityCheck||st.fidelityCheck||null};
+    const e=entries.get(slot.slotIndex)||{};
+    return{...slot,url:e.url||"",hash:String(e.hash||"").toLowerCase(),
+      status:e.status||"missing",taskId:e.taskId||null,
+      error:e.error||"",fidelity:e.fidelity||null}});
+  const failed=resolved.filter(s=>s.slotIndex>0
+    &&["failed","fidelity_failed"].includes(s.status));
+  const pending=resolved.filter(s=>s.slotIndex>0&&s.status!=="generated"
+    &&!failed.includes(s));
+  const allDone=resolved.length>=2
+    &&resolved.every(s=>s.status==="generated"&&s.url
+      &&/^[0-9a-f]{64}$/.test(s.hash));
+  st.batchTotal=resolved.length;
+  st.batchGeneratedCount=resolved.filter(s=>s.status==="generated").length;
+  st.batchFailedSlots=failed.map(s=>({slotIndex:s.slotIndex,slotId:s.slotId,
+    shotKind:s.shotKind,skuId:s.skuId,color:s.color,
+    error:s.error||s.status}));
+  if(!allDone){
+    st.batchStatus=failed.length&&!pending.length?"partial_failed"
+      :(geminiImageConfigured62()?"generating":"blocked_no_gemini_key");
+    st.nextStep=failed.length&&!pending.length
+      ?"retry_failed_batch_slots":"await_batch_generation";
+    if(st.status==="done")st.status="approved";
+    return{state:st,allDone:false,failed,pending,resolved};
+  }
+  const shared=resolved.filter(s=>s.shared);
+  st.images=resolved.map(s=>s.url);
+  st.imageContentHashes=resolved.map(s=>s.hash);
+  st.sharedImages=shared.map(s=>s.url);
+  st.variantImages=plan.variants.map((v,vi)=>{
+    const main=resolved.find(s=>s.isVariantMain&&s.variantIndex===vi)
+      ||resolved[0];
+    const flags=fidelityFlags62(main.fidelity);
+    const sampleApprovedMain=main.slotIndex===0&&st.sampleApproved===true;
+    return{skuId:v.skuId||main.skuId,variantIndex:vi,
+      label:v.specValue||main.specValue||"",
+      mainImage:main.url,images:[main.url],
+      sharedImages:st.sharedImages.slice(),
+      contentHashes59:[main.hash],
+      hashVerification59:main.slotIndex===0
+        ?(st.sampleHashVerifiedByServer===true
+          ?"server-byte-verified":"presenter-asserted-unverified")
+        :"server-byte-verified",
+      colorMatchesVariant:flags.color||sampleApprovedMain,
+      structureMatchesReference:flags.structure||sampleApprovedMain}});
+  st.cleanMasterSaved=true; /* 样张+批量均为无徽章/Logo 干净底稿生成 */
+  st.sampleComparison={compared:true,comparedAgainst:"original",
+    originalRefs:Array.isArray(st.sourceImages)?st.sourceImages.slice():[],
+    deviations:[]};
+  st.imageHashVerification=st.sampleHashVerifiedByServer===true
+    ?"server-byte-verified":"presenter-asserted-unverified";
+  st.status="done"; /* preview 门禁 validateImageSubmissionGates 认 done */
+  st.batchStatus="images_ready";
+  st.nextStep="preview_then_submit_then_verify_sku";
+  st.batchCompletedAt=new Date().toISOString();
+  return{state:st,allDone:true,failed:[],pending:[],resolved}}
+const batchAutoLocks62=new Map();
+function enqueueBatchAfterApproval62(item,owner,opts62){
+  const lockKey=item&&item.id?String(item.id):"";
+  if(!lockKey)return Promise.resolve({status:"blocked",code:"INVALID_ITEM",
+    message:"缺商品，批量自动生成未入队"});
+  const prev=batchAutoLocks62.get(lockKey)||Promise.resolve();
+  const cur=prev.catch(()=>{}).then(
+    ()=>enqueueBatchAfterApprovalInner62(item,owner,opts62||{}));
+  const tracked=cur.catch(()=>{});
+  batchAutoLocks62.set(lockKey,tracked);
+  tracked.finally(()=>{if(batchAutoLocks62.get(lockKey)===tracked)
+    batchAutoLocks62.delete(lockKey)});
+  return cur}
+async function enqueueBatchAfterApprovalInner62(item,owner,opts62){
+  const store62=opts62.store||store;
+  const fresh=(store62&&typeof store62.get==="function"
+    ?await store62.get(item.id).catch(()=>null):null)||item;
+  if(!fresh||fresh.owner!==owner)
+    return{status:"blocked",code:"ITEM_NOT_FOUND",
+      message:"商品不存在或不属当前用户，批量自动生成未入队"};
+  let st=fresh.imageState&&typeof fresh.imageState==="object"
+    &&!Array.isArray(fresh.imageState)?{...fresh.imageState}:{};
+  if(st.sampleApproved!==true||!st.sampleUrl||!st.sampleContentHash)
+    return{status:"blocked",code:"SAMPLE_NOT_APPROVED",
+      message:"样张未批准或缺样张哈希，批量自动生成未入队"};
+  const plan=batchSlotPlan62(fresh);
+  if(!plan.ok)return{status:"blocked",code:plan.code,message:plan.message};
+  const sampleHash=String(st.sampleContentHash).toLowerCase();
+  /* 批后换样张：旧批量图作废不复用 */
+  let entries=(st.batchSampleHash===sampleHash
+    &&Array.isArray(st.batchImages))?st.batchImages.slice():[];
+  const entryBySlot=new Map(entries.filter(e=>e&&Number.isInteger(e.slotIndex))
+    .map(e=>[e.slotIndex,e]));
+  noteGeminiWorkerOwner62(owner);
+  await restoreImageJobOwners().catch(()=>false);
+  const liveBatch=listUserImageTasks(owner,{itemId:fresh.id,includeBatch62:true})
+    .filter(t=>isBatchTask62(t)
+      &&["queued","generating"].includes(t.status));
+  const recoverOnly62=Boolean(opts62.recoverOnlyQueued62);
+  const enqueued=[],skipped=[],skippedNonQueued62=[];
+  for(const slot of plan.slots.slice(1)){
+    const prevEntry=entryBySlot.get(slot.slotIndex);
+    if(prevEntry&&prevEntry.status==="generated"&&prevEntry.url
+        &&/^[0-9a-f]{64}$/.test(String(prevEntry.hash||""))){
+      skipped.push(slot.slotIndex);continue}
+    /* 自动恢复只补重启丢失的 queued/generating（entry 在、活任务不在）；
+       failed/fidelity_failed/缺失 slot 只显式重试入口补（agy1 中：
+       此前 partial_failed 每 60s 自动重入队无限重试重复计费） */
+    if(recoverOnly62
+        &&!["queued","generating"].includes(prevEntry&&prevEntry.status)){
+      skipped.push(slot.slotIndex);skippedNonQueued62.push(slot.slotIndex);
+      continue}
+    const live=liveBatch.find(t=>{
+      const bs=t.batchSlot||(t.payload&&t.payload.batchSlot)||{};
+      return bs.slotIndex===slot.slotIndex
+        &&String(bs.sampleHash||"").toLowerCase()===sampleHash});
+    if(live){
+      entryBySlot.set(slot.slotIndex,{...prevEntry,slotIndex:slot.slotIndex,
+        slotId:slot.slotId,shotKind:slot.shotKind,skuId:slot.skuId,
+        variantIndex:slot.variantIndex,color:slot.color,shared:slot.shared,
+        status:"queued",taskId:live.taskId,error:""});
+      skipped.push(slot.slotIndex);continue}
+    const r=imageQueue.enqueue({itemId:fresh.id,owner,provider:"gemini",
+      generationMode:GENERATION_MODE_IMG2IMG,
+      sourceImages:slot.referenceImages.slice(0,3),
+      referenceImages:slot.referenceImages.slice(0,3),
+      referenceColors:slot.color
+        ?slot.referenceImages.slice(0,3).map(()=>slot.color):[],
+      selectedColors:slot.color?[slot.color]:[],
+      selectedSetLabel:plan.selectedSetLabel,
+      selectedSetPieceCount:plan.selectedSetPieceCount,
+      prompt:slot.prompt,shotKind:slot.shotKind,
+      category:fresh.category||fresh.title||"",
+      batchSlot:{slotIndex:slot.slotIndex,slotId:slot.slotId,
+        shotKind:slot.shotKind,skuId:slot.skuId,
+        variantIndex:slot.variantIndex,color:slot.color,
+        shared:slot.shared,isVariantMain:slot.isVariantMain,
+        sampleHash}},{userId:owner});
+    if(!r||!r.ok){
+      entryBySlot.set(slot.slotIndex,{slotIndex:slot.slotIndex,
+        slotId:slot.slotId,shotKind:slot.shotKind,skuId:slot.skuId,
+        variantIndex:slot.variantIndex,color:slot.color,shared:slot.shared,
+        status:"failed",taskId:null,
+        error:String((r&&r.message)||"批量入队失败").slice(0,300)});
+      continue}
+    geminiWorkerHold62.add(geminiTaskKey62(owner,r.task.taskId));
+    imageJobOwners.set(r.task.taskId,owner);
+    await persistImageJobOwner(r.task.taskId,owner);
+    geminiWorkerHold62.delete(geminiTaskKey62(owner,r.task.taskId));
+    entryBySlot.set(slot.slotIndex,{slotIndex:slot.slotIndex,
+      slotId:slot.slotId,shotKind:slot.shotKind,skuId:slot.skuId,
+      variantIndex:slot.variantIndex,color:slot.color,shared:slot.shared,
+      status:"queued",taskId:r.task.taskId,error:""});
+    enqueued.push({slotIndex:slot.slotIndex,taskId:r.task.taskId,
+      shotKind:slot.shotKind,skuId:slot.skuId,color:slot.color,
+      shared:slot.shared,referenceCount:slot.referenceImages.length});
+  }
+  st={...st,batchImages:[...entryBySlot.values()]
+      .sort((a,b)=>a.slotIndex-b.slotIndex),
+    batchSampleRef:st.sampleUrl,batchSampleHash:sampleHash};
+  const assembled=assembleBatchState62(st,plan);
+  st=assembled.state;
+  if(store62&&typeof store62.patch==="function")
+    await store62.patch(fresh.id,{imageState:st});
+  try{mcpWriteRuntime.syncItemImageState(fresh.id,st)}catch(_e){}
+  kickGeminiWorker62();
+  return{status:assembled.allDone?"images_ready"
+      :(geminiImageConfigured62()?"generating":"blocked_no_gemini_key"),
+    code:assembled.allDone?"IMAGES_READY"
+      :(geminiImageConfigured62()?"BATCH_GENERATING":"GEMINI_KEY_MISSING"),
+    totalSlots:plan.slots.length,batchSlots:plan.slots.length-1,
+    enqueuedCount:enqueued.length,enqueued,skippedSlots:skipped,
+    recoverOnlyQueued62:recoverOnly62,
+    skippedNonQueuedSlots:skippedNonQueued62,
+    batchStatus:st.batchStatus,
+    failedSlots:st.batchFailedSlots||[],
+    geminiImageConfigured:geminiImageConfigured62(),
+    nextStep:st.nextStep,
+    message:(assembled.allDone?"批量图已齐（样张为第 1 张），可 preview"
+      :geminiImageConfigured62()
+        ?"样张已批，剩余 "+(plan.slots.length-1)
+          +" 张已自动入队生成（样张不重复计费），生成齐后 preview"
+        :"样张已批，剩余分镜已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，填 key 后自动生成，不假生成")
+      +((st.batchFailedSlots||[]).length
+        ?"；失败/fidelity_failed slot "+st.batchFailedSlots
+          .map(x=>x.slotIndex).join(",")
+          +" 未自动重试，须显式 trigger 重试只补失败张":"")}}
+function recordBatchSlotResult62(itemId,owner,slotIndex,result,opts62){
+  /* 7 个 worker 并行回填同件 imageState 须串行，防整表 patch 丢更新 */
+  const lockKey=String(itemId||"");
+  const prev=batchAutoLocks62.get(lockKey)||Promise.resolve();
+  const cur=prev.catch(()=>{}).then(
+    ()=>recordBatchSlotResultInner62(itemId,owner,slotIndex,result,opts62));
+  const tracked=cur.catch(()=>{});
+  batchAutoLocks62.set(lockKey,tracked);
+  tracked.finally(()=>{if(batchAutoLocks62.get(lockKey)===tracked)
+    batchAutoLocks62.delete(lockKey)});
+  return cur}
+async function recordBatchSlotResultInner62(itemId,owner,slotIndex,result,opts62){
+  const store62=(opts62&&opts62.store)||store;
+  const fresh=store62&&typeof store62.get==="function"
+    ?await store62.get(itemId).catch(()=>null):null;
+  if(!fresh||fresh.owner!==owner)return{ok:false,code:"ITEM_NOT_FOUND"};
+  let st=fresh.imageState&&typeof fresh.imageState==="object"
+    ?{...fresh.imageState}:{};
+  if(st.sampleApproved!==true)return{ok:false,code:"SAMPLE_NOT_APPROVED"};
+  const sampleHash=String(st.sampleContentHash||"").toLowerCase();
+  if(result.sampleHash
+      &&String(result.sampleHash).toLowerCase()!==sampleHash)
+    return{ok:false,code:"SAMPLE_CHANGED",
+      message:"样张已变更，旧批量结果未回填"};
+  const plan=batchSlotPlan62(fresh);
+  if(!plan.ok)return{ok:false,code:plan.code,message:plan.message};
+  const slot=plan.slots.find(s=>s.slotIndex===slotIndex);
+  if(!slot||slotIndex===0)return{ok:false,code:"INVALID_SLOT"};
+  const entries=new Map((Array.isArray(st.batchImages)?st.batchImages:[])
+    .filter(e=>e&&Number.isInteger(e.slotIndex))
+    .map(e=>[e.slotIndex,e]));
+  entries.set(slotIndex,{slotIndex,slotId:slot.slotId,
+    shotKind:slot.shotKind,skuId:slot.skuId,
+    variantIndex:slot.variantIndex,color:slot.color,shared:slot.shared,
+    status:result.status,url:result.url||"",
+    hash:String(result.hash||"").toLowerCase(),
+    taskId:result.taskId||null,error:String(result.error||"").slice(0,300),
+    fidelity:result.fidelity||null,
+    fidelityError:result.fidelityError||"",
+    at:new Date().toISOString()});
+  st={...st,batchImages:[...entries.values()]
+      .sort((a,b)=>a.slotIndex-b.slotIndex),
+    batchSampleRef:st.sampleUrl,batchSampleHash:sampleHash};
+  const assembled=assembleBatchState62(st,plan);
+  st=assembled.state;
+  if(store62&&typeof store62.patch==="function")
+    await store62.patch(itemId,{imageState:st});
+  try{mcpWriteRuntime.syncItemImageState(itemId,st)}catch(_e){}
+  return{ok:true,allDone:assembled.allDone,batchStatus:st.batchStatus,
+    nextStep:st.nextStep,failedSlots:st.batchFailedSlots||[],
+    imageCount:Array.isArray(st.images)?st.images.length:0}}
+let batchRecoverAt62=0;
+async function recoverBatchAfterRestart62(){
+  /* 自动恢复只补重启丢失的 queued/generating slot（agy1 中）：
+     partial_failed（failed/fidelity_failed 且无在途）不再自动重入队，
+     否则每 60s 无限重试非瞬态失败重复计费；失败张只显式 trigger 补。
+     无 queued/generating entry 的件不调用 enqueue，免每轮无谓 patch。 */
+  if(!geminiImageConfigured62()||Date.now()-batchRecoverAt62<60000)return;
+  batchRecoverAt62=Date.now();
+  const items=await store.list().catch(()=>null);
+  if(!Array.isArray(items))return;
+  for(const snap of items){
+    const st=snap&&snap.imageState;
+    if(!snap||!snap.owner||!st||st.sampleApproved!==true)continue;
+    if(!["generating","blocked_no_gemini_key"]
+        .includes(st.batchStatus))continue;
+    const hasLost62=(Array.isArray(st.batchImages)?st.batchImages:[])
+      .some(e=>e&&["queued","generating"].includes(e.status));
+    if(!hasLost62)continue;
+    await enqueueBatchAfterApproval62(snap,snap.owner,
+      {recoverOnlyQueued62:true}).catch(()=>null)}}
+
 async function persistImageJobOwner(taskId,owner){
   /* next48 owner 映射加锁读改写防并发互覆；上限 5000 且淘汰明示日志，
      任务本体已带 owner，映射只服务 legacy 任务 */
@@ -41612,6 +42027,9 @@ async function restoreImageJobOwners(){
     return false}}
 function listUserImageTasks(username,filter={}){
   if(typeof username!=="string"||!username)return[];
+  /* batch-auto: 批量子任务默认不进样张门禁/批准汇总，显式 includeBatch62 才列 */
+  const includeBatch62=Boolean(filter&&filter.includeBatch62);
+  if(filter&&filter.includeBatch62){filter={...filter};delete filter.includeBatch62}
   /* next46 任务带 owner 入队并按 owner 查；legacy 无 owner 任务仅映射表
      明确归属本人时可见，不进他人门禁计数 */
   const scoped=imageQueue.listTasks(filter,username);
@@ -41620,6 +42038,7 @@ function listUserImageTasks(username,filter={}){
   const seen=new Set(),out=[];
   for(const t of[...scoped,...legacy]){
     if(seen.has(t.taskId))continue;seen.add(t.taskId);
+    if(!includeBatch62&&isBatchTask62(t))continue;
     out.push({...t,owner:username})}
   return out;
 }
@@ -42017,6 +42436,10 @@ const MCP_WRITE_TOOL_NAMES=new Set(MCP_WRITE_TOOLS.map(t=>t.name));
     if(t.name==="glimmer_manage_image_sample"){
       /* next48 approve 条件必填所见指纹（schema 即契约） */
       const mp=t.inputSchema.properties;
+      mp.approvalChannel={type:"string",enum:["chat"],
+        description:"聊天批图/驳回转述通道：approvalChannel=chat + approvalText 用户原话 + expected 三元组全校验通过时，即使无浏览器 cookie 可信通道也放行；原话由持 MCP 凭证助手转述、服务端无法验真（凭证即委托），落库审计 source=chat_relay+trustBoundary 明示未验真；无原话仍拒"};
+      mp.approvalText={type:"string",maxLength:300,pattern:"\\S",
+        description:"approvalChannel=chat 时的用户原话：approve_sample 为批图原话、reject_sample 为驳回原话；原始长度≤300、trim 后非空、落库 trim 后文本（oralApproval/rejectHistory approvalText）"};
       mp.expectedSampleRef={type:"string",pattern:"\\S",
         description:"approve/reject 所见样张 ref：sampleUrl 或 drive:<driveFileId>"};
       mp.expectedSampleContentHash={type:"string",pattern:"^[0-9a-fA-F]{64}$",
@@ -45066,6 +45489,36 @@ async function handleMcpWriteJsonRpc(body,storeObj,authCtx){
         if(rpcRes.result&&Array.isArray(rpcRes.result.content)&&rpcRes.result.content[0])
           rpcRes.result.content[0].text=JSON.stringify(sc);
       }catch(_e){sc.imageQueueSyncNote="队列终态同步异常，请刷新核对"}
+      /* batch-auto: MCP 批准落库后自动入队剩余分镜（聊天批/cookie 批同口径，
+         幂等重放也补齐失败 slot，已生成不重复计费） */
+      if(args.action==="reject_sample"){
+        try{for(const t62 of listUserImageTasks(authCtx.userId,
+            {itemId:String(args.itemId||"").trim(),includeBatch62:true})
+            .filter(t=>isBatchTask62(t)
+              &&["queued","generating"].includes(t.status)))
+          imageQueue.failTask(t62.taskId,
+            {reason:"sample_rejected_batch_cancelled",autoRetry:false},
+            authCtx.userId)}catch(_e){}
+      }
+      if(args.action==="approve_sample"){
+        try{
+          const itemId62=String(args.itemId||"").trim();
+          const it62=targetStore&&typeof targetStore.get==="function"
+            ?await targetStore.get(itemId62).catch(()=>null):null;
+          if(it62&&it62.owner===authCtx.userId){
+            const batchAuto62=await enqueueBatchAfterApproval62(
+              it62,authCtx.userId,{store:targetStore});
+            sc.batchAuto=batchAuto62;
+            sc.nextStep=batchAuto62.nextStep||sc.nextStep;
+            if(rpcRes.result&&Array.isArray(rpcRes.result.content)
+                &&rpcRes.result.content[0])
+              rpcRes.result.content[0].text=JSON.stringify(sc);
+          }
+        }catch(e62){sc.batchAuto={status:"blocked",
+          code:"BATCH_ENQUEUE_ERROR",
+          message:"批量自动入队异常："+String(e62&&e62.message||e62).slice(0,160)};
+          sc.nextStep="await_batch_generation_then_preview"}
+      }
     }
     /* next65 C65-S1/S7 manage_image_sample 成功摘要补真实 itemId
        （入参身份，非 defaulted 填充），成功不恒报 OUTPUT_CONTRACT_MISMATCH */
@@ -48102,7 +48555,7 @@ function cookieWriteCsrfBlocked(req){
   }
 }
 
-module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,imagePlanStale,cleanImagePlanForRead,reserveBatchOfferIdsLocal,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,issueResubmitToken,resubmitEvidenceOk,stampSystemDraft,verifySystemStamp,verifySystemStampV2,verifySystemStampV3,stampDenominatorOnly,normalizedSubmissionStatus,stampSecretConfigured,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,draftPriceDigest,selectionEvidenceDigest51,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,mcpRealStockRetryAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,mcpMergeDrafts,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_COLLECT_TOOLS,MCP_READONLY_TOOLS:MCP_COLLECT_TOOLS.filter(t=>t.annotations&&t.annotations.readOnlyHint),MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,cleanLastTableNotice,tableNoticeFromPreview,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,autoEnqueueSampleAfterChain,geminiImageConfigured62,geminiImageKeyShape62,geminiImageKeyShapeOk62,sampleErrorSummary62,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,variantTriSummary,triFieldsOf,variantPackageOf,variantPackageAttrs,fillVariantPackageAttrs,reconcilePackageAttrs,resolveVariantCandidates,normalizeProductDimsMm,knownSchemaAttrIds,mergeWarnings,isVolumeAttrName,isPackageAttrName,cleanLastDedupeDrop,getLastDedupeDrop:()=>cleanLastDedupeDrop(lastDedupeDrop),matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,findUniqueByBodyId,resolveWriteIdentities,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
+module.exports={server,store,NeonStore,fullPageParser,stripSecret,sanitize,sanitizeCollectUrl,detectPlatform,dedupeKey,normalizeUrl,comparePluginVersion,cleanPluginVersion,pluginVersionWarning,pluginVersionMessage,payloadTooLargeMessage,PLUGIN_LATEST_VERSION,PLUGIN_MIN_SUPPORTED_VERSION,specAxesOf,cleanSpecSelection,parseSpecInstruction,selectedSkus,skuCountOf,specSelectionSummary,ELASTIC_PRICE_BASIS,elasticHighestForCard,calcAtMax,calcPricing,calcPricingTiers,calcPricingByProfitAfterVat,cleanPricing,freightTier,cleanImagePlan,imagePlanStale,cleanImagePlanForRead,reserveBatchOfferIdsLocal,cleanAssetLifecycle,cleanListingDraft,refreshListingDraft,buildListingPayload,buildOzonImportItems,submitListing,pollListingImport,cleanListingAttributes,cleanListingAttributesMeta,mergeCategoryAttributes,parseListingInstruction,cleanStockUpdates,updateStocks,stockSyncPlan,stockSyncPlanFromCollect,normalizeOnlineProducts,fetchAllOnlineProducts,ONLINE_PRODUCTS_CACHE_TTL_MS,invalidateOnlineProductsCache,formatLotmiProductsResponse,normalizeOrders,fetchAllOrders,ORDERS_CACHE_TTL_MS,normalizeReturns,fetchAllReturns,RETURNS_CACHE_TTL_MS,normalizePrices,fetchAllPrices,PRICES_CACHE_TTL_MS,invalidatePricesCache,priceToCents,cleanPriceUpdates,detectPriceWritebackConflicts,updatePrices,normalizeMarket,fetchMarket,MARKET_CACHE_TTL_MS,countCategoryTree,flattenCategoryTree,fetchCategorySearch,fetchCategories,CATEGORY_TREE_TTL_MS,resolveCategoryType,fetchDictionaryValues,DICTIONARY_VALUES_CACHE_TTL_MS,fetchCategoryAttributes,CATEGORY_ATTRIBUTES_CACHE_TTL_MS,fetchCategoryAttributeValues,CATEGORY_ATTRIBUTE_VALUES_CACHE_TTL_MS,fetchWarehouses,WAREHOUSES_CACHE_TTL_MS,splitDelimited,fetchSelectionData,creditRecords,driveFileIdFromRef,drivePublicUrl,cleanVideo,convertImagePublicLinks,cleanListingTemplate,applyTemplateToDraft,issueResubmitToken,resubmitEvidenceOk,stampSystemDraft,verifySystemStamp,verifySystemStampV2,verifySystemStampV3,stampDenominatorOnly,normalizedSubmissionStatus,stampSecretConfigured,selectBatchItems,parseTableRows,tableRowToDraft,batchPreview,submitListingBatch,cleanListingSchedule,cleanListingRecord,cleanListingSubmission,draftPriceDigest,selectionEvidenceDigest51,publicInboxItem,inboxListPayload,handleMcpJsonRpc,handleMcpWriteJsonRpc,translateTexts,translateCache,mcpRealSubmitAdapter,mcpRealDirectReadAdapter,mcpRealStockRetryAdapter,writeStockAfterSubmit,mcpSubmitPreflight,mcpMergedSubmitItem,mcpMergeDrafts,ratingInputsForDraft,variantCrossColorIssues,mcpStoreConfigCheck,MCP_COLLECT_TOOLS,MCP_WRITE_TOOLS,MCP_READONLY_TOOLS:MCP_COLLECT_TOOLS.filter(t=>t.annotations&&t.annotations.readOnlyHint),MCP_WRITE_PREVIEW_TOOLS,imageQueue,checkSampleApprovalGate,checkListingSubmissionGate,validateRussianAnnotation,validateRussianAnnotations,normalizeSourceImages,compileProductLockedPrompt,evaluateSideBySideFidelityCheck,REQUIRED_FIDELITY_DIMENSIONS,FIDELITY_DIMENSION_LABELS,GENERATION_MODE_IMG2IMG,collectItemSourceImages,IMAGE_QUEUE_PROVIDERS,IMAGE_QUEUE_STATES,cleanAiSettings,normalizeListingOps,cleanLastTableNotice,tableNoticeFromPreview,processDueSchedules,normalizePromotions,normalizePromotionProducts,fetchPromotions,PROMOTIONS_CACHE_TTL_MS,fetchPromotionProducts,fetchAllPromotionProducts,PROMOTION_PRODUCTS_CACHE_TTL_MS,adsEntryStatus,defaultOfferNoConfig,cleanOfferNoConfig,generateOfferId,allocateOfferIds,parseOfferSeq,advanceOfferConfig,reserveOfferIdsForDraft,scanUsedOfferIds,remapDraftOfferIds,autoEvidenceImageCheck,validateImageSubmissionGates,packImportShards,reserveOfferIdsInStore,reserveBatchOfferIdsInStore,advanceOfferAfterSubmit,IMPORT_ITEMS_PER_SHARD,LOTMI_REQUEST_MAX_BYTES,cleanWatermark,cleanDescriptionSuffix,appendDescriptionSuffix,normalizeChats,normalizeChatHistory,fetchChats,fetchAllChats,CHATS_CACHE_TTL_MS,fetchLotmiSelfCheck,LOTMI_SELF_CHECK_CACHE_TTL_MS,invalidateLotmiSelfCheckCache,fetchChatHistory,fetchAllChatHistory,CHAT_HISTORY_CACHE_TTL_MS,normalizeDiscountTasks,fetchDiscountTasks,fetchAllDiscountTasks,DISCOUNT_TASKS_CACHE_TTL_MS,fetchOverview,OVERVIEW_CACHE_TTL_MS,fetchStoreHealth,STORE_HEALTH_CACHE_TTL_MS,upstreamErrorZh,zonedYmd,shiftYmd,moneyAmount,moneyCurrency,accrualServices,normalizeAccrualDay,fetchDailyProfit,DAILY_PROFIT_CACHE_TTL_MS,fetchAccrualTypes,ACCRUAL_TYPES_CACHE_TTL_MS,cleanAutoMessageTemplate,renderAutoMessage,cleanOglPackTask,oglPackEntryStatus,lotmiConfig,invalidateLotmiConfigCache,LOTMI_CONFIG_TTL_MS,AUTH_INFO_TTL_MS,invalidateAuthInfoCache,lotmiRequest,LOTMI_RESPONSE_MAX_BYTES,NEON_RESPONSE_MAX_BYTES,DEEPSEEK_RESPONSE_MAX_BYTES,readUpstreamJson,encryptSecret,decryptSecret,decryptSecretResult,lotmiMasterKey,cleanLotmiStoresContainer,cleanLotmiCredential,publicLotmiStore,parseOralListInstruction,buildSetMergePreview,generateListingCopy,autoCollectChain,autoEnqueueSampleAfterChain,chatApprovalRelay62,CHAT_RELAY_TRUST62,isBatchTask62,batchSlotPlan62,assembleBatchState62,enqueueBatchAfterApproval62,recordBatchSlotResult62,recoverBatchAfterRestart62,geminiImageConfigured62,geminiImageKeyShape62,geminiImageKeyShapeOk62,sampleErrorSummary62,parse1688PackFromHtml,parseMultiSitePackFromHtml,ratingAttributeTotalFromSchema,autoFetchAttributeTotal,enrichItemPackFromSource,matchCategoryByTitle,autoExtractAttributes,parseAttrWeightG,parseSkuWeights,applySkuWeights,cleanHashtags,penguinTitle,penguinHashtags,validatePenguinTitle,validatePenguinHashtags,mapRequiredAttributes,variantTriSummary,triFieldsOf,variantPackageOf,variantPackageAttrs,fillVariantPackageAttrs,reconcilePackageAttrs,resolveVariantCandidates,normalizeProductDimsMm,knownSchemaAttrIds,mergeWarnings,isVolumeAttrName,isPackageAttrName,cleanLastDedupeDrop,getLastDedupeDrop:()=>cleanLastDedupeDrop(lastDedupeDrop),matchDictionaryValue,dictionaryCandidates,ruKidsSize,desiredAttrValue,buildOralListing,publicAiSettings,deepseekCopy,itemFacts,stripCraftDescription,KNOWN_BRANDLESS,mergeModelKey,MERGE_MODEL_ATTR_ID,estimateContentRating,fetchContentRating,CONTENT_RATING_CACHE_TTL_MS,invalidateContentRatingCache,IMAGE_GENERATION_RULES,imageRulesForColors,buildImagePlanPrompt,verifyListingLive,verifyListingImportOnline,elasticJoinCheck,badgeForCategory,giftWordingCheck,certClaimGate,specPhysicalMismatchGate,variantMainImageGate,elasticPatrolPlan,priceDoublingCheck,maintenanceReadonlyPlan,maintenanceReadonlySelfCheck,oralDryRunChecklistGate,fullChainAcceptanceGate,fullChainAcceptancePrep,FULL_CHAIN_STAGES,priceStockWriteRehearsalGate,desktopImageReturnGate,marketOrdersReadonlyGate,uiAppleAcceptanceGate,UI_APPLE_CHECKS,collectionFidelityGate,pricingFreightGate,listedMaintenanceGate,buildMaintenanceFeed,classifyDeclarationFile,SIGNATURE_VERIFY_METHODS,marketDataStage7Gate,BADGE_SPRING_2027,BADGE_TEACHING_GIFT_2027,GIFT_PACKAGING_RU,buildPriceWatchEntry,priceWatchFromItem,validateImageGate,validateImageFidelityGate,buildDesktopImageJobPacket,buildFastLanePlan,publicAccount,publicInvite,issueSession,cleanAuthSession,cleanSessionsContainer,cleanAuthContainer,cleanItemsContainer,cleanDeletedKeysContainer,cleanFileState,neonStateValue,migrateLegacyAccount,isValidAccount,verifyPassword,verifyPasswordAsync,hashPasswordAsync,findPrevByBodyId,findUniqueByBodyId,resolveWriteIdentities,resolveListingPollTarget,findListingRecordForPoll,clientIpForRateLimit,trustProxyEnabled,createFailLimiter,readBody,MAX_BODY,MAX_BODY_COLLECT,MAX_BODY_PAGE_HTML,cleanBind1688Cookie,cleanPageHtmlPushes,pageHtmlPushTarget,pageHtmlPushKeyForItem,bound1688CookieHeaderFromAuth,createHealthChecker,acceptsGzip,resolveShutdownGraceMs,createGracefulShutdown,installGracefulShutdown,formatAccessLog,createAccessLogLimiter,createRouteErrorLogLimiter,createDbErrorLogLimiter,flushLogLimiters,formatRouteErrorLog,resolveHeadersTimeoutMs,resolveMaxConnections,resolveMaxRequestsPerSocket,authCsrfBlocked,cookieWriteCsrfBlocked,API_JSON_GZIP_MIN_BYTES,encodeApiJsonBody,PERMISSIONS_POLICY,CROSS_ORIGIN_OPENER_POLICY,CROSS_ORIGIN_RESOURCE_POLICY,STRICT_TRANSPORT_SECURITY,ORIGIN_AGENT_CLUSTER,X_DNS_PREFETCH_CONTROL,X_DOWNLOAD_OPTIONS,X_PERMITTED_CROSS_DOMAIN_POLICIES,LOGIN_THEME_COLOR_LIGHT,LOGIN_THEME_COLOR_DARK,isSecureRequest,sessionCookie,send};
 
 /* === INLINED MODULE START: parallel-2213/image-fidelity/image-queue.js (md5 6972810a425c3a83611fcb4eee101e06) === */
 function __loadInlinedImageQueueModule(){
@@ -49945,6 +50398,29 @@ function validateCommonProviderParams(params, limits = {}) {
     else validAnnotations = annRes.validAnnotations;
   }
 
+  /* batch-auto: 批量分镜元数据白名单清洗后随 payload 保存，畸形即拒 */
+  let batchSlot62 = null;
+  if (params.batchSlot !== undefined) {
+    const bs = params.batchSlot;
+    if (!isPlainObject(bs) || !Number.isInteger(bs.slotIndex)
+        || bs.slotIndex < 1 || bs.slotIndex > 30
+        || typeof bs.sampleHash !== 'string'
+        || !/^[0-9a-f]{64}$/.test(bs.sampleHash.trim().toLowerCase())) {
+      errors.push('batchSlot 须含 slotIndex(1-30) 与 sampleHash(64位hex)');
+    } else {
+      batchSlot62 = {
+        slotIndex: bs.slotIndex,
+        slotId: typeof bs.slotId === 'string' ? bs.slotId.slice(0, 40) : '',
+        shotKind: typeof bs.shotKind === 'string' ? bs.shotKind.slice(0, 40) : '',
+        skuId: typeof bs.skuId === 'string' ? bs.skuId.slice(0, 120) : '',
+        variantIndex: Number.isInteger(bs.variantIndex) ? bs.variantIndex : 0,
+        color: typeof bs.color === 'string' ? sanitizePromptText(bs.color.slice(0, 40)) : '',
+        shared: bs.shared === true,
+        isVariantMain: bs.isVariantMain === true,
+        sampleHash: bs.sampleHash.trim().toLowerCase(),
+      };
+    }
+  }
   const count = params.count === undefined ? 1 : params.count;
   if (!Number.isInteger(count) || count < 1 || count > 1) {
     errors.push('样张阶段每次仅允许请求 count=1');
@@ -50016,6 +50492,7 @@ function validateCommonProviderParams(params, limits = {}) {
       ...(specCheck.spec ? { productSpec: specCheck.spec } : {}),
       ...(regenFeedback.length > 0 ? { regenerationFeedback: regenFeedback } : {}),
       annotations: validAnnotations,
+      ...(batchSlot62 ? { batchSlot: batchSlot62 } : {}),
       count: 1,
     },
   };
@@ -51525,7 +52002,11 @@ function checkListingSubmissionGate(tasksOrTask, opts = {}) {
   }
 
   const options = isPlainObject(opts) ? opts : {};
-  const list = Array.isArray(tasksOrTask) ? tasksOrTask : [tasksOrTask];
+  /* batch-auto: 批量分镜子任务不是独立样张，不进提交门禁逐任务核对；
+     其成品图经 imageState.images/variantImages 门禁核对 */
+  const list = (Array.isArray(tasksOrTask) ? tasksOrTask : [tasksOrTask])
+    .filter((t) => !(t && (t.batchSlot
+      || (t.payload && t.payload.batchSlot))));
   if (list.length === 0) {
     return {
       ok: false,
@@ -52164,6 +52645,7 @@ function createImageQueue(options = {}) {
       annotations: input.annotations,
       annotationOptions: mergedAnnOpts,
       providerOptions: input.providerOptions,
+      batchSlot: input.batchSlot,
       count: input.count === undefined ? 1 : input.count,
     });
 
@@ -52209,6 +52691,7 @@ function createImageQueue(options = {}) {
         : (typeof input.targetStore === 'string'
           ? input.targetStore.trim().slice(0, 32) : ''),
       provider: adapter.id,
+      batchSlot: paramCheck.normalized.batchSlot || null,
       status: 'queued',
       sampleApproved: false,
       attemptCount: 0,
@@ -53219,6 +53702,35 @@ function createImageQueue(options = {}) {
     return { ok: true, code: 'DONE', task: snapshotTask(task) };
   }
 
+  /* batch-auto: 批量分镜终态。仅 batchSlot 任务，generating->done，
+     不设 sample/sampleApproved（不是独立样张批准，提交门禁排除子任务） */
+  function markBatchDone62(taskId, doneInput = {}, ctxOrOwner) {
+    const found = lookupOwnedTask(taskId, doneInput, ctxOrOwner);
+    if (!found.ok) return failResult('TASK_NOT_FOUND', `未找到任务: ${taskId}`);
+    const task = found.task;
+    if (!task.batchSlot && !(task.payload && task.payload.batchSlot)) {
+      return failResult('NOT_BATCH_TASK', '仅批量分镜任务可 markBatchDone62');
+    }
+    if (task.status !== 'generating') {
+      return failResult('INVALID_TRANSITION',
+        `批量分镜仅 generating 可完成（当前 ${task.status}）`);
+    }
+    const inp = isPlainObject(doneInput) ? doneInput : {};
+    const url = cleanHttpsUrl(inp.url);
+    const hash = typeof inp.hash === 'string'
+      ? inp.hash.trim().toLowerCase() : '';
+    if (!url || !/^[0-9a-f]{64}$/.test(hash)) {
+      return failResult('INVALID_BATCH_RESULT',
+        '批量分镜完成须带 https url 与 64 位 hash');
+    }
+    task.outputAssets = [{ publicUrl: url, driveFileId: null, contentHash: hash }];
+    task.batchResult = { url, hash,
+      fidelity: isPlainObject(inp.fidelity) ? cloneSafe(inp.fidelity) : null,
+      at: String(nowFn()) };
+    recordTransition(task, 'done', 'batch_slot_generated');
+    return { ok: true, code: 'BATCH_DONE', task: snapshotTask(task) };
+  }
+
   function failTask(taskId, failInput = {}, ctxOrOwner) {
     const scan = scanForbiddenInput(failInput);
     if (!scan.ok) return failResult(scan.code, scan.message);
@@ -53444,6 +53956,7 @@ function createImageQueue(options = {}) {
     approveSample,
     rejectSample,
     markDone,
+    markBatchDone62,
     failTask,
     retryTask,
     transition,
@@ -53736,6 +54249,8 @@ const MCP_WRITE_TOOLS = Object.freeze([
             items: { type: 'string', pattern: '^[0-9a-fA-F]{64}$' },
             description: 'next59 逐图 sha256，与该变体图等长同序，必填' } } } },
         approvalNote: { type: 'string', maxLength: 300 },
+        approvalChannel: { type: 'string', enum: ['chat'], description: '聊天批图/驳回转述通道：用户在聊天批/驳样张时传 chat + approvalText 用户原话 + actorType=user + expected 三元组；原话由持 MCP 凭证助手转述、服务端无法验真（凭证即委托），落库审计 source=chat_relay+trustBoundary 明示未验真，无原话/伪造通道值仍拒。批准后剩余分镜自动批量生成，nextStep=await_batch_generation，齐后 preview' },
+        approvalText: { type: 'string', maxLength: 300, pattern: '\\S', description: 'approvalChannel=chat 时的用户原话：approve_sample 为批图原话、reject_sample 为驳回原话；原始长度≤300、trim 后非空、落库 trim 后文本（oralApproval/rejectHistory approvalText）' },
         evidence: { type: 'object', description: '显式证据自报（降级 pending 走既有证据门禁，不直接 ready）：{sku,files:[{kind,name}]}' },
         rejectReason: { type: 'string', maxLength: 300 },
         actorType: { type: 'string', enum: ['user', 'human', 'assistant'] },
@@ -56261,6 +56776,8 @@ function createMcpWriteDraftRuntime(options = {}) {
         curState.autoRegenCount = (curState.autoRegenCount || 0) + 1;
         curState.images = [];
         curState.variantImages = [];
+        curState.batchImages = [];
+        curState.batchStatus = null;
         curState.lastFidelityCheck = {
           passed: false,
           status: 'mismatch',
@@ -56333,6 +56850,8 @@ function createMcpWriteDraftRuntime(options = {}) {
       // RV-05：重生样张须清空旧版批量图与旧实物对照并重算内容评级
       curState.images = [];
       curState.variantImages = [];
+      curState.batchImages = [];
+      curState.batchStatus = null;
       curState.sampleComparison = sampleComparison ? deepCloneSafe(sampleComparison) : null;
       item.imageState = curState;
       recalcDraftContentRating(item);
@@ -56377,9 +56896,14 @@ function createMcpWriteDraftRuntime(options = {}) {
       // RV-04 / XC-06：严禁省略 actorType 默认当成 user；role 须为人类角色白名单且 ctx/入参 actorType 规范化后均须为 user/human
       const normalizedArgActor = typeof argActorType === 'string' ? argActorType.trim().toLowerCase() : '';
       const isHumanActor = (v) => v === 'user' || v === 'human';
+      /* batch-auto 聊天批图：approvalChannel=chat + 用户原话 + 下方
+         expected URL/hash/三元组全校验通过时放行（企鹅无感，用户只在
+         聊天批样张）；无原话/通道缺失或伪造值仍拒。信任边界见
+         chatApprovalRelay62：原话转述未验真，靠落库审计留痕 */
+      const chatRelay62 = chatApprovalRelay62(args);
       if (!HUMAN_APPROVE_ROLES.has(auth.role) || !isHumanActor(auth.actorType) || !isHumanActor(normalizedArgActor)
-          || auth.trustedApprovalChannel !== true) {
-        return { err: [-32013, '禁止 AI/助手自动代批样张：自报 actorType=user 不算批图，须服务端可信用户通道（浏览器会话批图）'] };
+          || (auth.trustedApprovalChannel !== true && !chatRelay62.ok)) {
+        return { err: [-32013, '禁止 AI/助手自动代批样张：须浏览器会话批图，或 approvalChannel=chat 带 approvalText 用户批图原话（非空≤300）并带 expected 样张指纹全校验'] };
       }
       const curRef49 = curState.sampleUrl
         || (curState.driveFileId ? 'drive:' + curState.driveFileId : '');
@@ -56419,11 +56943,16 @@ function createMcpWriteDraftRuntime(options = {}) {
       curState.sampleApproved = true;
       curState.approvedBy = auth.userId;
       curState.approvedAt = new Date(nowFn()).toISOString();
-      curState.approvalNote = typeof safeGet(args, 'approvalNote') === 'string' ? safeGet(args, 'approvalNote').slice(0, 300) : '';
-      curState.approvalSource = 'trusted_cookie_channel';
+      curState.approvalNote = typeof safeGet(args, 'approvalNote') === 'string' ? safeGet(args, 'approvalNote').trim().slice(0, 300) : '';
+      const approvalSource62 = chatRelay62.ok ? 'chat_relay' : 'trusted_cookie_channel';
+      curState.approvalSource = approvalSource62;
+      curState.approvalText = chatRelay62.ok ? chatRelay62.text : curState.approvalNote;
       curState.oralApproval = { approvedBy: auth.userId,
         approvedAt: curState.approvedAt,
-        approvalText: curState.approvalNote,
+        source: approvalSource62,
+        approvalChannel: chatRelay62.ok ? 'chat' : 'browser_cookie',
+        trustBoundary: chatRelay62.ok ? CHAT_RELAY_TRUST62 : 'browser_cookie_session',
+        approvalText: curState.approvalText,
         sampleFingerprint: sampleFingerprint60({
           owner: item.owner || auth.userId, approvedBy: auth.userId,
           itemId: item.id,
@@ -56442,7 +56971,7 @@ function createMcpWriteDraftRuntime(options = {}) {
       item.imageState = curState;
       applyExplicitEvidence();
       wf.stage = 'sample_approved';
-      wf.auditLog.push({ step: 'image_approve_sample', at: curState.approvedAt, by: auth.userId, checkpointId: cp.checkpointId });
+      wf.auditLog.push({ step: 'image_approve_sample', at: curState.approvedAt, by: auth.userId, checkpointId: cp.checkpointId, approvalSource: approvalSource62, approvalText: curState.approvalText, ...(chatRelay62.ok ? { trustBoundary: CHAT_RELAY_TRUST62 } : {}) });
       return {
         ok: {
           ok: true,
@@ -56455,7 +56984,9 @@ function createMcpWriteDraftRuntime(options = {}) {
           approvedBy: auth.userId,
           approvedAt: curState.approvedAt,
           sampleStatus: 'sample_approved',
-          nextStep: 'preview_then_submit_then_verify_sku',
+          approvalSource: approvalSource62,
+          /* batch-auto: 批准后剩余分镜自动生成，不再跳过批量直指 preview */
+          nextStep: 'await_batch_generation_then_preview',
           userActionRequired: 'none',
         },
       };
@@ -56470,8 +57001,9 @@ function createMcpWriteDraftRuntime(options = {}) {
         return { err: [-32012, '当前状态不可驳回样张'] };
       }
       /* next47 驳回待批/已批同可信口径：助手不得自行驳回用户待批样张 */
-      if (auth.trustedApprovalChannel !== true) {
-        return { err: [-32013, '驳回样张须服务端可信用户通道（浏览器 web session），助手通道不得自行驳回待批/已批样张'] };
+      const chatRelayR62 = chatApprovalRelay62(args);
+      if (auth.trustedApprovalChannel !== true && !chatRelayR62.ok) {
+        return { err: [-32013, '驳回样张须浏览器 web session，或 approvalChannel=chat 带 approvalText 用户驳回原话（非空≤300）并带 expected 样张指纹全校验'] };
       }
       const reason = typeof safeGet(args, 'rejectReason') === 'string' ? safeGet(args, 'rejectReason').trim() : '';
       if (!reason) return { err: [-32602, 'reject_sample 须提供非空 rejectReason'] };
@@ -56511,13 +57043,17 @@ function createMcpWriteDraftRuntime(options = {}) {
       // RV-05：驳回样张同步清空旧批量图与旧实物对照并重算内容评级
       curState.images = [];
       curState.variantImages = [];
+      curState.batchImages = [];
+      curState.batchStatus = null;
       curState.sampleComparison = null;
       if (!Array.isArray(curState.rejectHistory)) curState.rejectHistory = [];
-      curState.rejectHistory.push({ reason, at: new Date(nowFn()).toISOString(), by: auth.userId });
+      curState.rejectHistory.push({ reason, at: new Date(nowFn()).toISOString(), by: auth.userId,
+        source: chatRelayR62.ok ? 'chat_relay' : 'trusted_cookie_channel',
+        ...(chatRelayR62.ok ? { approvalText: chatRelayR62.text, trustBoundary: CHAT_RELAY_TRUST62 } : {}) });
       item.imageState = curState;
       recalcDraftContentRating(item);
       wf.stage = 'sample_rejected';
-      wf.auditLog.push({ step: 'image_reject_sample', at: new Date(nowFn()).toISOString(), by: auth.userId, checkpointId: cp.checkpointId });
+      wf.auditLog.push({ step: 'image_reject_sample', at: new Date(nowFn()).toISOString(), by: auth.userId, checkpointId: cp.checkpointId, approvalSource: chatRelayR62.ok ? 'chat_relay' : 'trusted_cookie_channel', ...(chatRelayR62.ok ? { approvalText: chatRelayR62.text, trustBoundary: CHAT_RELAY_TRUST62 } : {}) });
       return {
         ok: {
           ok: true,
@@ -56860,6 +57396,7 @@ function createMcpWriteDraftRuntime(options = {}) {
               fingerprintLegacyCompatUntil59: '2027-02-01' }
           : {}),
         gatePassed: true,
+        nextStep: 'preview_then_submit_then_verify_sku',
         contentRating: item.listingDraft ? item.listingDraft.contentRating : null,
       },
     };
