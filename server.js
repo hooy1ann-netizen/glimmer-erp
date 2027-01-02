@@ -39204,17 +39204,26 @@ function collectItemSourceImages(item,opts){
   const pushList=(list)=>{
     if(!Array.isArray(list))return;
     for(const entry of list){
-      const rawUrl=typeof entry==="string"?entry:(entry&&typeof entry==="object"&&!Array.isArray(entry)?(entry.url||entry.src||""):"");
-      const cleaned=cleanHttpsUrl(String(rawUrl||"").trim());
-      if(cleaned&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=8)return;}
+      const rawUrl=typeof entry==="string"?entry:(entry&&typeof entry==="object"&&!Array.isArray(entry)?(entry.url||entry.src||entry.image||""):"");
+      /* sample-source: 1688采集图常为 http:// 或 // 协议相对，CDN支持https，升级后入策划；此前被cleanHttpsUrl全剔致INVALID_SOURCE_IMAGES */
+      let u=String(rawUrl||"").trim();
+      if(u.startsWith("//"))u="https:"+u; else if(/^http:\/\//i.test(u))u="https://"+u.slice(7);
+      const cleaned=cleanHttpsUrl(u);
+      if(cleaned&&!/^https:\/\/(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\])/i.test(cleaned)&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=8)return;}
     }
   };
   pushList(input.sourceImages);
   pushList(options.sourceImages);
   pushList(input.images);
   pushList(options.images);
+  if(Array.isArray(input.skus))pushList(input.skus.map(x=>x&&x.image).filter(Boolean));
   pushList(input.detailImages);
   pushList(options.detailImages);
+  pushList(input.allImages);
+  pushList(options.allImages);
+  if(input.imagePlan)pushList(input.imagePlan.sourceImages);
+  if(input.listingDraft)pushList(input.listingDraft.sourceImages);
+  if(input.imageState)pushList(input.imageState.sourceImages);
   return out;
 }
 function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
@@ -39242,9 +39251,11 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
     if(!Array.isArray(list))return;
     for(const entry of list){
       const rawUrl=typeof entry==="string"?entry:(entry&&typeof entry==="object"&&!Array.isArray(entry)?(entry.url||entry.src||""):"");
-      const trimmed=String(rawUrl||"").trim();
+      let trimmed=String(rawUrl||"").trim();
       if(!trimmed)continue;
+      if(trimmed.startsWith("//"))trimmed="https:"+trimmed; else if(/^http:\/\//i.test(trimmed))trimmed="https://"+trimmed.slice(7);
       const cleaned=cleanHttpsUrl(trimmed);
+      if(cleaned&&/^https:\/\/(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\])/i.test(cleaned)){warnings.push("内网参考图已剔除（role="+role+"）");continue;}
       if(!cleaned){
         warnings.push("非 https 参考图已剔除（role="+role+"）");
         continue;
@@ -39263,6 +39274,8 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
   collectRefs(input.images,"original");
   collectRefs(options.images,"original");
   collectRefs(input.detailImages,"detail");
+  collectRefs(input.allImages,"detail");
+  if(Array.isArray(input.skus))collectRefs(input.skus.map(x=>x&&x.image).filter(Boolean),"source");
   collectRefs(options.detailImages,"detail");
   const sourceImages=referenceImages.map(r=>r.url);
   if(!sourceImages.length){
