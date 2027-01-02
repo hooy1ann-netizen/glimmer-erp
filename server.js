@@ -36955,7 +36955,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       saved=(await store.patch(r.item.id,{autoChain:chain,...(chain.threeNumbers?{threeNumbers:chain.threeNumbers}:{}),...(chain.packageInfo?{packageInfo:chain.packageInfo}:{}),...(chain.packageDimensions?{packageDimensions:chain.packageDimensions}:{}),...(Array.isArray(chain.sourceAttributes)&&chain.sourceAttributes.length&&(!Array.isArray(r.item.attributes)||chain.sourceAttributes.length>r.item.attributes.length)?{attributes:chain.sourceAttributes}:{}),...((chain.weightAssignments&&chain.weightAssignments.length)||(Array.isArray(chain.skus)&&chain.skus.some(x=>x&&x.weightG)&&(!Array.isArray(r.item.skus)||!r.item.skus.some(x=>x&&x.weightG)))?{skus:chain.skus}:{}),...(chain.pricing?{pricing:chain.pricing}:{}),...(chain.specSelection?{specSelection:chain.specSelection}:{}),...(chain.listingDraft?{listingDraft:chain.listingDraft}:{}),...(chain.imagePlan?{imagePlan:chain.imagePlan}:{}),...(chain.imageState?{imageState:chain.imageState}:{})}))||r.item}catch(_e){chain=null;chainWarning="自动链执行失败，商品已入库，请重试后台自动链"}
     let sampleAuto=null;try{sampleAuto=chain?await autoEnqueueSampleAfterChain(saved,chain,info.username):null;
       if(sampleAuto&&chain){chain.sampleAuto=sampleAuto;
-        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="await_sample_then_user_approve"}
+        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
         else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
         else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
         else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
@@ -36988,7 +36988,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
     let saved=(await store.patch(id,patch))||rawItem;
     let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved,chain,info.username);
       chain.sampleAuto=sampleAuto;
-      if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="await_sample_then_user_approve"}
+      if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
       else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
       else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
       else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
@@ -44410,7 +44410,7 @@ async function handleMcpJsonRpc(body,store,authCtx){
          此前漏调用致 plan_ready 但 sampleAuto=null 未入队 */
       let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved||{...rawItem,...patch,id:itemId},chain,authCtx&&authCtx.userId);
         chain.sampleAuto=sampleAuto;
-        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="await_sample_then_user_approve"}
+        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="pickup_sample_task_generate_then_user_approve"}
         else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
         else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
         else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
