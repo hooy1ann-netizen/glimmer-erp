@@ -10267,6 +10267,13 @@ function normalizeListingOps(raw){
       return out58})(), /* next58 CRED-04 按 owner 分存 */
     lastDedupeDrop:cleanLastDedupeDrop(get(o,"lastDedupeDrop")),
     aiSettings:cleanAiSettings(rawAi),
+    sampleBlobs62:(()=>{const m=get(o,"sampleBlobs62"),out={};
+      if(isObjSafe(m))for(const k of Object.keys(m).slice(-50)){
+        const v=m[k];if(!/^[0-9a-f]{64}$/.test(k)||!isObjSafe(v))continue;
+        if(typeof v.b64!=="string"||v.b64.length>6000000||!/^[A-Za-z0-9+/=]+$/.test(v.b64))continue;
+        out[k]={mime:["image/png","image/jpeg","image/webp"].includes(v.mime)?v.mime:"image/png",
+          b64:v.b64,itemId:String(v.itemId||"").slice(0,128),taskId:String(v.taskId||"").slice(0,128),
+          at:String(v.at||"").slice(0,40)}}return out})(),
     imageJobOwners:(()=>{const m=get(o,"imageJobOwners"),out={};
       if(isObjSafe(m))for(const k of Object.keys(m).slice(0,5000)){
         if(/^[A-Za-z0-9_-]{1,128}$/.test(k)&&cleanInviteEmail(m[k])===m[k])
@@ -34324,7 +34331,15 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       return res.end()}
     res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8","Content-Length":String(Buffer.byteLength(ROBOTS_TXT)),"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff","ETag":ROBOTS_TXT_ETAG});
     return res.end(isHead?undefined:ROBOTS_TXT)}
-  if(isPublicGet&&p==="/health"){const ok=await healthChecker();const code=ok?200:503,b=JSON.stringify({ok,stampSecretConfigured});
+  if(req.method==="GET"&&/^\/samples\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(p)){
+    const hash62=p.slice(9,73);try{const ops62=normalizeListingOps(await store.getListingOps());
+      const blob62=ops62.sampleBlobs62&&ops62.sampleBlobs62[hash62];
+      if(!blob62)return send(res,404,{ok:false,code:"sample_not_found",message:"样张不存在或已淘汰"});
+      const buf62=Buffer.from(blob62.b64,"base64");
+      res.writeHead(200,{"Content-Type":blob62.mime,"Content-Length":buf62.length,
+        "Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"});
+      return res.end(buf62)}catch(_e){return send(res,503,{ok:false,code:"sample_unavailable"})}}
+  if(isPublicGet&&p==="/health"){const ok=await healthChecker();const code=ok?200:503,b=JSON.stringify({ok,stampSecretConfigured,geminiImageConfigured:geminiImageConfigured62(),geminiImageModel:geminiImageModel62()});
     res.writeHead(code,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(b),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; sandbox","Permissions-Policy":PERMISSIONS_POLICY,"Cross-Origin-Opener-Policy":CROSS_ORIGIN_OPENER_POLICY,"Cross-Origin-Resource-Policy":CROSS_ORIGIN_RESOURCE_POLICY,"Origin-Agent-Cluster":ORIGIN_AGENT_CLUSTER,"X-DNS-Prefetch-Control":X_DNS_PREFETCH_CONTROL,"X-Download-Options":X_DOWNLOAD_OPTIONS,"X-Permitted-Cross-Domain-Policies":X_PERMITTED_CROSS_DOMAIN_POLICIES,...(res._glimmerSecure?{"Strict-Transport-Security":STRICT_TRANSPORT_SECURITY}:{})});
     return res.end(isHead?undefined:b)}
   if(!p.startsWith("/api/v1/"))return deny(res);
@@ -40675,6 +40690,168 @@ const MCP_COLLECT_TOOLS=[
   }
 ];
 const imageQueue=createImageQueue();
+/* gemini-worker: 真生图 worker。key 只读 Render 环境变量
+   GLIMMER_GEMINI_API_KEY / GEMINI_API_KEY / GOOGLE_API_KEY，不落库不回显；
+   无 key 明示阻塞、任务留 queued 不假生成。生成图字节存 Neon
+   listingOps.sampleBlobs62（最近50张，超限淘汰最旧），/samples/<sha256> 出 https 链，
+   回写 imageState sample_ready 待用户批；fidelity 由二次 Gemini 视觉
+   并排核对源图与样张后如实呈交，不伪造 matched。 */
+function geminiImageKey62(){return String(process.env.GLIMMER_GEMINI_API_KEY
+  ||process.env.GEMINI_API_KEY||process.env.GOOGLE_API_KEY||"").trim()}
+function geminiImageConfigured62(){return geminiImageKey62().length>=16}
+function geminiImageModel62(){const m=String(process.env.GLIMMER_GEMINI_IMAGE_MODEL||"").trim();
+  return /^[a-zA-Z0-9._-]{3,80}$/.test(m)?m:"gemini-2.5-flash-image"}
+function geminiPublicBase62(){const b=String(process.env.GLIMMER_PUBLIC_BASE_URL
+  ||process.env.RENDER_EXTERNAL_URL||"https://glimmer-erp.onrender.com").trim().replace(/\/+$/,"");
+  return /^https:\/\/[^/]+$/.test(b)?b:"https://glimmer-erp.onrender.com"}
+const geminiWorkerInFlight62=new Set();let geminiWorkerNoKeyLogged62=false;
+async function geminiFetchSource62(url){
+  const u=new URL(url);if(u.protocol!=="https:")throw new Error("源图须 https");
+  if(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[)/i.test(u.hostname))
+    throw new Error("源图主机不允许内网地址");
+  let cur62=url,r=null;
+  for(let hop62=0;hop62<4;hop62++){const u62=new URL(cur62);
+    if(u62.protocol!=="https:"||/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[)/i.test(u62.hostname))
+      throw new Error("源图重定向到不允许地址");
+    r=await fetch(cur62,{signal:AbortSignal.timeout(30000),redirect:"manual"});
+    if(r.status>=300&&r.status<400){const loc62=r.headers.get("location");
+      if(!loc62)throw new Error("源图重定向缺 Location");
+      cur62=new URL(loc62,cur62).href;continue}
+    break}
+  if(!r||!r.ok)throw new Error("源图拉取 "+(r&&r.status));
+  const buf=Buffer.from(await r.arrayBuffer());
+  if(!buf.length||buf.length>8000000)throw new Error("源图大小异常");
+  const ct=String(r.headers.get("content-type")||"").split(";")[0].trim();
+  const mime=["image/png","image/jpeg","image/webp"].includes(ct)?ct:"image/jpeg";
+  return{mimeType:mime,data:buf.toString("base64")}}
+async function geminiCall62(parts,jsonMode){
+  const model=jsonMode?"gemini-2.5-flash":geminiImageModel62();
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
+    +encodeURIComponent(model)+":generateContent",{method:"POST",
+    headers:{"Content-Type":"application/json","x-goog-api-key":geminiImageKey62()},
+    signal:AbortSignal.timeout(180000),
+    body:JSON.stringify({contents:[{parts}],
+      generationConfig:jsonMode?{responseMimeType:"application/json"}
+        :{responseModalities:["IMAGE"]}})});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error("Gemini 返回 "+r.status+": "
+    +String(j&&j.error&&j.error.message||"").slice(0,200));
+  const out=(j&&j.candidates&&j.candidates[0]&&j.candidates[0].content
+    &&j.candidates[0].content.parts)||[];
+  return out}
+async function runGeminiSampleTask62(task){
+  const taskId=task.taskId,owner=task.owner;
+  if(!owner||geminiWorkerInFlight62.has(taskId))return;
+  if(!geminiImageConfigured62()){
+    if(!geminiWorkerNoKeyLogged62){geminiWorkerNoKeyLogged62=true;
+      console.error("[glimmer] gemini-worker 未配置 GLIMMER_GEMINI_API_KEY，样张任务留 queued 待领取/填 key，不假生成")}
+    return}
+  geminiWorkerInFlight62.add(taskId);
+  try{
+    const started=imageQueue.startGenerating(taskId,owner);
+    if(!started||!started.ok)return;
+    const payload=task.payload||{};
+    const srcUrls=(payload.referenceImages&&payload.referenceImages.length
+      ?payload.referenceImages:payload.sourceImages||[]).slice(0,6);
+    if(!srcUrls.length)throw new Error("任务缺源图，禁止凭标题生图");
+    const srcParts=[];
+    for(const u of srcUrls)srcParts.push({inlineData:await geminiFetchSource62(u)});
+    const prompt=String(payload.compiledPrompt||payload.prompt
+      ||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量完全一致，生成俄罗斯电商主图样张").slice(0,6000);
+    const parts=await geminiCall62([{text:prompt},...srcParts],false);
+    const img=parts.map(x=>x.inlineData||x.inline_data).find(x=>x&&x.data);
+    if(!img)throw new Error("Gemini 未返回图片");
+    const mime=["image/png","image/jpeg","image/webp"].includes(img.mimeType||img.mime_type)
+      ?(img.mimeType||img.mime_type):"image/png";
+    const buf=Buffer.from(img.data,"base64");
+    if(!buf.length||buf.length>4500000)throw new Error("生成图大小异常 "+buf.length);
+    const hash=crypto.createHash("sha256").update(buf).digest("hex");
+    await withAuthLock(async()=>{const ops=normalizeListingOps(await store.getListingOps());
+      ops.sampleBlobs62={...(ops.sampleBlobs62||{}),
+        [hash]:{mime,b64:buf.toString("base64"),itemId:String(task.itemId||""),
+          taskId,at:new Date().toISOString()}};
+      const keys=Object.keys(ops.sampleBlobs62);
+      for(const k of keys.slice(0,Math.max(0,keys.length-50)))delete ops.sampleBlobs62[k];
+      await store.putListingOps(ops)});
+    const ext=mime==="image/jpeg"?"jpg":mime==="image/webp"?"webp":"png";
+    const sampleUrl=geminiPublicBase62()+"/samples/"+hash+"."+ext;
+    /* 二次视觉并排核对：源图+样张，逐维 matched 如实报 */
+    let fidelity=null;
+    try{const checkParts=[{text:"Compare the generated sample (last image) against the source product images (all previous). "
+      +"Reply JSON only: {\"shape\":{\"matched\":bool},\"color\":{\"matched\":bool},"
+      +"\"accessoryCount\":{\"matched\":bool},\"targetPattern\":{\"matched\":bool}}. "
+      +"matched=false if that aspect differs from the source product."},
+      ...srcParts,{inlineData:{mimeType:mime,data:buf.toString("base64")}}];
+      const cp=await geminiCall62(checkParts,true);
+      const txt=cp.map(x=>x.text||"").join("");
+      const parsed=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1));
+      const dims={};let allBool=true;
+      for(const d of REQUIRED_FIDELITY_DIMENSIONS){
+        const m=parsed&&parsed[d]&&parsed[d].matched;
+        if(typeof m!=="boolean")allBool=false;
+        dims[d]={matched:m===true,expected:"与源图一致",actual:m===true?"与源图一致":"与源图不一致"}}
+      if(allBool)fidelity={comparedSourceImages:payload.sourceImages||srcUrls,dimensions:dims};
+    }catch(e){console.error("[glimmer] gemini fidelity 核对失败",String(e&&e.message||e).slice(0,200))}
+    if(!fidelity)throw new Error("样张已生成但 fidelity 视觉核对未完成，未呈交："+sampleUrl);
+    const mr=imageQueue.markSampleReady(taskId,{sampleUrl,sampleContentHash:hash,
+      hashVerifiedByServer54:true,fidelityCheck:fidelity,
+      note:"gemini-worker 生成，fidelity 为 Gemini 视觉并排核对（selfAsserted）"},owner);
+    if(!mr||!mr.ok)throw new Error("markSampleReady 失败: "+String(mr&&mr.code||"")
+      +" "+String(mr&&mr.message||"").slice(0,200));
+    const item=await store.get(task.itemId);
+    if(item){const prev=item.imageState&&typeof item.imageState==="object"?item.imageState:{};
+      if(prev.sampleTaskId&&prev.sampleTaskId!==taskId)
+        throw new Error("imageState 已被新任务接管，旧任务样张不覆盖");
+      await store.patch(task.itemId,{imageState:{...prev,sampleApproved:false,
+        status:"sample_ready",sampleUrl,sampleContentHash:hash,sampleTaskId:taskId,
+        oralApproval:null}})}
+    console.log("[glimmer] gemini-worker 样张就绪",taskId,sampleUrl);
+  }catch(e){
+    console.error("[glimmer] gemini-worker 失败",taskId,String(e&&e.message||e).slice(0,300));
+    try{imageQueue.failTask(taskId,{reason:String(e&&e.message||e).slice(0,300)},owner)}catch(_e){}
+    const item=await store.get(task.itemId).catch(()=>null);
+    if(item){const prev=item.imageState&&typeof item.imageState==="object"?item.imageState:{};
+      if((prev.status==="queued"||prev.status==="generating")
+        &&(!prev.sampleTaskId||prev.sampleTaskId===taskId))
+        await store.patch(task.itemId,{imageState:{...prev,status:"failed",
+          sampleError:String(e&&e.message||e).slice(0,300)}}).catch(()=>{})}
+  }finally{geminiWorkerInFlight62.delete(taskId)}}
+let geminiRecoverAt62=0;
+async function recoverQueuedSamples62(){
+  /* 重启后内存队列丢失：imageState queued/generating 且无活任务的件重建任务，
+     防 Airtag 类存量 queued 永久卡死；无 key 时不重建不计费 */
+  if(!geminiImageConfigured62()||Date.now()-geminiRecoverAt62<60000)return;
+  geminiRecoverAt62=Date.now();
+  const items=await store.list().catch(()=>[]);
+  for(const item of Array.isArray(items)?items:[]){
+    const st=item&&item.imageState;
+    if(!item||!item.owner||!st||!["queued","generating"].includes(st.status))continue;
+    const live=listUserImageTasks(item.owner,{itemId:item.id})
+      .some(t=>["queued","generating","sample_ready","approved"].includes(t.status));
+    if(live)continue;
+    if(Number(st.recoverCount62||0)>=2)continue; /* 恢复上限2次防失败回写再失败时重复计费 */
+    const srcCheck=normalizeSourceImages(collectItemSourceImages(item));
+    if(!srcCheck.ok)continue;
+    const shot=item.imagePlan&&Array.isArray(item.imagePlan.shots)&&item.imagePlan.shots[0];
+    const r=imageQueue.enqueue({itemId:item.id,owner:item.owner,provider:"gemini",
+      generationMode:GENERATION_MODE_IMG2IMG,sourceImages:srcCheck.sourceImages,
+      referenceImages:srcCheck.sourceImages.slice(0,6),
+      prompt:(shot&&shot.prompt)||"以采集源图为唯一产品参考，保持产品形状/颜色/配件数量完全一致，生成俄罗斯电商主图样张",
+      shotKind:(shot&&shot.kind)||"main",autoEnqueued:true,recovered62:true},
+      {userId:item.owner});
+    if(r&&r.ok){imageJobOwners.set(r.task.taskId,item.owner);
+      persistImageJobOwner(r.task.taskId,item.owner);
+      await store.patch(item.id,{imageState:{...st,status:"queued",
+        recoverCount62:Number(st.recoverCount62||0)+1,
+        sampleTaskId:r.task.taskId}}).catch(()=>{});
+      console.log("[glimmer] gemini-worker 重启恢复样张任务",item.id,r.task.taskId)}}}
+function kickGeminiWorker62(){
+  recoverQueuedSamples62().catch(()=>{});
+  try{for(const t of imageQueue.listTasks({status:"queued"}))
+    if(t.provider==="gemini")runGeminiSampleTask62(t).catch(()=>{})}catch(_e){}}
+const geminiWorkerTimer62=setInterval(kickGeminiWorker62,30000);
+if(geminiWorkerTimer62.unref)geminiWorkerTimer62.unref();
+
 /* sample-auto：autoChain 策划有效后自动入队样张生成（企鹅无感：用户只批样张）。
    幂等：已有 queued/generating/sample_ready/approved 任务或待批/已批样张不重复入队、
    不撤销批准；无源图/stale 明示 blocked 不凭标题生图；provider=gemini（微光通道）。 */
@@ -40725,7 +40902,7 @@ async function autoEnqueueSampleInner(item,chain,owner){
     autoEnqueued:true,autoChainSample:true},{userId:owner});
   if(!r||!r.ok)return{status:"blocked",code:(r&&r.code)||"ENQUEUE_FAILED",
     message:(r&&r.message)||"自动入队失败"};
-  imageJobOwners.set(r.task.taskId,owner);await persistImageJobOwner(r.task.taskId,owner);
+  imageJobOwners.set(r.task.taskId,owner);await persistImageJobOwner(r.task.taskId,owner);kickGeminiWorker62();
   const freshItem=await store.get(item.id).catch(()=>null);
   const freshSt=freshItem&&freshItem.imageState&&typeof freshItem.imageState==="object"&&!Array.isArray(freshItem.imageState)?freshItem.imageState:st;
   if(freshSt.sampleApproved===true||freshSt.status==="approved"||freshSt.status==="sample_ready"){
@@ -40737,7 +40914,7 @@ async function autoEnqueueSampleInner(item,chain,owner){
   catch(e){return{status:"queued_unpersisted",code:"IMAGE_STATE_PERSIST_FAILED",taskId:r.task.taskId,
     message:"样张任务已入队但 imageState 落盘失败，请核对："+String(e&&e.message||e).slice(0,160)}}
   return{status:"queued",code:"QUEUED",taskId:r.task.taskId,taskStatus:"queued",
-    message:"样张生成已自动入队，生成后用户只批样张"};
+    message:geminiImageConfigured62()?"样张生成已自动入队，生成后用户只批样张":"样张已入队但服务端未配置 GLIMMER_GEMINI_API_KEY，须填 key 或助手领取外部生图，不假生成",geminiImageConfigured:geminiImageConfigured62(),nextStep:geminiImageConfigured62()?"await_sample_then_user_approve":"pickup_sample_task_generate_then_user_approve"};
 }
 
 const imageJobOwners=new Map(); /* imageJobOwners 落盘 store.putListingOps，重启 restoreImageJobOwners */
