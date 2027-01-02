@@ -25525,11 +25525,22 @@ function buildImagePlanPrompt(plan,colors){
   const ins=planOk?pureField(plan,"instruction"):undefined;
   const dlRaw=dl===UNREADABLE||!dl?null:pureStr(dl);
   const insRaw=ins===UNREADABLE||!ins?null:pureStr(ins);
-  const dlS=sanitizeImageInstruction(dlRaw||"");
-  const insS=sanitizeImageInstruction(insRaw||"");
+  const stripBadge62=t=>String(t||"").replace(/«[^»]*(?:новинка|лучший|весна|подарок)[^»]*»/gi,"（徽章文字后期贴入，画面中禁止出现）").replace(/(?:НОВИНКА|Новинка)\s*2027[^\n，。；]*/g,"（徽章文字后期贴入）").replace(/Лучший обучающий подарок\s*2027/gi,"（徽章文字后期贴入）");
+  const dlS=sanitizeImageInstruction(stripBadge62(dlRaw||""));
+  const insS=sanitizeImageInstruction(stripBadge62(insRaw||""));
   const blocked42=dlS.blocked+insS.blocked;
+  const colorList62=[...new Set((Array.isArray(colors)?colors:[]).map(c=>String(c).trim()).filter(Boolean))];
   return "【微光ERP默认生图规则·所有用户直接生效·不可关闭】\n"+
-    imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r).join("\n")+
+    imageRulesForColors(colors).map((r,i)=>(i+1)+") "+r
+      /* dual-sample: 徽章/Logo 原文不进生图提示词，防 AI 重绘拼错；
+         只出干净底稿，徽章右上/Logo右下后期原图贴入 */
+      .replace(/«[^»]*(?:новинка|лучший|весна|подарок)[^»]*»/gi,"（徽章文字后期贴入，画面中禁止出现）")
+      .replace(/(?:НОВИНКА|Новинка)\s*2027[^\n，。；]*/g,"（徽章文字后期贴入）")
+      .replace(/Лучший обучающий подарок\s*2027/gi,"（徽章文字后期贴入）")
+      .replace(/2027春季新款徽章/g,"类目徽章")).join("\n")+
+    "\n【干净底稿·严禁重绘】画面中禁止出现任何徽章、店铺Logo、品牌字、水印及俄文徽章文字，禁止 AI 自绘/仿写 Logo 与徽章（拼写必错）；右上角与右下角留干净空白，后期用原图贴入徽章与透明底 Logo。"+
+    (colorList62.length>1?"\n【多色样张·缺一不可】本次上架颜色共 "+colorList62.length+" 种："+colorList62.join("、")
+      +"。样张画面必须同时完整呈现全部颜色的商品（并排陈列、每色一件、大小一致），禁止只画其中一色、禁止漏色、禁止把两色拼成一件渐变/拼色商品。":"")+
     (dlS.text?"\n原商品设计语言（按原图读懂后填写）："+dlS.text:"")+
     (insS.text?"\n口头指令（与默认规则冲突时以默认规则为准）："+insS.text:"")+
     (blocked42?"\n冲突口头指令已拦截未进提示词："+blocked42
@@ -39503,7 +39514,15 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
     ...(Array.isArray(input.colors)?input.colors:[]),
     ...(Array.isArray(rawPlan.selectedColors)?rawPlan.selectedColors:[]),
     ...(Array.isArray(rawPlan.colors)?rawPlan.colors:[]),
-    ...(input.specSelection&&Array.isArray(input.specSelection.colors)?input.specSelection.colors:[])
+    ...(input.specSelection&&Array.isArray(input.specSelection.colors)?input.specSelection.colors:[]),
+    /* dual-sample: specSelection 实形 axes{颜色:[...]}+selectedSkuIds，
+       旧只读 .colors 恒空，双色不进样张提示词只出首色 */
+    ...(input.specSelection&&input.specSelection.axes&&typeof input.specSelection.axes==="object"
+      ?Object.entries(input.specSelection.axes).filter(([k])=>/颜色|color|цвет/i.test(k)).flatMap(([,v])=>Array.isArray(v)?v:[]):[]),
+    ...(input.specSelection&&Array.isArray(input.specSelection.selectedSkuIds)&&Array.isArray(input.skus)
+      ?input.skus.filter(x=>x&&input.specSelection.selectedSkuIds.map(String).includes(String(x.skuId||x.id||"")))
+        .filter(x=>/颜色|color|цвет/i.test(String(x.specName||"").split("/")[0]))
+        .map(x=>String(x.specValue||"").split("/")[0].trim()).filter(Boolean):[])
   ];
   const selectedColors=[...new Set(rawColors.filter(c=>typeof c==="string"||typeof c==="number").map(c=>String(c).trim()).filter(Boolean))];
   const blockers=[];
@@ -39533,6 +39552,12 @@ function buildDesktopImageJobPacket_raw(itemOrPlan,opts){
       referenceImages.push({index:referenceImages.length+1,role,url:cleaned});
     }
   };
+  /* dual-sample: 已选规格图优先入参考（双色各至少一张），防通用图占满6张截掉白款 */
+  if(Array.isArray(input.skus)&&input.specSelection&&Array.isArray(input.specSelection.selectedSkuIds))
+    {const sel62=input.skus.filter(x=>x&&input.specSelection.selectedSkuIds.map(String).includes(String(x.skuId||x.id||""))&&x.image);
+     const byColor62=new Map();for(const x of sel62){const k=String(x.specValue||"").split("/")[0].trim();if(!byColor62.has(k))byColor62.set(k,[]);byColor62.get(k).push(x.image)}
+     const rr62=[];let more62=true;while(more62){more62=false;for(const v of byColor62.values())if(v.length){rr62.push(v.shift());more62=true}}
+     collectRefs(rr62,"source");}
   collectRefs(input.sourceImages,"source");
   collectRefs(options.sourceImages,"source");
   collectRefs(input.images,"original");
