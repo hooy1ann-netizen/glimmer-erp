@@ -39202,14 +39202,14 @@ function collectItemSourceImages(item,opts){
   const out=[];
   const seen=new Set();
   const pushList=(list)=>{
-    if(!Array.isArray(list))return;
+    if(!Array.isArray(list)||out.length>=8)return; /* sample-source2: 全局上限，防多组各8合计>8被normalize判INVALID */
     for(const entry of list){
       const rawUrl=typeof entry==="string"?entry:(entry&&typeof entry==="object"&&!Array.isArray(entry)?(entry.url||entry.src||entry.image||""):"");
       /* sample-source: 1688采集图常为 http:// 或 // 协议相对，CDN支持https，升级后入策划；此前被cleanHttpsUrl全剔致INVALID_SOURCE_IMAGES */
       let u=String(rawUrl||"").trim();
       if(u.startsWith("//"))u="https:"+u; else if(/^http:\/\//i.test(u))u="https://"+u.slice(7);
-      const cleaned=cleanHttpsUrl(u);
-      if(cleaned&&!/^https:\/\/(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\])/i.test(cleaned)&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=8)return;}
+      let cleaned="";try{const pu=new URL(u);if(pu.protocol==="https:"&&!pu.username&&!pu.password&&pu.hostname.includes(".")&&!/^(?:localhost|0\.|127\.|10\.|192\.168\.|169\.254\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(?:1[6-9]|2\d|3[01])\.|\[(?:::1?\]|::ffff:|f[cd]|fe[89ab]))/i.test(pu.hostname))cleaned=cleanHttpsUrl(u)}catch(_e){}
+      if(cleaned&&!seen.has(cleaned)){seen.add(cleaned);out.push(cleaned);if(out.length>=8)return;}
     }
   };
   pushList(input.sourceImages);
@@ -47674,6 +47674,8 @@ function extractUrlFromImageEntry(entry) {
     if (typeof u === 'string') return u;
     const s = getOwnEnumerable(entry, 'src');
     if (typeof s === 'string') return s;
+    const im = getOwnEnumerable(entry, 'image');
+    if (typeof im === 'string') return im;
   }
   return '';
 }
@@ -47698,7 +47700,8 @@ function normalizeSourceImages(rawSourceImages, maxLimit = MAX_REFERENCE_IMAGES)
   const errors = [];
   const clean = [];
   for (let i = 0; i < rawSourceImages.length; i++) {
-    const rawUrl = extractUrlFromImageEntry(rawSourceImages[i]);
+    let rawUrl = String(extractUrlFromImageEntry(rawSourceImages[i])||'').trim();
+    if(rawUrl.startsWith('//'))rawUrl='https:'+rawUrl; else if(/^http:\/\//i.test(rawUrl))rawUrl='https://'+rawUrl.slice(7);
     const url = cleanHttpsUrl(rawUrl);
     if (!url) {
       errors.push(`sourceImages[${i}] 须为有效公网 https 采集源图链接`);
