@@ -41163,9 +41163,35 @@ function sampleErrorSummary62(raw){
   const statusRaw=own62("status");
   const status=typeof statusRaw==="string"?statusRaw.trim().toLowerCase().slice(0,40)||null:null;
   const taskRaw=own62("sampleTaskId"),urlRaw=own62("sampleUrl");
+  const https62=v=>typeof v==="string"&&/^https:\/\/[^\s\u0000-\u001f\u007f]+$/.test(v)?safeSlice62(v,500):null;
+  const hashRaw=own62("sampleContentHash");
+  const driveRaw=own62("driveFileId"),cleanRaw=own62("cleanMasterDriveId");
+  const id62=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{10,128}$/.test(v.trim())?v.trim():null;
+  const srcRaw=own62("sourceImages");
+  const fidRaw=own62("lastFidelityCheck")||own62("fidelityCheck");
+  let fid62=null;
+  if(fidRaw&&typeof fidRaw==="object"&&!Array.isArray(fidRaw)){
+    try{fid62=JSON.parse(JSON.stringify(fidRaw));
+      if(fid62&&typeof fid62==="object"){
+        for(const k62 of Object.keys(fid62))
+          if(!["dimensions","comparedSourceImages","passed","status","selfAsserted","fidelitySelfAsserted","note","checkedAt","mismatches","regenDirective"].includes(k62))delete fid62[k62];
+        if(Array.isArray(fid62.comparedSourceImages))
+          fid62.comparedSourceImages=fid62.comparedSourceImages.map(https62).filter(Boolean).slice(0,100);
+        if(typeof fid62.note==="string")fid62.note=safeSlice62(redactSampleError62(fid62.note),500);
+      }}catch(_e){fid62=null}}
+  const verRaw=own62("sampleHashVerification");
   const out={status,
     sampleTaskId:typeof taskRaw==="string"?safeSlice62(redactSampleError62(taskRaw),80):null,
-    sampleUrl:typeof urlRaw==="string"&&/^https:\/\/[^\s\u0000-\u001f\u007f]+$/.test(urlRaw)?safeSlice62(urlRaw,500):null,
+    sampleUrl:https62(urlRaw),
+    driveFileId:id62(driveRaw),
+    sampleContentHash:typeof hashRaw==="string"&&/^[0-9a-fA-F]{64}$/.test(hashRaw.trim())?hashRaw.trim().toLowerCase():"",
+    /* approve-echo 三元组回显：MCP 批/驳须带 expected* 全校验，
+       此前摘要不回显致聊天批图无从带参（只能去 ERP 点） */
+    cleanMasterDriveId:id62(cleanRaw),
+    sourceImages:Array.isArray(srcRaw)?srcRaw.map(https62).filter(Boolean).slice(0,100):[],
+    lastFidelityCheck:fid62,
+    sampleHashVerification:["server-byte-verified","presenter-asserted-unverified"].includes(verRaw)?verRaw:(own62("sampleHashVerifiedByServer")===true?"server-byte-verified":"presenter-asserted-unverified"),
+    batchStatus:typeof own62("batchStatus")==="string"?safeSlice62(own62("batchStatus"),40):null,
     sampleApproved:own62("sampleApproved")===true};
   const errRaw=own62("sampleError");
   if(status==="failed"&&typeof errRaw==="string"&&errRaw.trim()){
@@ -41333,6 +41359,18 @@ async function runGeminiSampleTask62(task){
         console.log("[glimmer] gemini-worker 样张就绪但件级已被接管，未覆盖 imageState",taskId,sampleUrl);
       }else await store.patch(task.itemId,{imageState:{...prev,sampleApproved:false,
         status:"sample_ready",sampleUrl,sampleContentHash:hash,sampleTaskId:taskId,
+        /* approve-echo worker 落三元组（与 HTTP sample-ready 同口径），
+           否则 MCP approve 三元组核对恒失败、摘要回显为空 */
+        driveFileId:(mr.task&&mr.task.sample&&mr.task.sample.driveFileId)||null,
+        cleanMasterDriveId:(mr.task&&mr.task.sample&&mr.task.sample.cleanMasterDriveId)||null,
+        lastFidelityCheck:(mr.task&&mr.task.lastFidelityCheck)||fidelity||null,
+        fidelityCheck:(mr.task&&mr.task.lastFidelityCheck)||fidelity||null,
+        sampleHashVerifiedByServer:true,
+        sampleHashVerification:(mr.task&&mr.task.sample&&mr.task.sample.hashVerification)||"server-byte-verified",
+        ...(Array.isArray(mr.task&&mr.task.sourceImages)&&mr.task.sourceImages.length
+          ?{sourceImages:mr.task.sourceImages}
+          :(Array.isArray(payload.sourceImages)&&payload.sourceImages.length
+            ?{sourceImages:payload.sourceImages}:{})),
         oralApproval:null}})}
     console.log("[glimmer] gemini-worker 样张就绪",taskId,sampleUrl);
   }catch(e){
@@ -55020,6 +55058,19 @@ function validateImageSubmissionGates(imageState, selectedSkus, allSkus) {
 
   const cleanMasterSaved = state.cleanMasterSaved === true;
   if (!cleanMasterSaved) reasons.push('未保留无 Logo 无徽章干净底稿（cleanMasterSaved !== true）');
+  /* approve-echo 提交门禁三元组：已批样张身份须完整可核（源图全集+
+     fidelity+哈希+验证等级），缺任一不放行，防绕过批图指纹提交 */
+  if (sampleApproved) {
+    if (!Array.isArray(state.sourceImages) || !state.sourceImages.length)
+      reasons.push('样张三元组缺失：sourceImages 源图全集为空，须重新呈交批图');
+    if (!isPlainObject(state.lastFidelityCheck || state.fidelityCheck))
+      reasons.push('样张三元组缺失：lastFidelityCheck 为空，须重新呈交批图');
+    if (!/^[0-9a-f]{64}$/.test(String(state.sampleContentHash || '').toLowerCase()))
+      reasons.push('样张三元组缺失：sampleContentHash 非 64 位 sha256，须重新呈交批图');
+    if (!['server-byte-verified', 'presenter-asserted-unverified'].includes(state.sampleHashVerification)
+        && state.sampleHashVerifiedByServer !== true)
+      reasons.push('样张三元组缺失：sampleHashVerification 验证等级未明示，须重新呈交批图');
+  }
 
   const seen = new Set();
   const validImages = [];
