@@ -459,7 +459,7 @@ button,a,input,select,textarea,label,.cap,.side .sub,.side .solo,.chat-tab,.chat
 /* ui-penguin 采集箱1:1企鹅紧凑列表 */
 .tablewrap{overflow-x:hidden}
 table.inbox-table{min-width:0;width:100%;table-layout:fixed}
-table.inbox-table col.col-check{width:36px}table.inbox-table col.col-goods{width:44%}
+table.inbox-table col.col-goods{width:44%}
 table.inbox-table col.col-price{width:15%}table.inbox-table col.col-src{width:16%}
 table.inbox-table col.col-time{width:11%}table.inbox-table col.col-ops{width:11%}
 table.inbox-table thead th{padding:8px 10px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3467,8 +3467,8 @@ function render(items){
  var totalPages=Math.max(1,Math.ceil(rows.length/inboxPageSize));
  if(inboxPage>totalPages)inboxPage=totalPages;if(inboxPage<1)inboxPage=1;
  var pageRows=rows.slice((inboxPage-1)*inboxPageSize,inboxPage*inboxPageSize);
- box.innerHTML=dedupeNoticeHtml()+tableNoticeHtml()+'<table class="inbox-table"><caption class="sr-only">采集箱商品列表（只读展示）</caption><colgroup><col class="col-check"><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
- '<th scope="col"><input type="checkbox" aria-label="全选本页" disabled></th><th scope="col">商品信息</th><th scope="col">采集价 / SKU</th><th scope="col">货源与备注</th><th scope="col">采集时间</th><th scope="col">操作</th></tr></thead><tbody>'+
+ box.innerHTML=dedupeNoticeHtml()+tableNoticeHtml()+'<table class="inbox-table"><caption class="sr-only">采集箱商品列表（只读展示）</caption><colgroup><col class="col-goods"><col class="col-price"><col class="col-src"><col class="col-time"><col class="col-ops"></colgroup><thead><tr>'+
+ '<th scope="col">商品信息</th><th scope="col">采集价 / SKU</th><th scope="col">货源与备注</th><th scope="col">采集时间</th><th scope="col">操作</th></tr></thead><tbody>'+
  pageRows.map(function(it,idx){
   // 采集箱图必须是原商品主图：过滤头像/Logo/图标旧数据，商品图路径优先，加载失败依次换下一张
   var cands=[];
@@ -3488,7 +3488,6 @@ function render(items){
   var warnN=inboxWarnCount(it),priceSum=inboxPricingSummary(it);
   var detailId="inbox-detail-"+idx;
   return '<tr>'+
-  '<td><input type="checkbox" aria-label="选择商品" disabled></td>'+
   '<td><div class="goods">'+img+'<div><div class="gtitle" title="'+esc(dispTitle)+'">'+esc(dispTitle)+'</div>'+
   '<span class="badge" title="口头上架说采集箱第几个即指此序号">第 '+(Number(it.inboxIndex)>0?Number(it.inboxIndex):(allItems.indexOf(it)+1))+' 件</span> '+
   '<span class="badge"><i></i>'+esc(platformLabel(it.platform))+'</span>'+
@@ -3508,7 +3507,7 @@ function render(items){
   '<td class="ops"><div class="inbox-ops"><button type="button" class="ghost inbox-detail-btn" data-detail="'+detailId+'" aria-expanded="false">详情</button>'+
   '<button type="button" class="ghost inbox-delete-btn" data-id="'+esc(it.id)+'" data-title="'+esc(dispTitle.slice(0,80))+'">删除</button>'+
   '<a href="'+esc(safeUrl(it.url||it.canonicalUrl))+'" target="_blank" rel="noreferrer">货源页 ↗</a></div></td></tr>'+
-  '<tr class="inbox-detail" id="'+detailId+'" hidden><td colspan="6"><div class="inbox-detail-grid">'+
+  '<tr class="inbox-detail" id="'+detailId+'" hidden><td colspan="5"><div class="inbox-detail-grid">'+
   '<div>'+specInfo(it)+(_pb?'<div>'+_pb+'</div>':'')+(imagePlanBadge(it)?'<div>'+imagePlanBadge(it)+'</div>':'')+
   (meta?'<div><span class="lab">素材</span>'+esc(meta)+'</div>':'')+'</div>'+
   '<div class="ops">'+autoChainSummaryHtml(it)+'</div>'+
