@@ -36915,7 +36915,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
       if(it.listingDraft&&typeof it.listingDraft==="object"&&!Array.isArray(it.listingDraft))patch.listingDraft={...it.listingDraft,images:r.images};
       refreshListingDraft(it,patch,Boolean(it.listingDraft));
       const saved=await store.patch(id,patch);
-      return send(res,200,{...r,item:publicInboxItem(saved)});}
+      return send(res,200,{...r,item:collectReceiptItem62(saved,info.username)});}
     if(ms[2]==="listing-attributes"){
       const d=it.listingDraft||{};
       if(!/^\d+$/.test(String(d.categoryId||"")))return send(res,422,{ok:false,message:"草稿未选类目，先在类目搜索里选叶子类目（自动带 categoryId+typeId）再拉属性"});
@@ -36948,7 +36948,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
           delete _draftRaw.systemStampV2;}}
       const draft=cleanListingDraft(_draftRaw,it);
       const saved=await store.patch(id,{listingDraft:draft});
-      return send(res,200,{ok:true,item:publicInboxItem(saved),missingRequired:merged.missingRequired,
+      return send(res,200,{ok:true,item:collectReceiptItem62(saved,info.username),missingRequired:merged.missingRequired,
         ...(merged.inputUnreadable?{inputUnreadable:true}:{}),
         message:merged.inputUnreadable?"类目属性 schema 含不可读条目，必填是否齐全无法确认，请重试拉属性":(merged.missingRequired.length?"类目必填属性还缺 "+merged.missingRequired.length+" 项："+merged.missingRequired.map(a=>a.name||a.id).join("、"):"类目必填属性已齐")});
     }
@@ -37129,7 +37129,7 @@ const server=http.createServer({connectionsCheckingInterval:Math.max(500,Math.mi
         else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
         try{await store.patch(r.item.id,{autoChain:chain})}catch(_e){}}}catch(_e){sampleAuto={status:"blocked",code:"AUTO_ENQUEUE_ERROR",message:"样张自动入队异常，商品已入库"}} 
     const ownTotal=(await store.list()).filter(x=>x&&x.owner===info.username).length;
-    if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,conflict:r.conflict||"duplicate",code:r.code||r.conflict||"duplicate",itemId:r.item.id,total:ownTotal,item:publicInboxItem(saved),threeNumbers:saved.threeNumbers||r.item.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",sampleStatus:chain?chain.sampleStatus:"no_plan",nextStep:chain?chain.nextStep:"retry_plan",sampleAuto:(typeof sampleAuto!=="undefined"?sampleAuto:(chain?chain.sampleAuto||null:null)),...(r.conflict?{conflict:r.conflict,code:r.code||r.conflict}:{}),...(chainWarning?{chainWarning}:{}),pluginWarning,message:r.conflict?"同 id 不同链接冲突（duplicate_id），未新建双件，请核对采集箱已有件":r.updated?"已在采集箱，已用新采集更新规格明细等数据":"已在采集箱，本次采集无新数据"});
+    if(r.duplicate)return send(res,409,{ok:false,status:"duplicate",updated:r.updated,conflict:r.conflict||"duplicate",code:r.code||r.conflict||"duplicate",itemId:r.item.id,total:ownTotal,item:collectReceiptItem62(saved,info.username),threeNumbers:saved.threeNumbers||r.item.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",sampleStatus:chain?chain.sampleStatus:"no_plan",nextStep:chain?chain.nextStep:"retry_plan",sampleAuto:(typeof sampleAuto!=="undefined"?sampleAuto:(chain?chain.sampleAuto||null:null)),...(r.conflict?{conflict:r.conflict,code:r.code||r.conflict}:{}),...(chainWarning?{chainWarning}:{}),pluginWarning,message:r.conflict?"同 id 不同链接冲突（duplicate_id），未新建双件，请核对采集箱已有件":r.updated?"已在采集箱，已用新采集更新规格明细等数据":"已在采集箱，本次采集无新数据"});
     return send(res,201,{ok:true,status:"created",itemId:r.item.id,total:ownTotal,item:publicInboxItem(saved),threeNumbers:saved.threeNumbers||r.item.threeNumbers||null,autoChain:chain,userActionRequired:"sample_approval_only",sampleStatus:chain?chain.sampleStatus:"no_plan",nextStep:chain?chain.nextStep:"retry_plan",sampleAuto:(typeof sampleAuto!=="undefined"?sampleAuto:(chain?chain.sampleAuto||null:null)),...(chainWarning?{chainWarning}:{}),pluginWarning,message:"已直达微光 ERP 采集箱"+(chain?"，"+chain.summary:(chainWarning?"（"+chainWarning+"）":""))})}
   const mac=p.match(/^\/api\/v1\/inbox\/([^/]+)\/auto-chain$/);
   if(mac&&req.method==="POST"){
@@ -40369,6 +40369,7 @@ function findListingRecordForPoll(records,store,taskId){
 function cleanListingRecord(...a){try{return cleanListingRecord_raw(...a)}catch(_e){return null}}
 function cleanListingSubmission(...a){try{return cleanListingSubmission_raw(...a)}catch(_e){try{return cleanListingSubmission_raw(null,...a.slice(1))}catch(_e2){return cleanListingSubmission_raw({})}}}
 function publicInboxItem(...a){try{return publicInboxItem_raw(...a)}catch(_e){return{}}}
+function collectReceiptItem62(item,username){const o=publicInboxItem(item);try{if(o&&typeof o==="object"&&!Array.isArray(o)){const own=(item&&typeof item.owner==="string"&&item.owner)||username;if(own)o.owner=accountFpOf(own)}}catch(_e){}return o} /* collect201 回执 owner 邮箱 vs 插件绑定 acct_ 指纹误杀 unknown_response：回执 owner 统一 acct_ 指纹 */
 async function inboxListPayload(store,opts){
   const s=store&&typeof store==="object"?store:null;
   const safeCount=(method)=>Promise.resolve().then(()=>(s&&typeof s[method]==="function"?s[method]():NaN)).catch(()=>NaN);
