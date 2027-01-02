@@ -18908,8 +18908,13 @@ return pick88([...bound98(m88[1],m88[3],m88[2]),...bound98(m88[4],m88[6],m88[5])
    const knownColors50=["藏青色","藏青","灰色","紫色","橙色","棕色","咖啡色","粉色","绿色","白色","黑色","红色","蓝色","黄色","米白色","米色","金色","银色","杏色","驼色"];
    for(const kc of knownColors50){
      /* next53 B53-04 简称唯一映射到可选色时放行（蓝色->浅蓝色），粉色->粉红色不映射仍拦截 */
-     const aliasUnique53=["蓝色","白色","绿色","黑色","红色","黄色","灰色","紫色"].includes(kc)
-       &&colorVals50.filter(v=>v.includes(kc)&&/^[浅深奶亮暗]/.test(v)).length===1;
+     /* dual-spec 白色->米白色/蓝色->天蓝色等修饰前缀别名唯一映射；多候选歧义 fail-closed 不静默丢色/扩全色 */
+     const aliasCands62=["蓝色","白色","绿色","黑色","红色","黄色","灰色","紫色"].includes(kc)
+       ?colorVals50.filter(v=>v!==kc&&v.endsWith(kc)&&/^[浅深奶亮暗米乳天宝雾墨军]/.test(v)&&v.length===kc.length+1):[];
+     const aliasUnique53=aliasCands62.length===1;
+     if(specRawCn.includes(kc)&&!colorVals50.includes(kc)&&aliasCands62.length>1
+         &&!aliasCands62.some(v=>specRawCn.includes(v)))
+       return{error:"口头规格未命中：颜色「"+kc+"」对应多个可选规格（"+aliasCands62.join("、")+"），请说清具体颜色，未静默丢色或扩选全部颜色"};
      if(specRawCn.includes(kc)&&!aliasUnique53&&!colorVals50.some(v=>v===kc||v.includes(kc)||kc.includes(v)))
        return{error:"口头规格未命中：颜色「"+kc+"」不在该商品可选规格中（可选："+colorVals50.join("、")+"），未扩选全部颜色，请核对规格"}}}
   /* 否定/排除说法不能自动选补集：绝不能把「不要110」反选成只上110，明确拦截请改说只上需要的规格 */
@@ -18937,9 +18942,9 @@ return pick88([...bound98(m88[1],m88[3],m88[2]),...bound98(m88[4],m88[6],m88[5])
         ||(v.replace(/色$/,"").length>=2&&text.includes(v.replace(/色$/,""))));
       /* next53 B53-04 简称唯一映射：蓝色->浅蓝色/白色->奶白色/奶油白->奶白色 */
       for(const v of vals){if(hits.includes(v))continue;
-        const alias53=/^[浅深奶亮暗]/.test(v)?v.slice(1):"";
-        if(alias53&&text.includes(alias53)&&!vals.includes(alias53)
-            &&vals.filter(x=>x.slice(1)===alias53&&/^[浅深奶亮暗]/.test(x)).length===1)hits.push(v);
+        const alias53=/^[浅深奶亮暗米乳天宝雾墨军]/.test(v)?v.slice(1):"";
+        if(alias53&&["蓝色","白色","绿色","黑色","红色","黄色","灰色","紫色"].includes(alias53)&&text.includes(alias53)&&!vals.includes(alias53)
+            &&vals.filter(x=>x.slice(1)===alias53&&/^[浅深奶亮暗米乳天宝雾墨军]/.test(x)).length===1)hits.push(v);
         else if(/奶油白/.test(text)&&/^奶白/.test(v)
             &&vals.filter(x=>/^奶白/.test(x)).length===1)hits.push(v)}
       /* next45 双色明说：浅粉色和粉色110 中粉色有独立出现，不被最长匹配吞 */
@@ -19623,8 +19628,8 @@ return pick88([...bound98(m88[1],m88[3],m88[2]),...bound98(m88[4],m88[6],m88[5])
       const short=v.replace(/色$/,"");
       if(short.length>=2&&specRawCn.includes(short))return true;
       /* next53 B53-04 兜底同口径简称唯一映射 */
-      if(/^[浅深奶亮暗]/.test(v)&&specRawCn.includes(v.slice(1))&&!avail[axis].includes(v.slice(1))
-          &&avail[axis].filter(x=>x.slice(1)===v.slice(1)&&/^[浅深奶亮暗]/.test(x)).length===1)return true;
+      if(/^[浅深奶亮暗米乳天宝雾墨军]/.test(v)&&["蓝色","白色","绿色","黑色","红色","黄色","灰色","紫色"].includes(v.slice(1))&&specRawCn.includes(v.slice(1))&&!avail[axis].includes(v.slice(1))
+          &&avail[axis].filter(x=>x.slice(1)===v.slice(1)&&/^[浅深奶亮暗米乳天宝雾墨军]/.test(x)).length===1)return true;
       if(/奶油白/.test(specRawCn)&&/^奶白/.test(v)
           &&avail[axis].filter(x=>/^奶白/.test(x)).length===1)return true;
       /* next50 B-A5 连写简称含本色单字（粉绿110含粉） */
