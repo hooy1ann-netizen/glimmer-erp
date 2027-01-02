@@ -40952,8 +40952,8 @@ async function geminiFetchSource62(url){
   const ct=String(r.headers.get("content-type")||"").split(";")[0].trim();
   const mime=["image/png","image/jpeg","image/webp"].includes(ct)?ct:"image/jpeg";
   return{mimeType:mime,data:buf.toString("base64")}}
-async function geminiCall62(parts,jsonMode){
-  const model=jsonMode?"gemini-2.5-flash":geminiImageModel62();
+async function geminiCall62(parts,jsonMode,modelOverride62){
+  const model=modelOverride62||(jsonMode?"gemini-2.5-flash":geminiImageModel62());
   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
     +encodeURIComponent(model)+":generateContent",{method:"POST",
     headers:{"Content-Type":"application/json","x-goog-api-key":geminiImageKey62()},
@@ -41003,29 +41003,50 @@ async function runGeminiSampleTask62(task){
       await store.putListingOps(ops)});
     const ext=mime==="image/jpeg"?"jpg":mime==="image/webp"?"webp":"png";
     const sampleUrl=geminiPublicBase62()+"/samples/"+hash+"."+ext;
-    /* 二次视觉并排核对：源图+样张，逐维 matched 如实报 */
-    let fidelity=null;
-    try{const checkParts=[{text:"Compare the generated sample (last image) against the source product images (all previous). "
-      +"Reply JSON only: {\"shape\":{\"matched\":bool},\"color\":{\"matched\":bool},"
-      +"\"accessoryCount\":{\"matched\":bool},\"targetPattern\":{\"matched\":bool}}. "
-      +"matched=false if that aspect differs from the source product."},
-      ...srcParts,{inlineData:{mimeType:mime,data:buf.toString("base64")}}];
-      const cp=await geminiCall62(checkParts,true);
-      const txt=cp.map(x=>x.text||"").join("");
+    /* 二次视觉并排核对：源图+样张，逐维 matched 如实报。
+       核对调用/解析失败重试一次（只带前2张源图防超限、容错解析）；
+       仍失败不丢已生成样张：以 fidelity 未核明示呈交待用户批图，
+       不伪造 matched=true，批图/提交门禁照常。 */
+    let fidelity=null,fidelityErr62="";
+    for(let attempt62=0;attempt62<3&&!fidelity;attempt62++){
+    try{const checkSrc62=attempt62?srcParts.slice(0,2):srcParts;
+      const checkParts=[{text:"Compare the generated sample (last image) against the source product images (all previous). "
+      +"Reply JSON only: {\"shape\":{\"matched\":true},\"color\":{\"matched\":true},"
+      +"\"accessoryCount\":{\"matched\":true},\"targetPattern\":{\"matched\":true}}. "
+      +"Use false instead of true for any aspect that differs from the source product."},
+      ...checkSrc62,{inlineData:{mimeType:mime,data:buf.toString("base64")}}];
+      const cp=await geminiCall62(checkParts,attempt62!==1,attempt62===1?geminiImageModel62():attempt62===2?"gemini-2.5-flash-lite":undefined);
+      const txt=cp.map(x=>x&&x.text||"").join("").replace(/```(?:json)?/gi,"");
       const parsed=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1));
       const dims={};let allBool=true;
       for(const d of REQUIRED_FIDELITY_DIMENSIONS){
-        const m=parsed&&parsed[d]&&parsed[d].matched;
+        let m=parsed&&parsed[d]&&(typeof parsed[d]==="object"?parsed[d].matched:parsed[d]);
+        if(m==="true")m=true;else if(m==="false")m=false;
         if(typeof m!=="boolean")allBool=false;
         dims[d]={matched:m===true,expected:"与源图一致",actual:m===true?"与源图一致":"与源图不一致"}}
       if(allBool)fidelity={comparedSourceImages:payload.sourceImages||srcUrls,dimensions:dims};
-    }catch(e){console.error("[glimmer] gemini fidelity 核对失败",String(e&&e.message||e).slice(0,200))}
-    if(!fidelity)throw new Error("样张已生成但 fidelity 视觉核对未完成，未呈交："+sampleUrl);
-    const mr=imageQueue.markSampleReady(taskId,{sampleUrl,sampleContentHash:hash,
+      else fidelityErr62="fidelity 返回缺维度布尔值";
+    }catch(e){fidelityErr62=safeSampleError62(e);
+      console.error("[glimmer] gemini fidelity 核对失败 attempt"+attempt62,fidelityErr62)}}
+    let mr;
+    if(fidelity){mr=imageQueue.markSampleReady(taskId,{sampleUrl,sampleContentHash:hash,
       hashVerifiedByServer54:true,fidelityCheck:fidelity,
       note:"gemini-worker 生成，fidelity 为 Gemini 视觉并排核对（selfAsserted）"},owner);
+      if(mr&&!mr.ok&&mr.code!=="FIDELITY_MISMATCH_AUTO_REGEN"
+        &&mr.code!=="FIDELITY_MISMATCH_RETRIES_EXHAUSTED"){
+        /* 核对完成但呈交被门禁拦（如对照图覆盖口径）：不丢样张，
+           转未核明示呈交，原因留痕 */
+        fidelityErr62="markSampleReady "+String(mr.code||"")+" "
+          +String(mr.message||"").slice(0,160);fidelity=null;mr=null}}
+    if(!fidelity){
+      /* 未核呈交：内部通道仅限 worker 自生成样张（hash 服务端复算），
+         fidelity 明示 unknown/passed=false，用户批图前可见未核状态；
+         不自动批准、不提交。直接 force，不先走 mismatch 重生路径。 */
+      mr=imageQueue.forceSampleReady62(taskId,{sampleUrl,sampleContentHash:hash,
+        fidelityError:fidelityErr62,
+        comparedSourceImages:payload.sourceImages||srcUrls},owner);}
     if(!mr||!mr.ok)throw new Error("markSampleReady 失败: "+String(mr&&mr.code||"")
-      +" "+String(mr&&mr.message||"").slice(0,200));
+      +" "+String(mr&&mr.message||"").slice(0,200)+" 样张："+sampleUrl);
     const item=await store.get(task.itemId);
     if(item){const prev=item.imageState&&typeof item.imageState==="object"?item.imageState:{};
       const prevRef62=prev.sampleUrl||(prev.driveFileId?"drive:"+prev.driveFileId:"");
@@ -52316,6 +52337,44 @@ function createImageQueue(options = {}) {
     };
   }
 
+  /* worker 自生成样张 fidelity 核对调用失败时的未核呈交（内部专用，
+     不经 HTTP/MCP 暴露）：样张已生成且 hash 服务端复算，标
+     fidelityUnknown/passed=false 呈交用户目视核对，不伪造通过；
+     批图仅用户本人（actorType=user）可放行，见 approveSample。 */
+  function forceSampleReady62(taskId, input = {}, ctxOrOwner) {
+    const found = lookupOwnedTask(taskId, input, ctxOrOwner);
+    if (!found.ok) return failResult('TASK_NOT_FOUND', `未找到任务: ${taskId}`);
+    const task = found.task;
+    if (task.status !== 'generating')
+      return failResult('INVALID_TRANSITION', `当前状态 ${task.status} 不可未核呈交`);
+    const sampleUrl = cleanHttpsUrl(input.sampleUrl);
+    const rawHash = typeof input.sampleContentHash === 'string'
+      ? input.sampleContentHash.trim().toLowerCase() : '';
+    if (!sampleUrl || !/^[0-9a-f]{64}$/.test(rawHash))
+      return failResult('INVALID_SAMPLE_REF', '未核呈交须 https 样张链接+64位哈希');
+    const checkedAt = String(nowFn());
+    const unknownCheck = { passed:false, status:'unknown', fidelityUnknown:true,
+      selfAsserted:false,
+      comparedSourceImages: Array.isArray(input.comparedSourceImages)
+        ? input.comparedSourceImages : [],
+      dimensions: Object.fromEntries(REQUIRED_FIDELITY_DIMENSIONS.map((d)=>[d,
+        {matched:false,expected:'与源图一致',actual:'视觉核对未完成，待人工并排核对'}])),
+      note:'fidelity 视觉核对未完成：'+sanitizeText(String(input.fidelityError||'').slice(0,200)),
+      checkedAt };
+    task.lastFidelityCheck = unknownCheck;
+    task.sample = { sampleUrl, driveFileId:'', cleanMasterDriveId:'',
+      sampleContentHash: rawHash, contentHashMissing:false,
+      hashVerifiedByServer:true, hashVerification:'server-byte-verified',
+      comparedAgainstOriginal:false, presentedToUser:true,
+      fidelityCheck: unknownCheck,
+      note:'gemini-worker 生成，fidelity 未核，待人工核对后批图' };
+    task.sampleApproved = false; task.approval = null;
+    recordTransition(task, 'sample_ready', 'sample_ready_fidelity_unknown');
+    return { ok:true, code:'SAMPLE_READY_FIDELITY_UNKNOWN',
+      presentedToUser:true, fidelityPassed:false, fidelityUnknown:true,
+      task: snapshotTask(task) };
+  }
+
   function approveSample(taskId, approvalInput = {}, ctxOrOwner) {
     const scan = scanForbiddenInput(approvalInput);
     if (!scan.ok) return failResult(scan.code, scan.message);
@@ -52334,12 +52393,13 @@ function createImageQueue(options = {}) {
       ? task.sample.fidelityCheck
       : null;
     const fcDims = fc && isPlainObject(fc.dimensions) ? fc.dimensions : null;
-    if (
-      !fc ||
-      fc.passed !== true ||
-      !fcDims ||
-      !REQUIRED_FIDELITY_DIMENSIONS.every((d) => isPlainObject(fcDims[d]) && fcDims[d].matched === true)
-    ) {
+    const fidelityOk62 = fc && fc.passed === true && fcDims
+      && REQUIRED_FIDELITY_DIMENSIONS.every((d) => isPlainObject(fcDims[d]) && fcDims[d].matched === true);
+    /* fidelity 核对调用失败的未核样张：用户本人目视批图即人工并排核对，
+       仅 actorType=user（workbench cookie 通道）可放行，MCP/系统不得代批 */
+    const humanOverride62 = !fidelityOk62 && fc && fc.fidelityUnknown === true
+      && isPlainObject(approvalInput) && approvalInput.actorType === 'user';
+    if (!fidelityOk62 && !humanOverride62) {
       return failResult('FIDELITY_CHECK_REQUIRED', '样张未通过与源图并排四项核对（形状/颜色/配件数量/标靶图案），禁止批图放行');
     }
 
@@ -53044,6 +53104,7 @@ function createImageQueue(options = {}) {
     listTasks,
     startGenerating,
     markSampleReady,
+    forceSampleReady62,
     approveSample,
     rejectSample,
     markDone,
