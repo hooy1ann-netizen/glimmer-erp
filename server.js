@@ -44392,7 +44392,16 @@ async function handleMcpJsonRpc(body,store,authCtx){
         ...(chain.imageState?{imageState:chain.imageState}:{})
       };
       if(!rawItem.owner&&authCtx&&authCtx.userId)patch.owner=authCtx.userId;
-      const saved=await store.patch(itemId,patch);
+      let saved=await store.patch(itemId,patch);
+      /* sample-auto2 MCP trigger 与 HTTP collect/oral 同口径自动入队样张，
+         此前漏调用致 plan_ready 但 sampleAuto=null 未入队 */
+      let sampleAuto=null;try{sampleAuto=await autoEnqueueSampleAfterChain(saved||{...rawItem,...patch,id:itemId},chain,authCtx&&authCtx.userId);
+        chain.sampleAuto=sampleAuto;
+        if(sampleAuto.status==="queued"||sampleAuto.status==="already_queued"||sampleAuto.status==="queued_unpersisted"){chain.sampleStatus="sample_queued";chain.nextStep="await_sample_then_user_approve"}
+        else if(sampleAuto.status==="preserved_pending"){chain.sampleStatus="sample_ready_pending_approval";chain.nextStep="user_approve_sample"}
+        else if(sampleAuto.status==="preserved_approved"){chain.sampleStatus="sample_approved";chain.nextStep="submit_listing"}
+        else if(sampleAuto.status==="blocked"){chain.sampleStatus="sample_blocked";chain.nextStep="fix_sample_blocker"}
+        saved=(await store.patch(itemId,{autoChain:chain}))||saved}catch(_e){sampleAuto={status:"blocked",code:"AUTO_ENQUEUE_ERROR",message:"样张自动入队异常"}}
       const ldFinal=saved&&saved.listingDraft?saved.listingDraft:(chain.listingDraft||null);
       const summary={
         id:itemId,
